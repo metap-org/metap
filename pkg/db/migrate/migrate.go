@@ -89,11 +89,11 @@ func RunFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*Result, error)
 	return result, nil
 }
 
-// Rollback undoes the last steps applied platform migrations, newest first, each in its own
-// transaction. It checks them all first: one without a down script (every migration up to
+// Rollback returns the platform to version to: it undoes the applied migrations newer than it,
+// newest first, each in its own transaction. It checks them all first: one without a down script (every migration up to
 // PlatformBaseline) or newer than this build stops it before anything runs. plan, when not nil, is
-// given what is about to run and can refuse.
-func Rollback(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, steps int, plan func([]Migration) error) ([]int64, error) {
+// given what is about to run and what that destroys, and can refuse.
+func Rollback(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, to int64, plan func(RollbackPlan) error) ([]int64, error) {
 	migrations, err := LoadMigrationsFS(fsys)
 	if err != nil {
 		return nil, err
@@ -104,12 +104,16 @@ func Rollback(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, steps int, pl
 		if err != nil {
 			return err
 		}
-		targets, err := rollbackTargets(migrations, applied, steps)
-		if err != nil {
+		targets, err := rollbackTargets(migrations, applied, to)
+		if err != nil || len(targets) == 0 {
 			return err
 		}
 		if plan != nil {
-			if err := plan(targets); err != nil {
+			measured, err := planRollback(ctx, conn, migrations, targets)
+			if err != nil {
+				return err
+			}
+			if err := plan(measured); err != nil {
 				return err
 			}
 		}

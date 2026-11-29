@@ -135,7 +135,7 @@ func TestAFreshDatabaseTakesTheGeneratedSQLAndGivesItBack(t *testing.T) {
 	require.NoError(t, generateMigration(dir, "again", entities, reconciler.GenerateOptions{}, true, &again))
 	assert.Contains(t, again.String(), "no changes")
 
-	_, err = opts.product().Down(ctx, pool, 1, nil)
+	_, err = opts.product().Down(ctx, pool, 0, nil)
 	require.NoError(t, err)
 	assert.Empty(t, columns(t, pool, "mig_items"))
 	assert.Empty(t, columns(t, pool, "mig_shops"))
@@ -250,7 +250,7 @@ func TestAFailedTransactionalMigrationLeavesNothing(t *testing.T) {
 	var exists bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass('public.mig_kept') IS NOT NULL").Scan(&exists))
 	assert.False(t, exists)
-	_, err = product.Down(ctx, pool, 1, nil)
+	_, err = product.Down(ctx, pool, 0, nil)
 	assert.NoError(t, err, "nothing is recorded, so there is nothing to undo")
 }
 
@@ -288,7 +288,7 @@ func TestADatabaseReconciledAtBootIsAdoptedByBaseline(t *testing.T) {
 
 func TestPlatformMigrationsUpToTheBaselineCannotBeRolledBack(t *testing.T) {
 	pool := testkit.NewPostgres(t)
-	_, err := migrate.Rollback(context.Background(), pool, platformFiles(), 1, nil)
+	_, err := migrate.Rollback(context.Background(), pool, platformFiles(), migrate.PlatformBaseline-1, nil)
 	require.ErrorContains(t, err, "has no down script")
 }
 
@@ -308,4 +308,36 @@ func only(t *testing.T, dir, prefix string) fstest.MapFS {
 		}
 	}
 	return out
+}
+
+// The incident this guards against: a rollback meant to undo the newest migration, run twice. The
+// second run must not take the migration before it.
+func TestRunningARollbackTwiceUndoesNoMore(t *testing.T) {
+	pool := testkit.NewPostgres(t)
+	ctx := context.Background()
+	product := migrate.Product{Name: "mig-twice", FS: fstest.MapFS{
+		"0001_init.up.sql":    {Data: []byte("CREATE TABLE public.twice_zones (id int, name text);")},
+		"0001_init.down.sql":  {Data: []byte("DROP TABLE IF EXISTS public.twice_zones;")},
+		"0002_notes.up.sql":   {Data: []byte("ALTER TABLE public.twice_zones ADD COLUMN note text;")},
+		"0002_notes.down.sql": {Data: []byte("ALTER TABLE public.twice_zones DROP COLUMN IF EXISTS note;")},
+	}}
+	_, err := product.Up(ctx, pool)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "INSERT INTO public.twice_zones (id, name, note) VALUES (1, 'a', NULL), (2, 'b', 'kept')")
+	require.NoError(t, err)
+
+	var plans []migrate.RollbackPlan
+	run := func() []int64 {
+		done, err := product.Down(ctx, pool, 1, func(p migrate.RollbackPlan) error { plans = append(plans, p); return nil })
+		require.NoError(t, err)
+		return done
+	}
+	assert.Equal(t, []int64{2}, run())
+	assert.Empty(t, run())
+	require.Len(t, plans, 1, "with nothing to undo nobody is asked")
+	assert.False(t, plans[0].IncludesFirst)
+	assert.Equal(t, []migrate.Loss{{Migration: "0002_notes.down.sql", What: "column public.twice_zones.note", Rows: 1}}, plans[0].Losses)
+	var rows int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM public.twice_zones").Scan(&rows))
+	assert.Equal(t, 2, rows)
 }

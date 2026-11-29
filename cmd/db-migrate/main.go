@@ -4,8 +4,8 @@
 //
 //	db-migrate [up]                 apply what is pending
 //	db-migrate status               what is pending (reads only)
-//	db-migrate down [--steps N]     print the SQL that undoes the newest N
-//	db-migrate down --yes           and run it
+//	db-migrate down --to V          show the SQL that returns to version V, and what it destroys
+//	db-migrate down --to V --yes    and run it (--allow-data-loss and --include-first when asked)
 //
 // DATABASE_URL names the database; MIGRATIONS_DIR reads the files from disk instead.
 package main
@@ -18,7 +18,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"strings"
 
 	"github.com/metap-org/metap/migrations"
 	"github.com/metap-org/metap/pkg/config"
@@ -41,7 +40,9 @@ func run(ctx context.Context, args []string) error {
 		command, args = args[0], args[1:]
 	}
 	flags := flag.NewFlagSet("db-migrate "+command, flag.ContinueOnError)
-	steps := flags.Int("steps", 1, "migrations to undo")
+	to := flags.Int64("to", -1, "version to return to")
+	allowDataLoss := flags.Bool("allow-data-loss", false, "needed when rows would be lost")
+	includeFirst := flags.Bool("include-first", false, "needed to undo the first migration")
 	yes := flags.Bool("yes", false, "run the rollback instead of only printing it")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -71,14 +72,14 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Println("up to date")
 	case "down":
-		done, err := migrate.Rollback(ctx, pool, files, *steps, func(targets []migrate.Migration) error {
-			for _, m := range targets {
-				fmt.Printf("-- ===== %s =====\n%s\n", m.DownFilename, strings.TrimSpace(m.Down))
-			}
-			if !*yes {
-				return errors.New("nothing was run: repeat with --yes to run the SQL above")
-			}
-			return nil
+		if *to < 0 {
+			return errors.New("name the version to return to: db-migrate down --to <version>")
+		}
+		target := pool.Config().ConnConfig
+		fmt.Printf("Database %q on %s:%d, platform migrations\n", target.Database, target.Host, target.Port)
+		done, err := migrate.Rollback(ctx, pool, files, *to, func(plan migrate.RollbackPlan) error {
+			plan.Describe(os.Stdout)
+			return plan.Confirm(migrate.Confirmation{Yes: *yes, AllowDataLoss: *allowDataLoss, IncludeFirst: *includeFirst})
 		})
 		if err != nil {
 			return err
