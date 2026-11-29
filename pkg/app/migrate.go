@@ -134,18 +134,17 @@ const migrateUsage = `Usage: <service> migrate <command>
       --dir <dir>
   up                         apply the platform's pending migrations, then this service's
       --dry-run              print the SQL instead
-  down                       undo this service's newest migration
-      --steps N              undo N of them
-      --platform             undo platform migrations instead
-      --yes                  really run it; without this the SQL is only printed
+  down --to <version>        return this service to that version: undo the newer migrations (0 = all).
+                             Running it again does nothing
+      --platform             the platform's migrations instead
+      --yes                  really run it; without this the SQL and what it destroys are only shown
+      --allow-data-loss      also needed when rows would be lost, or the loss cannot be counted
+      --include-first        also needed to undo the first migration
   baseline                   adopt a database that already has the tables: record this
                              service's migrations as applied after checking nothing is missing
       --yes                  really record; without this it only checks
 
 DATABASE_URL (or CONFIG_FILE) names the database. generate and new need none.`
-
-// errNotConfirmed stops a rollback that was only asked to show itself.
-var errNotConfirmed = errors.New("nothing was run: repeat with --yes to run the SQL above")
 
 // MigrateCommand runs one `migrate` command; args are what follows the word. app.Main calls it,
 // so every service has the command.
@@ -162,7 +161,9 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 	check := flags.Bool("check", false, "")
 	allowType := flags.Bool("allow-type-change", false, "")
 	dryRun := flags.Bool("dry-run", false, "")
-	steps := flags.Int("steps", 1, "")
+	to := flags.Int64("to", -1, "")
+	allowDataLoss := flags.Bool("allow-data-loss", false, "")
+	includeFirst := flags.Bool("include-first", false, "")
 	platform := flags.Bool("platform", false, "")
 	yes := flags.Bool("yes", false, "")
 	flags.Var(&renames, "rename", "")
@@ -232,23 +233,39 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 	case "up":
 		return migrateUp(ctx, pool, opts, *dryRun, out)
 	case "down":
-		show := func(targets []dbmigrate.Migration) error {
-			for _, m := range targets {
-				fmt.Fprintf(out, "-- ===== %s =====\n%s\n", m.DownFilename, strings.TrimSpace(m.Down))
-			}
-			if !*yes {
-				return errNotConfirmed
-			}
-			return nil
-		}
-		var done []int64
+		set := opts.Name
+		var state dbmigrate.State
 		if *platform {
-			done, err = dbmigrate.Rollback(ctx, pool, migrations.FS, *steps, show)
+			set = "platform"
+			state, err = dbmigrate.PlatformState(ctx, pool, migrations.FS)
 		} else {
-			done, err = opts.product().Down(ctx, pool, *steps, show)
+			state, err = opts.product().State(ctx, pool)
 		}
 		if err != nil {
 			return err
+		}
+		if *to < 0 {
+			return fmt.Errorf("name the version to return to with --to (%s has applied %v; the one before the newest undoes just that one)", set, state.Applied)
+		}
+		// Which database, before anything is read as being about to happen to it. No password.
+		target := pool.Config().ConnConfig
+		fmt.Fprintf(out, "Database %q on %s:%d, %s migrations\n", target.Database, target.Host, target.Port, set)
+		show := func(plan dbmigrate.RollbackPlan) error {
+			plan.Describe(out)
+			return plan.Confirm(dbmigrate.Confirmation{Yes: *yes, AllowDataLoss: *allowDataLoss, IncludeFirst: *includeFirst})
+		}
+		var done []int64
+		if *platform {
+			done, err = dbmigrate.Rollback(ctx, pool, migrations.FS, *to, show)
+		} else {
+			done, err = opts.product().Down(ctx, pool, *to, show)
+		}
+		if err != nil {
+			return err
+		}
+		if len(done) == 0 {
+			fmt.Fprintf(out, "nothing to roll back: no applied migration is newer than %d\n", *to)
+			return nil
 		}
 		fmt.Fprintf(out, "rolled back: %v\n", done)
 		return nil

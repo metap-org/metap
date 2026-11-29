@@ -163,11 +163,12 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 	return applied, err
 }
 
-// Down undoes the last steps migrations, newest first, a part-way one included. plan, when not
-// nil, is given what is about to run and can refuse. A no-transaction down script runs statement
+// Down returns the product to version to: it undoes the applied migrations newer than it, newest
+// first, a part-way one included; to 0 undoes them all. At to already, it does nothing. plan, when
+// not nil, is given what is about to run and what that destroys, and can refuse. A no-transaction down script runs statement
 // by statement; until it finishes the migration counts as part-way, and running down again (or up)
 // repeats statements, so they must tolerate that (generated ones do).
-func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, steps int, plan func([]Migration) error) ([]int64, error) {
+func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, to int64, plan func(RollbackPlan) error) ([]int64, error) {
 	migrations, err := p.load()
 	if err != nil {
 		return nil, err
@@ -182,12 +183,16 @@ func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, steps int, plan f
 		for v, r := range rows {
 			recorded[v] = r.checksum
 		}
-		targets, err := rollbackTargets(migrations, recorded, steps)
-		if err != nil {
+		targets, err := rollbackTargets(migrations, recorded, to)
+		if err != nil || len(targets) == 0 {
 			return err
 		}
 		if plan != nil {
-			if err := plan(targets); err != nil {
+			measured, err := planRollback(ctx, conn, migrations, targets)
+			if err != nil {
+				return err
+			}
+			if err := plan(measured); err != nil {
 				return err
 			}
 		}

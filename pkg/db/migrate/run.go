@@ -75,10 +75,11 @@ func sameChecksum(m Migration, applied []byte) error {
 	return nil
 }
 
-// rollbackTargets is the last steps applied versions, newest first, each with a down script.
-func rollbackTargets(migrations []Migration, applied map[int64][]byte, steps int) ([]Migration, error) {
-	if steps < 1 {
-		return nil, fmt.Errorf("rollback needs at least 1 step, got %d", steps)
+// rollbackTargets is the applied versions newer than to, newest first, each with a down script.
+// None when the database is already at to or below it.
+func rollbackTargets(migrations []Migration, applied map[int64][]byte, to int64) ([]Migration, error) {
+	if to < 0 {
+		return nil, fmt.Errorf("a rollback names the version to return to (0 or more), got %d", to)
 	}
 	known := map[int64]Migration{}
 	for _, m := range migrations {
@@ -86,11 +87,13 @@ func rollbackTargets(migrations []Migration, applied map[int64][]byte, steps int
 	}
 	versions := make([]int64, 0, len(applied))
 	for v := range applied {
-		versions = append(versions, v)
+		if v > to {
+			versions = append(versions, v)
+		}
 	}
 	sort.Slice(versions, func(i, j int) bool { return versions[i] > versions[j] })
 	var out []Migration
-	for _, v := range versions[:min(steps, len(versions))] {
+	for _, v := range versions {
 		m, ok := known[v]
 		if !ok {
 			return nil, fmt.Errorf("version %d is applied but this build does not have it: roll back with the build that applied it", v)

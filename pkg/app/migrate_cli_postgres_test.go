@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/db/migrate"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/reconciler"
 	"github.com/metap-org/metap/pkg/testkit"
@@ -62,13 +63,37 @@ func TestTheMigrateCommandAdoptsAnExistingDatabase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "up to date")
 
-	out, err = run("down")
-	require.ErrorIs(t, err, errNotConfirmed)
+	_, err = run("down")
+	require.ErrorContains(t, err, "--to", "a rollback names where it goes")
+	_, err = run("down", "--steps", "1")
+	require.Error(t, err, "counting steps is gone")
+
+	// Undoing the first migration of empty tables loses nothing, but still has to be meant.
+	out, err = run("down", "--to", "0")
+	require.ErrorIs(t, err, migrate.ErrNotConfirmed)
 	assert.Contains(t, out, `DROP TABLE IF EXISTS "migt"."mig_items"`)
-	_, err = run("status")
-	require.NoError(t, err, "down without --yes ran nothing")
-	_, err = run("down", "--yes")
+	assert.Contains(t, out, `Database "`+pool.Config().ConnConfig.Database+`"`)
+	assert.Contains(t, out, "No rows are lost")
+	assert.ErrorContains(t, err, "--yes --include-first")
+	_, err = run("down", "--to", "0", "--yes")
+	require.ErrorContains(t, err, "add --include-first", "--yes alone does not drop every table")
+
+	_, err = pool.Exec(context.Background(), `INSERT INTO migt.mig_shops (tenant_id) VALUES (gen_random_uuid()), (gen_random_uuid())`)
 	require.NoError(t, err)
+	out, err = run("down", "--to", "0")
+	require.ErrorIs(t, err, migrate.ErrNotConfirmed)
+	assert.Contains(t, out, `table "migt"."mig_shops", 2 row(s)`)
+	assert.NotContains(t, out, `table "migt"."mig_items", `, "an empty table loses nothing")
+	_, err = run("down", "--to", "0", "--yes", "--include-first")
+	require.ErrorContains(t, err, "add --allow-data-loss")
+	_, err = run("status")
+	require.NoError(t, err, "none of the refused commands ran anything")
+	_, err = run("down", "--to", "0", "--yes", "--include-first", "--allow-data-loss")
+	require.NoError(t, err)
+	// The same command again: there is nothing left to take, instead of one migration more.
+	out, err = run("down", "--to", "0", "--yes", "--include-first", "--allow-data-loss")
+	require.NoError(t, err)
+	assert.Contains(t, out, "nothing to roll back")
 	_, err = run("up")
 	require.NoError(t, err)
 	_, err = run("status")
