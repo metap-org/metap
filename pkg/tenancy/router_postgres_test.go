@@ -210,3 +210,28 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM policies WHERE entity = 'audit06'").Scan(&sharedSeen))
 	require.EqualValues(t, 0, sharedSeen, "the row must live in the tenant's own schema, not the shared metadata.policies")
 }
+
+func TestSingleDatabaseRouterNeverReadsTheTenantRegistry(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	// A registry row that would stop a request in the multi-tenant router: suspended.
+	suspended := uuid.New()
+	insertTenant(t, pool, suspended, "schema", strPtr("public"), "suspended")
+
+	multi := testRouter(pool)
+	_, err := multi.Begin(ctx, suspended)
+	require.Error(t, err, "the registry router honours the row")
+
+	single := NewSingleDatabaseRouter(pool, secrets.EnvStore{})
+	for _, id := range []uuid.UUID{suspended, uuid.New(), uuid.Nil} {
+		tx, err := single.Begin(ctx, id)
+		require.NoError(t, err, "tenant %s", id)
+		require.Contains(t, searchPath(ctx, tx), "metadata")
+		require.NoError(t, tx.Rollback(ctx))
+		p, err := single.PoolFor(ctx, id)
+		require.NoError(t, err)
+		require.Same(t, pool, p, "every tenant is the one database")
+	}
+}
+
+func strPtr(s string) *string { return &s }
