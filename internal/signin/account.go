@@ -124,13 +124,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 		return
 	}
 	if token == "" {
-		slog.Warn("password reset: hourly limit reached", "identity_id", ident.ID)
+		slog.Warn("password reset: hourly limit reached", "user_id", ident.ID)
 		return
 	}
 	if err := s.d.Mailer.SendPasswordReset(ctx, mail.PasswordReset{
 		To: ident.Email, Link: s.d.Mailer.Link("/reset-password", token), ExpiresAt: now.Add(identity.PasswordResetTTL),
 	}); err != nil {
-		slog.Error("password reset: sending email", "identity_id", ident.ID, standard.LogError, err)
+		slog.Error("password reset: sending email", "user_id", ident.ID, standard.LogError, err)
 	}
 }
 

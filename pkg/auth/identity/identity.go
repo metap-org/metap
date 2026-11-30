@@ -582,9 +582,3 @@ func PickMembership(ms []Membership, tenantID, lastTenantID *uuid.UUID) (Members
 	}
 	return Membership{}, false
 }
-
-// SharedIdentities reports which of identityIDs belong to a tenant other than tenantID. An
-// account belongs to one tenant, so none does; kept until the callers' guards are removed.
-func SharedIdentities(_ context.Context, _ DBTX, _ uuid.UUID, _ []uuid.UUID) (map[uuid.UUID]bool, error) {
-	return map[uuid.UUID]bool{}, nil
-}

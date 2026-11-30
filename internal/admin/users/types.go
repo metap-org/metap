@@ -17,9 +17,6 @@ type User struct {
 	LastLoginAt  string `json:"lastLoginAt" required:"false"`
 	CreatedAt    string `json:"createdAt" required:"false"`
 	InvitedBy    string `json:"invitedBy" required:"false"`
-	// True when the person is also a member of another tenant: their password is not this
-	// tenant's to reset.
-	SharedIdentity bool `json:"sharedIdentity" required:"false"`
 	// For an invited member: when the open invitation expires ("" when none is open).
 	InvitationExpiresAt string `json:"invitationExpiresAt" required:"false"`
 	// Roles held only inside a scope (roles above are tenant-wide).

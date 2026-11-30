@@ -99,7 +99,7 @@ func TestWrongMFACodesLockTheFactor(t *testing.T) {
 
 	// The lock lapses: the right code works again, and the counter starts over.
 	_, err = h.pool.Exec(context.Background(), `UPDATE metadata.mfa_factors SET locked_until = now() - interval '1 minute'
-		WHERE identity_id = $1`, bob.ID)
+		WHERE user_id = $1`, bob.ID)
 	require.NoError(t, err)
 	_, err = h.client.Mfa.RegenerateRecoveryCodes(asBob, &mfa.MfaCodeRequest{Code: good})
 	assert.Error(t, err, "the code of the earlier step was used already")

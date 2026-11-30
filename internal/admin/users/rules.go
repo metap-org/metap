@@ -19,12 +19,11 @@ func fail(status uint16, code, msg string) error { return kernel.Err(status, cod
 
 // view is a member as the API shows them. invitation is when their pending invitation ends (nil: none).
 // Pure.
-func view(m identity.Member, roles []string, scoped []permission.ScopedRole, shared, isOwner bool, invitation *identity.Invitation) *User {
+func view(m identity.Member, roles []string, scoped []permission.ScopedRole, isOwner bool, invitation *identity.Invitation) *User {
 	u := &User{IsOwner: isOwner,
 		Id: m.ID.String(), Email: m.Email, DisplayName: m.DisplayName, Status: m.Status,
 		Roles: roles, AuthProvider: m.AuthProvider, HasPassword: m.HasPassword,
 		LastLoginAt: kernel.FormatTime(m.LastLoginAt), CreatedAt: kernel.FormatTime(&m.CreatedAt),
-		SharedIdentity: shared,
 	}
 	if u.Roles == nil {
 		u.Roles = []string{}
@@ -85,10 +84,6 @@ func selfModification(what string) error {
 
 func lastAdmin() error {
 	return fail(kernel.StatusConflict, errcode.LastAdmin, "The tenant must keep at least one active admin.")
-}
-
-func sharedPerson(what string) error {
-	return fail(kernel.StatusConflict, errcode.Forbidden, "This person also belongs to another tenant; only they can change their "+what+".")
 }
 
 func scopeInvalid(err error) error {

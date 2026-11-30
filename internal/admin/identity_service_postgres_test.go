@@ -185,7 +185,6 @@ func TestUserAdminLifecycle(t *testing.T) {
 	bob := created.User
 	assert.Equal(t, []string{"analyst"}, bob.Roles)
 	assert.Equal(t, "Bob", bob.DisplayName)
-	assert.False(t, bob.SharedIdentity)
 	bobID := uuid.MustParse(bob.Id)
 
 	assert.Equal(t, "already_member", errCode(t, func() error {
@@ -209,9 +208,6 @@ func TestUserAdminLifecycle(t *testing.T) {
 	again, err := h.client.Admin.Create(h.as(other, otherAdmin.ID), &users.CreateUserRequest{Email: "bob@acme.io", Password: "other-pass1"})
 	require.NoError(t, err)
 	assert.True(t, again.CreatedIdentity)
-	bobGot, err := h.client.Admin.Get(ctx, &users.UserIdRequest{Id: bob.Id})
-	require.NoError(t, err)
-	assert.False(t, bobGot.SharedIdentity)
 	_, err = h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{Id: bob.Id, Password: "reset-by-acme"})
 	require.NoError(t, err)
 	_, err = identity.Authenticate(context.Background(), h.pool, "bob@acme.io", "other-pass1", &other, time.Now())
