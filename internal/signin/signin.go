@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/metap-org/metap/pkg/auth/captcha"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
@@ -37,9 +36,6 @@ type Deps struct {
 	// MintSession signs a session token (ErrNotTokenIssuer when this service cannot).
 	MintSession    func(tenant, member uuid.UUID, ttlSeconds uint64, sessionID string) (string, error)
 	PasswordPolicy identity.PasswordPolicy
-	// Platform is the platform-tier configuration (the signup switch and name blocklist); nil when
-	// there is none.
-	Platform func() *config.Snapshot
 	// PublicURL is the origin people reach this service at (the SSO callback is PublicURL + /auth/sso/callback);
 	// "" turns SSO off.
 	PublicURL string
@@ -47,8 +43,6 @@ type Deps struct {
 	Router *tenancy.Router
 	// Mailer sends the account emails; its methods are safe on a nil Mailer (they send none).
 	Mailer *mail.Mailer
-	// Captcha, when set, must pass for a signup.
-	Captcha captcha.Verifier
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }

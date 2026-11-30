@@ -1,6 +1,6 @@
 // Package workspace creates the first account of a new workspace: the person becomes a member with the
-// admin role and is the tenant's owner. It is one definition shared by self-service signup inside metap
-// and by a tenancy service that provisions a tenant's own database, so the two cannot drift.
+// admin role and is the tenant's owner. It is the one definition a tenancy service uses when it provisions a
+// tenant's own database (tenant-manager's signup).
 package workspace
 
 import (

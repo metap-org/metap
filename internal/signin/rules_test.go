@@ -64,13 +64,6 @@ func TestPasswordMode(t *testing.T) {
 	assert.Equal(t, "provider", passwordMode(false, false))
 }
 
-func TestTenantNameBlocked(t *testing.T) {
-	assert.True(t, TenantNameBlocked("Admin", nil), "reserved")
-	assert.True(t, TenantNameBlocked("  A-D_M.i n  ", nil), "folded to letters and digits")
-	assert.True(t, TenantNameBlocked("Acme Corp", []string{"acmecorp"}), "the platform's own list")
-	assert.False(t, TenantNameBlocked("Acme Labs", []string{"somethingelse"}))
-}
-
 func TestSameOrigin(t *testing.T) {
 	assert.True(t, SameOrigin("https://app.acme.io/x", "https://app.acme.io"))
 	assert.False(t, SameOrigin("https://evil.io/x", "https://app.acme.io"))

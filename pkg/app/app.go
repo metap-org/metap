@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/metap-org/metap/pkg/auth/captcha"
 	"github.com/metap-org/metap/pkg/permission/policypg"
 	"io/fs"
 	"log/slog"
@@ -248,9 +247,6 @@ func Run(ctx context.Context, opts Options) error {
 		Host: appCfg.SMTPHost, Port: appCfg.SMTPPort, User: appCfg.SMTPUser, Password: appCfg.SMTPPassword,
 		From: appCfg.SMTPFrom, PublicURL: appCfg.PublicAppURL,
 	})
-	if state.Captcha, err = captcha.Build(env.String("CAPTCHA_PROVIDER", ""), env.String("CAPTCHA_SECRET", "")); err != nil {
-		return err
-	}
 	if state.CanIssueTokens() && !state.Mailer.Configured() {
 		slog.Warn("SMTP_HOST/SMTP_FROM not set: invitation and password-reset emails are not sent " +
 			"(an invitation's link is returned to the inviting admin instead)")
