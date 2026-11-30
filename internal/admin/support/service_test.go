@@ -15,7 +15,6 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // fakeStore is an in-memory Store.
@@ -77,20 +76,6 @@ func (f *fakeStore) GetGrant(_ context.Context, tenant, id uuid.UUID) (*identity
 	return nil, identity.ErrNotFound
 }
 
-func (f *fakeStore) LatestActiveGrant(_ context.Context, tenant uuid.UUID, now time.Time) (*identity.SupportGrant, error) {
-	var latest *identity.SupportGrant
-	for _, g := range f.grants {
-		if g.TenantID == tenant && g.Active(now) && (latest == nil || g.CreatedAt.After(latest.CreatedAt)) {
-			latest = g
-		}
-	}
-	if latest == nil {
-		return nil, identity.ErrNotFound
-	}
-	c := *latest
-	return &c, nil
-}
-
 func (f *fakeStore) RevokeGrant(_ context.Context, tenant, id uuid.UUID, now time.Time) ([]uuid.UUID, error) {
 	g := f.find(tenant, id)
 	if g == nil {
@@ -110,51 +95,8 @@ func (f *fakeStore) ExpireSessions(context.Context, uuid.UUID, time.Time) ([]uui
 	return nil, nil
 }
 
-func (f *fakeStore) TenantReachable(_ context.Context, tenant uuid.UUID) error {
-	if f.unreach[tenant] {
-		return tenancy.ErrTenantNotFound
-	}
-	return nil
-}
-
-func (f *fakeStore) Person(_ context.Context, _, id uuid.UUID) (*identity.Member, error) {
-	if p, ok := f.people[id]; ok {
-		return p, nil
-	}
-	return nil, identity.ErrNotFound
-}
-
-func (f *fakeStore) CreateAccount(_ context.Context, _ uuid.UUID, name string) (*identity.Member, error) {
-	m := &identity.Member{ID: uuid.New(), DisplayName: name}
-	f.accounts[m.ID] = name
-	return m, nil
-}
-
-func (f *fakeStore) RemoveMember(_ context.Context, _ uuid.UUID, id uuid.UUID, _ time.Time) error {
-	delete(f.accounts, id)
-	f.removed = append(f.removed, id)
-	return nil
-}
-
-func (f *fakeStore) CreateKey(_ context.Context, tenant, member uuid.UUID, _ string, expires, _ time.Time) (string, *identity.APIKey, error) {
-	return "mk_secret", &identity.APIKey{ID: uuid.New(), TenantID: tenant, MemberID: member, ExpiresAt: &expires}, nil
-}
-
-func (f *fakeStore) RecordSession(_ context.Context, _ uuid.UUID, s identity.SupportSession) error {
-	f.sessions = append(f.sessions, s)
-	return nil
-}
-
 func (f *fakeStore) KnownRoles(_ context.Context, tenant uuid.UUID) ([]string, error) {
 	return f.roles[tenant], nil
-}
-
-func (f *fakeStore) AssignRole(_ context.Context, _ uuid.UUID, member uuid.UUID, role string) error {
-	if f.failRole {
-		return identity.ErrNotFound
-	}
-	f.assigned[member] = role
-	return nil
 }
 
 func (f *fakeStore) ClearRoles(_ context.Context, _ uuid.UUID, members []uuid.UUID) error {
@@ -248,80 +190,13 @@ func TestOnlyATenantAdminWhoIsAPersonGrantsAndOnlyForARoleOfTheTenant(t *testing
 	require.Len(t, w.store.grants, 1)
 }
 
-func TestSupportStartsASessionUnderTheNewestActiveGrant(t *testing.T) {
-	w := newWorld()
-	admin, vendor := uuid.New(), uuid.New()
-	w.store.people[vendor] = &identity.Member{ID: vendor, Email: "agent@vendor.io"}
-	asVendor := w.as(tenancy.PlatformTenantID, vendor, "platform_admin")
-
-	_, err := w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: w.tenant.String()})
-	require.Equal(t, http.StatusConflict, status(err), "no active grant")
-
-	grant, err := w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "outage", Role: "support-readonly", Hours: 2})
-	require.NoError(t, err)
-
-	_, err = w.svc.Start(w.as(w.tenant, admin, "admin"), &StartSupportSessionRequest{TenantId: w.tenant.String()})
-	require.Equal(t, http.StatusForbidden, status(err), "a tenant admin is not the platform's support")
-
-	session, err := w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: w.tenant.String()})
-	require.NoError(t, err)
-	require.Equal(t, "mk_secret", session.Token)
-	require.Equal(t, "support-readonly", session.Role)
-	require.Equal(t, grant.Id, session.GrantId)
-	require.Len(t, w.store.accounts, 1)
-	for _, name := range w.store.accounts {
-		require.Equal(t, "Support: agent@vendor.io", name)
-	}
-	require.Len(t, w.store.assigned, 1, "exactly the granted role")
-	require.Len(t, w.store.sessions, 1)
-	require.Contains(t, w.audit.keys(), w.tenant.String()+"|"+AuditEntity+"|sessionStarted", "recorded in the tenant's own trail")
-}
-
-func TestASessionThatCannotGetItsRoleLeavesNoAccountBehind(t *testing.T) {
-	w := newWorld()
-	vendor := uuid.New()
-	w.store.people[vendor] = &identity.Member{ID: vendor, Email: "agent@vendor.io"}
-	_, err := w.svc.Grant(w.as(w.tenant, uuid.New(), "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer"})
-	require.NoError(t, err)
-
-	w.store.failRole = true
-	_, err = w.svc.Start(w.as(tenancy.PlatformTenantID, vendor, "platform_admin"), &StartSupportSessionRequest{TenantId: w.tenant.String()})
-	require.Error(t, err)
-	require.Empty(t, w.store.accounts, "the account made for the session was removed again")
-	require.Len(t, w.store.removed, 1)
-	require.Empty(t, w.store.sessions)
-}
-
-func TestAnUnreachableTenantOrAnUnknownGrantOrAnInactiveOneStartsNothing(t *testing.T) {
-	w := newWorld()
-	vendor := uuid.New()
-	w.store.people[vendor] = &identity.Member{ID: vendor, Email: "agent@vendor.io"}
-	asVendor := w.as(tenancy.PlatformTenantID, vendor, "platform_admin")
-	grant, _ := w.svc.Grant(w.as(w.tenant, uuid.New(), "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer", Hours: 1})
-
-	_, err := w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: "nope"})
-	require.Equal(t, http.StatusBadRequest, status(err))
-	_, err = w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: w.tenant.String(), GrantId: uuid.NewString()})
-	require.Equal(t, http.StatusNotFound, status(err), "no such grant")
-
-	w.store.unreach[w.tenant] = true
-	_, err = w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: w.tenant.String(), GrantId: grant.Id})
-	require.Equal(t, http.StatusNotFound, status(err), "a gone tenant")
-	delete(w.store.unreach, w.tenant)
-
-	w.now = w.now.Add(2 * time.Hour)
-	_, err = w.svc.Start(asVendor, &StartSupportSessionRequest{TenantId: w.tenant.String(), GrantId: grant.Id})
-	require.Equal(t, http.StatusConflict, status(err), "the grant has lapsed")
-	require.Empty(t, w.store.accounts, "nothing was made on any of these paths")
-}
-
 func TestRevokingAGrantEndsItsSessionsClearsTheirRolesAndIsAudited(t *testing.T) {
 	w := newWorld()
 	admin, vendor := uuid.New(), uuid.New()
 	w.store.people[vendor] = &identity.Member{ID: vendor, Email: "agent@vendor.io"}
 	grant, _ := w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer", Hours: 2})
-	_, err := w.svc.Start(w.as(tenancy.PlatformTenantID, vendor, "platform_admin"), &StartSupportSessionRequest{TenantId: w.tenant.String()})
-	require.NoError(t, err)
+	gid := uuid.MustParse(grant.Id)
+	w.store.sessions = append(w.store.sessions, identity.SupportSession{GrantID: gid, MemberID: uuid.New()})
 
 	revoked, err := w.svc.Revoke(w.as(w.tenant, admin, "admin"), &SupportGrantIdRequest{Id: grant.Id})
 	require.NoError(t, err)

@@ -244,6 +244,14 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   `regenerateRecoveryCodes`, `resetUserMfa`. Not built: WebAuthn, encryption of the TOTP secret at rest (plain column), MFA for the OIDC/OAuth2
   provider logins (the IdP is the second factor there), a per-tenant enrolment grace period.
 - **Self-service signup is gone from metap (2026-11-30, roadmap 128 step 4).** `/auth/signup`, `/auth/signup/verify`, `/auth/signup/status`, the `signup.enabled` and `signup.blockedTenantNames` keys, the tenant-name blocklist, `CAPTCHA_PROVIDER`/`CAPTCHA_SECRET` wiring and `signin.Service`'s signup methods were removed: creating a workspace (a tenant with its own database and first admin) is `../tenant-manager`'s `signup/`. What stays here because that repo imports it: `identity.CreateSignup/ConsumeSignup/RestoreSignup/PurgeSignups` and the `metadata.signups` table (migration 0048), `mail.SendSignupVerification`, `pkg/auth/captcha` (a plain library, no longer wired by `app.Run`), `workspace.CreateFirstAdmin`, and the `signup_*`/`captcha_failed` error codes. A deployment that wants public signup runs tenant-manager.
+- **Platform tenancy routes are gone from metap (2026-11-30, roadmap 128 step 4).** `/platform/tenants*`, `/platform/support-sessions` and
+  `/platform/owner-recovery*` (and `internal/admin/tenants`, `support.Service.Start`, `owner.PlatformTenantOwner/RequestRecovery/CompleteRecovery`)
+  were removed: listing, suspending and deleting workspaces, opening a support session under a tenant's grant and moving ownership of a
+  tenant whose owner is gone are `../tenant-manager`'s (`tm.tenants` actions, `platform/`), which reaches the tenant's own database. What
+  stays on the tenant side: `/admin/support-grants*` (grant, list, revoke), `/admin/owner*` (status, transfer, cancel a recovery, workspace
+  deletion) and `/platform/config*` (platform-wide configuration, not tenancy). The tables (`metadata.support_grants`, `owner_recoveries`)
+  and the `identity.*` functions tenant-manager calls are unchanged. Every `/platform/tenants`, support-session or owner-recovery mention
+  above is history.
 - **Login sessions (2026-11-19, roadmap 115 M4).** Every sign-in (`startSessionWith`: login, MFA step, signup, invitation, password change, switch-tenant)
   inserts a row in `metadata.sessions` (migration 0049: identity, member, tenant, created/last-seen/expires, `RemoteAddr` ip, user agent) and mints a
   token carrying its id as the `sid` claim (`MintSessionJWT`, `jwks.MintSessionWithSigner`, `AppState.MintSessionToken`; `AccessClaims.SessionID`).

@@ -23,7 +23,6 @@ import (
 	"github.com/metap-org/metap/internal/admin/settings"
 	"github.com/metap-org/metap/internal/admin/ssoconfig"
 	"github.com/metap-org/metap/internal/admin/support"
-	"github.com/metap-org/metap/internal/admin/tenants"
 	"github.com/metap-org/metap/internal/admin/trail"
 	"github.com/metap-org/metap/internal/admin/users"
 	"github.com/metap-org/metap/pkg/action"
@@ -153,27 +152,15 @@ var operationAccess = map[string]access.Level{
 	"confirmMfaEnrollment":     access.Authenticated, // POST "/me/mfa/enrollment/confirm"
 	"disableMyMfa":             access.Authenticated, // POST "/me/mfa/disable"
 	"regenerateRecoveryCodes":  access.Authenticated, // POST "/me/mfa/recovery-codes"
-	"listTenants":              access.PlatformAdmin, // GET "/platform/tenants"
-	"createTenant":             access.PlatformAdmin, // POST "/platform/tenants"
-	"getTenant":                access.PlatformAdmin, // GET "/platform/tenants/{id}"
-	"updateTenant":             access.PlatformAdmin, // PATCH "/platform/tenants/{id}"
-	"suspendTenant":            access.PlatformAdmin, // POST "/platform/tenants/{id}/suspend"
-	"resumeTenant":             access.PlatformAdmin, // POST "/platform/tenants/{id}/resume"
-	"requestTenantDeletion":    access.PlatformAdmin, // POST "/platform/tenants/{id}/deletion"
-	"cancelTenantDeletion":     access.PlatformAdmin, // DELETE "/platform/tenants/{id}/deletion"
 	"searchAudit":              access.Admin,         // GET "/admin/audit"
 	"verifyAuditChain":         access.Admin,         // POST "/admin/audit/verify"
 	"listSupportGrants":        access.Admin,         // GET "/admin/support-grants"
 	"grantSupportAccess":       access.Admin,         // POST "/admin/support-grants"
 	"revokeSupportGrant":       access.Admin,         // POST "/admin/support-grants/{id}/revoke"
-	"startSupportSession":      access.PlatformAdmin, // POST "/platform/support-sessions"
 	"getOwnerStatus":           access.Admin,         // GET "/admin/owner"
 	"transferOwnership":        access.Admin,         // POST "/admin/owner/transfer"
 	"requestWorkspaceDeletion": access.Admin,         // POST "/admin/workspace/deletion"
 	"cancelOwnerRecovery":      access.Admin,         // POST "/admin/owner/recovery/cancel"
-	"getTenantOwner":           access.PlatformAdmin, // GET "/platform/tenants/{id}/owner"
-	"requestOwnerRecovery":     access.PlatformAdmin, // POST "/platform/owner-recovery"
-	"completeOwnerRecovery":    access.PlatformAdmin, // POST "/platform/owner-recovery/complete"
 	"getSsoConfig":             access.Admin,         // GET "/admin/sso"
 	"setSsoConfig":             access.Durable,       // PUT "/admin/sso"
 	"getSamlConfig":            access.Admin,         // GET "/admin/sso/saml"
@@ -264,12 +251,6 @@ func registerAdminOperations(api huma.API, state *AppState) {
 	roleDeps := kernel.Deps{Cfg: cfg}
 	registerRoleOperations(api, state, roles.New(roles.NewPgStore(roleDeps), roleDeps))
 	registerAccountOperations(api, state, admin.NewAccountService(cfg))
-	tenantDeps := kernel.Deps{Cfg: cfg}
-	var tenantMailer tenants.Mailer
-	if cfg.Mailer != nil {
-		tenantMailer = cfg.Mailer
-	}
-	registerTenantOperations(api, state, tenants.New(tenants.NewPgStore(tenantDeps), tenantMailer, tenantDeps))
 	registerWorkspaceOperations(api, state, cfg)
 	credDeps := kernel.Deps{Cfg: cfg}
 	registerCredentialOperations(api, state, credentials.New(credentials.NewPgStore(credDeps), cfg.Credentials, credDeps))
@@ -619,46 +600,6 @@ type listTenantsIn struct {
 	Offset int32  `query:"offset"`
 }
 
-type deletionBody struct {
-	RetentionDays int32 `json:"retentionDays,omitempty"`
-}
-
-func registerTenantOperations(api huma.API, state *AppState, s *tenants.Service) {
-	const tag = "Tenants"
-	id := func(v string) *tenants.TenantIdRequest { return &tenants.TenantIdRequest{Id: v} }
-
-	adminOp(api, state, opOf("listTenants", http.MethodGet, "/platform/tenants", "Every tenant (platform admin)", tag),
-		func(ctx context.Context, in *listTenantsIn) (*tenants.ListTenantsResponse, error) {
-			return s.List(ctx, &tenants.ListTenantsRequest{Query: in.Query, Status: in.Status, Tier: in.Tier, Limit: in.Limit, Offset: in.Offset})
-		})
-	create := opOf("createTenant", http.MethodPost, "/platform/tenants", "Create a tenant with its first admin", tag)
-	create.DefaultStatus = http.StatusCreated
-	adminOp(api, state, create, func(ctx context.Context, in *bodyIn[tenants.CreateTenantRequest]) (*tenants.CreateTenantResponse, error) {
-		return s.Create(ctx, &in.Body)
-	})
-	adminOp(api, state, opOf("getTenant", http.MethodGet, "/platform/tenants/{id}", "One tenant", tag),
-		func(ctx context.Context, in *idPath) (*tenants.Tenant, error) { return s.Get(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("updateTenant", http.MethodPatch, "/platform/tenants/{id}", "Rename a tenant or change its tier", tag),
-		func(ctx context.Context, in *idBodyIn[tenants.UpdateTenantRequest]) (*tenants.Tenant, error) {
-			in.Body.Id = in.ID
-			return s.Update(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("suspendTenant", http.MethodPost, "/platform/tenants/{id}/suspend", "Suspend a tenant", tag),
-		func(ctx context.Context, in *idPath) (*tenants.Tenant, error) {
-			return s.Suspend(ctx, id(in.ID))
-		})
-	adminOp(api, state, opOf("resumeTenant", http.MethodPost, "/platform/tenants/{id}/resume", "Resume a suspended tenant", tag),
-		func(ctx context.Context, in *idPath) (*tenants.Tenant, error) { return s.Resume(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("requestTenantDeletion", http.MethodPost, "/platform/tenants/{id}/deletion", "Schedule a tenant's deletion", tag),
-		func(ctx context.Context, in *idBodyIn[deletionBody]) (*tenants.Tenant, error) {
-			return s.RequestDeletion(ctx, &tenants.RequestTenantDeletionRequest{Id: in.ID, RetentionDays: in.Body.RetentionDays})
-		})
-	adminOp(api, state, opOf("cancelTenantDeletion", http.MethodDelete, "/platform/tenants/{id}/deletion", "Cancel a scheduled deletion", tag),
-		func(ctx context.Context, in *idPath) (*tenants.Tenant, error) {
-			return s.CancelDeletion(ctx, id(in.ID))
-		})
-}
-
 type searchAuditIn struct {
 	Actor   string   `query:"actor"`
 	Entity  string   `query:"entity"`
@@ -667,10 +608,6 @@ type searchAuditIn struct {
 	From    string   `query:"from"`
 	To      string   `query:"to"`
 	pageQuery
-}
-
-type tenantIDBody struct {
-	TenantID string `json:"tenantId"`
 }
 
 // registerWorkspaceOperations: the tenant's own security surface (audit search, support access,
@@ -705,10 +642,6 @@ func registerWorkspaceOperations(api huma.API, state *AppState, cfg admin.Identi
 		func(ctx context.Context, in *idPath) (*support.SupportGrant, error) {
 			return supportSvc.Revoke(ctx, &support.SupportGrantIdRequest{Id: in.ID})
 		})
-	adminOp(api, state, opOf("startSupportSession", http.MethodPost, "/platform/support-sessions", "Open a support session in a tenant that granted access (platform admin)", "Support"),
-		func(ctx context.Context, in *bodyIn[support.StartSupportSessionRequest]) (*support.SupportSessionToken, error) {
-			return supportSvc.Start(ctx, &in.Body)
-		})
 
 	adminOp(api, state, opOf("getOwnerStatus", http.MethodGet, "/admin/owner", "Who owns the tenant, and any open recovery", "Owner"),
 		func(ctx context.Context, _ *struct{}) (*adminowner.OwnerStatus, error) {
@@ -725,18 +658,6 @@ func registerWorkspaceOperations(api huma.API, state *AppState, cfg admin.Identi
 	adminOp(api, state, opOf("cancelOwnerRecovery", http.MethodPost, "/admin/owner/recovery/cancel", "Stop an owner recovery (the owner)", "Owner"),
 		func(ctx context.Context, _ *struct{}) (*adminowner.OwnerStatus, error) {
 			return owner.CancelRecovery(ctx, empty)
-		})
-	adminOp(api, state, opOf("getTenantOwner", http.MethodGet, "/platform/tenants/{id}/owner", "A tenant's owner, any open recovery and who could take over (platform admin)", "Owner"),
-		func(ctx context.Context, in *idPath) (*adminowner.TenantOwnerView, error) {
-			return owner.PlatformTenantOwner(ctx, &adminowner.TenantIdOnlyRequest{TenantId: in.ID})
-		})
-	adminOp(api, state, opOf("requestOwnerRecovery", http.MethodPost, "/platform/owner-recovery", "Start moving ownership of a tenant whose owner is gone (platform admin)", "Owner"),
-		func(ctx context.Context, in *bodyIn[adminowner.RequestOwnerRecoveryRequest]) (*adminowner.OwnerRecovery, error) {
-			return owner.RequestRecovery(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("completeOwnerRecovery", http.MethodPost, "/platform/owner-recovery/complete", "Finish an owner recovery once its wait is over (platform admin)", "Owner"),
-		func(ctx context.Context, in *bodyIn[tenantIDBody]) (*adminowner.OwnerRecovery, error) {
-			return owner.CompleteRecovery(ctx, &adminowner.TenantIdOnlyRequest{TenantId: in.Body.TenantID})
 		})
 
 	adminOp(api, state, opOf("getSsoConfig", http.MethodGet, "/admin/sso", "The tenant's single sign-on setup", "SSO"),

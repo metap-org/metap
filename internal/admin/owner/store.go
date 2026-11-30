@@ -21,17 +21,11 @@ type Store interface {
 	// ActiveAdmins is the tenant's active people holding the tenant-wide admin role (service accounts
 	// are not people).
 	ActiveAdmins(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error)
-	// ActivePeople is every active person of the tenant, whatever their roles.
-	ActivePeople(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error)
 	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
 	TenantName(ctx context.Context, tenant uuid.UUID) string
 
 	PendingRecovery(ctx context.Context, tenant uuid.UUID) (*identity.OwnerRecovery, error)
-	RequestRecovery(ctx context.Context, tenant, newOwner, by uuid.UUID, byEmail, reason string, now time.Time) (*identity.OwnerRecovery, error)
 	CancelRecovery(ctx context.Context, tenant, by uuid.UUID, now time.Time) (*identity.OwnerRecovery, error)
-	CompleteRecovery(ctx context.Context, tenant uuid.UUID, now time.Time) (*identity.OwnerRecovery, error)
-	// GrantAdmin gives the member the tenant-wide admin role.
-	GrantAdmin(ctx context.Context, tenant, member uuid.UUID) error
 
 	// ScheduleDeletion suspends the workspace for retention and then deletes it; CancelDeletion undoes it.
 	ScheduleDeletion(ctx context.Context, tenant uuid.UUID, now time.Time, retention time.Duration) error

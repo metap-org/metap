@@ -28,14 +28,9 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	h.policyRole(tenant, "support-readonly")
 	asAdmin := h.as(tenant, admin.ID)
 	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
-	asVendor := h.as(tenancy.PlatformTenantID, vendor.ID)
-
-	// No grant yet: support cannot start a session.
-	_, err := h.client.Support.Start(asVendor, &support.StartSupportSessionRequest{TenantId: tenant.String()})
-	assert.Equal(t, http.StatusConflict, statusOf(err), "%v", err)
 
 	// Only a tenant admin grants, with a reason and an existing role.
-	_, err = h.client.Support.Grant(h.as(tenant, bob.ID), &support.GrantSupportAccessRequest{Reason: "x", Role: "viewer"})
+	_, err := h.client.Support.Grant(h.as(tenant, bob.ID), &support.GrantSupportAccessRequest{Reason: "x", Role: "viewer"})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "", Role: "support-readonly"})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a reason is required")
@@ -45,13 +40,8 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, grant.Active)
 
-	// A tenant admin cannot start a session (platform admins only); a platform admin can.
-	_, err = h.client.Support.Start(asAdmin, &support.StartSupportSessionRequest{TenantId: tenant.String()})
-	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	session, err := h.client.Support.Start(asVendor, &support.StartSupportSessionRequest{TenantId: tenant.String()})
-	require.NoError(t, err)
-	assert.Equal(t, "support-readonly", session.Role)
-	assert.NotEmpty(t, session.Token)
+	// A session is started by the platform's tenancy service (tenant-manager); here it is made the same way.
+	session := h.startSupportSession(tenant, vendor, grant.Id, "support-readonly")
 
 	// The key works as the support account: it holds the granted role only — not admin.
 	asSupport := CallContext(context.Background(), session.Token)
@@ -62,7 +52,8 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	require.Len(t, sas.Users, 1, "the tenant sees who is in")
 	assert.Equal(t, "Support: agent@vendor.io", sas.Users[0].DisplayName)
 
-	// Grants and sessions are visible, and both steps are in the tenant's audit trail.
+	// Grants and sessions are visible, and the grant is in the tenant's audit trail (the session start is
+	// recorded by the service that starts it).
 	list, err := h.client.Support.List(asAdmin)
 	require.NoError(t, err)
 	require.Len(t, list.Grants, 1)
@@ -71,11 +62,7 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	h.drainAudit()
 	found, err := h.client.Trail.Search(asAdmin, &trail.SearchAuditRequest{Entity: support.AuditEntity})
 	require.NoError(t, err)
-	assert.GreaterOrEqual(t, len(found.Entries), 2, "grant + session start")
-	h.drainAudit()
-	byVendor, err := h.client.Trail.Search(asAdmin, &trail.SearchAuditRequest{ActorUserId: vendor.ID.String()})
-	require.NoError(t, err)
-	assert.NotEmpty(t, byVendor.Entries, "the session start is attributed to the support person")
+	assert.GreaterOrEqual(t, len(found.Entries), 1, "the grant")
 
 	// Revoking ends it at once: the key stops working and the account is gone.
 	revoked, err := h.client.Support.Revoke(asAdmin, &support.SupportGrantIdRequest{Id: grant.Id})
@@ -87,23 +74,6 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	sas, err = h.client.Admin.ListServiceAccounts(asAdmin, &Empty{})
 	require.NoError(t, err)
 	assert.Empty(t, sas.Users)
-	_, err = h.client.Support.Start(asVendor, &support.StartSupportSessionRequest{TenantId: tenant.String(), GrantId: grant.Id})
-	assert.Equal(t, http.StatusConflict, statusOf(err), "a revoked grant cannot start a session")
-}
-
-func TestSupportGrantExpires(t *testing.T) {
-	h := newIdentityHarness(t)
-	tenant := uuid.New()
-	admin := h.member(tenant, "admin@acme.io", "admin")
-	asAdmin := h.as(tenant, admin.ID)
-	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
-	asVendor := h.as(tenancy.PlatformTenantID, vendor.ID)
-	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "r", Role: "admin", Hours: 1})
-	require.NoError(t, err)
-	_, err = h.pool.Exec(context.Background(), `UPDATE metadata.support_grants SET expires_at = now() - interval '1 minute' WHERE id = $1`, grant.Id)
-	require.NoError(t, err)
-	_, err = h.client.Support.Start(asVendor, &support.StartSupportSessionRequest{TenantId: tenant.String(), GrantId: grant.Id})
-	assert.Equal(t, http.StatusConflict, statusOf(err), "an expired grant cannot start a session")
 }
 
 // A support session holding the admin role still cannot create access that outlives it: a service
@@ -116,12 +86,10 @@ func TestSupportSessionCannotCreateDurableAccess(t *testing.T) {
 	bob := h.member(tenant, "bob@acme.io", "viewer")
 	asAdmin := h.as(tenant, admin.ID)
 	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
-	asVendor := h.as(tenancy.PlatformTenantID, vendor.ID)
 
-	_, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "outage", Role: "admin", Hours: 2})
+	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "outage", Role: "admin", Hours: 2})
 	require.NoError(t, err)
-	session, err := h.client.Support.Start(asVendor, &support.StartSupportSessionRequest{TenantId: tenant.String()})
-	require.NoError(t, err)
+	session := h.startSupportSession(tenant, vendor, grant.Id, "admin")
 	asSupport := CallContext(context.Background(), session.Token)
 
 	_, err = h.client.Admin.List(asSupport, &users.ListUsersRequest{})
