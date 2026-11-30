@@ -91,11 +91,11 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 	require.NoError(t, err)
 	client := signin.Client{}
 
-	secret, _, err := identity.BeginMFAEnrollment(ctx, s.Pool(), m.IdentityID, email, time.Now())
+	secret, _, err := identity.BeginMFAEnrollment(ctx, s.Pool(), m.AccountID, email, time.Now())
 	require.NoError(t, err)
 	code, err := identity.TOTPAt(secret, time.Now())
 	require.NoError(t, err)
-	_, err = identity.ConfirmMFAEnrollment(ctx, s.Pool(), m.IdentityID, code, time.Now())
+	_, err = identity.ConfirmMFAEnrollment(ctx, s.Pool(), m.AccountID, code, time.Now())
 	require.NoError(t, err)
 
 	// The password alone is not a session any more: a challenge to answer instead.

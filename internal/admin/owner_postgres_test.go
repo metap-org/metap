@@ -111,11 +111,11 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "wrong password")
 
 	// With a second factor set up, a code is asked for too.
-	secret, _, err := identity.BeginMFAEnrollment(ctx, h.pool, owner.IdentityID, "owner@acme.io", time.Now())
+	secret, _, err := identity.BeginMFAEnrollment(ctx, h.pool, owner.AccountID, "owner@acme.io", time.Now())
 	require.NoError(t, err)
 	code, err := identity.TOTPAt(secret, time.Now())
 	require.NoError(t, err)
-	_, err = identity.ConfirmMFAEnrollment(ctx, h.pool, owner.IdentityID, code, time.Now())
+	_, err = identity.ConfirmMFAEnrollment(ctx, h.pool, owner.AccountID, code, time.Now())
 	require.NoError(t, err)
 	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "password-1"})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "no second-factor code")

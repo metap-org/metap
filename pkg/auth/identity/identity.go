@@ -2,7 +2,7 @@
 // email, the password and its lockout counters, the second factor and the sessions all belong to
 // it, and its id is the JWT subject, user_roles.user_id and the audit actor. A person belongs to
 // exactly one tenant (roadmap 128 P2); the same address in two tenants is two independent accounts.
-// "Identity" in the names below is that account: an identity id IS the member id.
+// The account id is the member id; older names that said "identity" now say "account".
 //
 // Every function here takes the shared database (a pool or a transaction on it), never a
 // tenant-routed transaction: login looks an account up before it knows the tenant, and a
@@ -67,8 +67,8 @@ var (
 	ErrInvalidEmail   = errors.New("a valid email is required")
 )
 
-// Identity is a person, across tenants.
-type Identity struct {
+// Account is a person's sign-in in one tenant (a row of metadata.users).
+type Account struct {
 	ID           uuid.UUID
 	Email        string
 	Status       string
@@ -79,7 +79,7 @@ type Identity struct {
 type Member struct {
 	ID           uuid.UUID
 	TenantID     uuid.UUID
-	IdentityID   uuid.UUID
+	AccountID    uuid.UUID
 	Email        string
 	DisplayName  string
 	Status       string
@@ -130,7 +130,7 @@ func ValidatePasswordLength(password string, min int) error {
 // last sign-in). tenant limits the search to that tenant's account; without it the address may
 // match one account per tenant, and the first whose password fits (most recent sign-in first) is
 // the one. A missing account pays the same hashing cost as a wrong password.
-func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *uuid.UUID, now time.Time) (*Identity, error) {
+func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *uuid.UUID, now time.Time) (*Account, error) {
 	type candidate struct {
 		id     uuid.UUID
 		email  string
@@ -193,7 +193,7 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 			return nil, err
 		}
 		t := c.tenant
-		return &Identity{ID: c.id, Email: c.email, Status: c.status, LastTenantID: &t}, nil
+		return &Account{ID: c.id, Email: c.email, Status: c.status, LastTenantID: &t}, nil
 	}
 	if disabled {
 		return nil, ErrDisabled
@@ -224,16 +224,16 @@ func clearAttempts(ctx context.Context, db DBTX, id uuid.UUID) error {
 	return err
 }
 
-// Memberships lists the tenants identityID (an account) can sign in to right now: its own, when
+// Memberships lists the tenants accountID (an account) can sign in to right now: its own, when
 // active, not removed, in an active tenant. A tenant with no control.tenants row (the platform
 // tenant, or one Router serves through its unregistered-tenant fallback) counts as active, as it
 // does for Router.
-func Memberships(ctx context.Context, db DBTX, identityID uuid.UUID) ([]Membership, error) {
+func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membership, error) {
 	rows, err := db.Query(ctx, `SELECT u.id, u.tenant_id, coalesce(t.name, '')
 		FROM metadata.users u
 		LEFT JOIN control.tenants t ON t.id = u.tenant_id
 		WHERE u.id = $1 AND u.deleted_at IS NULL AND u.status = 'active'
-		  AND (t.id IS NULL OR t.status = 'active')`, identityID)
+		  AND (t.id IS NULL OR t.status = 'active')`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -250,13 +250,13 @@ func Memberships(ctx context.Context, db DBTX, identityID uuid.UUID) ([]Membersh
 }
 
 // RecordSignIn remembers when the account signed in.
-func RecordSignIn(ctx context.Context, db DBTX, identityID, memberID, tenantID uuid.UUID, now time.Time) error {
+func RecordSignIn(ctx context.Context, db DBTX, accountID, memberID, tenantID uuid.UUID, now time.Time) error {
 	_, err := db.Exec(ctx, `UPDATE metadata.users SET last_login_at = $2 WHERE id = $1`, memberID, now)
 	return err
 }
 
-// IdentityOf returns the identity behind a member, or ErrNotFound.
-func IdentityOf(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (uuid.UUID, error) {
+// AccountOf returns the identity behind a member, or ErrNotFound.
+func AccountOf(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `SELECT id FROM metadata.users
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, memberID, tenantID).Scan(&id)
@@ -338,7 +338,7 @@ const memberColumns = `u.id, u.tenant_id, u.id, u.email, coalesce(u.display_name
 
 func scanMember(row pgx.Row) (*Member, error) {
 	var m Member
-	if err := row.Scan(&m.ID, &m.TenantID, &m.IdentityID, &m.Email, &m.DisplayName, &m.Status,
+	if err := row.Scan(&m.ID, &m.TenantID, &m.AccountID, &m.Email, &m.DisplayName, &m.Status,
 		&m.AuthProvider, &m.HasPassword, &m.LastLoginAt, &m.InvitedBy, &m.CreatedAt); err != nil {
 		return nil, err
 	}
@@ -462,21 +462,21 @@ func RemoveMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, no
 }
 
 // SetPassword replaces an identity's password and revokes all of its sessions everywhere.
-func SetPassword(ctx context.Context, db DBTX, identityID uuid.UUID, password string, now time.Time) error {
+func SetPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string, now time.Time) error {
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
 	}
 	return expectOne(db.Exec(ctx, `UPDATE metadata.users
 		SET password_hash = $2, sessions_revoked_at = $3, failed_logins = 0, locked_until = NULL, updated_at = now()
-		WHERE id = $1`, identityID, hash, now))
+		WHERE id = $1`, accountID, hash, now))
 }
 
-// CheckPassword reports whether password is identityID's current password, without counting a
+// CheckPassword reports whether password is accountID's current password, without counting a
 // failure: for tests and tools. A request path must use VerifyCurrentPassword (or Authenticate).
-func CheckPassword(ctx context.Context, db DBTX, identityID uuid.UUID, password string) (bool, error) {
+func CheckPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string) (bool, error) {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, identityID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, accountID).Scan(&hash); err != nil {
 		return false, err
 	}
 	if hash == nil {
@@ -485,20 +485,20 @@ func CheckPassword(ctx context.Context, db DBTX, identityID uuid.UUID, password 
 	return VerifyPassword(password, *hash)
 }
 
-// VerifyCurrentPassword checks that password is identityID's current one, for an action by a
+// VerifyCurrentPassword checks that password is accountID's current one, for an action by a
 // person who is already signed in (changing the password). It counts a wrong password toward the
 // same lockout as signing in (ErrInvalidCredentials, then ErrLocked once locked), so a stolen
 // session cannot be used to guess the password without limit.
-func VerifyCurrentPassword(ctx context.Context, db DBTX, identityID uuid.UUID, password string, now time.Time) error {
+func VerifyCurrentPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string, now time.Time) error {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, identityID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, accountID).Scan(&hash); err != nil {
 		return err
 	}
 	if hash == nil {
 		verifyDummyPassword(password)
 		return ErrInvalidCredentials
 	}
-	claimed, err := claimAttempt(ctx, db, identityID, now)
+	claimed, err := claimAttempt(ctx, db, accountID, now)
 	if err != nil {
 		return err
 	}
@@ -512,7 +512,7 @@ func VerifyCurrentPassword(ctx context.Context, db DBTX, identityID uuid.UUID, p
 	if !ok {
 		return ErrInvalidCredentials
 	}
-	return clearAttempts(ctx, db, identityID)
+	return clearAttempts(ctx, db, accountID)
 }
 
 // CheckSession decides whether a token for (tenantID, userID), issued at issuedAt, may still be

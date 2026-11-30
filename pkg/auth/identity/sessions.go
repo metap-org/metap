@@ -16,7 +16,7 @@ const SessionTouchEvery = time.Minute
 // Session is one sign-in of a person.
 type Session struct {
 	ID         uuid.UUID
-	IdentityID uuid.UUID
+	AccountID  uuid.UUID
 	MemberID   uuid.UUID
 	TenantID   uuid.UUID
 	TenantName string
@@ -36,11 +36,11 @@ func clip(s string, n int) string {
 }
 
 // CreateSession records a sign-in and returns its id (the token's "sid").
-func CreateSession(ctx context.Context, db DBTX, identityID, memberID, tenantID uuid.UUID, ttl time.Duration, ip, userAgent string, now time.Time) (uuid.UUID, error) {
+func CreateSession(ctx context.Context, db DBTX, accountID, memberID, tenantID uuid.UUID, ttl time.Duration, ip, userAgent string, now time.Time) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `INSERT INTO metadata.sessions (user_id, member_id, tenant_id, created_at, last_seen_at, expires_at, ip, user_agent)
 		VALUES ($1,$2,$3,$4,$4,$5,$6,$7) RETURNING id`,
-		identityID, memberID, tenantID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).Scan(&id)
+		accountID, memberID, tenantID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).Scan(&id)
 	return id, err
 }
 
@@ -78,12 +78,12 @@ func ExtendSession(ctx context.Context, db DBTX, sessionID uuid.UUID, ttl time.D
 }
 
 // ListSessions returns the identity's live sessions (not revoked, not past expiry), newest first.
-func ListSessions(ctx context.Context, db DBTX, identityID uuid.UUID, now time.Time) ([]Session, error) {
+func ListSessions(ctx context.Context, db DBTX, accountID uuid.UUID, now time.Time) ([]Session, error) {
 	rows, err := db.Query(ctx, `SELECT s.id, s.user_id, s.member_id, s.tenant_id, coalesce(t.name, ''), s.created_at,
 		s.last_seen_at, s.expires_at, coalesce(s.ip, ''), coalesce(s.user_agent, '')
 		FROM metadata.sessions s LEFT JOIN control.tenants t ON t.id = s.tenant_id
 		WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
-		ORDER BY s.last_seen_at DESC`, identityID, now)
+		ORDER BY s.last_seen_at DESC`, accountID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func ListSessions(ctx context.Context, db DBTX, identityID uuid.UUID, now time.T
 	out := []Session{}
 	for rows.Next() {
 		var s Session
-		if err := rows.Scan(&s.ID, &s.IdentityID, &s.MemberID, &s.TenantID, &s.TenantName, &s.CreatedAt,
+		if err := rows.Scan(&s.ID, &s.AccountID, &s.MemberID, &s.TenantID, &s.TenantName, &s.CreatedAt,
 			&s.LastSeenAt, &s.ExpiresAt, &s.IP, &s.UserAgent); err != nil {
 			return nil, err
 		}
@@ -102,16 +102,16 @@ func ListSessions(ctx context.Context, db DBTX, identityID uuid.UUID, now time.T
 
 // RevokeSession ends one of the identity's own sessions (ErrNotFound if it is not theirs or is
 // already over: a person cannot probe another person's session ids).
-func RevokeSession(ctx context.Context, db DBTX, identityID, sessionID uuid.UUID, now time.Time) error {
+func RevokeSession(ctx context.Context, db DBTX, accountID, sessionID uuid.UUID, now time.Time) error {
 	tag, err := db.Exec(ctx, `UPDATE metadata.sessions SET revoked_at = $3
-		WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, sessionID, identityID, now)
+		WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, sessionID, accountID, now)
 	return expectOne(tag, err)
 }
 
 // RevokeOtherSessions ends every live session of the identity except keep, returning how many.
-func RevokeOtherSessions(ctx context.Context, db DBTX, identityID, keep uuid.UUID, now time.Time) (int, error) {
+func RevokeOtherSessions(ctx context.Context, db DBTX, accountID, keep uuid.UUID, now time.Time) (int, error) {
 	tag, err := db.Exec(ctx, `UPDATE metadata.sessions SET revoked_at = $3
-		WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND expires_at > $3`, identityID, keep, now)
+		WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND expires_at > $3`, accountID, keep, now)
 	return int(tag.RowsAffected()), err
 }
 

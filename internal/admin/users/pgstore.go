@@ -42,11 +42,11 @@ func (s *PgStore) PendingInvitation(ctx context.Context, member uuid.UUID, now t
 }
 
 func (s *PgStore) NewInvitation(ctx context.Context, t uuid.UUID, m *identity.Member, by *uuid.UUID, now time.Time) (string, *identity.Invitation, bool, error) {
-	newAccount, err := identity.CanSetPasswordOnAccept(ctx, s.db(), m.IdentityID, m.ID)
+	newAccount, err := identity.CanSetPasswordOnAccept(ctx, s.db(), m.AccountID, m.ID)
 	if err != nil {
 		return "", nil, false, err
 	}
-	token, inv, err := identity.CreateInvitation(ctx, s.db(), t, m.ID, m.IdentityID, newAccount, by, now)
+	token, inv, err := identity.CreateInvitation(ctx, s.db(), t, m.ID, m.AccountID, newAccount, by, now)
 	return token, inv, newAccount, err
 }
 

@@ -77,8 +77,8 @@ func (s *PgStore) CancelToken(ctx context.Context, t uuid.UUID, expiresAt time.T
 	return identity.CreateDeletionCancelToken(ctx, s.db(), t, expiresAt)
 }
 
-func (s *PgStore) IdentityOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
-	return identity.IdentityOf(ctx, s.deps.Cfg.Shared, t, m)
+func (s *PgStore) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
+	return identity.AccountOf(ctx, s.deps.Cfg.Shared, t, m)
 }
 func (s *PgStore) VerifyPassword(ctx context.Context, id uuid.UUID, pw string, now time.Time) error {
 	return identity.VerifyCurrentPassword(ctx, s.deps.Cfg.Shared, id, pw, now)

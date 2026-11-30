@@ -80,7 +80,7 @@ func (f *fakeStore) CancelDeletion(context.Context, uuid.UUID, time.Time) error 
 func (f *fakeStore) CancelToken(context.Context, uuid.UUID, time.Time) (string, error) {
 	return "tok", nil
 }
-func (f *fakeStore) IdentityOf(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
+func (f *fakeStore) AccountOf(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
 	return uuid.New(), nil
 }
 func (f *fakeStore) VerifyPassword(context.Context, uuid.UUID, string, time.Time) error {

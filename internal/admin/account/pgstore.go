@@ -22,8 +22,8 @@ func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member
 func (s *PgStore) Rename(ctx context.Context, t, id uuid.UUID, name string) error {
 	return identity.UpdateMember(ctx, s.db(), t, id, name)
 }
-func (s *PgStore) IdentityOf(ctx context.Context, t, member uuid.UUID) (uuid.UUID, error) {
-	return identity.IdentityOf(ctx, s.db(), t, member)
+func (s *PgStore) AccountOf(ctx context.Context, t, member uuid.UUID) (uuid.UUID, error) {
+	return identity.AccountOf(ctx, s.db(), t, member)
 }
 func (s *PgStore) Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error) {
 	return identity.Memberships(ctx, s.db(), person)

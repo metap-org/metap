@@ -26,12 +26,12 @@ type Store interface {
 
 // People is who can sign in and how they prove it.
 type People interface {
-	Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Identity, error)
-	FindIdentityByID(ctx context.Context, id uuid.UUID) (*identity.Identity, error)
-	FindIdentityByEmail(ctx context.Context, email string) (*identity.Identity, error)
+	Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Account, error)
+	FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.Account, error)
+	FindAccountByEmail(ctx context.Context, email string) (*identity.Account, error)
 	Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error)
-	// IdentityOf is the person behind a member (identity.ErrNotFound: none).
-	IdentityOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// AccountOf is the person behind a member (identity.ErrNotFound: none).
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
 	// UserEmail is a member's address through the tenant's own database ("" when there is none).
 	UserEmail(ctx context.Context, tenant, member uuid.UUID) string

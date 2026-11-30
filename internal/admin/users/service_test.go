@@ -68,7 +68,7 @@ func (f *fakeStore) Add(_ context.Context, in identity.NewMember) (*identity.Mem
 	if status == "" {
 		status = identity.StatusActive
 	}
-	m := &identity.Member{ID: uuid.New(), IdentityID: uuid.New(), Email: in.Email, DisplayName: in.DisplayName, Status: status, InvitedBy: in.InvitedBy}
+	m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), Email: in.Email, DisplayName: in.DisplayName, Status: status, InvitedBy: in.InvitedBy}
 	f.members[m.ID] = m
 	return m, true, nil
 }
@@ -110,7 +110,7 @@ func (f *fakeStore) DisableMFA(_ context.Context, p uuid.UUID) error {
 	return nil
 }
 func (f *fakeStore) CreateServiceAccount(_ context.Context, _ uuid.UUID, name string, _ *uuid.UUID) (*identity.Member, error) {
-	m := &identity.Member{ID: uuid.New(), IdentityID: uuid.New(), DisplayName: name, Status: identity.StatusActive, AuthProvider: identity.ServiceAccountProvider}
+	m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), DisplayName: name, Status: identity.StatusActive, AuthProvider: identity.ServiceAccountProvider}
 	f.members[m.ID] = m
 	return m, nil
 }
@@ -211,7 +211,7 @@ type world struct {
 func newWorld() *world {
 	w := &world{store: newStore(), audit: &spy{}, tenant: uuid.New()}
 	add := func(email string, roles ...string) *identity.Member {
-		m := &identity.Member{ID: uuid.New(), IdentityID: uuid.New(), Email: email, Status: identity.StatusActive, CreatedAt: time.Now()}
+		m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), Email: email, Status: identity.StatusActive, CreatedAt: time.Now()}
 		w.store.members[m.ID] = m
 		w.store.roles[m.ID] = roles
 		return m
@@ -376,10 +376,10 @@ func TestResetPasswordAndMfa(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the policy applies to a reset too")
 	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "long-enough-pw"})
 	require.NoError(t, err)
-	assert.Equal(t, "long-enough-pw", w.store.passwords[w.viewer.IdentityID])
+	assert.Equal(t, "long-enough-pw", w.store.passwords[w.viewer.AccountID])
 	_, err = w.svc.ResetMfa(ctx, &UserIdRequest{Id: w.viewer.ID.String()})
 	require.NoError(t, err)
-	assert.Equal(t, []uuid.UUID{w.viewer.IdentityID}, w.store.mfaOff)
+	assert.Equal(t, []uuid.UUID{w.viewer.AccountID}, w.store.mfaOff)
 
 	_, err = w.svc.ResetPassword(w.as(w.admin2.ID, "admin"), &ResetPasswordRequest{Id: w.owner.ID.String(), Password: "long-enough-pw"})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "only the owner resets the owner")

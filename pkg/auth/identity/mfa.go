@@ -78,18 +78,18 @@ func matchTOTP(secret []byte, code string, now time.Time, lastUsed int64) int64 
 }
 
 // MFAEnabled reports whether the identity has a confirmed second factor.
-func MFAEnabled(ctx context.Context, db DBTX, identityID uuid.UUID) (bool, error) {
+func MFAEnabled(ctx context.Context, db DBTX, accountID uuid.UUID) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM metadata.mfa_factors
-		WHERE user_id = $1 AND confirmed_at IS NOT NULL)`, identityID).Scan(&ok)
+		WHERE user_id = $1 AND confirmed_at IS NOT NULL)`, accountID).Scan(&ok)
 	return ok, err
 }
 
 // BeginMFAEnrollment creates (or restarts) an unconfirmed TOTP factor and returns the base32
 // secret and the otpauth:// URI an authenticator app scans. A confirmed factor is not replaced:
 // turn it off first.
-func BeginMFAEnrollment(ctx context.Context, db DBTX, identityID uuid.UUID, account string, now time.Time) (secret, uri string, err error) {
-	if on, err := MFAEnabled(ctx, db, identityID); err != nil {
+func BeginMFAEnrollment(ctx context.Context, db DBTX, accountID uuid.UUID, account string, now time.Time) (secret, uri string, err error) {
+	if on, err := MFAEnabled(ctx, db, accountID); err != nil {
 		return "", "", err
 	} else if on {
 		return "", "", ErrMFAAlreadyOn
@@ -101,7 +101,7 @@ func BeginMFAEnrollment(ctx context.Context, db DBTX, identityID uuid.UUID, acco
 	secret = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
 	if _, err := db.Exec(ctx, `INSERT INTO metadata.mfa_factors (user_id, secret, created_at) VALUES ($1,$2,$3)
 		ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, confirmed_at = NULL, last_used_step = 0,
-		created_at = EXCLUDED.created_at`, identityID, secret, now); err != nil {
+		created_at = EXCLUDED.created_at`, accountID, secret, now); err != nil {
 		return "", "", err
 	}
 	label := url.PathEscape(totpIssuerPrefix + ":" + account)
@@ -112,10 +112,10 @@ func BeginMFAEnrollment(ctx context.Context, db DBTX, identityID uuid.UUID, acco
 
 // ConfirmMFAEnrollment checks the first code from the app, turns the factor on and returns the
 // recovery codes — shown once, stored hashed.
-func ConfirmMFAEnrollment(ctx context.Context, db DBTX, identityID uuid.UUID, code string, now time.Time) ([]string, error) {
+func ConfirmMFAEnrollment(ctx context.Context, db DBTX, accountID uuid.UUID, code string, now time.Time) ([]string, error) {
 	var secretText string
 	var confirmed *time.Time
-	err := db.QueryRow(ctx, `SELECT secret, confirmed_at FROM metadata.mfa_factors WHERE user_id = $1 FOR UPDATE`, identityID).
+	err := db.QueryRow(ctx, `SELECT secret, confirmed_at FROM metadata.mfa_factors WHERE user_id = $1 FOR UPDATE`, accountID).
 		Scan(&secretText, &confirmed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrMFAEnrollNotRun
@@ -135,10 +135,10 @@ func ConfirmMFAEnrollment(ctx context.Context, db DBTX, identityID uuid.UUID, co
 		return nil, ErrMFAInvalidCode
 	}
 	if _, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET confirmed_at = $2, last_used_step = $3 WHERE user_id = $1`,
-		identityID, now, step); err != nil {
+		accountID, now, step); err != nil {
 		return nil, err
 	}
-	return replaceRecoveryCodes(ctx, db, identityID)
+	return replaceRecoveryCodes(ctx, db, accountID)
 }
 
 func newRecoveryCode() (string, error) {
@@ -156,8 +156,8 @@ func hashRecoveryCode(code string) []byte {
 	return h[:]
 }
 
-func replaceRecoveryCodes(ctx context.Context, db DBTX, identityID uuid.UUID) ([]string, error) {
-	if _, err := db.Exec(ctx, `DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1`, identityID); err != nil {
+func replaceRecoveryCodes(ctx context.Context, db DBTX, accountID uuid.UUID) ([]string, error) {
+	if _, err := db.Exec(ctx, `DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1`, accountID); err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, recoveryCodes)
@@ -167,7 +167,7 @@ func replaceRecoveryCodes(ctx context.Context, db DBTX, identityID uuid.UUID) ([
 			return nil, err
 		}
 		if _, err := db.Exec(ctx, `INSERT INTO metadata.mfa_recovery_codes (user_id, code_hash) VALUES ($1,$2)
-			ON CONFLICT DO NOTHING`, identityID, hashRecoveryCode(c)); err != nil {
+			ON CONFLICT DO NOTHING`, accountID, hashRecoveryCode(c)); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -176,19 +176,19 @@ func replaceRecoveryCodes(ctx context.Context, db DBTX, identityID uuid.UUID) ([
 }
 
 // RegenerateRecoveryCodes replaces every recovery code (the caller proved a current code first).
-func RegenerateRecoveryCodes(ctx context.Context, db DBTX, identityID uuid.UUID) ([]string, error) {
-	if on, err := MFAEnabled(ctx, db, identityID); err != nil {
+func RegenerateRecoveryCodes(ctx context.Context, db DBTX, accountID uuid.UUID) ([]string, error) {
+	if on, err := MFAEnabled(ctx, db, accountID); err != nil {
 		return nil, err
 	} else if !on {
 		return nil, ErrMFANotEnrolled
 	}
-	return replaceRecoveryCodes(ctx, db, identityID)
+	return replaceRecoveryCodes(ctx, db, accountID)
 }
 
 // RecoveryCodesLeft counts the unused recovery codes.
-func RecoveryCodesLeft(ctx context.Context, db DBTX, identityID uuid.UUID) (int, error) {
+func RecoveryCodesLeft(ctx context.Context, db DBTX, accountID uuid.UUID) (int, error) {
 	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM metadata.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL`, identityID).Scan(&n)
+	err := db.QueryRow(ctx, `SELECT count(*) FROM metadata.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL`, accountID).Scan(&n)
 	return n, err
 }
 
@@ -211,12 +211,12 @@ func MFAAttemptCounts(err error) bool {
 // code is single use: the step it matched is recorded and anything at or before it is refused.
 // Wrong codes are counted and lock the factor (see MaxMFAFailures); commit the transaction when
 // MFAAttemptCounts(err) so the count is kept.
-func VerifyMFA(ctx context.Context, db DBTX, identityID uuid.UUID, code string, now time.Time) error {
+func VerifyMFA(ctx context.Context, db DBTX, accountID uuid.UUID, code string, now time.Time) error {
 	var secretText string
 	var last int64
 	var lockedUntil *time.Time
 	err := db.QueryRow(ctx, `SELECT secret, last_used_step, locked_until FROM metadata.mfa_factors
-		WHERE user_id = $1 AND confirmed_at IS NOT NULL FOR UPDATE`, identityID).Scan(&secretText, &last, &lockedUntil)
+		WHERE user_id = $1 AND confirmed_at IS NOT NULL FOR UPDATE`, accountID).Scan(&secretText, &last, &lockedUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrMFANotEnrolled
 	}
@@ -232,26 +232,26 @@ func VerifyMFA(ctx context.Context, db DBTX, identityID uuid.UUID, code string, 
 	}
 	ok := false
 	if step := matchTOTP(secret, code, now, last); step != 0 {
-		if _, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET last_used_step = $2 WHERE user_id = $1`, identityID, step); err != nil {
+		if _, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET last_used_step = $2 WHERE user_id = $1`, accountID, step); err != nil {
 			return err
 		}
 		ok = true
 	} else {
 		tag, err := db.Exec(ctx, `UPDATE metadata.mfa_recovery_codes SET used_at = $3
-			WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL`, identityID, hashRecoveryCode(code), now)
+			WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL`, accountID, hashRecoveryCode(code), now)
 		if err != nil {
 			return err
 		}
 		ok = tag.RowsAffected() > 0
 	}
 	if ok {
-		_, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET failed_attempts = 0, locked_until = NULL WHERE user_id = $1`, identityID)
+		_, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET failed_attempts = 0, locked_until = NULL WHERE user_id = $1`, accountID)
 		return err
 	}
 	if _, err := db.Exec(ctx, `UPDATE metadata.mfa_factors SET
 			failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END,
 			locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN $3::timestamptz ELSE locked_until END
-		WHERE user_id = $1`, identityID, MaxMFAFailures, now.Add(MFALockout)); err != nil {
+		WHERE user_id = $1`, accountID, MaxMFAFailures, now.Add(MFALockout)); err != nil {
 		return err
 	}
 	return ErrMFAInvalidCode
@@ -259,19 +259,19 @@ func VerifyMFA(ctx context.Context, db DBTX, identityID uuid.UUID, code string, 
 
 // DisableMFA removes the factor and its recovery codes (the caller proved a code, or an admin
 // reset it for a locked-out person).
-func DisableMFA(ctx context.Context, db DBTX, identityID uuid.UUID) error {
-	if _, err := db.Exec(ctx, `DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1`, identityID); err != nil {
+func DisableMFA(ctx context.Context, db DBTX, accountID uuid.UUID) error {
+	if _, err := db.Exec(ctx, `DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1`, accountID); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `DELETE FROM metadata.mfa_factors WHERE user_id = $1`, identityID)
+	_, err := db.Exec(ctx, `DELETE FROM metadata.mfa_factors WHERE user_id = $1`, accountID)
 	return err
 }
 
 // Challenge is the "password was right" proof between the two sign-in steps.
 type Challenge struct {
-	IdentityID uuid.UUID
-	TenantID   *uuid.UUID
-	Purpose    string
+	AccountID uuid.UUID
+	TenantID  *uuid.UUID
+	Purpose   string
 }
 
 func challengeHash(token string) []byte {
@@ -281,14 +281,14 @@ func challengeHash(token string) []byte {
 
 // CreateChallenge issues a short-lived single-use token. purpose is ChallengeSignIn (enter a code)
 // or ChallengeSetup (the tenant requires MFA and the person has none yet: enrol first).
-func CreateChallenge(ctx context.Context, db DBTX, identityID uuid.UUID, tenantID *uuid.UUID, purpose string, now time.Time) (string, error) {
+func CreateChallenge(ctx context.Context, db DBTX, accountID uuid.UUID, tenantID *uuid.UUID, purpose string, now time.Time) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
 	_, err := db.Exec(ctx, `INSERT INTO metadata.mfa_challenges (token_hash, user_id, tenant_id, purpose, expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6)`, challengeHash(token), identityID, tenantID, purpose, now.Add(ChallengeTTL), now)
+		VALUES ($1,$2,$3,$4,$5,$6)`, challengeHash(token), accountID, tenantID, purpose, now.Add(ChallengeTTL), now)
 	return token, err
 }
 
@@ -297,7 +297,7 @@ func LookupChallenge(ctx context.Context, db DBTX, token, purpose string, now ti
 	var c Challenge
 	err := db.QueryRow(ctx, `SELECT user_id, tenant_id, purpose FROM metadata.mfa_challenges
 		WHERE token_hash = $1 AND purpose = $2 AND expires_at > $3 AND attempts < $4`,
-		challengeHash(token), purpose, now, MaxChallengeTry).Scan(&c.IdentityID, &c.TenantID, &c.Purpose)
+		challengeHash(token), purpose, now, MaxChallengeTry).Scan(&c.AccountID, &c.TenantID, &c.Purpose)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrMFAChallenge
 	}
@@ -322,9 +322,9 @@ func PurgeChallenges(ctx context.Context, db DBTX, now time.Time) error {
 	return err
 }
 
-// FindIdentityByID returns the identity, or ErrNotFound.
-func FindIdentityByID(ctx context.Context, db DBTX, id uuid.UUID) (*Identity, error) {
-	var ident Identity
+// FindAccountByID returns the identity, or ErrNotFound.
+func FindAccountByID(ctx context.Context, db DBTX, id uuid.UUID) (*Account, error) {
+	var ident Account
 	err := db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users WHERE id = $1`, id).
 		Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {

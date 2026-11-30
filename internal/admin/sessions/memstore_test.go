@@ -41,13 +41,13 @@ func (m *memStore) signIn(tenant, member uuid.UUID, ttl time.Duration, now time.
 	defer m.mu.Unlock()
 	id := uuid.New()
 	m.sessions[id] = &memSession{Session: identity.Session{
-		ID: id, IdentityID: m.identities[[2]uuid.UUID{tenant, member}], MemberID: member, TenantID: tenant,
+		ID: id, AccountID: m.identities[[2]uuid.UUID{tenant, member}], MemberID: member, TenantID: tenant,
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl), IP: "203.0.113.7", UserAgent: "test",
 	}}
 	return id
 }
 
-func (m *memStore) IdentityOf(_ context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+func (m *memStore) AccountOf(_ context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id, ok := m.identities[[2]uuid.UUID{tenant, member}]
@@ -57,12 +57,12 @@ func (m *memStore) IdentityOf(_ context.Context, tenant, member uuid.UUID) (uuid
 	return id, nil
 }
 
-func (m *memStore) List(_ context.Context, identityID uuid.UUID, now time.Time) ([]identity.Session, error) {
+func (m *memStore) List(_ context.Context, accountID uuid.UUID, now time.Time) ([]identity.Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []identity.Session{}
 	for _, s := range m.sessions {
-		if s.IdentityID == identityID && !s.revoked && s.ExpiresAt.After(now) {
+		if s.AccountID == accountID && !s.revoked && s.ExpiresAt.After(now) {
 			out = append(out, s.Session)
 		}
 	}
@@ -70,23 +70,23 @@ func (m *memStore) List(_ context.Context, identityID uuid.UUID, now time.Time) 
 	return out, nil
 }
 
-func (m *memStore) Revoke(_ context.Context, identityID, sessionID uuid.UUID, _ time.Time) error {
+func (m *memStore) Revoke(_ context.Context, accountID, sessionID uuid.UUID, _ time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.sessions[sessionID]
-	if !ok || s.IdentityID != identityID || s.revoked {
+	if !ok || s.AccountID != accountID || s.revoked {
 		return identity.ErrNotFound
 	}
 	s.revoked = true
 	return nil
 }
 
-func (m *memStore) RevokeOthers(_ context.Context, identityID, keep uuid.UUID, now time.Time) (int, error) {
+func (m *memStore) RevokeOthers(_ context.Context, accountID, keep uuid.UUID, now time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
 	for id, s := range m.sessions {
-		if s.IdentityID == identityID && id != keep && !s.revoked && s.ExpiresAt.After(now) {
+		if s.AccountID == accountID && id != keep && !s.revoked && s.ExpiresAt.After(now) {
 			s.revoked = true
 			n++
 		}

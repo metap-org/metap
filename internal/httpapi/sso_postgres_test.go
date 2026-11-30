@@ -455,7 +455,7 @@ func TestAcceptingAnInvitationDoesNotBypassEnforcedSSO(t *testing.T) {
 	email := uuid.NewString() + "@acme.io"
 	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Status: identity.StatusInvited})
 	require.NoError(t, err)
-	token, _, err := identity.CreateInvitation(ctx, pool, tenant, invited.ID, invited.IdentityID, true, nil, time.Now())
+	token, _, err := identity.CreateInvitation(ctx, pool, tenant, invited.ID, invited.AccountID, true, nil, time.Now())
 	require.NoError(t, err)
 
 	res := doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token, "password": "a-long-enough-password"})

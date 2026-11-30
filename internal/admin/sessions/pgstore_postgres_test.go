@@ -26,7 +26,7 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 				return m.ID
 			},
 			signIn: func(tenant, member uuid.UUID, ttl time.Duration, now time.Time) uuid.UUID {
-				id, err := identity.IdentityOf(ctx, pool, tenant, member)
+				id, err := identity.AccountOf(ctx, pool, tenant, member)
 				require.NoError(t, err)
 				sid, err := identity.CreateSession(ctx, pool, id, member, tenant, ttl, "203.0.113.7", "test", now)
 				require.NoError(t, err)

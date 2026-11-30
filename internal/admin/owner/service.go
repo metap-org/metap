@@ -237,7 +237,7 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 // cannot be undone: the current password (a wrong one counts toward the sign-in lockout), and a
 // second-factor code when the person has one.
 func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode string) error {
-	id, err := s.store.IdentityOf(ctx, c.Tenant, c.Self)
+	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		return kernel.IdentityErr(err)
 	}

@@ -328,11 +328,11 @@ func (s *Service) ResetPassword(ctx context.Context, req *ResetPasswordRequest) 
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	if err := s.store.CheckPassword(ctx, m.IdentityID, req.Password, uuid.Nil); err != nil {
+	if err := s.store.CheckPassword(ctx, m.AccountID, req.Password, uuid.Nil); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	err = s.deps.Change(ctx, c, AuditEntity, id, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"password": {nil, "reset"}}, s.store.SetPassword(ctx, m.IdentityID, req.Password, s.deps.Now())
+		return map[string][2]any{"password": {nil, "reset"}}, s.store.SetPassword(ctx, m.AccountID, req.Password, s.deps.Now())
 	})
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
@@ -361,7 +361,7 @@ func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Emp
 	// Taking away someone's second factor is the change an audit trail exists for: the entry and the
 	// reset are one transaction, never a reset whose entry was lost.
 	err = s.deps.Change(ctx, c, AuditEntity, id, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"mfa": {"on", "reset"}}, s.store.DisableMFA(ctx, m.IdentityID)
+		return map[string][2]any{"mfa": {"on", "reset"}}, s.store.DisableMFA(ctx, m.AccountID)
 	})
 	if err != nil {
 		return nil, kernel.IdentityErr(err)

@@ -37,11 +37,11 @@ func (f *fakeStore) Rename(_ context.Context, _, id uuid.UUID, name string) erro
 	m.DisplayName = name
 	return nil
 }
-func (f *fakeStore) IdentityOf(_ context.Context, _, member uuid.UUID) (uuid.UUID, error) {
+func (f *fakeStore) AccountOf(_ context.Context, _, member uuid.UUID) (uuid.UUID, error) {
 	if f.noIdent {
 		return uuid.Nil, identity.ErrNotFound
 	}
-	return f.members[member].IdentityID, nil
+	return f.members[member].AccountID, nil
 }
 func (f *fakeStore) Memberships(_ context.Context, person uuid.UUID) ([]identity.Membership, error) {
 	return f.tenants[person], nil
@@ -69,7 +69,7 @@ type world struct {
 func newWorld() *world {
 	w := &world{store: &fakeStore{members: map[uuid.UUID]*identity.Member{}, tenants: map[uuid.UUID][]identity.Membership{}},
 		tenant: uuid.New(), self: uuid.New()}
-	w.store.members[w.self] = &identity.Member{ID: w.self, IdentityID: uuid.New(), Email: "me@acme.io", DisplayName: "Me", Status: identity.StatusActive}
+	w.store.members[w.self] = &identity.Member{ID: w.self, AccountID: uuid.New(), Email: "me@acme.io", DisplayName: "Me", Status: identity.StatusActive}
 	w.svc = New(w.store, kernel.Deps{NowFor: time.Now})
 	return w
 }

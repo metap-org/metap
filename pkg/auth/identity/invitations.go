@@ -57,7 +57,7 @@ type Invitation struct {
 	TenantID    uuid.UUID
 	TenantName  string
 	MemberID    uuid.UUID
-	IdentityID  uuid.UUID
+	AccountID   uuid.UUID
 	Email       string
 	DisplayName string
 	// NewIdentity: the account was created by this invitation — accepting it sets the password.
@@ -71,7 +71,7 @@ type Invitation struct {
 
 // CreateInvitation issues a fresh invitation for an invited member, revoking any earlier one (a
 // resend makes the old link stop working). Returns the token to email.
-func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, identityID uuid.UUID, newIdentity bool,
+func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, accountID uuid.UUID, newIdentity bool,
 	invitedBy *uuid.UUID, now time.Time) (string, *Invitation, error) {
 	if err := RevokeInvitations(ctx, db, memberID, now); err != nil {
 		return "", nil, err
@@ -85,7 +85,7 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, identity
 	if err := db.QueryRow(ctx, `INSERT INTO metadata.invitations
 		(tenant_id, member_id, user_id, new_identity, token_hash, invited_by, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		tenantID, memberID, identityID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
+		tenantID, memberID, accountID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
 		return "", nil, err
 	}
 	inv, err := invitationByID(ctx, db, id)
@@ -100,7 +100,7 @@ const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.memb
 
 func scanInvitation(row pgx.Row) (*Invitation, error) {
 	var inv Invitation
-	err := row.Scan(&inv.ID, &inv.TenantID, &inv.TenantName, &inv.MemberID, &inv.IdentityID, &inv.Email,
+	err := row.Scan(&inv.ID, &inv.TenantID, &inv.TenantName, &inv.MemberID, &inv.AccountID, &inv.Email,
 		&inv.DisplayName, &inv.NewIdentity, &inv.HasPassword, &inv.InvitedBy, &inv.CreatedAt, &inv.ExpiresAt)
 	if err != nil {
 		return nil, err
@@ -164,13 +164,13 @@ func AcceptInvitation(ctx context.Context, db DBTX, inv *Invitation, now time.Ti
 	return nil
 }
 
-// FindIdentityByEmail returns the active identity for email, or ErrNotFound.
-func FindIdentityByEmail(ctx context.Context, db DBTX, email string) (*Identity, error) {
+// FindAccountByEmail returns the active identity for email, or ErrNotFound.
+func FindAccountByEmail(ctx context.Context, db DBTX, email string) (*Account, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return nil, ErrNotFound
 	}
-	var ident Identity
+	var ident Account
 	err = db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users
 		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND status = 'active'
 		ORDER BY last_login_at DESC NULLS LAST, created_at LIMIT 1`, email).Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
@@ -183,11 +183,11 @@ func FindIdentityByEmail(ctx context.Context, db DBTX, email string) (*Identity,
 	return &ident, nil
 }
 
-// CreatePasswordReset issues a reset link for identityID unless MaxPasswordResetsPerHour were
+// CreatePasswordReset issues a reset link for accountID unless MaxPasswordResetsPerHour were
 // already issued in the last hour (then token is "" and err nil: the caller says nothing either way).
 // The count and the insert run under a per-identity advisory lock, so concurrent requests can't
 // slip past the limit together.
-func CreatePasswordReset(ctx context.Context, db DBTX, identityID uuid.UUID, now time.Time) (string, error) {
+func CreatePasswordReset(ctx context.Context, db DBTX, accountID uuid.UUID, now time.Time) (string, error) {
 	b, ok := db.(beginner)
 	if !ok {
 		return "", errors.New("identity: CreatePasswordReset needs a pool or a transaction")
@@ -197,12 +197,12 @@ func CreatePasswordReset(ctx context.Context, db DBTX, identityID uuid.UUID, now
 		return "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('password_reset:' || $1::text, 0))`, identityID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('password_reset:' || $1::text, 0))`, accountID); err != nil {
 		return "", err
 	}
 	var recent int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM metadata.password_resets
-		WHERE user_id = $1 AND created_at > $2`, identityID, now.Add(-time.Hour)).Scan(&recent); err != nil {
+		WHERE user_id = $1 AND created_at > $2`, accountID, now.Add(-time.Hour)).Scan(&recent); err != nil {
 		return "", err
 	}
 	if recent >= MaxPasswordResetsPerHour {
@@ -213,7 +213,7 @@ func CreatePasswordReset(ctx context.Context, db DBTX, identityID uuid.UUID, now
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO metadata.password_resets (user_id, token_hash, created_at, expires_at)
-		VALUES ($1, $2, $3, $4)`, identityID, hash, now, now.Add(PasswordResetTTL)); err != nil {
+		VALUES ($1, $2, $3, $4)`, accountID, hash, now, now.Add(PasswordResetTTL)); err != nil {
 		return "", err
 	}
 	return token, tx.Commit(ctx)
@@ -228,36 +228,36 @@ type beginner interface {
 // other open link of the identity with it), the password replaced, every session revoked and the
 // lockout cleared. validate checks the new password against the identity's policy first.
 func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string, now time.Time,
-	validate func(identityID uuid.UUID) error) (uuid.UUID, error) {
-	var id, identityID uuid.UUID
+	validate func(accountID uuid.UUID) error) (uuid.UUID, error) {
+	var id, accountID uuid.UUID
 	err := db.QueryRow(ctx, `SELECT r.id, r.user_id FROM metadata.password_resets r
 		JOIN metadata.users i ON i.id = r.user_id
 		WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2 AND i.status = 'active'`,
-		hashToken(token), now).Scan(&id, &identityID)
+		hashToken(token), now).Scan(&id, &accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrResetInvalid
 	}
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := validate(identityID); err != nil {
+	if err := validate(accountID); err != nil {
 		return uuid.Nil, err
 	}
 	tag, err := db.Exec(ctx, `UPDATE metadata.password_resets SET used_at = $2
-		WHERE user_id = $1 AND used_at IS NULL`, identityID, now)
+		WHERE user_id = $1 AND used_at IS NULL`, accountID, now)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		return uuid.Nil, ErrResetInvalid
 	}
-	return identityID, SetPassword(ctx, db, identityID, password, now)
+	return accountID, SetPassword(ctx, db, accountID, password, now)
 }
 
-// IdentityTenants is every tenant identityID is (or is invited to be) a member of.
-func IdentityTenants(ctx context.Context, db DBTX, identityID uuid.UUID) ([]uuid.UUID, error) {
+// AccountTenants is every tenant accountID is (or is invited to be) a member of.
+func AccountTenants(ctx context.Context, db DBTX, accountID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT tenant_id FROM metadata.users
-		WHERE id = $1 AND deleted_at IS NULL`, identityID)
+		WHERE id = $1 AND deleted_at IS NULL`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -277,16 +277,16 @@ func IdentityTenants(ctx context.Context, db DBTX, identityID uuid.UUID) ([]uuid
 type PasswordPolicy func(ctx context.Context, tenantID uuid.UUID) int
 
 // RequiredPasswordLength is the strictest minimum among the identity's tenants plus extra (the one
-// being joined): one password serves every tenant, so it must satisfy all of them. identityID may
+// being joined): one password serves every tenant, so it must satisfy all of them. accountID may
 // be uuid.Nil (no account yet); policy nil means the platform minimum.
-func RequiredPasswordLength(ctx context.Context, db DBTX, identityID uuid.UUID, policy PasswordPolicy, extra ...uuid.UUID) (int, error) {
+func RequiredPasswordLength(ctx context.Context, db DBTX, accountID uuid.UUID, policy PasswordPolicy, extra ...uuid.UUID) (int, error) {
 	min := MinPasswordLength
 	if policy == nil {
 		return min, nil
 	}
 	tenants := append([]uuid.UUID{}, extra...)
-	if identityID != uuid.Nil {
-		own, err := IdentityTenants(ctx, db, identityID)
+	if accountID != uuid.Nil {
+		own, err := AccountTenants(ctx, db, accountID)
 		if err != nil {
 			return 0, err
 		}
@@ -305,22 +305,22 @@ func RequiredPasswordLength(ctx context.Context, db DBTX, identityID uuid.UUID, 
 	return min, nil
 }
 
-// CheckPasswordPolicy validates password for identityID (and extra tenants) in one call.
-func CheckPasswordPolicy(ctx context.Context, db DBTX, identityID uuid.UUID, password string, policy PasswordPolicy, extra ...uuid.UUID) error {
-	min, err := RequiredPasswordLength(ctx, db, identityID, policy, extra...)
+// CheckPasswordPolicy validates password for accountID (and extra tenants) in one call.
+func CheckPasswordPolicy(ctx context.Context, db DBTX, accountID uuid.UUID, password string, policy PasswordPolicy, extra ...uuid.UUID) error {
+	min, err := RequiredPasswordLength(ctx, db, accountID, policy, extra...)
 	if err != nil {
 		return err
 	}
 	return ValidatePasswordLength(password, min)
 }
 
-// CanSetPasswordOnAccept reports whether accepting memberID's invitation may set identityID's
+// CanSetPasswordOnAccept reports whether accepting memberID's invitation may set accountID's
 // password: only for an account with no password that belongs to no other tenant. Anything else
 // would let the inviting tenant's admin, who can see the link, choose the password of someone else's
 // account. Checked when the invitation is created and again when it is accepted.
-func CanSetPasswordOnAccept(ctx context.Context, db DBTX, identityID, memberID uuid.UUID) (bool, error) {
+func CanSetPasswordOnAccept(ctx context.Context, db DBTX, accountID, memberID uuid.UUID) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT password_hash IS NULL FROM metadata.users WHERE id = $1 AND id = $2`,
-		identityID, memberID).Scan(&ok)
+		accountID, memberID).Scan(&ok)
 	return ok, err
 }
