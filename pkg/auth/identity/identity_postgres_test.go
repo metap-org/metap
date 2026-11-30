@@ -25,7 +25,8 @@ func addTenant(t *testing.T, pool *pgxpool.Pool, status, name string) uuid.UUID 
 	return id
 }
 
-func TestOnePersonInSeveralTenants(t *testing.T) {
+// The same address in two tenants is two accounts, each with its own password (roadmap 128 P2).
+func TestSameAddressInTwoTenantsIsTwoAccounts(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	acme := addTenant(t, pool, "active", "Acme")
@@ -35,41 +36,43 @@ func TestOnePersonInSeveralTenants(t *testing.T) {
 	first, created, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: "Ann@Example.com", Password: "first-password"})
 	require.NoError(t, err)
 	assert.True(t, created)
-	// Joining a second tenant reuses the identity and ignores the password offered there.
-	second, created, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: "ann@example.com", Password: "other-password"})
+	second, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: "ann@example.com", Password: "other-password"})
 	require.NoError(t, err)
-	assert.False(t, created)
-	assert.Equal(t, first.IdentityID, second.IdentityID)
-	assert.NotEqual(t, first.ID, second.ID, "each membership has its own subject id")
-	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: gone, Email: "ann@example.com"})
+	assert.NotEqual(t, first.ID, second.ID)
+	assert.Equal(t, first.ID, first.IdentityID, "the account is its own identity")
+	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: gone, Email: "ann@example.com", Password: "third-password"})
 	require.NoError(t, err)
 
 	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: "ANN@example.com"})
 	assert.ErrorIs(t, err, identity.ErrAlreadyMember)
 
-	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", time.Now())
+	// With a tenant, only that tenant's account and password count.
+	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", &acme, time.Now())
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
-	ident, err := identity.Authenticate(ctx, pool, "ANN@example.com", "first-password", time.Now())
+	ident, err := identity.Authenticate(ctx, pool, "ANN@example.com", "other-password", &beta, time.Now())
 	require.NoError(t, err)
+	assert.Equal(t, second.ID, ident.ID)
+	ident, err = identity.Authenticate(ctx, pool, "ann@example.com", "first-password", &acme, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, ident.ID)
+
+	// Without one, the account whose password fits is the one.
+	ident, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", nil, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, second.ID, ident.ID)
 
 	ms, err := identity.Memberships(ctx, pool, ident.ID)
 	require.NoError(t, err)
-	require.Len(t, ms, 2, "the suspended tenant is not offered")
-	assert.Equal(t, "Acme", ms[0].TenantName)
-	assert.Equal(t, "Beta", ms[1].TenantName)
-
-	_, ok := identity.PickMembership(ms, nil, nil)
-	assert.False(t, ok, "two tenants and none remembered: the person must choose")
-	m, ok := identity.PickMembership(ms, nil, &beta)
+	require.Len(t, ms, 1)
+	assert.Equal(t, "Beta", ms[0].TenantName)
+	m, ok := identity.PickMembership(ms, nil, nil)
 	require.True(t, ok)
 	assert.Equal(t, second.ID, m.MemberID)
-	_, ok = identity.PickMembership(ms, &gone, nil)
-	assert.False(t, ok)
 
-	require.NoError(t, identity.RecordSignIn(ctx, pool, ident.ID, m.MemberID, beta, time.Now()))
-	again, err := identity.Authenticate(ctx, pool, "ann@example.com", "first-password", time.Now())
+	// A password change in one tenant leaves the other alone.
+	require.NoError(t, identity.SetPassword(ctx, pool, first.ID, "changed-password", time.Now()))
+	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", &beta, time.Now())
 	require.NoError(t, err)
-	assert.Equal(t, beta, *again.LastTenantID)
 }
 
 func TestLockoutAfterRepeatedWrongPasswords(t *testing.T) {
@@ -81,16 +84,16 @@ func TestLockoutAfterRepeatedWrongPasswords(t *testing.T) {
 
 	now := time.Now()
 	for i := 0; i < identity.MaxFailedLogins; i++ {
-		_, err := identity.Authenticate(ctx, pool, "bob@example.com", "wrong", now)
+		_, err := identity.Authenticate(ctx, pool, "bob@example.com", "wrong", nil, now)
 		assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
 	}
 	// Locked: the right password is refused like a wrong one.
-	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "right-password", now)
+	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "right-password", nil, now)
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
-	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "wrong", now)
+	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "wrong", nil, now)
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
 
-	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "right-password", now.Add(identity.LockoutDuration+time.Second))
+	_, err = identity.Authenticate(ctx, pool, "bob@example.com", "right-password", nil, now.Add(identity.LockoutDuration+time.Second))
 	assert.NoError(t, err, "the lock expires")
 }
 
@@ -107,8 +110,8 @@ func TestSessionsAreRevokedByDisableRemoveAndPasswordChange(t *testing.T) {
 
 	require.NoError(t, identity.SetMemberStatus(ctx, pool, tenant, m.ID, identity.StatusDisabled, time.Now()))
 	assert.ErrorIs(t, identity.CheckSession(ctx, pool, tenant, m.ID, &issued), identity.ErrDisabled)
-	_, err = identity.Authenticate(ctx, pool, "cy@example.com", "pw-123456", time.Now())
-	require.NoError(t, err, "the identity itself is still fine")
+	_, err = identity.Authenticate(ctx, pool, "cy@example.com", "pw-123456", nil, time.Now())
+	assert.ErrorIs(t, err, identity.ErrDisabled)
 	ms, err := identity.Memberships(ctx, pool, m.IdentityID)
 	require.NoError(t, err)
 	assert.Empty(t, ms, "but the disabled membership is not offered")

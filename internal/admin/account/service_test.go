@@ -105,24 +105,6 @@ func TestASubjectWithoutAMemberRowStillGetsAnswer(t *testing.T) {
 	assert.Equal(t, w.self.String(), me.UserId)
 }
 
-func TestMyTenantsMarksTheCurrentOne(t *testing.T) {
-	w := newWorld()
-	person := w.store.members[w.self].IdentityID
-	other := uuid.New()
-	w.store.tenants[person] = []identity.Membership{{TenantID: w.tenant, TenantName: "Acme"}, {TenantID: other, TenantName: "Globex"}}
-	res, err := w.svc.ListMyTenants(w.ctx(), &kernel.Empty{})
-	require.NoError(t, err)
-	require.Len(t, res.Tenants, 2)
-	for _, tn := range res.Tenants {
-		assert.Equal(t, tn.TenantId == w.tenant.String(), tn.Current)
-	}
-
-	w.store.noIdent = true
-	res, err = w.svc.ListMyTenants(w.ctx(), &kernel.Empty{})
-	require.NoError(t, err)
-	assert.Empty(t, res.Tenants, "no person behind the subject: no tenants, not an error")
-}
-
 func TestTenantUsersPagesAndHonoursTheLimit(t *testing.T) {
 	w := newWorld()
 	for i := 0; i < identity.MaxListLimit+10; i++ {

@@ -27,8 +27,8 @@ func NewPgStore(pool *pgxpool.Pool, router *tenancy.Router, policy identity.Pass
 	return &PgStore{pool: pool, router: router, policy: policy}
 }
 
-func (s *PgStore) Authenticate(ctx context.Context, email, password string, now time.Time) (*identity.Identity, error) {
-	return identity.Authenticate(ctx, s.pool, email, password, now)
+func (s *PgStore) Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Identity, error) {
+	return identity.Authenticate(ctx, s.pool, email, password, tenant, now)
 }
 func (s *PgStore) FindIdentityByID(ctx context.Context, id uuid.UUID) (*identity.Identity, error) {
 	return identity.FindIdentityByID(ctx, s.pool, id)

@@ -54,7 +54,7 @@ type createdSession struct {
 	ip, ua         string
 }
 
-func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ time.Time) (*identity.Identity, error) {
+func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ *uuid.UUID, _ time.Time) (*identity.Identity, error) {
 	if f.person == nil || email != f.person.Email || password != f.password {
 		return nil, identity.ErrInvalidCredentials
 	}
@@ -317,27 +317,6 @@ func TestASecondFactorHoldsBackTheSession(t *testing.T) {
 	assert.Equal(t, []string{token}, w.store.consumed, "a challenge is used once")
 	_, err = w.svc.LoginMFA(ctx, token, "123456", browser)
 	assert.Error(t, err, "and not again")
-}
-
-func TestSwitchTenant(t *testing.T) {
-	w := newWorld()
-	w.second()
-	w.store.person.ID = uuid.New()
-	ctx := context.Background()
-	g, err := w.svc.SwitchTenant(ctx, w.caller(), w.tenantB, browser)
-	require.NoError(t, err)
-	assert.Equal(t, w.tenantB, g.TenantID)
-
-	_, err = w.svc.SwitchTenant(ctx, w.caller(), uuid.New(), browser)
-	assert.Equal(t, http.StatusForbidden, statusOf(err))
-
-	notPerson := &permission.RequestContext{TenantID: w.tenantA.String(), UserID: "service-account"}
-	_, err = w.svc.SwitchTenant(ctx, notPerson, w.tenantB, browser)
-	assert.Equal(t, http.StatusForbidden, statusOf(err), "a token that is not a person")
-
-	w.store.enforced = true
-	_, err = w.svc.SwitchTenant(ctx, w.caller(), w.tenantB, browser)
-	assert.Equal(t, http.StatusForbidden, statusOf(err), "enforced SSO applies to a switch too")
 }
 
 func TestChangePasswordNeedsTheCurrentOneAndGivesAFreshSession(t *testing.T) {

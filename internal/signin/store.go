@@ -26,7 +26,7 @@ type Store interface {
 
 // People is who can sign in and how they prove it.
 type People interface {
-	Authenticate(ctx context.Context, email, password string, now time.Time) (*identity.Identity, error)
+	Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Identity, error)
 	FindIdentityByID(ctx context.Context, id uuid.UUID) (*identity.Identity, error)
 	FindIdentityByEmail(ctx context.Context, email string) (*identity.Identity, error)
 	Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error)

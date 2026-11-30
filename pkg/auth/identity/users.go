@@ -70,7 +70,7 @@ func ListTenantUsers(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]*AuthU
 // credentials, no usable membership, or a person in several tenants with none chosen — the
 // caller cannot tell these apart, by design.
 func VerifyCredentials(ctx context.Context, db DBTX, email, password string, tenantID *uuid.UUID) (*AuthUser, error) {
-	ident, err := Authenticate(ctx, db, email, password, time.Now())
+	ident, err := Authenticate(ctx, db, email, password, tenantID, time.Now())
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrLocked) || errors.Is(err, ErrDisabled) {
 			return nil, nil

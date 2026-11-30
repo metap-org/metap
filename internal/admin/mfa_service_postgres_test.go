@@ -69,13 +69,6 @@ func TestAccountMFALifecycleAndAdminReset(t *testing.T) {
 	require.NoError(t, err)
 	st, _ = h.client.Mfa.Status(asBob)
 	assert.False(t, st.Enabled)
-
-	// A person in two tenants: the other tenant's admin cannot reset their MFA.
-	other := uuid.New()
-	_, _, err = identity.AddMember(context.Background(), h.pool, identity.NewMember{TenantID: other, Email: "bob@acme.io"})
-	require.NoError(t, err)
-	_, err = h.client.Admin.ResetMfa(asAdmin, &users.UserIdRequest{Id: bob.ID.String()})
-	assert.Error(t, err)
 }
 
 // Wrong codes are counted per identity and survive the failed request (audit 07): after
@@ -106,7 +99,7 @@ func TestWrongMFACodesLockTheFactor(t *testing.T) {
 
 	// The lock lapses: the right code works again, and the counter starts over.
 	_, err = h.pool.Exec(context.Background(), `UPDATE metadata.mfa_factors SET locked_until = now() - interval '1 minute'
-		WHERE identity_id = (SELECT identity_id FROM metadata.users WHERE id = $1)`, bob.ID)
+		WHERE identity_id = $1`, bob.ID)
 	require.NoError(t, err)
 	_, err = h.client.Mfa.RegenerateRecoveryCodes(asBob, &mfa.MfaCodeRequest{Code: good})
 	assert.Error(t, err, "the code of the earlier step was used already")

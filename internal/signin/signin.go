@@ -147,7 +147,7 @@ type LoginRequest struct {
 // then lands in one tenant: the one asked for, else the person's only or last used tenant.
 func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outcome, error) {
 	now := s.now()
-	ident, err := s.store.Authenticate(ctx, req.Email, req.Password, now)
+	ident, err := s.store.Authenticate(ctx, req.Email, req.Password, req.TenantID, now)
 	if err != nil {
 		return nil, IdentityError(err)
 	}
@@ -212,27 +212,6 @@ func (s *Service) RequirePasswordAllowed(ctx context.Context, m identity.Members
 		return nil
 	}
 	return serviceErr(http.StatusForbidden, errcode.SSORequired, "This workspace signs in through its identity provider.", nil)
-}
-
-// SwitchTenant moves the caller's session to another tenant they are a member of, without asking
-// for the password again.
-func (s *Service) SwitchTenant(ctx context.Context, caller *permission.RequestContext, tenant uuid.UUID, c Client) (*Grant, error) {
-	identityID, err := s.callerIdentity(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
-	memberships, err := s.store.Memberships(ctx, identityID)
-	if err != nil {
-		return nil, err
-	}
-	m, found := identity.PickMembership(memberships, &tenant, nil)
-	if !found {
-		return nil, serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "You are not a member of that tenant.", nil)
-	}
-	if err := s.RequirePasswordAllowed(ctx, m); err != nil {
-		return nil, err
-	}
-	return s.Issue(ctx, identityID, m, c)
 }
 
 // callerIdentity is the identity behind the caller's token; a token whose subject is not a person

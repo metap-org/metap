@@ -24,11 +24,10 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	email := uuid.NewString() + "@example.com"
 	a, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: email, Password: "first-password"})
 	require.NoError(t, err)
-	b, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: email})
+	b, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: email, Password: "second-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE identity_id = $1", a.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.identities WHERE id = $1", a.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", a.IdentityID)
 	})
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())
@@ -41,30 +40,26 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	res, body := login(map[string]any{"email": email, "password": "wrong-password"})
 	require.Equal(t, 401, res.StatusCode)
 
+	// Two accounts, one per tenant: the password picks the account when no tenant is named.
 	res, body = login(map[string]any{"email": email, "password": "first-password"})
 	require.Equal(t, 200, res.StatusCode)
-	data := body["data"].(map[string]any)
-	require.Equal(t, true, data["selectTenant"], "two tenants, none used before: the person picks")
-	assert.Len(t, data["tenants"], 2)
-	assert.Empty(t, res.Cookies(), "no session until a tenant is chosen")
+	assert.Equal(t, acme.String(), body["data"].(map[string]any)["tenantId"])
 
 	res, body = login(map[string]any{"email": email, "password": "first-password", "tenantId": uuid.New()})
-	require.Equal(t, 403, res.StatusCode, "not a member there")
-
+	require.Equal(t, 401, res.StatusCode, "no account there")
 	res, body = login(map[string]any{"email": email, "password": "first-password", "tenantId": beta})
+	require.Equal(t, 401, res.StatusCode, "the other tenant's password does not open this one")
+
+	res, body = login(map[string]any{"email": email, "password": "second-password", "tenantId": beta})
 	require.Equal(t, 200, res.StatusCode)
 	betaToken := body["data"].(map[string]any)["token"].(string)
 	me := decodeJSON(t, doRequest(t, "GET", base+"/auth/me", betaToken, nil))["data"].(map[string]any)
 	assert.Equal(t, b.ID.String(), me["userId"])
 
-	// Next time, the last tenant is the default.
-	res, body = login(map[string]any{"email": email, "password": "first-password"})
+	// There is no switching tenant: the person signs in to the other one.
+	res, body = login(map[string]any{"email": email, "password": "first-password", "tenantId": acme})
 	require.Equal(t, 200, res.StatusCode)
-	assert.Equal(t, beta.String(), body["data"].(map[string]any)["tenantId"])
-
-	res = doRequest(t, "POST", base+"/auth/switch-tenant", betaToken, map[string]any{"tenantId": acme})
-	require.Equal(t, 200, res.StatusCode)
-	acmeToken := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
+	acmeToken := body["data"].(map[string]any)["token"].(string)
 	me = decodeJSON(t, doRequest(t, "GET", base+"/auth/me", acmeToken, nil))["data"].(map[string]any)
 	assert.Equal(t, a.ID.String(), me["userId"])
 	assert.Equal(t, acme.String(), me["tenantId"])
@@ -81,11 +76,11 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 
 	res = doRequest(t, "GET", base+"/auth/me", freshToken, nil)
 	assert.Equal(t, 200, res.StatusCode, "the session the change handed back works")
-	for _, old := range []string{betaToken, acmeToken} {
-		res = doRequest(t, "GET", base+"/auth/me", old, nil)
-		require.Equal(t, 401, res.StatusCode, "every older session of the person, in every tenant, is revoked")
-		assert.Equal(t, "session_revoked", decodeJSON(t, res)["error"].(map[string]any)["code"])
-	}
+	res = doRequest(t, "GET", base+"/auth/me", acmeToken, nil)
+	require.Equal(t, 401, res.StatusCode, "every older session of the account is revoked")
+	assert.Equal(t, "session_revoked", decodeJSON(t, res)["error"].(map[string]any)["code"])
+	res = doRequest(t, "GET", base+"/auth/me", betaToken, nil)
+	assert.Equal(t, 200, res.StatusCode, "the account in the other tenant is a different one")
 
 	res, _ = login(map[string]any{"email": email, "password": "first-password", "tenantId": acme})
 	assert.Equal(t, 401, res.StatusCode)

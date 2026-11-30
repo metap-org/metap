@@ -68,10 +68,10 @@ func TestParallelSignInGuessesLockTheAccount(t *testing.T) {
 	ctx, db, _ := lockoutMember(t)
 	now := time.Now()
 	guessInParallel(40, func() error {
-		_, err := identity.Authenticate(ctx, db, "lock@example.com", "wrong-guess", now)
+		_, err := identity.Authenticate(ctx, db, "lock@example.com", "wrong-guess", nil, now)
 		return err
 	})
-	_, err := identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", now)
+	_, err := identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", nil, now)
 	assert.Error(t, err, "the account is locked")
 }
 
@@ -81,7 +81,7 @@ func TestALockedSignInDoesNotTellTheRightPasswordApart(t *testing.T) {
 	ctx, db, _ := lockoutMember(t)
 	now := time.Now()
 	sign := func(password string, at time.Time) error {
-		_, err := identity.Authenticate(ctx, db, "lock@example.com", password, at)
+		_, err := identity.Authenticate(ctx, db, "lock@example.com", password, nil, at)
 		return err
 	}
 	for range identity.MaxFailedLogins {
@@ -100,11 +100,11 @@ func TestTheLastAllowedAttemptCanStillSignIn(t *testing.T) {
 	ctx, db, _ := lockoutMember(t)
 	now := time.Now()
 	for range identity.MaxFailedLogins - 1 {
-		_, err := identity.Authenticate(ctx, db, "lock@example.com", "wrong-guess", now)
+		_, err := identity.Authenticate(ctx, db, "lock@example.com", "wrong-guess", nil, now)
 		assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
 	}
-	_, err := identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", now)
+	_, err := identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", nil, now)
 	require.NoError(t, err)
-	_, err = identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", now)
+	_, err = identity.Authenticate(ctx, db, "lock@example.com", "right-password-1", nil, now)
 	require.NoError(t, err, "the successful attempt cleared the count and the lock")
 }
