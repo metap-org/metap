@@ -18,7 +18,6 @@ import (
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 type fakeStore struct {
@@ -46,13 +45,6 @@ func (f *fakeStore) people(ids []uuid.UUID) []identity.Member {
 func (f *fakeStore) ActiveAdmins(context.Context, uuid.UUID) ([]identity.Member, error) {
 	return f.people(f.admins), nil
 }
-func (f *fakeStore) ActivePeople(context.Context, uuid.UUID) ([]identity.Member, error) {
-	var ids []uuid.UUID
-	for id := range f.members {
-		ids = append(ids, id)
-	}
-	return f.people(ids), nil
-}
 func (f *fakeStore) Member(_ context.Context, _, id uuid.UUID) (*identity.Member, error) {
 	if m, ok := f.members[id]; ok {
 		return m, nil
@@ -66,14 +58,6 @@ func (f *fakeStore) PendingRecovery(context.Context, uuid.UUID) (*identity.Owner
 	}
 	return f.recovery, nil
 }
-func (f *fakeStore) RequestRecovery(_ context.Context, _, newOwner, by uuid.UUID, email, reason string, now time.Time) (*identity.OwnerRecovery, error) {
-	if f.recovery != nil {
-		return nil, identity.ErrRecoveryPending
-	}
-	f.recovery = &identity.OwnerRecovery{ID: uuid.New(), NewOwnerMember: newOwner, RequestedByEmail: email, Reason: reason,
-		EffectiveAt: now.Add(identity.OwnerRecoveryWait), CreatedAt: now}
-	return f.recovery, nil
-}
 func (f *fakeStore) CancelRecovery(context.Context, uuid.UUID, uuid.UUID, time.Time) (*identity.OwnerRecovery, error) {
 	r := f.recovery
 	if r == nil {
@@ -81,16 +65,6 @@ func (f *fakeStore) CancelRecovery(context.Context, uuid.UUID, uuid.UUID, time.T
 	}
 	f.recovery = nil
 	return r, nil
-}
-func (f *fakeStore) CompleteRecovery(_ context.Context, _ uuid.UUID, now time.Time) (*identity.OwnerRecovery, error) {
-	r := f.recovery
-	f.recovery = nil
-	r.CompletedAt = &now
-	return r, nil
-}
-func (f *fakeStore) GrantAdmin(_ context.Context, _, m uuid.UUID) error {
-	f.granted = append(f.granted, m)
-	return nil
 }
 func (f *fakeStore) ScheduleDeletion(context.Context, uuid.UUID, time.Time, time.Duration) error {
 	if f.deleted {
@@ -219,43 +193,6 @@ func TestOnlyTheOwnerTransfersToAnAdmin(t *testing.T) {
 	assert.Equal(t, w.bob.ID.String(), st.OwnerMemberId)
 	require.Len(t, w.audit.entries, 1)
 	assert.Equal(t, AuditEntity, w.audit.entries[0].Entity)
-}
-
-func TestRecoveryLifecycle(t *testing.T) {
-	w := newWorld()
-	asVendor := w.as(tenancy.PlatformTenantID, w.vendor.ID, "platform_admin")
-	w.store.members[w.vendor.ID] = w.vendor
-	// The vendor is looked up in the platform tenant by the fake, which ignores the tenant.
-	req := &RequestOwnerRecoveryRequest{TenantId: w.tenant.String(), NewOwnerMemberId: w.bob.ID.String(), Reason: "owner left"}
-
-	_, err := w.svc.RequestRecovery(w.as(w.tenant, w.alice.ID, "admin"), req)
-	assert.Equal(t, http.StatusForbidden, statusOf(err), "platform admins only")
-
-	r, err := w.svc.RequestRecovery(asVendor, req)
-	require.NoError(t, err)
-	assert.NotEmpty(t, r.EffectiveAt)
-	_, err = w.svc.RequestRecovery(asVendor, req)
-	assert.Equal(t, http.StatusConflict, statusOf(err), "one pending recovery per tenant")
-
-	_, err = w.svc.CompleteRecovery(asVendor, &TenantIdOnlyRequest{TenantId: w.tenant.String()})
-	assert.Equal(t, http.StatusConflict, statusOf(err), "not before the waiting period")
-
-	st, err := w.svc.CancelRecovery(w.as(w.tenant, w.alice.ID, "admin"), &kernel.Empty{})
-	require.NoError(t, err)
-	assert.Nil(t, st.PendingRecovery)
-}
-
-func TestCompleteMakesTheNewOwnerAnAdmin(t *testing.T) {
-	w := newWorld()
-	w.store.members[w.vendor.ID] = w.vendor
-	w.store.recovery = &identity.OwnerRecovery{ID: uuid.New(), NewOwnerMember: w.bob.ID, EffectiveAt: time.Now().Add(-time.Minute),
-		RequestedByEmail: "agent@vendor.io"}
-	w.store.owner = w.alice.ID
-	done, err := w.svc.CompleteRecovery(w.as(tenancy.PlatformTenantID, w.vendor.ID, "platform_admin"), &TenantIdOnlyRequest{TenantId: w.tenant.String()})
-	require.NoError(t, err)
-	assert.NotEmpty(t, done.CompletedAt)
-	assert.Equal(t, w.bob.ID, w.store.owner)
-	assert.Equal(t, []uuid.UUID{w.bob.ID}, w.store.granted, "ownership without the role would lock the owner out")
 }
 
 func TestWorkspaceDeletionNeedsTheNamePasswordAndMFA(t *testing.T) {

@@ -8,7 +8,6 @@ package support
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/kit/errcode"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 type Service struct {
@@ -125,80 +123,4 @@ func (s *Service) clearRoles(ctx context.Context, tenant uuid.UUID, members []uu
 		return
 	}
 	_ = s.store.ClearRoles(ctx, tenant, members)
-}
-
-// Start opens a support session in a tenant under its newest active grant (or the one named): a
-// platform admin only. The answer carries the session's key once.
-func (s *Service) Start(ctx context.Context, req *StartSupportSessionRequest) (*SupportSessionToken, error) {
-	c, err := s.deps.PlatformAdmin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tenant, err := uuid.Parse(req.TenantId)
-	if err != nil {
-		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "`tenantId` must be a tenant id.")
-	}
-	now := s.deps.Now()
-	var grant *identity.SupportGrant
-	if req.GrantId != "" {
-		gid, err := kernel.ParseID(req.GrantId)
-		if err != nil {
-			return nil, err
-		}
-		if grant, err = s.store.GetGrant(ctx, tenant, gid); err != nil {
-			return nil, mapErr(err)
-		}
-	} else if grant, err = s.store.LatestActiveGrant(ctx, tenant, now); err != nil {
-		if errors.Is(err, identity.ErrNotFound) {
-			err = identity.ErrSupportGrantInactive
-		}
-		return nil, mapErr(err)
-	}
-	if !grant.Active(now) {
-		return nil, mapErr(identity.ErrSupportGrantInactive)
-	}
-	// The tenant must still be reachable (not suspended or gone).
-	if err := s.store.TenantReachable(ctx, tenant); err != nil {
-		return nil, kernel.TenantErr(err)
-	}
-	person, err := s.store.Person(ctx, tenancy.PlatformTenantID, c.Self)
-	if err != nil {
-		return nil, kernel.IdentityErr(err)
-	}
-
-	expires := sessionExpiry(grant.ExpiresAt, now)
-	// The account is made first (its id is needed for the role in the tenant's own database); the key,
-	// the session record and the audit entry are one change after it. If anything after the account
-	// fails, the account is removed again.
-	member, err := s.store.CreateAccount(ctx, tenant, "Support: "+person.Email)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	fail := func(err error) (*SupportSessionToken, error) {
-		_ = s.store.RemoveMember(ctx, tenant, member.ID, now)
-		return nil, mapErr(err)
-	}
-	if err := s.store.AssignRole(ctx, tenant, member.ID, grant.Role); err != nil {
-		return fail(err)
-	}
-	// Recorded in the tenant's own trail, under the support person.
-	var token string
-	err = s.deps.Change(ctx, kernel.Caller{RC: c.RC, Tenant: tenant, Self: c.Self}, AuditEntity, grant.ID, audit.ActionUpdate,
-		func(ctx context.Context) (map[string][2]any, error) {
-			var key *identity.APIKey
-			var err error
-			if token, key, err = s.store.CreateKey(ctx, tenant, member.ID, "support session", expires, now); err != nil {
-				return nil, err
-			}
-			if err := s.store.RecordSession(ctx, tenant, identity.SupportSession{GrantID: grant.ID, MemberID: member.ID,
-				KeyID: key.ID, StartedBy: c.Self, StartedByEmail: person.Email, StartedAt: now}); err != nil {
-				return nil, err
-			}
-			return map[string][2]any{"sessionStarted": {nil, person.Email + " as " + grant.Role}}, nil
-		})
-	if err != nil {
-		return fail(err)
-	}
-	return &SupportSessionToken{Token: token, ExpiresAt: kernel.FormatTime(&expires), TenantId: tenant.String(),
-		Role: grant.Role, GrantId: grant.ID.String()}, nil
 }

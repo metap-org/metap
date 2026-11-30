@@ -47,14 +47,6 @@ func (s *PgStore) ActiveAdmins(ctx context.Context, tenant uuid.UUID) ([]identit
 	return slices.DeleteFunc(ms, func(m identity.Member) bool { return m.AuthProvider == identity.ServiceAccountProvider }), nil
 }
 
-func (s *PgStore) ActivePeople(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error) {
-	ms, _, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{Status: identity.StatusActive, Limit: identity.MaxListLimit})
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(ms, func(m identity.Member) bool { return m.AuthProvider == identity.ServiceAccountProvider }), nil
-}
-
 func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
 	return identity.GetMember(ctx, s.db(), t, id)
 }
@@ -68,22 +60,9 @@ func (s *PgStore) TenantName(ctx context.Context, tenant uuid.UUID) string {
 func (s *PgStore) PendingRecovery(ctx context.Context, t uuid.UUID) (*identity.OwnerRecovery, error) {
 	return identity.PendingOwnerRecovery(ctx, s.db(), t)
 }
-func (s *PgStore) RequestRecovery(ctx context.Context, t, newOwner, by uuid.UUID, byEmail, reason string, now time.Time) (*identity.OwnerRecovery, error) {
-	return identity.RequestOwnerRecovery(ctx, s.db(), t, newOwner, by, byEmail, reason, now)
-}
 func (s *PgStore) CancelRecovery(ctx context.Context, t, by uuid.UUID, now time.Time) (*identity.OwnerRecovery, error) {
 	return identity.CancelOwnerRecovery(ctx, s.db(), t, by, now)
 }
-func (s *PgStore) CompleteRecovery(ctx context.Context, t uuid.UUID, now time.Time) (*identity.OwnerRecovery, error) {
-	return identity.CompleteOwnerRecovery(ctx, s.db(), t, now)
-}
-
-func (s *PgStore) GrantAdmin(ctx context.Context, tenant, member uuid.UUID) error {
-	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
-		return rolestore.AssignRole(ctx, db, tenant, member, permission.RoleAdmin, nil)
-	})
-}
-
 func (s *PgStore) registry() *tenancy.PostgresTenantRegistry {
 	return tenancy.NewPostgresTenantRegistry(s.deps.Cfg.Shared)
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -95,44 +94,6 @@ func (s *Service) GetStatus(ctx context.Context, _ *kernel.Empty) (*OwnerStatus,
 	return s.status(ctx, c.Tenant)
 }
 
-// PlatformTenantOwner is GetStatus for a platform admin on any tenant, plus the active people who could
-// take over. Read-only: unlike the tenant's own view it does not name a default owner when none is set
-// (that absence is exactly the case a recovery exists for).
-func (s *Service) PlatformTenantOwner(ctx context.Context, req *TenantIdOnlyRequest) (*TenantOwnerView, error) {
-	if _, err := s.deps.PlatformAdmin(ctx); err != nil {
-		return nil, err
-	}
-	tenant, err := uuid.Parse(req.TenantId)
-	if err != nil {
-		return nil, tenantIDErr()
-	}
-	owner, err := s.store.OwnerID(ctx, tenant)
-	if err != nil {
-		return nil, err
-	}
-	view := &TenantOwnerView{Owner: &OwnerStatus{}, People: []*TenantPerson{}}
-	if owner != uuid.Nil {
-		view.Owner.OwnerMemberId = owner.String()
-	}
-	if r, err := s.store.PendingRecovery(ctx, tenant); err == nil {
-		view.Owner.PendingRecovery = recoveryView(r)
-	} else if !errors.Is(err, identity.ErrNoRecovery) {
-		return nil, err
-	}
-	people, err := s.store.ActivePeople(ctx, tenant)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range people {
-		isOwner := m.ID == owner
-		if isOwner {
-			view.Owner.OwnerEmail = m.Email
-		}
-		view.People = append(view.People, &TenantPerson{Id: m.ID.String(), Email: m.Email, DisplayName: m.DisplayName, IsOwner: isOwner})
-	}
-	return view, nil
-}
-
 func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (*OwnerStatus, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
@@ -200,93 +161,6 @@ func (s *Service) notifyAdmins(ctx context.Context, tenant uuid.UUID, n mail.Own
 		n.To = a.Email
 		_ = s.notify.SendOwnerRecoveryNotice(ctx, n)
 	}
-}
-
-func (s *Service) RequestRecovery(ctx context.Context, req *RequestOwnerRecoveryRequest) (*OwnerRecovery, error) {
-	c, err := s.deps.PlatformAdmin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tenant, err := uuid.Parse(req.TenantId)
-	if err != nil {
-		return nil, tenantIDErr()
-	}
-	newOwner, err := kernel.ParseID(req.NewOwnerMemberId)
-	if err != nil {
-		return nil, err
-	}
-	target, err := s.store.Member(ctx, tenant, newOwner)
-	if err != nil || target.Status != identity.StatusActive || target.AuthProvider == identity.ServiceAccountProvider {
-		return nil, fail(http.StatusBadRequest, errcode.ValidationFailed, "The new owner must be an active person in the tenant.")
-	}
-	person, err := s.store.Member(ctx, tenancy.PlatformTenantID, c.Self)
-	if err != nil {
-		return nil, kernel.IdentityErr(err)
-	}
-	now := s.deps.Now()
-	var r *identity.OwnerRecovery
-	// The change is made in the tenant being recovered, by the platform admin.
-	in := kernel.Caller{RC: c.RC, Tenant: tenant, Self: c.Self}
-	err = s.deps.Change(ctx, in, AuditEntity, tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		var err error
-		if r, err = s.store.RequestRecovery(ctx, tenant, newOwner, c.Self, person.Email, req.Reason, now); err != nil {
-			return nil, err
-		}
-		return map[string][2]any{"ownerRecovery": {nil, "requested for " + target.Email + " (effective " + r.EffectiveAt.UTC().Format(time.RFC3339) + ")"}}, nil
-	})
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	s.notifyAdmins(ctx, tenant, mail.OwnerRecoveryNotice{NewOwner: target.Email, RequestedBy: person.Email,
-		Reason: r.Reason, EffectiveAt: r.EffectiveAt})
-	return recoveryView(r), nil
-}
-
-func (s *Service) CompleteRecovery(ctx context.Context, req *TenantIdOnlyRequest) (*OwnerRecovery, error) {
-	c, err := s.deps.PlatformAdmin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	tenant, err := uuid.Parse(req.TenantId)
-	if err != nil {
-		return nil, tenantIDErr()
-	}
-	pending, err := s.store.PendingRecovery(ctx, tenant)
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	now := s.deps.Now()
-	if now.Before(pending.EffectiveAt) {
-		return nil, storeErr(identity.ErrRecoveryNotReady)
-	}
-	target, err := s.store.Member(ctx, tenant, pending.NewOwnerMember)
-	if err != nil || target.Status != identity.StatusActive {
-		return nil, fail(http.StatusConflict, errcode.ValidationFailed, "The proposed new owner is no longer an active member.")
-	}
-	// The new owner is an admin: ownership without the role would be a locked-out owner. The role lives
-	// in the tenant's own database, so it is granted before (not inside) the change on the shared one.
-	if err := s.store.GrantAdmin(ctx, tenant, target.ID); err != nil {
-		return nil, err
-	}
-	var done *identity.OwnerRecovery
-	in := kernel.Caller{RC: c.RC, Tenant: tenant, Self: c.Self}
-	err = s.deps.Change(ctx, in, AuditEntity, tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		before, _ := s.store.OwnerID(ctx, tenant)
-		if err := s.store.SetOwner(ctx, tenant, target.ID); err != nil {
-			return nil, err
-		}
-		var err error
-		if done, err = s.store.CompleteRecovery(ctx, tenant, now); err != nil {
-			return nil, err
-		}
-		return map[string][2]any{"owner": {before.String(), target.ID.String()}}, nil
-	})
-	if err != nil {
-		return nil, storeErr(err)
-	}
-	s.notifyAdmins(ctx, tenant, mail.OwnerRecoveryNotice{NewOwner: target.Email, RequestedBy: done.RequestedByEmail,
-		Reason: done.Reason, EffectiveAt: done.EffectiveAt, Completed: true})
-	return recoveryView(done), nil
 }
 
 // RequestWorkspaceDeletion lets the owner (and only the owner) delete the workspace (UC-81): it is

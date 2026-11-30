@@ -21,7 +21,7 @@ import (
 )
 
 // Roadmap 115 M8: the owner is protected from other admins; ownership moves by the owner's own
-// transfer or by a recovery the tenant's admins can cancel during the 72-hour wait.
+// transfer or by a recovery (made by the tenancy service) the tenant's admins can cancel during the wait.
 func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
@@ -30,7 +30,6 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	viewer := h.member(tenant, "viewer@acme.io", "viewer")
 	asOwner, asOther := h.as(tenant, owner.ID), h.as(tenant, other.ID)
 	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
-	asVendor := h.as(tenancy.PlatformTenantID, vendor.ID)
 
 	// The oldest admin is the owner, and the user list says so.
 	st, err := h.client.Owner.GetStatus(asOther, &Empty{})
@@ -64,37 +63,12 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	_, err = h.client.Owner.Transfer(asOwner, &ownerslice.TransferOwnershipRequest{MemberId: viewer.ID.String()})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "not an admin")
 
-	// Recovery: platform admin only, needs a reason, announces and waits.
-	req := &ownerslice.RequestOwnerRecoveryRequest{TenantId: tenant.String(), NewOwnerMemberId: other.ID.String(), Reason: "owner left the company"}
-	_, err = h.client.Owner.RequestRecovery(asOwner, req)
-	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Owner.RequestRecovery(asVendor, &ownerslice.RequestOwnerRecoveryRequest{TenantId: tenant.String(), NewOwnerMemberId: other.ID.String()})
-	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a reason is required")
-	rec, err := h.client.Owner.RequestRecovery(asVendor, req)
+	// A recovery is requested by the platform's tenancy service (tenant-manager); here it is made the same way.
+	_, err = identity.RequestOwnerRecovery(context.Background(), h.pool, tenant, other.ID, vendor.ID, vendor.Email, "owner left the company", time.Now())
 	require.NoError(t, err)
-	assert.NotEmpty(t, rec.EffectiveAt)
-	_, err = h.client.Owner.RequestRecovery(asVendor, req)
-	assert.Equal(t, http.StatusConflict, statusOf(err), "one recovery at a time")
-	_, err = h.client.Owner.CompleteRecovery(asVendor, &ownerslice.TenantIdOnlyRequest{TenantId: tenant.String()})
-	assert.Equal(t, http.StatusConflict, statusOf(err), "cannot complete during the 72-hour wait")
 	st, err = h.client.Owner.GetStatus(asOwner, &Empty{})
 	require.NoError(t, err)
 	assert.NotNil(t, st.PendingRecovery, "the tenant sees the pending recovery")
-
-	// The platform admin sees the same, plus who could take over; nobody else may look.
-	_, err = h.client.Owner.PlatformTenantOwner(asOwner, &ownerslice.TenantIdOnlyRequest{TenantId: tenant.String()})
-	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	view, err := h.client.Owner.PlatformTenantOwner(asVendor, &ownerslice.TenantIdOnlyRequest{TenantId: tenant.String()})
-	require.NoError(t, err)
-	assert.Equal(t, owner.ID.String(), view.Owner.OwnerMemberId)
-	assert.Equal(t, "owner@acme.io", view.Owner.OwnerEmail)
-	assert.NotNil(t, view.Owner.PendingRecovery)
-	var emails []string
-	for _, p := range view.People {
-		emails = append(emails, p.Email)
-		assert.Equal(t, p.Id == owner.ID.String(), p.IsOwner)
-	}
-	assert.ElementsMatch(t, []string{"owner@acme.io", "admin2@acme.io"}, emails, "the disabled viewer is not offered")
 
 	// An admin cancels it: nothing changes.
 	st, err = h.client.Owner.CancelRecovery(asOther, &Empty{})
@@ -102,26 +76,13 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	assert.Nil(t, st.PendingRecovery)
 	assert.Equal(t, owner.ID.String(), st.OwnerMemberId)
 
-	// A second recovery, left alone, completes after the wait and moves ownership.
-	_, err = h.client.Owner.RequestRecovery(asVendor, req)
+	// The owner can still hand ownership over by themselves.
+	back, err := h.client.Owner.Transfer(asOwner, &ownerslice.TransferOwnershipRequest{MemberId: other.ID.String()})
 	require.NoError(t, err)
-	_, err = h.pool.Exec(context.Background(),
-		`UPDATE metadata.owner_recoveries SET effective_at = now() - interval '1 minute' WHERE tenant_id = $1 AND completed_at IS NULL AND cancelled_at IS NULL`, tenant)
-	require.NoError(t, err)
-	done, err := h.client.Owner.CompleteRecovery(asVendor, &ownerslice.TenantIdOnlyRequest{TenantId: tenant.String()})
-	require.NoError(t, err)
-	assert.NotEmpty(t, done.CompletedAt)
-	st, err = h.client.Owner.GetStatus(asOther, &Empty{})
-	require.NoError(t, err)
-	assert.Equal(t, other.ID.String(), st.OwnerMemberId)
+	assert.Equal(t, other.ID.String(), back.OwnerMemberId)
 	// The old owner is now an ordinary admin, and the new owner is protected from them.
 	_, err = h.client.Admin.Disable(asOwner, &users.UserIdRequest{Id: other.ID.String()})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-
-	// The new owner can hand it back.
-	back, err := h.client.Owner.Transfer(asOther, &ownerslice.TransferOwnershipRequest{MemberId: owner.ID.String()})
-	require.NoError(t, err)
-	assert.Equal(t, owner.ID.String(), back.OwnerMemberId)
 }
 
 // UC-81: only the owner deletes the workspace, by typing its name; every admin is emailed a link

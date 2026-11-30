@@ -22,23 +22,12 @@ type Store interface {
 	CreateGrant(ctx context.Context, tenant, by uuid.UUID, reason, role string, hours int, now time.Time) (*identity.SupportGrant, error)
 	ListGrants(ctx context.Context, tenant uuid.UUID) ([]identity.SupportGrant, error)
 	GetGrant(ctx context.Context, tenant, id uuid.UUID) (*identity.SupportGrant, error)
-	LatestActiveGrant(ctx context.Context, tenant uuid.UUID, now time.Time) (*identity.SupportGrant, error)
 	// RevokeGrant ends a grant and removes its session members, returning them.
 	RevokeGrant(ctx context.Context, tenant, id uuid.UUID, now time.Time) ([]uuid.UUID, error)
 	// ExpireSessions removes the members of lapsed sessions and returns them.
 	ExpireSessions(ctx context.Context, tenant uuid.UUID, now time.Time) ([]uuid.UUID, error)
 
-	// TenantReachable is nil when the tenant can be served (not suspended or gone).
-	TenantReachable(ctx context.Context, tenant uuid.UUID) error
-	// Person is a member of a tenant (the vendor's support person, of the platform tenant).
-	Person(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
-	CreateAccount(ctx context.Context, tenant uuid.UUID, name string) (*identity.Member, error)
-	RemoveMember(ctx context.Context, tenant, id uuid.UUID, now time.Time) error
-	CreateKey(ctx context.Context, tenant, member uuid.UUID, name string, expires time.Time, now time.Time) (string, *identity.APIKey, error)
-	RecordSession(ctx context.Context, tenant uuid.UUID, s identity.SupportSession) error
-
 	// In the tenant's own database:
 	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
-	AssignRole(ctx context.Context, tenant, member uuid.UUID, role string) error
 	ClearRoles(ctx context.Context, tenant uuid.UUID, members []uuid.UUID) error
 }

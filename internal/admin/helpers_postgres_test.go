@@ -17,7 +17,6 @@ import (
 	"github.com/metap-org/metap/internal/admin/roles"
 	"github.com/metap-org/metap/internal/admin/ssoconfig"
 	"github.com/metap-org/metap/internal/admin/support"
-	"github.com/metap-org/metap/internal/admin/tenants"
 	"github.com/metap-org/metap/internal/admin/trail"
 	"github.com/metap-org/metap/internal/admin/users"
 	"github.com/metap-org/metap/internal/authctx"
@@ -39,6 +38,7 @@ import (
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/testkit"
 )
 
 // testClient groups the services the way the tests address them (they were gRPC clients).
@@ -46,7 +46,6 @@ type testClient struct {
 	Admin   *users.Service
 	Roles   *roles.Service
 	Account *account.Service
-	Tenants *tenants.Service
 	Trail   *trail.Service
 	Support *support.Service
 	Owner   *owner.Service
@@ -58,7 +57,7 @@ type testClient struct {
 func newTestClient(cfg IdentityConfig) *testClient {
 	return &testClient{
 		Admin: NewUserService(cfg), Roles: roles.New(roles.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}), Account: NewAccountService(cfg),
-		Tenants: newTenantsService(cfg), Trail: trail.New(cfg.Audit), Support: support.New(support.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
+		Trail: trail.New(cfg.Audit), Support: support.New(support.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
 		Owner: NewOwnerService(cfg), SSO: NewSsoService(cfg),
 		Mfa:  mfa.New(mfa.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, nil),
 		Keys: apikeys.New(apikeys.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil),
@@ -184,11 +183,24 @@ func (h *identityHarness) drainAudit() {
 	require.NoError(h.t, audit.DrainAll(context.Background(), h.pool, audit.NewPostgresStore(h.pool)))
 }
 
-func newTenantsService(cfg IdentityConfig) *tenants.Service {
-	deps := kernel.Deps{Cfg: cfg}
-	var m tenants.Mailer
-	if cfg.Mailer != nil {
-		m = cfg.Mailer
-	}
-	return tenants.New(tenants.NewPgStore(deps), m, deps)
+// supportSession is a started support session: the key, shown once.
+type supportSession struct{ Token, Role string }
+
+// startSupportSession starts a support session the way the platform's tenancy service does (a service
+// account holding exactly the granted role, an API key, and the session record), because metap no longer
+// has an operation for it. by is the platform's support person.
+func (h *identityHarness) startSupportSession(tenant uuid.UUID, by *identity.Member, grantID, role string) supportSession {
+	h.t.Helper()
+	ctx := context.Background()
+	now := time.Now()
+	gid := uuid.MustParse(grantID)
+	member, err := identity.CreateServiceAccount(ctx, h.pool, tenant, "Support: "+by.Email, nil)
+	require.NoError(h.t, err)
+	testkit.SeedRole(h.t, h.pool, tenant, member.ID, role)
+	expires := now.Add(2 * time.Hour)
+	token, key, err := identity.CreateAPIKey(ctx, h.pool, tenant, member.ID, "support session", &expires, nil, now)
+	require.NoError(h.t, err)
+	require.NoError(h.t, identity.RecordSupportSession(ctx, h.pool, identity.SupportSession{GrantID: gid, MemberID: member.ID,
+		KeyID: key.ID, StartedBy: by.ID, StartedByEmail: by.Email, StartedAt: now}, tenant))
+	return supportSession{Token: token, Role: role}
 }
