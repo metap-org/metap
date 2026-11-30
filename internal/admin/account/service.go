@@ -52,29 +52,6 @@ func (s *Service) UpdateProfile(ctx context.Context, req *UpdateProfileRequest) 
 	return s.me(ctx, c)
 }
 
-func (s *Service) ListMyTenants(ctx context.Context, _ *kernel.Empty) (*ListMyTenantsResponse, error) {
-	c, err := s.deps.Caller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	person, err := s.store.IdentityOf(ctx, c.Tenant, c.Self)
-	if errors.Is(err, identity.ErrNotFound) {
-		return &ListMyTenantsResponse{Tenants: []*MyTenant{}}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	ms, err := s.store.Memberships(ctx, person)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*MyTenant, len(ms))
-	for i, m := range ms {
-		out[i] = &MyTenant{TenantId: m.TenantID.String(), Name: m.TenantName, Current: m.TenantID == c.Tenant}
-	}
-	return &ListMyTenantsResponse{Tenants: out}, nil
-}
-
 // ListTenantUsers is the active members of the caller's tenant (for pickers), up to req.Limit.
 func (s *Service) ListTenantUsers(ctx context.Context, req *ListTenantUsersRequest) (*ListTenantUsersResponse, error) {
 	c, err := s.deps.Caller(ctx)

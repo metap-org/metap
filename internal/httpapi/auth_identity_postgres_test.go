@@ -62,9 +62,10 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	require.Equal(t, 200, res.StatusCode)
 	assert.Equal(t, beta.String(), body["data"].(map[string]any)["tenantId"])
 
-	res = doRequest(t, "POST", base+"/auth/switch-tenant", betaToken, map[string]any{"tenantId": acme})
+	// There is no switching tenant: the person signs in to the other one.
+	res, body = login(map[string]any{"email": email, "password": "first-password", "tenantId": acme})
 	require.Equal(t, 200, res.StatusCode)
-	acmeToken := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
+	acmeToken := body["data"].(map[string]any)["token"].(string)
 	me = decodeJSON(t, doRequest(t, "GET", base+"/auth/me", acmeToken, nil))["data"].(map[string]any)
 	assert.Equal(t, a.ID.String(), me["userId"])
 	assert.Equal(t, acme.String(), me["tenantId"])

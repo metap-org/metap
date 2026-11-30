@@ -105,28 +105,6 @@ func writeGrant(w http.ResponseWriter, state *AppState, g *signin.Grant) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
-type switchTenantBody struct {
-	TenantID uuid.UUID `json:"tenantId"`
-}
-
-// switchTenant moves the caller's session to another tenant they are a member of, without
-// asking for the password again. REST because it sets the session cookie.
-func switchTenant(w http.ResponseWriter, r *http.Request, state *AppState) {
-	if !requireIssuer(w, state) {
-		return
-	}
-	var body switchTenantBody
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	g, err := state.Signin().SwitchTenant(r.Context(), RC(r), body.TenantID, clientOf(r, state))
-	if err != nil {
-		writeCrudError(w, err)
-		return
-	}
-	writeGrant(w, state, g)
-}
-
 type changePasswordBody struct {
 	CurrentPassword string `json:"currentPassword"`
 	NewPassword     string `json:"newPassword"`
@@ -273,7 +251,6 @@ func mountAuth(r *router.Router, state *AppState, guard router.Middleware) {
 	acc.Public.Post("/auth/mfa/setup", wrap(mfaSetup))
 	acc.Public.Post("/auth/mfa/setup/confirm", wrap(mfaSetupConfirm))
 	acc.Public.Post("/auth/logout", wrap(logout))
-	acc.Authenticated.Post("/auth/switch-tenant", wrap(switchTenant))
 	acc.Authenticated.Post("/auth/password", wrap(changePassword))
 	acc.Authenticated.Get("/auth/me", wrap(me))
 	guarded.Post("/auth/invitations/lookup", wrap(lookupInvitation))

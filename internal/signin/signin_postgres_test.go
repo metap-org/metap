@@ -48,7 +48,7 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	s, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenantA, tenantB := uuid.New(), uuid.New()
-	mA, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantA, Email: email, Password: "first-password"})
+	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantA, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	_, _, err = identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantB, Email: email})
 	require.NoError(t, err)
@@ -78,14 +78,6 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	other := uuid.New()
 	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &other}, client)
 	assert.Equal(t, errcode.NoTenantAccess, serviceErr(t, err).Code)
-
-	// Switching tenant needs the caller to be a person.
-	rc := &permission.RequestContext{TenantID: tenantA.String(), UserID: mA.ID.String()}
-	g, err := s.SwitchTenant(ctx, rc, tenantB, client)
-	require.NoError(t, err)
-	assert.Equal(t, tenantB, g.TenantID)
-	_, err = s.SwitchTenant(ctx, &permission.RequestContext{TenantID: tenantA.String(), UserID: "not-a-uuid"}, tenantB, client)
-	assert.Equal(t, errcode.Forbidden, serviceErr(t, err).Code)
 }
 
 func TestSecondFactorStepsAndPasswordChange(t *testing.T) {

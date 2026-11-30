@@ -147,7 +147,6 @@ var operationAccess = map[string]access.Level{
 	"listPermissionResources":  access.Admin,         // GET "/admin/permission-resources"
 	"getMe":                    access.Authenticated, // GET "/me"
 	"updateMyProfile":          access.Authenticated, // PATCH "/me"
-	"listMyTenants":            access.Authenticated, // GET "/me/tenants"
 	"listTenantUsers":          access.Authenticated, // GET "/tenant-users"
 	"getMyMfa":                 access.Authenticated, // GET "/me/mfa"
 	"beginMfaEnrollment":       access.Authenticated, // POST "/me/mfa/enrollment"
@@ -588,10 +587,6 @@ func registerAccountOperations(api huma.API, state *AppState, s *account.Service
 	adminOp(api, state, opOf("updateMyProfile", http.MethodPatch, "/me", "Change the caller's display name", tag),
 		func(ctx context.Context, in *bodyIn[account.UpdateProfileRequest]) (*account.Me, error) {
 			return s.UpdateProfile(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("listMyTenants", http.MethodGet, "/me/tenants", "Tenants the caller is a member of", tag),
-		func(ctx context.Context, _ *struct{}) (*account.ListMyTenantsResponse, error) {
-			return s.ListMyTenants(ctx, empty)
 		})
 	adminOp(api, state, opOf("listTenantUsers", http.MethodGet, "/tenant-users", "Active members of the caller's tenant (for pickers)", tag),
 		func(ctx context.Context, in *tenantUsersIn) (*account.ListTenantUsersResponse, error) {

@@ -15,16 +15,6 @@ type UpdateProfileRequest struct {
 	DisplayName string `json:"displayName" required:"false"`
 }
 
-type MyTenant struct {
-	TenantId string `json:"tenantId" required:"false"`
-	Name     string `json:"name" required:"false"`
-	Current  bool   `json:"current" required:"false"`
-}
-
-type ListMyTenantsResponse struct {
-	Tenants []*MyTenant `json:"tenants" required:"false"`
-}
-
 type ListTenantUsersRequest struct {
 	// Case-insensitive substring of email or display name; "" lists everyone.
 	Search string `json:"search" required:"false"`

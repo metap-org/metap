@@ -218,10 +218,6 @@ func TestUserAdminLifecycle(t *testing.T) {
 	_, err = identity.Authenticate(context.Background(), h.pool, "bob@acme.io", "bob-password", time.Now())
 	require.NoError(t, err, "the second tenant's password was ignored, the first one still works")
 
-	tenants, err := h.client.Account.ListMyTenants(h.as(tenant, bobID), &Empty{})
-	require.NoError(t, err)
-	assert.Len(t, tenants.Tenants, 2)
-
 	// Guards: no self-harm.
 	assert.Equal(t, "self_modification", errCode(t, func() error {
 		_, err := h.client.Admin.Disable(ctx, &users.UserIdRequest{Id: admin.ID.String()})

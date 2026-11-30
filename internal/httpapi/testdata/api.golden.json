@@ -551,21 +551,6 @@
         },
         "type": "object"
       },
-      "ListMyTenantsResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "tenants": {
-            "items": {
-              "$ref": "#/components/schemas/MyTenant"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
       "ListPermissionResourcesResponse": {
         "additionalProperties": false,
         "properties": {
@@ -805,21 +790,6 @@
           "recoveryCodesLeft": {
             "format": "int32",
             "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "MyTenant": {
-        "additionalProperties": false,
-        "properties": {
-          "current": {
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          },
-          "tenantId": {
-            "type": "string"
           }
         },
         "type": "object"
@@ -4838,37 +4808,6 @@
           }
         },
         "summary": "Sign out one of the caller's sessions",
-        "tags": [
-          "Account"
-        ]
-      }
-    },
-    "/me/tenants": {
-      "get": {
-        "operationId": "listMyTenants",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListMyTenantsResponse"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Tenants the caller is a member of",
         "tags": [
           "Account"
         ]
