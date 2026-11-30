@@ -23,8 +23,8 @@ func FetchContextAttributes(ctx context.Context, db DBTX, tenantID uuid.UUID, ta
 	// framework bookkeeping columns, so the caller sees the entity's fields (plus code/status).
 	rows, err := db.Query(ctx,
 		"SELECT to_jsonb(t) - ARRAY['id','tenant_id','deleted','version','created_at','updated_at','created_by','updated_by'] "+
-			"FROM "+tableName+" t WHERE t.tenant_id = $1 AND t.deleted = false AND t.\"userId\"::text = $2 LIMIT 2",
-		tenantID, userID.String(),
+			"FROM "+tableName+" t WHERE t.deleted = false AND t.\"userId\"::text = $1 LIMIT 2",
+		userID.String(),
 	)
 	if err != nil {
 		return nil, err

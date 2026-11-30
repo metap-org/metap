@@ -28,6 +28,7 @@ func TestCancelWorkspaceDeletionByLink(t *testing.T) {
 	require.NoError(t, err)
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())
+	state.DefaultTenant = tenant
 	base := startTestServer(t, state, nil)
 
 	res := doRequest(t, "POST", base+"/auth/workspace-deletion/cancel", "", map[string]any{"token": "nope"})

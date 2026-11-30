@@ -31,6 +31,7 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	})
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())
+	state.DefaultTenant = acme
 	base := startTestServer(t, state, nil)
 	login := func(body map[string]any) (*http.Response, map[string]any) {
 		res := doRequest(t, "POST", base+"/auth/login", "", body)

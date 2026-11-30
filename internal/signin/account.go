@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -36,6 +37,7 @@ func (s *Service) LookupInvitation(ctx context.Context, token string) (*Invitati
 	if err != nil {
 		return nil, InvitationError(err)
 	}
+	inv.TenantID = tenantctx.Or(ctx, inv.TenantID)
 	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
@@ -57,6 +59,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 	if err != nil {
 		return nil, InvitationError(err)
 	}
+	inv.TenantID = tenantctx.Or(ctx, inv.TenantID)
 	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
@@ -90,6 +93,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 		if m.MemberID != inv.MemberID {
 			continue
 		}
+		m.TenantID = tenantctx.Or(ctx, m.TenantID)
 		// A tenant that signs in through its identity provider must not hand out a password
 		// session here. The person has joined; they continue through the provider.
 		if err := s.RequirePasswordAllowed(ctx, m); err != nil {
@@ -157,6 +161,7 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 		slog.Error("cancel workspace deletion: using token", standard.LogError, err)
 		return serviceErr(http.StatusInternalServerError, errcode.InternalError, "Something went wrong.", nil)
 	}
+	tenant = tenantctx.Or(ctx, tenant)
 	if err := s.store.CancelDeletion(ctx, tenant, now); err != nil {
 		// Already cancelled by a platform admin, or past the point of no return: the link is spent
 		// either way, and saying "invalid" matches what the person would find.

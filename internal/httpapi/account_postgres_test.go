@@ -73,6 +73,7 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	require.NoError(t, err)
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())
+	state.DefaultTenant = acme
 	base := startTestServer(t, state, nil)
 	now := time.Now()
 

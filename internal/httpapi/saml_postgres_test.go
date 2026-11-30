@@ -186,6 +186,7 @@ func setupSAMLTenant(t *testing.T, idp *testSAMLIdP, mutate func(*sso.SamlConfig
 	p := httpTestPool(t)
 	tenant = uuid.New()
 	state, _ := newTestAppState(t, p, httpTestEntity())
+	state.DefaultTenant = tenant
 	base = startTestServerWithPublicURL(t, state)
 	idp.spMetadataURL = base + "/auth/saml/" + tenant.String() + "/metadata"
 	cfg = &sso.SamlConfig{IdpMetadataXML: idp.metadataXML(t), EmailDomains: []string{"acme.io"}, PostLoginRedirect: base + "/home"}

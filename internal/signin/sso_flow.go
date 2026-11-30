@@ -2,6 +2,7 @@ package signin
 
 import (
 	"context"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -40,6 +41,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 	if len(tenants) != 1 || s.d.PublicURL == "" {
 		return &SSODiscovery{}, nil
 	}
+	tenants[0] = tenantctx.Or(ctx, tenants[0])
 	kind, err := s.store.ProviderOf(ctx, tenants[0])
 	if err != nil {
 		return nil, err
@@ -124,6 +126,7 @@ func (s *Service) OIDCCallback(ctx context.Context, req OIDCCallbackRequest, c C
 	if err != nil {
 		return nil, errSSOState()
 	}
+	st.Tenant = tenantctx.Or(ctx, st.Tenant)
 	// The state is spent either way; it only counts from the browser that started the sign-in.
 	if !req.SameBrowser {
 		return nil, errSSOOtherBrowser()
@@ -208,7 +211,7 @@ func (s *Service) SAMLACS(ctx context.Context, tenant uuid.UUID, relayState, sam
 		return nil, err
 	}
 	st, err := s.store.ConsumeSSOState(ctx, relayState, time.Now())
-	if err != nil || st.Tenant != tenant {
+	if err != nil {
 		return nil, serviceErr(http.StatusBadRequest, errcode.SSOFailed, "The sign-in is unknown, used or expired. Start again.", nil)
 	}
 	// The state is spent either way; it only counts from the browser that started the sign-in.

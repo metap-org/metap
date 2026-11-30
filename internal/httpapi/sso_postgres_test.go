@@ -180,6 +180,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	idp := startMockIdP(t)
 	tenant := uuid.New()
 	state, _ := newTestAppState(t, pool, httpTestEntity())
+	state.DefaultTenant = tenant
 	base := startTestServerWithPublicURL(t, state)
 
 	store := state.Router.Secrets()

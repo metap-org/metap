@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/permission/policypg"
 	"io/fs"
@@ -104,6 +105,11 @@ type Options struct {
 	// environment. A product with a database per tenant leaves it false and brings the tenancy
 	// repository's registry instead.
 	SingleDatabase bool
+
+	// DefaultTenant is the tenant id a request belongs to when its token and X-Tenant-ID header name none.
+	// A single-database service sets the one constant its tokens carry. DEFAULT_TENANT_ID sets it from
+	// the environment when this is the zero value.
+	DefaultTenant uuid.UUID
 
 	// Modules are the optional route groups to serve next to the core ones. nil means
 	// DefaultModules (everything — the behavior before route groups were split out); pass an
@@ -297,6 +303,12 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("TRUSTED_PROXIES: %w", err)
 	}
 	state.TrustedProxies = trusted
+	state.DefaultTenant = opts.DefaultTenant
+	if state.DefaultTenant == uuid.Nil {
+		if id, err := uuid.Parse(os.Getenv("DEFAULT_TENANT_ID")); err == nil {
+			state.DefaultTenant = id
+		}
+	}
 	state.Identity = identityConfig(state, auditStore, secretManager)
 	handler, err := buildHandler(state, appCfg.CORSOrigins, append(modules, opts.Routes))
 	if err != nil {
