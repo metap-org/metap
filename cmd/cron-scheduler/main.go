@@ -120,6 +120,7 @@ func main() {
 		Secrets: secretStore,
 
 		DirectConcurrency: int(env.Int("CRON_DIRECT_CONCURRENCY", 0)),
+		DefaultTenant:     defaultTenant(),
 	}
 	tickerConfig := scheduler.TickerConfig{Interval: tickMs, BatchSize: batchSize}
 

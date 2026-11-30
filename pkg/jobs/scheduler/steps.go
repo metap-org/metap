@@ -111,6 +111,9 @@ func ResumeSteps(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig
 		Attempt: resumed.Attempt, MaxAttempts: resumed.MaxAttempts, RetryBackoffSeconds: resumed.RetryBackoffSeconds,
 		DispatchMode: resumed.DispatchMode, TriggerRecordID: &resumed.ResumingRecordID, TriggerEntity: &resumed.ResumingEntity,
 	}
+	if payload.TenantID == uuid.Nil {
+		payload.TenantID = config.DefaultTenant
+	}
 
 	var cfg stepsConfig
 	if err := json.Unmarshal(payload.TargetConfig, &cfg); err != nil {

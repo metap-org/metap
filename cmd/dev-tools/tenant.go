@@ -102,25 +102,6 @@ func provisionTenant(args []string) error {
 	}
 
 	switch strategy {
-	case "schema":
-		if len(args) < 6 {
-			fmt.Fprintln(os.Stderr, "Usage: dev-tools provision-tenant <tenantId> schema <adminEmail> <adminPassword>")
-			os.Exit(1)
-		}
-		tenantID, err := parseUUID(args[2])
-		if err != nil {
-			return err
-		}
-		email, password := args[4], args[5]
-
-		provisioned, err := tenancy.ProvisionSchemaTenant(ctx, pool, registry, tenantID, email, password)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Provisioned tenant %s (trial, schema=t_<tenantId>), admin user %s (%s).\n",
-			tenantID, provisioned.AdminUserID, email)
-		printDenyByDefaultNote()
-
 	case "dedicated_db":
 		if len(args) < 8 {
 			fmt.Fprintln(os.Stderr, "Usage: dev-tools provision-tenant <tenantId> dedicated_db <dsnSecretRefName> <dedicatedDatabaseUrl> <adminEmail> <adminPassword>")

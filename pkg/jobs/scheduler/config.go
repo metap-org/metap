@@ -11,6 +11,7 @@
 package scheduler
 
 import (
+	"github.com/google/uuid"
 	"sync"
 	"time"
 
@@ -50,6 +51,10 @@ type ExecutorConfig struct {
 	// asks for one fails saying so — the honest failure, rather than silently sending the webhook
 	// without the Authorization it was configured to carry.
 	Secrets secrets.Store
+
+	// DefaultTenant is the tenant of the database this process works on. Rows no longer name a tenant, so a
+	// job read from the database has none; webhook credentials are looked up under this one. DEFAULT_TENANT_ID.
+	DefaultTenant uuid.UUID
 
 	// DirectConcurrency bounds the Direct jobs and resumed chains running at once (0: 8). When all
 	// are busy, the loop starting another waits.

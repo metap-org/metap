@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"log/slog"
 	"net/http"
@@ -81,6 +82,9 @@ const (
 func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, payload *cron.CronJobDuePayload) ExecuteResult {
 	tc := httpx.TraceContextFromHeaders(http.Header{})
 	ctx = httpx.WithTraceContext(ctx, tc)
+	if payload.TenantID == uuid.Nil {
+		payload.TenantID = config.DefaultTenant
+	}
 
 	token, claim, err := cron.ClaimRun(ctx, pool, payload.RunID, config.runLease())
 	switch {

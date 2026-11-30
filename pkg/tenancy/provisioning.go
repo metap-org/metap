@@ -4,12 +4,10 @@ package tenancy
 
 import (
 	"context"
-	"fmt"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/db"
 	"github.com/metap-org/metap/pkg/db/migrate"
@@ -28,57 +26,6 @@ func seedLocalAuthConfig(ctx context.Context, db DBTX, tenantID uuid.UUID) error
 	_, err := db.Exec(ctx,
 		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb) ON CONFLICT (provider_kind) DO NOTHING")
 	return err
-}
-
-// ProvisionSchemaTenant is the trial tier — real per-tenant schema isolation: schemaName is
-// "t_" + tenantID (hex, no dashes) — satisfies ValidateSchemaName's ^t_[a-z0-9]+$ whitelist by
-// construction, deterministic, collision-free 1:1 with the tenant's own id. CreateTenantSchema
-// does the DDL (creates the schema, clones every tenant-scoped table into it) before the
-// control.tenants row is written — finish all setup, then make the tenant visible to Router in
-// one atomic insert, never a row that exists before its schema does.
-func ProvisionSchemaTenant(ctx context.Context, sharedPool *pgxpool.Pool, registry *PostgresTenantRegistry, tenantID uuid.UUID, adminEmail, adminPassword string) (*ProvisionedTenant, error) {
-	schemaName := "t_" + tenantSimpleHex(tenantID)
-	if err := CreateTenantSchema(ctx, sharedPool, schemaName); err != nil {
-		return nil, err
-	}
-
-	// A dedicated connection, not the pool directly — a plain (session-level, not transaction-
-	// scoped) SET is fine only because this connection is acquired, used for this provisioning
-	// call alone, and released before registry.Provision runs (never held across a second call
-	// into the same pool, and never returned to serve an unrelated request afterward with a
-	// stale search_path). Releasing explicitly here, not via defer, matters concretely: registry
-	// wraps this same sharedPool, and a caller that opened sharedPool with a small MaxConns (a
-	// single-connection pool is a real, supported case — e.g. dev-tools' CLI subcommands) would
-	// deadlock waiting for a second connection that only this held-open one could ever free,
-	// found live by reproducing exactly that call shape against a 1-connection pool.
-	conn, err := sharedPool.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := conn.Exec(ctx, fmt.Sprintf(`SET search_path TO %q, metadata, control`, schemaName)); err != nil {
-		conn.Release()
-		return nil, err
-	}
-	if err := seedLocalAuthConfig(ctx, conn, tenantID); err != nil {
-		conn.Release()
-		return nil, err
-	}
-	user, err := identity.CreateUser(ctx, conn, tenantID, adminEmail, adminPassword)
-	if err != nil {
-		conn.Release()
-		return nil, err
-	}
-	if err := rolestore.AssignRole(ctx, conn, tenantID, user.ID, permission.RoleAdmin, nil); err != nil {
-		conn.Release()
-		return nil, err
-	}
-	conn.Release()
-
-	if err := registry.Provision(ctx, tenantID, "trial", "schema", &schemaName, nil, "active"); err != nil {
-		return nil, err
-	}
-
-	return &ProvisionedTenant{TenantID: tenantID, AdminUserID: user.ID}, nil
 }
 
 // ProvisionDedicatedDbTenant is the paid tier — migrates dedicatedDatabaseURL (a fresh Postgres
