@@ -62,15 +62,8 @@ func (f EntityField) Search() EntityField { f.Searchable = Ptr(true); return f }
 // WithWidget picks the input control a generic form renders for the field.
 func (f EntityField) WithWidget(w FieldWidget) EntityField { f.Widget = &w; return f }
 
-// Uniq marks the field unique within a tenant.
+// Uniq marks the field unique.
 func (f EntityField) Uniq() EntityField { f.Unique = Ptr(true); return f }
-
-// UniqGlobal marks the field unique across every tenant sharing the table.
-func (f EntityField) UniqGlobal() EntityField {
-	f.Unique = Ptr(true)
-	f.UniqueScope = Ptr(UniqueScopeGlobal)
-	return f
-}
 
 // SystemOnly marks the field as written by the platform, never by a client payload.
 func (f EntityField) SystemOnly() EntityField { f.System = Ptr(true); return f }

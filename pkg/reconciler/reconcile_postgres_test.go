@@ -320,11 +320,10 @@ func insertRawRow(ctx context.Context, pool *pgxpool.Pool, table string, tenantI
 	return err
 }
 
-// Unique scope end to end: a tenant-scoped unique field allows the same value in two tenants
-// sharing the table and rejects it twice within one tenant; a global-scoped field rejects it
-// across tenants. Also covers the upgrade path: a table whose unique index still has the old
-// table-wide shape converges to the tenant-scoped shape in one corrective pass.
-func TestUniqueScopeTenantAndGlobalOnASharedTable(t *testing.T) {
+// A unique field is unique in the database (roadmap 128): no tenant in the index, so the same
+// value in two tenants' rows is refused. Also covers the upgrade path: a table whose unique index
+// still leads with tenant_id converges to the plain shape in one corrective pass.
+func TestUniqueMeansUniqueInTheDatabase(t *testing.T) {
 	pool := reconcilerTestPool(t)
 	ctx := context.Background()
 	entityName := "test.reconciler_unique_scope"
@@ -335,45 +334,33 @@ func TestUniqueScopeTenantAndGlobalOnASharedTable(t *testing.T) {
 
 	slug := plainField("slug", metadata.KindString)
 	slug.Unique = boolp(true)
-	host := plainField("host", metadata.KindString)
-	host.Unique = boolp(true)
-	global := metadata.UniqueScopeGlobal
-	host.UniqueScope = &global
-	def := testEntity(entityName, []metadata.EntityField{slug, host})
+	def := testEntity(entityName, []metadata.EntityField{slug})
 
-	if _, err := Reconcile(ctx, pool, uuid.Nil, def, nil); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
+	_, err := Reconcile(ctx, pool, uuid.Nil, def, nil)
+	require.NoError(t, err)
 
-	// Simulate a table reconciled before unique scopes existed: the slug index is table-wide.
+	// A table reconciled before roadmap 128: the slug index leads with tenant_id.
 	slugIdx := indexName(entityName, "slug", "uniq")
-	if _, err := pool.Exec(ctx, fmt.Sprintf(`DROP INDEX "entities".%q`, slugIdx)); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
-	if _, err := pool.Exec(ctx, fmt.Sprintf(
-		`CREATE UNIQUE INDEX %q ON %s (slug) WHERE deleted = false`, slugIdx, table)); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
-	if _, err := Reconcile(ctx, pool, uuid.Nil, def, nil); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
+	_, err = pool.Exec(ctx, fmt.Sprintf(`DROP INDEX "entities".%q`, slugIdx))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, fmt.Sprintf(
+		`CREATE UNIQUE INDEX %q ON %s (tenant_id, slug) WHERE deleted = false`, slugIdx, table))
+	require.NoError(t, err)
+	_, err = Reconcile(ctx, pool, uuid.Nil, def, nil)
+	require.NoError(t, err)
 	again, err := Reconcile(ctx, pool, uuid.Nil, def, nil)
 	require.NoError(t, err)
 	require.Equal(t, 0, again.OpsApplied, "must converge within 1 corrective pass, got %d ops", again.OpsApplied)
 
 	tenantA, tenantB := uuid.New(), uuid.New()
-	require.NoError(t, insertRawRow(ctx, pool, table, tenantA, `{"slug":"web","host":"a.example.com"}`))
-	require.NoError(t, insertRawRow(ctx, pool, table, tenantB, `{"slug":"web","host":"b.example.com"}`), "same slug in another tenant must be allowed")
-	err = insertRawRow(ctx, pool, table, tenantA, `{"slug":"web","host":"c.example.com"}`)
-	require.Error(t, err, "same slug twice in one tenant must be rejected")
-	err = insertRawRow(ctx, pool, table, tenantB, `{"slug":"api","host":"a.example.com"}`)
-	require.Error(t, err, "global-scoped host must be rejected across tenants")
+	require.NoError(t, insertRawRow(ctx, pool, table, tenantA, `{"slug":"web"}`))
+	require.Error(t, insertRawRow(ctx, pool, table, tenantB, `{"slug":"web"}`), "the same value must be refused whichever tenant column it carries")
 
 	var tenantIndexes int
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT count(*) FROM pg_indexes WHERE schemaname = 'entities' AND tablename = $1 AND indexname = $2`,
-		bare, indexName(entityName, "tenant_id", "idx")).Scan(&tenantIndexes))
-	require.Equal(t, 1, tenantIndexes, "tenant_id index must exist")
+		`SELECT count(*) FROM pg_indexes WHERE schemaname = 'entities' AND tablename = $1 AND indexdef LIKE '%tenant_id%'`,
+		bare).Scan(&tenantIndexes))
+	require.Equal(t, 0, tenantIndexes, "no index may mention tenant_id")
 }
 
 // The way back: after the move AND after data was dropped, RestoreLegacyData rebuilds data from the

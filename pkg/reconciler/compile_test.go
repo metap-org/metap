@@ -71,7 +71,7 @@ func TestIndexedFieldGetsItsOwnColumnAndAColumnIndex(t *testing.T) {
 		require.FailNow(t, fmt.Sprintf("got %d indexes", len(fieldIdx(schema))))
 	}
 	for _, idx := range fieldIdx(schema) {
-		require.Equal(t, `"tenant_id", "departmentId"`, idx.Expression, "got %q", idx.Expression)
+		require.Equal(t, `"departmentId"`, idx.Expression, "got %q", idx.Expression)
 		require.False(t, idx.Unique, "expected not unique")
 	}
 }
@@ -85,7 +85,7 @@ func TestIndexedDateFieldIndexesTheTypedColumn(t *testing.T) {
 		require.FailNow(t, fmt.Sprintf("got %d", len(fieldIdx(schema))))
 	}
 	for _, idx := range fieldIdx(schema) {
-		require.Equal(t, `"tenant_id", "dueDate"`, idx.Expression, "got %q", idx.Expression)
+		require.Equal(t, `"dueDate"`, idx.Expression, "got %q", idx.Expression)
 	}
 }
 
@@ -242,56 +242,25 @@ func TestCompileRejectsAnEntityWhoseTableNameWouldBeTooLong(t *testing.T) {
 	require.Contains(t, err.Error(), "63-byte", "got %v", err)
 }
 
-// fieldIdx is the schema's indexes minus the tenant_id index every table gets, so per-field
-// tests can count only the indexes their field produced.
-func fieldIdx(schema PhysicalSchema) map[string]IndexSpec {
-	out := map[string]IndexSpec{}
-	for name, idx := range schema.Indexes {
-		if strings.HasPrefix(name, "idx_") && strings.HasSuffix(name, "_tenant_id") {
-			continue
-		}
-		out[name] = idx
-	}
-	return out
-}
+// fieldIdx is the schema's indexes. Before roadmap 128 it dropped the tenant_id index every table
+// got; no table gets one now, and TestNoIndexLeadsWithOrIsOnTenantID holds that.
+func fieldIdx(schema PhysicalSchema) map[string]IndexSpec { return schema.Indexes }
 
-func TestEveryTableGetsATenantIDIndex(t *testing.T) {
-	schema, err := Compile(testEntity("t.e", nil))
-	require.NoError(t, err)
-	idx, ok := schema.Indexes[indexName("t.e", "tenant_id", "idx")]
-	require.True(t, ok, "got %+v (present=%v)", idx, ok)
-	require.Equal(t, `"tenant_id"`, idx.Expression, "got %+v (present=%v)", idx, ok)
-	require.False(t, idx.Unique, "got %+v (present=%v)", idx, ok)
-}
-
-func TestUniqueScopeTenantByDefaultGlobalWhenAsked(t *testing.T) {
-	tenantF := plainField("slug", metadata.KindString)
-	tenantF.Unique = boolp(true)
-	globalF := plainField("hostname", metadata.KindString)
-	globalF.Unique = boolp(true)
-	g := metadata.UniqueScopeGlobal
-	globalF.UniqueScope = &g
-	schema, err := Compile(testEntity("t.e", []metadata.EntityField{tenantF, globalF}))
-	require.NoError(t, err)
-	got := schema.Indexes[indexName("t.e", "slug", "uniq")].Expression
-	require.Equal(t, `"tenant_id", "slug"`, got, "tenant-scoped unique: got %q", got)
-	got = schema.Indexes[indexName("t.e", "hostname", "uniq")].Expression
-	require.Equal(t, `"hostname"`, got, "global unique: got %q", got)
-}
-
-func TestCompositeUniqueConstraintLeadsWithTenantUnlessGlobal(t *testing.T) {
-	e := testEntity("t.e", []metadata.EntityField{plainField("type", metadata.KindString), plainField("value", metadata.KindString)})
+func TestNoIndexLeadsWithOrIsOnTenantID(t *testing.T) {
+	slug := plainField("slug", metadata.KindString)
+	slug.Unique = boolp(true)
+	dept := plainField("departmentId", metadata.KindString)
+	dept.Indexed = boolp(true)
+	e := testEntity("t.e", []metadata.EntityField{slug, dept, plainField("type", metadata.KindString), plainField("value", metadata.KindString)})
 	e.UniqueConstraints = []metadata.EntityUniqueConstraint{{Fields: []string{"type", "value"}}}
 	schema, err := Compile(e)
 	require.NoError(t, err)
-	name := compositeUniqueIndexName("t.e", []string{"type", "value"})
-	got := schema.Indexes[name].Expression
-	require.True(t, strings.HasPrefix(got, `"tenant_id", `), "got %q", got)
-	g := metadata.UniqueScopeGlobal
-	e.UniqueConstraints[0].Scope = &g
-	schema, _ = Compile(e)
-	got = schema.Indexes[name].Expression
-	require.NotContains(t, got, "tenant_id", "got %q", got)
+	require.NotEmpty(t, schema.Indexes)
+	for name, idx := range schema.Indexes {
+		require.NotContains(t, idx.Expression, "tenant_id", "index %s", name)
+	}
+	require.Equal(t, `"slug"`, schema.Indexes[indexName("t.e", "slug", "uniq")].Expression)
+	require.Equal(t, `"type", "value"`, schema.Indexes[compositeUniqueIndexName("t.e", []string{"type", "value"})].Expression)
 }
 
 func TestNonUniqueFkColumnKeepsSingleColumnIndex(t *testing.T) {
