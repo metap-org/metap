@@ -80,3 +80,18 @@ type Repository interface {
 	// Aggregate returns one JSON object per group. A store without the capability is never asked.
 	Aggregate(ctx context.Context, q AggQuery) ([]json.RawMessage, error)
 }
+
+// Writer is the optional write side of a store. A Repository that does not implement it makes the
+// entity read-only (405 read_only). Every method honours Scope, Update and Delete included: a
+// record outside it cannot be changed or removed. A store maps its own conflicts to
+// ErrNotFound, ErrVersionConflict, or a *crud.ServiceError (a duplicate key is a 409
+// unique_violation with FieldErrors).
+type Writer interface {
+	// Insert stores rec, whose ID, Version (1), timestamps and scope fields the adapter has set.
+	Insert(ctx context.Context, s scope.Scope, rec Record) (Record, error)
+	// Update applies patch (only the fields the caller sent) when the record's version is
+	// expectedVersion, and returns the record after.
+	Update(ctx context.Context, s scope.Scope, id uuid.UUID, expectedVersion int32, patch map[string]any) (Record, error)
+	// Delete removes the record when its version is expectedVersion, and returns it as it was.
+	Delete(ctx context.Context, s scope.Scope, id uuid.UUID, expectedVersion int32) (Record, error)
+}

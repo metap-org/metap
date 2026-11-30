@@ -46,6 +46,18 @@ func (f fakePerms) CanReadEntity(context.Context, *permission.RequestContext, st
 	return permission.Forbidden(), nil
 }
 
+func (f fakePerms) CanCreateEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+	return f.CanReadEntity(c, r, e)
+}
+
+func (f fakePerms) CanUpdateEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+	return f.CanReadEntity(c, r, e)
+}
+
+func (f fakePerms) CanDeleteEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+	return f.CanReadEntity(c, r, e)
+}
+
 func (fakePerms) LoadSnapshot(context.Context, uuid.UUID, string) (*permission.PermissionSnapshot, error) {
 	return nil, nil
 }
@@ -68,7 +80,7 @@ func def() metadata.EntityDefinition {
 func serve(t *testing.T, caps virtual.Capabilities, access virtual.Access, perms fakePerms) (*virtual.Backend, *virtual.Memory, string) {
 	t.Helper()
 	repo := &virtual.Memory{Caps: caps}
-	e, err := virtual.Declare(def(), repo, access)
+	e, err := virtual.Declare(def(), readOnlyRepo{repo}, access)
 	require.NoError(t, err)
 	b, err := virtual.New(perms, e)
 	require.NoError(t, err)
@@ -192,11 +204,18 @@ func TestListValidatesTheRequestLikeThePostgresPlanner(t *testing.T) {
 	assert.Equal(t, errcode.UnsupportedQuery, c)
 }
 
+// readOnlyRepo hides Memory's Writer.
+type readOnlyRepo struct{ virtual.Repository }
+
 func TestWritesAreRefusedAsReadOnly(t *testing.T) {
-	b, _, tenant := serve(t, virtual.Capabilities{}, virtual.AccessByRoles("analyst"), fakePerms{})
+	e, err := virtual.Declare(def(), readOnlyRepo{&virtual.Memory{}}, virtual.AccessByRoles("analyst"))
+	require.NoError(t, err)
+	b, err := virtual.New(fakePerms{}, e)
+	require.NoError(t, err)
+	tenant := uuid.NewString()
 	ctx, caller := context.Background(), rc(tenant, "analyst")
 
-	_, err := b.Create(ctx, "ext.events", crud.JsonObject{}, caller, nil)
+	_, err = b.Create(ctx, "ext.events", crud.JsonObject{}, caller, nil)
 	status, c := code(t, err)
 	assert.Equal(t, uint16(http.StatusMethodNotAllowed), status)
 	assert.Equal(t, errcode.ReadOnly, c)
@@ -208,4 +227,9 @@ func TestWritesAreRefusedAsReadOnly(t *testing.T) {
 	_, err = b.Create(ctx, "nope", crud.JsonObject{}, caller, nil)
 	_, c = code(t, err)
 	assert.Equal(t, errcode.EntityNotFound, c)
+}
+
+func TestAWritingStoreCannotSitBehindAReadOnlyAccessOption(t *testing.T) {
+	_, err := virtual.Declare(def(), &virtual.Memory{}, virtual.AccessByResource("waf.security_events", "read"))
+	assert.Error(t, err)
 }

@@ -18,6 +18,8 @@ import (
 // declare virtual entities and as the model every real store is checked against (virtualtest.Run).
 type Memory struct {
 	Caps Capabilities
+	// DimFields maps a scope type to the data field that holds it, for records written through Writer.
+	DimFields map[string]string
 
 	mu   sync.Mutex
 	rows []memRow
@@ -140,4 +142,81 @@ func (m *Memory) Aggregate(_ context.Context, q AggQuery) ([]json.RawMessage, er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return []json.RawMessage{json.RawMessage(fmt.Sprintf(`{"count":%d}`, len(m.visible(q.Scope))))}, nil
+}
+
+// dimsOf reads a record's scope dimensions from its data through DimFields.
+func (m *Memory) dimsOf(data map[string]any) map[string]string {
+	out := map[string]string{}
+	for typ, field := range m.DimFields {
+		if v, ok := data[field]; ok {
+			out[typ] = fmt.Sprint(v)
+		}
+	}
+	return out
+}
+
+var _ Writer = (*Memory)(nil)
+
+func (m *Memory) Insert(_ context.Context, s scope.Scope, rec Record) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows = append(m.rows, memRow{tenant: s.Tenant(), dims: m.dimsOf(rec.Data), rec: rec})
+	return rec, nil
+}
+
+func (m *Memory) index(s scope.Scope, id uuid.UUID) int {
+	for i, r := range m.rows {
+		if r.rec.ID != id || r.tenant != s.Tenant() {
+			continue
+		}
+		ok := true
+		for dim := range s.Limits() {
+			if !s.Allows(dim, r.dims[dim]) {
+				ok = false
+			}
+		}
+		if ok {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Memory) Update(_ context.Context, s scope.Scope, id uuid.UUID, expected int32, patch map[string]any) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.index(s, id)
+	if i < 0 {
+		return Record{}, ErrNotFound
+	}
+	row := &m.rows[i]
+	if row.rec.Version != expected {
+		return Record{}, ErrVersionConflict
+	}
+	data := map[string]any{}
+	for k, v := range row.rec.Data {
+		data[k] = v
+	}
+	for k, v := range patch {
+		data[k] = v
+	}
+	row.rec.Data = data
+	row.rec.Version++
+	row.dims = m.dimsOf(data)
+	return row.rec, nil
+}
+
+func (m *Memory) Delete(_ context.Context, s scope.Scope, id uuid.UUID, expected int32) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.index(s, id)
+	if i < 0 {
+		return Record{}, ErrNotFound
+	}
+	if m.rows[i].rec.Version != expected {
+		return Record{}, ErrVersionConflict
+	}
+	rec := m.rows[i].rec
+	m.rows = append(m.rows[:i], m.rows[i+1:]...)
+	return rec, nil
 }

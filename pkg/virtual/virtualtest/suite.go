@@ -5,6 +5,7 @@ package virtualtest
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -98,5 +99,41 @@ func Run(t *testing.T, newRepo Factory) {
 			assert.True(t, want[id])
 			assert.Equal(t, 1, n, "record returned more than once")
 		}
+	})
+
+	t.Run("writes are bound to tenant, scope and version", func(t *testing.T) {
+		repo, _ := newRepo(t)
+		w, ok := repo.(virtual.Writer)
+		if !ok {
+			t.Skip("store is read-only")
+		}
+		s := scope.ForTenant(tenantA)
+		now := time.Now().UTC()
+		in, err := w.Insert(ctx, s, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}, Version: 1, CreatedAt: now, UpdatedAt: now})
+		require.NoError(t, err)
+
+		got, err := repo.FindOne(ctx, s, in.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "a", got.Data["kind"])
+
+		_, err = w.Update(ctx, scope.ForTenant(tenantB), in.ID, 1, map[string]any{"kind": "b"})
+		assert.ErrorIs(t, err, virtual.ErrNotFound, "another tenant cannot update")
+		_, err = w.Delete(ctx, scope.ForTenant(tenantB), in.ID, 1)
+		assert.ErrorIs(t, err, virtual.ErrNotFound, "another tenant cannot delete")
+
+		_, err = w.Update(ctx, s, in.ID, 9, map[string]any{"kind": "b"})
+		assert.ErrorIs(t, err, virtual.ErrVersionConflict)
+
+		up, err := w.Update(ctx, s, in.ID, 1, map[string]any{"kind": "b"})
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, up.Version)
+		assert.Equal(t, "b", up.Data["kind"])
+
+		_, err = w.Delete(ctx, s, in.ID, 1)
+		assert.ErrorIs(t, err, virtual.ErrVersionConflict)
+		_, err = w.Delete(ctx, s, in.ID, 2)
+		require.NoError(t, err)
+		_, err = repo.FindOne(ctx, s, in.ID)
+		assert.ErrorIs(t, err, virtual.ErrNotFound)
 	})
 }

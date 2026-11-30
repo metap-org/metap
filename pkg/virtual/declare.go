@@ -28,6 +28,9 @@ func Declare(def metadata.EntityDefinition, repo Repository, access Access) (*En
 	if access == nil {
 		return nil, fmt.Errorf("virtual entity %q: no access option (AccessByRoles or AccessByResource)", def.Name)
 	}
+	if _, writes := repo.(Writer); writes && !access.writable() {
+		return nil, fmt.Errorf("virtual entity %q: its store writes, but this access option only reads; use AccessByEntity or AccessByRoles", def.Name)
+	}
 	if def.Workflow != nil {
 		return nil, fmt.Errorf("virtual entity %q: a workflow needs records metap owns", def.Name)
 	}

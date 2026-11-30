@@ -24,6 +24,7 @@ const defaultMaxLimit = 100
 type Backend struct {
 	perms    ScopeResolver
 	entities map[string]*Entity
+	journal  Journal
 }
 
 var _ crud.RecordBackend = (*Backend)(nil)
@@ -40,6 +41,10 @@ func New(perms ScopeResolver, entities ...*Entity) (*Backend, error) {
 	return b, nil
 }
 
+// WithJournal sets where audit entries and events of writes go (see Journal). Without one,
+// writes still reach the store but leave no audit entry or event.
+func (b *Backend) WithJournal(j Journal) *Backend { b.journal = j; return b }
+
 // Handles reports whether name is a virtual entity of this backend.
 func (b *Backend) Handles(name string) bool { _, ok := b.entities[name]; return ok }
 
@@ -51,8 +56,8 @@ func (b *Backend) entity(name string) (*Entity, error) {
 	return e, nil
 }
 
-func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext) (scope.Scope, error) {
-	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc)
+func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
+	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc, action)
 	if err != nil {
 		return scope.Scope{}, err
 	}
@@ -71,7 +76,7 @@ func (b *Backend) List(ctx context.Context, name string, in query.ListInput, rc 
 	if err != nil {
 		return crud.ListResult{}, err
 	}
-	s, err := b.authorize(ctx, e, rc)
+	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
 		return crud.ListResult{}, err
 	}
@@ -169,7 +174,7 @@ func (b *Backend) Get(ctx context.Context, name string, id uuid.UUID, rc *permis
 	if err != nil {
 		return crud.GetResult{}, err
 	}
-	s, err := b.authorize(ctx, e, rc)
+	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
 		return crud.GetResult{}, err
 	}
@@ -185,7 +190,7 @@ func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc 
 	if err != nil {
 		return nil, err
 	}
-	s, err := b.authorize(ctx, e, rc)
+	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +214,7 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 	if err != nil {
 		return nil, err
 	}
-	s, err := b.authorize(ctx, e, rc)
+	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
 		return nil, err
 	}
@@ -234,34 +239,6 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 		}
 	}
 	return e.Repo.Aggregate(ctx, AggQuery{Scope: s, Input: input})
-}
-
-// The write side is not served until an entity's store says it can (roadmap 127, P1c).
-func readOnly(name string) error {
-	return crud.NewServiceErrorMsg(http.StatusMethodNotAllowed, errcode.ReadOnly, name+" is read-only")
-}
-
-func (b *Backend) Create(_ context.Context, name string, _ crud.JsonObject, _ *permission.RequestContext, _ *string) (crud.RecordDto, error) {
-	return crud.RecordDto{}, b.writeRefusal(name)
-}
-
-func (b *Backend) Update(_ context.Context, name string, _ uuid.UUID, _ int32, _ crud.JsonObject, _ *permission.RequestContext, _ *string) (crud.RecordDto, error) {
-	return crud.RecordDto{}, b.writeRefusal(name)
-}
-
-func (b *Backend) Transition(_ context.Context, name string, _ uuid.UUID, _ string, _ int32, _ crud.JsonObject, _ *permission.RequestContext, _ *string) (crud.RecordDto, error) {
-	return crud.RecordDto{}, b.writeRefusal(name)
-}
-
-func (b *Backend) Delete(_ context.Context, name string, _ uuid.UUID, _ int32, _ *permission.RequestContext, _ *string) (crud.RecordDto, error) {
-	return crud.RecordDto{}, b.writeRefusal(name)
-}
-
-func (b *Backend) writeRefusal(name string) error {
-	if _, err := b.entity(name); err != nil {
-		return err
-	}
-	return readOnly(name)
 }
 
 func mapStoreError(err error) error {
