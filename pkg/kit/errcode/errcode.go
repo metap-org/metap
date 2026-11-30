@@ -31,6 +31,8 @@ const (
 	InvalidJQL                 = "invalid_jql"
 	InvalidConfigValue         = "invalid_config_value"
 	UnsupportedPolicyCondition = "unsupported_policy_condition"
+	UnsupportedQuery           = "unsupported_query" // 400: the entity's store cannot do what the query asks (search, offset, total, ...)
+	ReadOnly                   = "read_only"         // 405: the entity's store is read-only, so this write is refused
 
 	// Sign-in and user administration (roadmap 113).
 	CaptchaFailed     = "captcha_failed"      // 400: the proof-of-humanity token was missing or wrong
