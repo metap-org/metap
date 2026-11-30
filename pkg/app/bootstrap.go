@@ -70,7 +70,7 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
 	}
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secretManager)
+	router := newTenancyRouter(false, pool, secretManager)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 
 	registry := metadata.NewMetadataRegistry()

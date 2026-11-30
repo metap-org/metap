@@ -279,3 +279,16 @@ func (r *Router) PoolFor(ctx context.Context, tenantID uuid.UUID) (*pgxpool.Pool
 		return r.dedicatedPool(ctx, strategy.DsnSecretRef)
 	}
 }
+
+// singleDatabase is the registry of a deployment that has one database and no tenants (roadmap 128):
+// it has a row for nobody, so every tenant id resolves to the fallback below, the one database.
+type singleDatabase struct{}
+
+func (singleDatabase) Get(context.Context, uuid.UUID) (*TenantRouting, error) { return nil, nil }
+
+// NewSingleDatabaseRouter is a Router that never reads control.tenants: whatever tenant id a caller
+// passes, its data is in sharedPool's database. Use it for a product that has no tenants of its own.
+// A product that does (one database each) brings its own registry through NewRouter.
+func NewSingleDatabaseRouter(sharedPool *pgxpool.Pool, secretStore secrets.Store) *Router {
+	return NewRouter(sharedPool, NewRegistryCache(singleDatabase{}), secretStore)
+}

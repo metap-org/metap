@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/auth/captcha"
 	"github.com/metap-org/metap/pkg/permission/policypg"
 	"io/fs"
@@ -54,6 +55,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/secrets/backend"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
@@ -97,6 +99,12 @@ type Options struct {
 	// Configure, if set, runs after AppState is built and before anything is served — the
 	// escape hatch for per-service AppState tweaks.
 	Configure func(state *httpapi.AppState) error
+
+	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
+	// id resolves to it and control.tenants is never read. TENANCY_MODE=single sets it from the
+	// environment. A product with a database per tenant leaves it false and brings the tenancy
+	// repository's registry instead.
+	SingleDatabase bool
 
 	// Modules are the optional route groups to serve next to the core ones. nil means
 	// DefaultModules (everything — the behavior before route groups were split out); pass an
@@ -155,7 +163,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
 	}
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secretManager)
+	router := newTenancyRouter(opts.SingleDatabase, pool, secretManager)
 	policies := policypg.NewPostgresPolicyStore(router)
 	// The entity-level checks read a tenant's policies from memory for POLICY_CACHE_TTL_SECONDS
 	// (default 45, 0 turns it off); a policy changed through this process applies at once, any
@@ -388,4 +396,13 @@ func (a credentialAdapter) Remove(ctx context.Context, ref string) error { retur
 
 func (a credentialAdapter) Get(ctx context.Context, ref string) (string, error) {
 	return a.m.GetSecret(ctx, ref)
+}
+
+// newTenancyRouter is the one place a service's Router is built, so every binary (the service,
+// bootstrap) agrees on where a tenant's data lives.
+func newTenancyRouter(single bool, pool *pgxpool.Pool, secretStore secrets.Store) *tenancy.Router {
+	if single || os.Getenv("TENANCY_MODE") == "single" {
+		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
+	}
+	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secretStore)
 }
