@@ -164,11 +164,6 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		schema.Columns[c.name] = ColumnSpec{SQLType: c.sqlType, Nullable: c.nullable, Origin: ColumnOrigin{Kind: OriginFramework}}
 	}
 
-	// Every table-per-entity table is shared by every tenant routed to it, and every CrudService/
-	// QueryPlanner query filters tenant_id = $n — without an index leading with tenant_id, a
-	// tenant's list/get on a large shared table is a sequential scan of every tenant's rows.
-	schema.Indexes[indexName(entity.Name, "tenant_id", "idx")] = IndexSpec{Expression: tenantColumnExpr, Valid: true}
-
 	for _, field := range entity.Fields {
 		// "code"/"status" are the two framework columns an EntityField is *expected* to
 		// name-collide with — CrudService already mirrors a code-holding or workflow-state
@@ -188,7 +183,6 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		schema.Columns[field.Name] = ColumnSpec{SQLType: sqlType, Nullable: true, Origin: ColumnOrigin{Kind: OriginNative, Backfilled: true}}
 
 		unique := boolVal(field.Unique)
-		uniqueTenantScoped := unique && metadata.ResolveUniqueScope(field.UniqueScope) == metadata.UniqueScopeTenant
 		isFkReference := field.Kind == metadata.KindReference && field.RefEntity != nil
 
 		// Searchable: a GIN index straight over the column. Trigram and tsvector both operate on
@@ -214,10 +208,9 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 			if unique {
 				kind = "uniq"
 			}
-			// A non-unique FK column keeps a single-column index: Postgres's own FK check on the
-			// referenced row (ON DELETE RESTRICT) looks the column up by itself.
-			leadWithTenant := uniqueTenantScoped || (!unique && !isFkReference)
-			idx := IndexSpec{Expression: withTenantPrefix(col, leadWithTenant), Unique: unique, Valid: true}
+			// An index covers the column alone: a database holds one tenant's data (roadmap 128), so
+			// no index leads with tenant_id and "unique" means unique in the database.
+			idx := IndexSpec{Expression: col, Unique: unique, Valid: true}
 			// A Unique field gets a *partial* unique index (WHERE deleted = false), never a
 			// blanket table UNIQUE constraint.
 			if unique {
@@ -248,9 +241,8 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 			for i, name := range constraint.Fields {
 				exprs[i] = fieldIndexExpression(fieldByName[name])
 			}
-			tenantScoped := metadata.ResolveUniqueScope(constraint.Scope) == metadata.UniqueScopeTenant
 			schema.Indexes[compositeUniqueIndexName(entity.Name, constraint.Fields)] = IndexSpec{
-				Expression: withTenantPrefix(strings.Join(exprs, ", "), tenantScoped), Unique: true, Valid: true, WhereClause: "deleted = false",
+				Expression: strings.Join(exprs, ", "), Unique: true, Valid: true, WhereClause: "deleted = false",
 			}
 		}
 	}
@@ -259,16 +251,3 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 }
 
 func boolVal(p *bool) bool { return p != nil && *p }
-
-// tenantColumnExpr is the tenant_id column as an index expression.
-const tenantColumnExpr = `"tenant_id"`
-
-// withTenantPrefix prepends tenant_id to an index expression so the index serves the
-// tenant_id = $n predicate every query carries (and, for a unique index, makes uniqueness
-// per tenant rather than across every tenant sharing the table).
-func withTenantPrefix(expr string, prefix bool) string {
-	if !prefix {
-		return expr
-	}
-	return tenantColumnExpr + ", " + expr
-}

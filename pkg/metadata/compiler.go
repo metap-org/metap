@@ -341,18 +341,6 @@ func Validate(entity EntityDefinition) error {
 		}
 	}
 
-	for _, field := range entity.Fields {
-		if field.UniqueScope == nil {
-			continue
-		}
-		if *field.UniqueScope != UniqueScopeTenant && *field.UniqueScope != UniqueScopeGlobal {
-			issues = append(issues, fmt.Sprintf("field %q uniqueScope %q must be \"tenant\" or \"global\"", field.Name, *field.UniqueScope))
-		}
-		if !boolVal(field.Unique) {
-			issues = append(issues, fmt.Sprintf("field %q sets uniqueScope without unique: true", field.Name))
-		}
-	}
-
 	seenActions := map[string]bool{}
 	for _, action := range entity.Actions {
 		if !isActionName(action.Name) {
@@ -405,9 +393,6 @@ func Validate(entity EntityDefinition) error {
 
 	seenFieldSets := map[string]bool{}
 	for _, constraint := range entity.UniqueConstraints {
-		if constraint.Scope != nil && *constraint.Scope != UniqueScopeTenant && *constraint.Scope != UniqueScopeGlobal {
-			issues = append(issues, fmt.Sprintf("uniqueConstraints entry %v scope %q must be \"tenant\" or \"global\"", constraint.Fields, *constraint.Scope))
-		}
 		if len(constraint.Fields) < 2 {
 			issues = append(issues, fmt.Sprintf(
 				"uniqueConstraints entry %v needs >= 2 fields — a single field belongs on that field's own \"unique\" flag instead", constraint.Fields))

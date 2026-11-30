@@ -24,7 +24,6 @@ func TestEnumAndRefFieldCarryTheirSpecifics(t *testing.T) {
 	r := RefField("zoneId", "Zone", "waf.zones", "hostname")
 	assert.Equal(t, "waf.zones", *r.RefEntity)
 	assert.Equal(t, "hostname", *r.RefDisplayField)
-	assert.Equal(t, UniqueScopeGlobal, *NewField("h", "H", KindString).UniqGlobal().UniqueScope)
 }
 
 func TestDefinitionsPutReferencedEntitiesFirst(t *testing.T) {
