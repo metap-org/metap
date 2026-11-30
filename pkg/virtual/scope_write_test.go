@@ -26,8 +26,8 @@ func (tenantOnly) ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error)
 
 func zoneLimited(zone string) Access {
 	return accessFunc{write: true, fn: func(_ context.Context, p ScopeResolver, _ *metadata.EntityDefinition, rc *permission.RequestContext, _ permission.EntityAction) (scope.Scope, error) {
-		tenant, err := p.ScopedTenant(rc)
-		return scope.ForTenant(tenant.String()).Limit("zone", zone), err
+		_, err := p.ScopedTenant(rc)
+		return scope.All().Limit("zone", zone), err
 	}}
 }
 
@@ -83,7 +83,7 @@ func TestAScopedCallerCannotCreateOrMoveRecordsOutOfScope(t *testing.T) {
 	assert.Equal(t, uint16(http.StatusForbidden), st, "moving a record out of scope")
 
 	foreign := Record{ID: uuid.New(), Version: 1, Data: map[string]any{"kind": "x", "zoneId": "z2"}}
-	repo.Add(tenant, map[string]string{"zone": "z2"}, foreign)
+	repo.Add(map[string]string{"zone": "z2"}, foreign)
 	_, err = b.Delete(ctx, "ext.events", foreign.ID, 1, caller, nil)
 	_, c := status(t, err)
 	assert.Equal(t, errcode.RecordNotFound, c, "another zone's record does not exist for this caller")

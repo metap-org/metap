@@ -51,17 +51,16 @@ func forbidden() error { return crud.NewServiceError(http.StatusForbidden, errco
 // The scope is the caller's tenant: roles scoped to a resource set do not count here.
 func AccessByRoles(roles ...string) Access {
 	return accessFunc{write: true, fn: func(_ context.Context, p ScopeResolver, _ *metadata.EntityDefinition, rc *permission.RequestContext, _ permission.EntityAction) (scope.Scope, error) {
-		tenant, err := p.ScopedTenant(rc)
-		if err != nil {
+		if _, err := p.ScopedTenant(rc); err != nil {
 			return scope.Scope{}, err
 		}
 		if rc.IsAdmin() {
-			return scope.ForTenant(tenant.String()), nil
+			return scope.All(), nil
 		}
 		for _, have := range rc.Roles {
 			for _, want := range roles {
 				if have == want {
-					return scope.ForTenant(tenant.String()), nil
+					return scope.All(), nil
 				}
 			}
 		}
@@ -103,14 +102,14 @@ func AccessByEntity() Access {
 			if !d.Allowed {
 				return scope.Scope{}, forbidden()
 			}
-			return scope.ForTenant(tenant.String()), nil
+			return scope.All(), nil
 		}
 		snap, err := p.LoadSnapshot(ctx, tenant, def.Name)
 		if err != nil {
 			return scope.Scope{}, err
 		}
 		plan, _ := snap.PlanAccess(rc, def.Name, action)
-		s, err := ScopeFromPlan(tenant.String(), plan, def.Scopes)
+		s, err := ScopeFromPlan(plan, def.Scopes)
 		if err != nil {
 			slog.Warn("virtual entity access refused", "entity", def.Name, "reason", err)
 			return scope.Scope{}, forbidden()
@@ -124,9 +123,9 @@ func AccessByEntity() Access {
 // per scope type, counting only types the entity declares. A scope cannot say "zone Z or account
 // A", so groups spread over more than one type are refused rather than guessed at, and so is a
 // plan that reaches nothing.
-func ScopeFromPlan(tenant string, plan permission.AccessPlan, bindings []permission.ScopeBinding) (scope.Scope, error) {
+func ScopeFromPlan(plan permission.AccessPlan, bindings []permission.ScopeBinding) (scope.Scope, error) {
 	if plan.Wide {
-		return scope.ForTenant(tenant), nil
+		return scope.All(), nil
 	}
 	declared := map[string]bool{}
 	for _, b := range bindings {
@@ -144,7 +143,7 @@ func ScopeFromPlan(tenant string, plan permission.AccessPlan, bindings []permiss
 	case 0:
 		return scope.Scope{}, fmt.Errorf("no role of the caller reaches this entity")
 	case 1:
-		out := scope.ForTenant(tenant)
+		out := scope.All()
 		for typ, ids := range byType {
 			out = out.Limit(typ, ids...)
 		}

@@ -20,8 +20,7 @@ import (
 //
 // An adapter reads through the Scope it is handed; it never receives a bare tenant.
 func (s *PermissionService) ScopeFor(ctx context.Context, rc *RequestContext, resource, action string) (scope.Scope, PermissionDecision, error) {
-	tenant, err := s.ScopedTenant(rc)
-	if err != nil {
+	if _, err := s.ScopedTenant(rc); err != nil {
 		return scope.Scope{}, PermissionDecision{}, err
 	}
 	wide, err := s.CheckResource(ctx, rc, resource, action)
@@ -29,7 +28,7 @@ func (s *PermissionService) ScopeFor(ctx context.Context, rc *RequestContext, re
 		return scope.Scope{}, PermissionDecision{}, err
 	}
 	if wide.Allowed {
-		return scope.ForTenant(tenant.String()), Allowed(), nil
+		return scope.All(), Allowed(), nil
 	}
 
 	// No tenant-wide grant: collect the scopes the caller holds a granting role on, by scope type.
@@ -58,7 +57,7 @@ func (s *PermissionService) ScopeFor(ctx context.Context, rc *RequestContext, re
 		types = append(types, t)
 	}
 	sort.Strings(types)
-	out := scope.ForTenant(tenant.String())
+	out := scope.All()
 	for _, t := range types {
 		out = out.Limit(t, granted[t]...)
 	}

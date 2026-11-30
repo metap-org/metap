@@ -32,7 +32,6 @@ func TestAnAdminOrATenantWideRoleSeesTheWholeTenant(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, d.Allowed)
 		require.NoError(t, got.Valid())
-		require.Equal(t, tenant.String(), got.Tenant())
 		require.Empty(t, got.Limits(), "no limit: every zone of the tenant")
 	}
 }

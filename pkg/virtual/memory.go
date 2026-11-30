@@ -26,16 +26,15 @@ type Memory struct {
 }
 
 type memRow struct {
-	tenant string
-	dims   map[string]string
-	rec    Record
+	dims map[string]string
+	rec  Record
 }
 
-// Add stores rec for a tenant. dims gives the record's value on each scope dimension ("zone": id).
-func (m *Memory) Add(tenant string, dims map[string]string, rec Record) {
+// Add stores rec. dims gives the record's value on each scope dimension ("zone": id).
+func (m *Memory) Add(dims map[string]string, rec Record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows = append(m.rows, memRow{tenant: tenant, dims: dims, rec: rec})
+	m.rows = append(m.rows, memRow{dims: dims, rec: rec})
 }
 
 func (m *Memory) Capabilities() Capabilities { return m.Caps }
@@ -43,9 +42,6 @@ func (m *Memory) Capabilities() Capabilities { return m.Caps }
 func (m *Memory) visible(s scope.Scope) []Record {
 	var out []Record
 	for _, r := range m.rows {
-		if r.tenant != s.Tenant() {
-			continue
-		}
 		ok := true
 		for dim := range s.Limits() {
 			if !s.Allows(dim, r.dims[dim]) {
@@ -160,13 +156,13 @@ var _ Writer = (*Memory)(nil)
 func (m *Memory) Insert(_ context.Context, s scope.Scope, rec Record) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows = append(m.rows, memRow{tenant: s.Tenant(), dims: m.dimsOf(rec.Data), rec: rec})
+	m.rows = append(m.rows, memRow{dims: m.dimsOf(rec.Data), rec: rec})
 	return rec, nil
 }
 
 func (m *Memory) index(s scope.Scope, id uuid.UUID) int {
 	for i, r := range m.rows {
-		if r.rec.ID != id || r.tenant != s.Tenant() {
+		if r.rec.ID != id {
 			continue
 		}
 		ok := true

@@ -40,14 +40,13 @@ func TestScopeFromPlanForEveryCombination(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s, err := virtual.ScopeFromPlan("t1", c.plan, c.bindings)
+			s, err := virtual.ScopeFromPlan(c.plan, c.bindings)
 			if c.wantErr {
 				require.Error(t, err)
 				assert.Error(t, s.Valid(), "a refusal returns the zero scope")
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, "t1", s.Tenant())
 			got := s.Limits()
 			require.Len(t, got, len(c.limits))
 			for dim, ids := range c.limits {

@@ -262,8 +262,7 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   `X-Tenant-ID` header, else `AppState.DefaultTenant` (`app.Options.DefaultTenant` or `DEFAULT_TENANT_ID`); sign-in, MFA, invitations, SSO, OAuth2 and API-key
   resolution read it, and `cron-scheduler` takes `DEFAULT_TENANT_ID` for a job's webhook credentials. A single-database product sets `DefaultTenant` to its one
   constant (waap: `model.SingleTenantID`). Removed with it: schema-per-tenant cloning (`CreateTenantSchema`, `ProvisionSchemaTenant`, `dev-tools
-  provision-tenant ... schema`). **Not done:** `scope.Scope` still carries a tenant, `tenancy.Router`/`PLATFORM_TENANT_ID`/`/platform/config*` stay, and the
-  `low_code_*` tables, `control.*` and waap's ClickHouse `a-api` still have `tenant_id` (roadmap 128 P4).
+  provision-tenant ... schema`). **`scope.Scope` carries no tenant (roadmap 128 P4):** `scope.All()` is the one valid starting scope (the zero Scope is still refused), `Plan(columns)` adds no tenant clause, `ScopeFromPlan(plan, bindings)` and `virtual.Memory.Add(dims, rec)` lost their tenant argument, and waap's ClickHouse `security_events` has no `tenant_id` (a-api's read token still carries a `tenantId` claim, set from `ReadTokens.Tenant`). **Not done:** `tenancy.Router`/`PLATFORM_TENANT_ID`/`/platform/config*` stay, as do the `low_code_*` tables and `control.*` (they still have `tenant_id`), and the token claim, `RequestContext.TenantID` and the rule-set contract still carry the routing key.
 - **Login sessions (2026-11-19, roadmap 115 M4).** Every sign-in (`startSessionWith`: login, MFA step, signup, invitation, password change, switch-tenant)
   inserts a row in `metadata.sessions` (migration 0049: identity, member, tenant, created/last-seen/expires, `RemoteAddr` ip, user agent) and mints a
   token carrying its id as the `sid` claim (`MintSessionJWT`, `jwks.MintSessionWithSigner`, `AppState.MintSessionToken`; `AccessClaims.SessionID`).
