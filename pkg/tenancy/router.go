@@ -106,6 +106,14 @@ func NewRouter(sharedPool *pgxpool.Pool, registry *RegistryCache, secretStore se
 	}
 }
 
+// NewRouterForRegistry builds a Router over any TenantRegistry: the way a tenancy service serves the
+// tenant databases it provisions (its own registry, its own secret store) while the service itself may
+// run on a different Router. sharedPool is the database the registry's Schema-strategy rows point at;
+// a pure database-per-tenant registry never uses it.
+func NewRouterForRegistry(sharedPool *pgxpool.Pool, registry TenantRegistry, secretStore secrets.Store) *Router {
+	return NewRouter(sharedPool, NewRegistryCache(registry), secretStore)
+}
+
 // Secrets is the secrets.Store this router resolves tenant credentials through. Exposed so callers
 // outside this package reach the *same* configured backend rather than building a second one
 // from env.
