@@ -151,7 +151,7 @@ func TestAChangeToALiveTableAppliesAndRollsBackKeepingItsRows(t *testing.T) {
 	before := shop(firstItemFields())
 	generate(t, dir, "init", before, reconciler.GenerateOptions{})
 	require.NoError(t, migrateUp(ctx, pool, serviceOptions(dir, before), false, &bytes.Buffer{}))
-	_, err := pool.Exec(ctx, `INSERT INTO migt.mig_items (tenant_id, sku, title, qty) VALUES (gen_random_uuid(), 'a', 'first', '7')`)
+	_, err := pool.Exec(ctx, `INSERT INTO migt.mig_items (sku, title, qty) VALUES ('a', 'first', '7')`)
 	require.NoError(t, err)
 	columnsBefore, indexesBefore := columns(t, pool, "mig_items"), indexes(t, pool)
 

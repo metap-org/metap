@@ -15,10 +15,11 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
-// tenantScopedTables: (source_schema, table_name), in FK-safe creation order — every table in
-// this codebase with a tenant_id column. Deliberately a hardcoded, reviewed list, not derived
-// from information_schema at provisioning time — a table gaining a tenant_id column later
-// should force a visible decision here.
+// tenantScopedTables: (source_schema, table_name), in FK-safe creation order — the per-tenant
+// tables a schema-strategy tenant gets its own copy of. Since migration 0064 most of them no
+// longer carry a tenant_id column (a database holds one tenant; the copy in the tenant's own
+// schema is what keeps schema-strategy tenants apart inside one shared database). Deliberately a
+// hardcoded, reviewed list, not derived from information_schema at provisioning time.
 //
 // Excluded, all deliberately: control.tenant_hostnames (genuinely global platform config, never
 // copied per-tenant), metadata.outbox_events (no tenant_id column, one shared table drained
@@ -34,7 +35,7 @@ import (
 // path, and INCLUDING INDEXES turned the deliberately-global unique index into a per-schema one.
 // Leaving them shared costs nothing functionally — Router.Begin puts metadata in every tenant
 // transaction's search_path, so an unqualified users/user_roles query still resolves to the
-// shared table, still filtered by each row's own tenant_id column.
+// shared table (which, after 0064, no longer says which tenant a row belongs to).
 var tenantScopedTables = [][2]string{
 	{standard.SchemaMetadata, "dashboard_configs"},
 	{standard.SchemaMetadata, "policies"},

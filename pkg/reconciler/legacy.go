@@ -157,8 +157,8 @@ func RestoreLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 	// per-column "done" marks: the old code is about to write data only, so a later MigrateLegacy must
 	// copy data -> columns afresh instead of trusting that the columns are already filled.
 	if _, err := pool.Exec(ctx, `DELETE FROM metadata.reconciler_backfill_progress
-		WHERE tenant_id = $1 AND entity_name = $2 AND (op_id = $3 OR op_id LIKE $4)`,
-		tenantID, entity.Name, opID, "backfill:"+desired.Table+":%"); err != nil {
+		WHERE entity_name = $1 AND (op_id = $2 OR op_id LIKE $3)`,
+		entity.Name, opID, "backfill:"+desired.Table+":%"); err != nil {
 		return LegacyReport{}, err
 	}
 	if err := RunBatchedUpdate(ctx, pool, tenantID, entity.Name, desired.Table, opID, "data = "+columnsAsJSON(entity), "", scope); err != nil {

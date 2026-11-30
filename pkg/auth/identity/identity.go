@@ -136,19 +136,17 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 		email  string
 		hash   string
 		status string
-		tenant uuid.UUID
 	}
-	rows, err := db.Query(ctx, `SELECT id, email, password_hash, status, tenant_id FROM metadata.users
+	rows, err := db.Query(ctx, `SELECT id, email, password_hash, status FROM metadata.users
 		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND password_hash IS NOT NULL
-		  AND ($2::uuid IS NULL OR tenant_id = $2)
-		ORDER BY last_login_at DESC NULLS LAST, created_at`, strings.TrimSpace(email), tenant)
+		ORDER BY last_login_at DESC NULLS LAST, created_at`, strings.TrimSpace(email))
 	if err != nil {
 		return nil, err
 	}
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.id, &c.email, &c.hash, &c.status, &c.tenant); err != nil {
+		if err := rows.Scan(&c.id, &c.email, &c.hash, &c.status); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -192,8 +190,7 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 			SET failed_logins = 0, locked_until = NULL, last_login_at = $2 WHERE id = $1`, c.id, now); err != nil {
 			return nil, err
 		}
-		t := c.tenant
-		return &Account{ID: c.id, Email: c.email, Status: c.status, LastTenantID: &t}, nil
+		return &Account{ID: c.id, Email: c.email, Status: c.status, LastTenantID: tenant}, nil
 	}
 	if disabled {
 		return nil, ErrDisabled
@@ -229,11 +226,8 @@ func clearAttempts(ctx context.Context, db DBTX, id uuid.UUID) error {
 // tenant, or one Router serves through its unregistered-tenant fallback) counts as active, as it
 // does for Router.
 func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membership, error) {
-	rows, err := db.Query(ctx, `SELECT u.id, u.tenant_id, coalesce(t.name, '')
-		FROM metadata.users u
-		LEFT JOIN control.tenants t ON t.id = u.tenant_id
-		WHERE u.id = $1 AND u.deleted_at IS NULL AND u.status = 'active'
-		  AND (t.id IS NULL OR t.status = 'active')`, accountID)
+	rows, err := db.Query(ctx, `SELECT u.id FROM metadata.users u
+		WHERE u.id = $1 AND u.deleted_at IS NULL AND u.status = 'active'`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +235,7 @@ func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membershi
 	out := make([]Membership, 0)
 	for rows.Next() {
 		var m Membership
-		if err := rows.Scan(&m.MemberID, &m.TenantID, &m.TenantName); err != nil {
+		if err := rows.Scan(&m.MemberID); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -259,7 +253,7 @@ func RecordSignIn(ctx context.Context, db DBTX, accountID, memberID, tenantID uu
 func AccountOf(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `SELECT id FROM metadata.users
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, memberID, tenantID).Scan(&id)
+		WHERE id = $1 AND deleted_at IS NULL`, memberID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}
@@ -319,9 +313,9 @@ func AddMember(ctx context.Context, db DBTX, in NewMember) (m *Member, createdId
 	}
 	var id uuid.UUID
 	err = db.QueryRow(ctx, `INSERT INTO metadata.users
-		(tenant_id, email, password_hash, display_name, invited_by, auth_provider, external_subject, status)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		in.TenantID, email, passwordHash, display, in.InvitedBy, provider, subject, status).Scan(&id)
+		(email, password_hash, display_name, invited_by, auth_provider, external_subject, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		email, passwordHash, display, in.InvitedBy, provider, subject, status).Scan(&id)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -333,7 +327,7 @@ func AddMember(ctx context.Context, db DBTX, in NewMember) (m *Member, createdId
 	return m, true, err
 }
 
-const memberColumns = `u.id, u.tenant_id, u.id, u.email, coalesce(u.display_name, ''), u.status,
+const memberColumns = `u.id, '00000000-0000-0000-0000-000000000000'::uuid, u.id, u.email, coalesce(u.display_name, ''), u.status,
 	u.auth_provider, u.password_hash IS NOT NULL, u.last_login_at, u.invited_by, u.created_at`
 
 func scanMember(row pgx.Row) (*Member, error) {
@@ -349,9 +343,12 @@ func scanMember(row pgx.Row) (*Member, error) {
 func GetMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
 		FROM metadata.users u
-		WHERE u.id = $1 AND u.tenant_id = $2 AND u.deleted_at IS NULL`, memberID, tenantID))
+		WHERE u.id = $1 AND u.deleted_at IS NULL`, memberID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
+	}
+	if m != nil {
+		m.TenantID = tenantID
 	}
 	return m, err
 }
@@ -360,10 +357,13 @@ func GetMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (*Mem
 func FindExternalMember(ctx context.Context, db DBTX, tenantID uuid.UUID, provider, subject string) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
 		FROM metadata.users u
-		WHERE u.tenant_id = $1 AND u.auth_provider = $2 AND u.external_subject = $3 AND u.deleted_at IS NULL`,
-		tenantID, provider, subject))
+		WHERE u.auth_provider = $1 AND u.external_subject = $2 AND u.deleted_at IS NULL`,
+		provider, subject))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
+	}
+	if m != nil {
+		m.TenantID = tenantID
 	}
 	return m, err
 }
@@ -391,8 +391,8 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 	}
 	// OAuth client service principals are members too (they need roles) but are managed with
 	// their client, not listed as people.
-	where := `u.tenant_id = $1 AND u.deleted_at IS NULL AND u.auth_provider NOT IN ('` + ServicePrincipalProvider + `', '` + ServiceAccountProvider + `')`
-	args := []any{tenantID}
+	where := `u.deleted_at IS NULL AND u.auth_provider NOT IN ('` + ServicePrincipalProvider + `', '` + ServiceAccountProvider + `')`
+	args := []any{}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		args = append(args, "%"+escapeLike(s)+"%")
 		where += ` AND (u.email ILIKE $` + strconv.Itoa(len(args)) + ` OR u.display_name ILIKE $` + strconv.Itoa(len(args)) + `)`
@@ -423,6 +423,7 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 		if err != nil {
 			return nil, 0, err
 		}
+		m.TenantID = tenantID
 		out = append(out, *m)
 	}
 	return out, total, rows.Err()
@@ -434,8 +435,8 @@ func UpdateMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, di
 	if d := strings.TrimSpace(displayName); d != "" {
 		display = &d
 	}
-	return expectOne(db.Exec(ctx, `UPDATE metadata.users SET display_name = $3, updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, memberID, tenantID, display))
+	return expectOne(db.Exec(ctx, `UPDATE metadata.users SET display_name = $2, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL`, memberID, display))
 }
 
 // SetMemberStatus enables or disables a member. Disabling also revokes their sessions in this
@@ -445,17 +446,17 @@ func SetMemberStatus(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID,
 		return errors.New("status must be active or disabled")
 	}
 	return expectOne(db.Exec(ctx, `UPDATE metadata.users
-		SET status = $3, updated_at = now(),
-		    sessions_revoked_at = CASE WHEN $3 = 'disabled' THEN $4 ELSE sessions_revoked_at END
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, memberID, tenantID, status, now))
+		SET status = $2, updated_at = now(),
+		    sessions_revoked_at = CASE WHEN $2 = 'disabled' THEN $3 ELSE sessions_revoked_at END
+		WHERE id = $1 AND deleted_at IS NULL`, memberID, status, now))
 }
 
 // RemoveMember removes a member from the tenant (soft delete, sessions revoked, any open
 // invitation revoked). The identity and its other memberships are untouched.
 func RemoveMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, now time.Time) error {
 	if err := expectOne(db.Exec(ctx, `UPDATE metadata.users
-		SET deleted_at = $3, status = 'disabled', sessions_revoked_at = $3, updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, memberID, tenantID, now)); err != nil {
+		SET deleted_at = $2, status = 'disabled', sessions_revoked_at = $2, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL`, memberID, now)); err != nil {
 		return err
 	}
 	return RevokeInvitations(ctx, db, memberID, now)
@@ -524,7 +525,7 @@ func CheckSession(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, issu
 		revoked *time.Time
 	)
 	err := db.QueryRow(ctx, `SELECT status, deleted_at, sessions_revoked_at
-		FROM metadata.users WHERE id = $1 AND tenant_id = $2`, userID, tenantID).Scan(&status, &deleted, &revoked)
+		FROM metadata.users WHERE id = $1`, userID).Scan(&status, &deleted, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -564,6 +565,12 @@ func escapeLike(s string) string {
 func PickMembership(ms []Membership, tenantID, lastTenantID *uuid.UUID) (Membership, bool) {
 	if tenantID != nil {
 		for _, m := range ms {
+			// A database holds one tenant, so a membership read from it names none: it is the
+			// one the caller asked for.
+			if m.TenantID == uuid.Nil {
+				m.TenantID = *tenantID
+				return m, true
+			}
 			if m.TenantID == *tenantID {
 				return m, true
 			}

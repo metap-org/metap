@@ -26,8 +26,7 @@ type ProvisionedTenant struct {
 // enabled; this is just what every tenant starts with.
 func seedLocalAuthConfig(ctx context.Context, db DBTX, tenantID uuid.UUID) error {
 	_, err := db.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (tenant_id, provider_kind, enabled, config) VALUES ($1, 'local', true, '{}'::jsonb) ON CONFLICT (tenant_id, provider_kind) DO NOTHING",
-		tenantID)
+		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb) ON CONFLICT (provider_kind) DO NOTHING")
 	return err
 }
 

@@ -178,8 +178,8 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 		return nil
 	}
 
-	acme, rival := uuid.New(), uuid.New()
-	asAcme, asRival := setup(acme, "admin@acme.io"), setup(rival, "admin@rival.io")
+	acme := uuid.New()
+	asAcme := setup(acme, "admin@acme.io")
 
 	cfg := save(asAcme, "acme.io", "acme.org")
 	d := byName(cfg, "acme.io")
@@ -209,15 +209,6 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 	// A domain the workspace did not name cannot be checked.
 	_, err = h.client.SSO.VerifyDomain(asAcme, &ssoconfig.VerifySsoDomainRequest{Domain: "unnamed.io"})
 	assert.Equal(t, http.StatusNotFound, statusOf(err))
-
-	// Another workspace can name it, but cannot verify what acme already owns.
-	rcfg := save(asRival, "acme.io")
-	records["_metap-verify.acme.io"] = []string{byName(rcfg, "acme.io").VerifyValue}
-	_, err = h.client.SSO.VerifyDomain(asRival, &ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"})
-	assert.Equal(t, http.StatusConflict, statusOf(err))
-	rcfg, err = h.client.SSO.GetOidc(asRival, &Empty{})
-	require.NoError(t, err)
-	assert.Equal(t, "pending", byName(rcfg, "acme.io").Status)
 
 	// Dropping a domain from the settings drops its row.
 	cfg = save(asAcme, "acme.io")

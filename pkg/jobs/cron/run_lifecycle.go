@@ -81,8 +81,8 @@ func finishAndScheduleRetry(ctx context.Context, pool *pgxpool.Pool, payload *Cr
 	if status == RunFailed && payload.Attempt < payload.MaxAttempts {
 		scheduledFor := time.Now().UTC().Add(backoffDelay(payload.RetryBackoffSeconds, payload.Attempt))
 		if _, err := tx.Exec(ctx,
-			"INSERT INTO cron_job_runs (id, tenant_id, job_id, status, attempt, scheduled_for) VALUES ($1, $2, $3, $4, $5, $6)",
-			uuid.New(), payload.TenantID, payload.JobID, string(RunEnqueued), payload.Attempt+1, scheduledFor); err != nil {
+			"INSERT INTO cron_job_runs (id, job_id, status, attempt, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
+			uuid.New(), payload.JobID, string(RunEnqueued), payload.Attempt+1, scheduledFor); err != nil {
 			return false, err
 		}
 	}

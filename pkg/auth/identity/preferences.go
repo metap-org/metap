@@ -15,8 +15,8 @@ const DefaultLocale = "en"
 
 func GetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) (string, error) {
 	var locale string
-	err := db.QueryRow(ctx, "SELECT locale FROM user_preferences WHERE tenant_id = $1 AND user_id = $2",
-		tenantID, userID).Scan(&locale)
+	err := db.QueryRow(ctx, "SELECT locale FROM user_preferences WHERE user_id = $1",
+		userID).Scan(&locale)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return DefaultLocale, nil
@@ -28,9 +28,9 @@ func GetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) (string
 
 func SetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, locale string) error {
 	_, err := db.Exec(ctx,
-		`INSERT INTO user_preferences (tenant_id, user_id, locale, updated_at) VALUES ($1, $2, $3, now())
-		 ON CONFLICT (tenant_id, user_id) DO UPDATE SET locale = $3, updated_at = now()`,
-		tenantID, userID, locale,
+		`INSERT INTO user_preferences (user_id, locale, updated_at) VALUES ($1, $2, now())
+		 ON CONFLICT (user_id) DO UPDATE SET locale = $2, updated_at = now()`,
+		userID, locale,
 	)
 	return err
 }

@@ -59,8 +59,7 @@ func (c *OAuth2LoginConfig) UnmarshalJSON(data []byte) error {
 func OAuth2LoginConfigFor(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OAuth2LoginConfig, error) {
 	var raw []byte
 	err := db.QueryRow(ctx,
-		"SELECT config FROM tenant_auth_configs WHERE tenant_id = $1 AND provider_kind = 'oauth2' AND enabled = true",
-		tenantID).Scan(&raw)
+		"SELECT config FROM tenant_auth_configs WHERE provider_kind = 'oauth2' AND enabled = true").Scan(&raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil

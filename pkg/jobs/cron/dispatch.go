@@ -77,8 +77,8 @@ func ClaimDueJobs(ctx context.Context, pool *pgxpool.Pool, now time.Time, batchS
 		}
 
 		runID := uuid.New()
-		if _, err := tx.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
-			runID, job.TenantID, job.ID, string(RunEnqueued), job.NextRunAt); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+			runID, job.ID, string(RunEnqueued), job.NextRunAt); err != nil {
 			return nil, err
 		}
 
@@ -108,15 +108,18 @@ func DispatchOnTransitionMatches(ctx context.Context, pool *pgxpool.Pool, tenant
 
 	rows, err := tx.Query(ctx,
 		`SELECT `+jobColumns+` FROM cron_jobs
-		 WHERE tenant_id = $1 AND enabled AND trigger_type = 'on_transition'
-		 AND trigger_config ->> 'entity' = $2 AND trigger_config ->> 'action' = $3`,
-		tenantID, entity, action)
+		 WHERE enabled AND trigger_type = 'on_transition'
+		 AND trigger_config ->> 'entity' = $1 AND trigger_config ->> 'action' = $2`,
+		entity, action)
 	if err != nil {
 		return nil, err
 	}
 	jobs, err := collectJobs(rows)
 	if err != nil {
 		return nil, err
+	}
+	for _, j := range jobs {
+		j.TenantID = tenantID // the table no longer stores it; the event names it
 	}
 	result, err := fireMatchedJobs(ctx, tx, jobs, "on_transition", entity, action, &recordID, eventID)
 	if err != nil {
@@ -139,15 +142,18 @@ func DispatchOnRecordEventMatches(ctx context.Context, pool *pgxpool.Pool, tenan
 
 	rows, err := tx.Query(ctx,
 		`SELECT `+jobColumns+` FROM cron_jobs
-		 WHERE tenant_id = $1 AND enabled AND trigger_type = 'on_record_event'
-		 AND trigger_config ->> 'entity' = $2 AND trigger_config ->> 'event' = $3`,
-		tenantID, entity, event)
+		 WHERE enabled AND trigger_type = 'on_record_event'
+		 AND trigger_config ->> 'entity' = $1 AND trigger_config ->> 'event' = $2`,
+		entity, event)
 	if err != nil {
 		return nil, err
 	}
 	jobs, err := collectJobs(rows)
 	if err != nil {
 		return nil, err
+	}
+	for _, j := range jobs {
+		j.TenantID = tenantID // the table no longer stores it; the event names it
 	}
 	result, err := fireMatchedJobs(ctx, tx, jobs, "on_record_event", entity, event, &recordID, eventID)
 	if err != nil {
@@ -188,9 +194,9 @@ func fireMatchedJobs(ctx context.Context, tx pgx.Tx, jobs []*CronJob, triggerKin
 		// and so starts nothing. A Direct job whose first delivery died before running it is therefore
 		// not run by the second: Direct is fire-and-forget by definition (DispatchDirect), unlike Outbox,
 		// whose cron.job.due event was written in this same transaction and is not lost.
-		tag, err := tx.Exec(ctx, `INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for, trigger_event_id)
-			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (job_id, trigger_event_id) WHERE trigger_event_id IS NOT NULL DO NOTHING`,
-			runID, job.TenantID, job.ID, string(RunEnqueued), now, trigger)
+		tag, err := tx.Exec(ctx, `INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, trigger_event_id)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (job_id, trigger_event_id) WHERE trigger_event_id IS NOT NULL DO NOTHING`,
+			runID, job.ID, string(RunEnqueued), now, trigger)
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +232,7 @@ func ClaimDueRetries(ctx context.Context, pool *pgxpool.Pool, now time.Time, bat
 	staleBefore := now.Add(-retryClaimStaleAfter)
 	rows, err := tx.Query(ctx,
 		`SELECT r.id AS run_id, r.attempt, r.started_at AS run_started_at,
-		 j.id, j.tenant_id, j.name, j.enabled, j.trigger_type, j.trigger_config, j.cron_expr, j.timezone,
+		 j.id, j.name, j.enabled, j.trigger_type, j.trigger_config, j.cron_expr, j.timezone,
 		 j.target_type, j.target_config, j.dispatch_mode, j.max_attempts, j.retry_backoff_seconds,
 		 j.next_run_at, j.last_run_at, j.created_at, j.updated_at, j.created_by
 		 FROM cron_job_runs r
@@ -253,7 +259,7 @@ func ClaimDueRetries(ctx context.Context, pool *pgxpool.Pool, now time.Time, bat
 		var runStartedAt *time.Time
 		var j CronJob
 		if err := rows.Scan(&runID, &attempt, &runStartedAt,
-			&j.ID, &j.TenantID, &j.Name, &j.Enabled, &j.TriggerType, &j.TriggerConfig, &j.CronExpr,
+			&j.ID, &j.Name, &j.Enabled, &j.TriggerType, &j.TriggerConfig, &j.CronExpr,
 			&j.Timezone, &j.TargetType, &j.TargetConfig, &j.DispatchMode, &j.MaxAttempts, &j.RetryBackoffSeconds,
 			&j.NextRunAt, &j.LastRunAt, &j.CreatedAt, &j.UpdatedAt, &j.CreatedBy); err != nil {
 			rows.Close()

@@ -82,10 +82,10 @@ func CreateAPIKey(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, na
 	prefix := token[:len(APIKeyPrefix)+5]
 	var k APIKey
 	err := db.QueryRow(ctx, `INSERT INTO metadata.api_keys
-		(tenant_id, member_id, name, prefix, token_hash, expires_at, created_by, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		RETURNING id, tenant_id, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
-		tenantID, memberID, name, prefix, hashAPIKey(token), expiresAt, createdBy, now).
+		(member_id, name, prefix, token_hash, expires_at, created_by, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		RETURNING id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
+		memberID, name, prefix, hashAPIKey(token), expiresAt, createdBy, now).
 		Scan(&k.ID, &k.TenantID, &k.MemberID, &k.Name, &k.Prefix, &k.ExpiresAt, &k.RevokedAt, &k.LastUsedAt, &k.CreatedBy, &k.CreatedAt)
 	if err != nil {
 		return "", nil, err
@@ -102,7 +102,7 @@ func ResolveAPIKey(ctx context.Context, db DBTX, token string, now time.Time) (*
 	var k APIKey
 	err := db.QueryRow(ctx, `UPDATE metadata.api_keys SET last_used_at = $2
 		WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)
-		RETURNING id, tenant_id, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
+		RETURNING id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
 		hashAPIKey(token), now).
 		Scan(&k.ID, &k.TenantID, &k.MemberID, &k.Name, &k.Prefix, &k.ExpiresAt, &k.RevokedAt, &k.LastUsedAt, &k.CreatedBy, &k.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -113,8 +113,8 @@ func ResolveAPIKey(ctx context.Context, db DBTX, token string, now time.Time) (*
 
 // ListAPIKeys returns a member's keys, newest first, revoked ones included.
 func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]APIKey, error) {
-	rows, err := db.Query(ctx, `SELECT id, tenant_id, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at
-		FROM metadata.api_keys WHERE tenant_id = $1 AND member_id = $2 ORDER BY created_at DESC`, tenantID, memberID)
+	rows, err := db.Query(ctx, `SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at
+		FROM metadata.api_keys WHERE member_id = $1 ORDER BY created_at DESC`, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,16 +132,16 @@ func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]
 
 // RevokeAPIKey revokes one key of the tenant (idempotent for an already revoked one).
 func RevokeAPIKey(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID, now time.Time) error {
-	tag, err := db.Exec(ctx, `UPDATE metadata.api_keys SET revoked_at = coalesce(revoked_at, $3)
-		WHERE id = $1 AND tenant_id = $2`, keyID, tenantID, now)
+	tag, err := db.Exec(ctx, `UPDATE metadata.api_keys SET revoked_at = coalesce(revoked_at, $2)
+		WHERE id = $1`, keyID, now)
 	return expectOne(tag, err)
 }
 
 // ListServiceAccounts returns the tenant's service accounts, ordered by name.
 func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Member, error) {
 	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM metadata.users u
-		WHERE u.tenant_id = $1 AND u.deleted_at IS NULL AND u.auth_provider = $2
-		ORDER BY lower(coalesce(u.display_name, '')), u.created_at`, tenantID, ServiceAccountProvider)
+		WHERE u.deleted_at IS NULL AND u.auth_provider = $1
+		ORDER BY lower(coalesce(u.display_name, '')), u.created_at`, ServiceAccountProvider)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Me
 // is another tenant's).
 func KeyTenant(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID) (uuid.UUID, error) {
 	var member uuid.UUID
-	err := db.QueryRow(ctx, `SELECT member_id FROM metadata.api_keys WHERE id = $1 AND tenant_id = $2`, keyID, tenantID).Scan(&member)
+	err := db.QueryRow(ctx, `SELECT member_id FROM metadata.api_keys WHERE id = $1`, keyID).Scan(&member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}

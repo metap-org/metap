@@ -194,8 +194,7 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 	tx, err := router.Begin(ctx, tenantID)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx,
-		"INSERT INTO policies (id, tenant_id, entity, action, effect) VALUES (gen_random_uuid(), $1, 'audit06', 'read', 'allow')",
-		tenantID)
+		"INSERT INTO policies (id, entity, action, effect) VALUES (gen_random_uuid(), 'audit06', 'read', 'allow')")
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 

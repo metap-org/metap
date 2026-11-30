@@ -245,13 +245,13 @@ func findReferencingRecords(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UU
 		remaining := maxReferencingHits - int64(len(hits))
 
 		var clauses []string
-		args := []any{tenantID, id}
+		args := []any{id}
 		for _, r := range group {
 			clauses = append(clauses, fmt.Sprintf(`"%s" = $%d::uuid`, r.refField, len(args)+1))
 			args = append(args, id)
 		}
 		sql := fmt.Sprintf(
-			"SELECT id FROM %s WHERE tenant_id = $1 AND deleted = false AND id != $2 AND (%s) LIMIT %d",
+			"SELECT id FROM %s WHERE deleted = false AND id != $1 AND (%s) LIMIT %d",
 			table, strings.Join(clauses, " OR "), remaining,
 		)
 		rows, err := tx.Query(ctx, sql, args...)
@@ -291,8 +291,8 @@ func scanRecordRow(scanner interface{ Scan(...any) error }, entityName string) (
 
 func fetchExisting(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, entity metadata.EntityDefinition) (*RecordDto, error) {
 	row := tx.QueryRow(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted = false", recordSelectList(entity), entity.TableName,
-	), id, tenantID)
+		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false", recordSelectList(entity), entity.TableName,
+	), id)
 	dto, err := scanRecordRow(row, entity.Name)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -307,8 +307,8 @@ func fetchExisting(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, entit
 // every id instead of one fetchExisting call per id. Order is whatever = ANY($1) returns.
 func fetchExistingBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantID uuid.UUID, entity metadata.EntityDefinition) ([]RecordDto, error) {
 	rows, err := tx.Query(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = ANY($1) AND t.tenant_id = $2 AND t.deleted = false", recordSelectList(entity), entity.TableName,
-	), ids, tenantID)
+		"SELECT %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false", recordSelectList(entity), entity.TableName,
+	), ids)
 	if err != nil {
 		return nil, err
 	}
@@ -329,8 +329,8 @@ func fetchExistingBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantI
 // response, it's only ever fed into PolicyCondition evaluation for the *current* record.
 func fetchRelatedData(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, refEntity metadata.EntityDefinition) (JsonObject, error) {
 	row := tx.QueryRow(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = $1 AND t.tenant_id = $2 AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
-	), id, tenantID)
+		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
+	), id)
 	var dataRaw json.RawMessage
 	if err := row.Scan(&dataRaw); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -350,8 +350,8 @@ func fetchRelatedData(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, re
 // entity, instead of one query per row. Returns each related record's *whole* data.
 func fetchRelatedRecordsBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantID uuid.UUID, refEntity metadata.EntityDefinition) (map[uuid.UUID]JsonObject, error) {
 	rows, err := tx.Query(ctx, fmt.Sprintf(
-		"SELECT t.id, %s FROM %s t WHERE t.id = ANY($1) AND t.tenant_id = $2 AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
-	), ids, tenantID)
+		"SELECT t.id, %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
+	), ids)
 	if err != nil {
 		return nil, err
 	}

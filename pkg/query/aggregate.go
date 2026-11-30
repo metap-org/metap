@@ -302,7 +302,8 @@ func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions Tena
 		return nil, invalidAggregate("At most %d metrics per request.", maxMetrics)
 	}
 
-	tenantID, err := permissions.ScopedTenant(context)
+	// A database holds one tenant, so the scope adds no predicate; the call still rejects a caller with no valid tenant.
+	_, err := permissions.ScopedTenant(context)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +315,6 @@ func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions Tena
 	params := NewParamBuilder()
 	params.SetEntity(entity)
 	var conditions []string
-	conditions = append(conditions, "tenant_id = "+params.Push(UUIDBind(tenantID)))
 	conditions = append(conditions, "deleted = false")
 
 	if recordCondition, ok, err := recordVisibility(entity, recordReadPolicies, context, params, opts); err != nil {

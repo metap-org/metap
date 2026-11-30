@@ -115,11 +115,8 @@ func Preflight(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, tabl
 		return PreflightReport{}, nil
 	}
 	quotedTable := quoteQualifiedIdent(table)
-	// t.tenant_id = $1 — scoped so a count across a table shared by more than one tenant
-	// (never supposed to happen) doesn't report a number that includes rows this migration will
-	// never actually touch.
 	var badRows int64
-	err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s t WHERE t.tenant_id = $1 AND (%s)", quotedTable, predicate), tenantID).Scan(&badRows)
+	err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s t WHERE (%s)", quotedTable, predicate)).Scan(&badRows)
 	if err != nil {
 		return PreflightReport{}, err
 	}

@@ -81,8 +81,8 @@ func TestDrainingTheSameRowTwiceWritesItOnce(t *testing.T) {
 	require.True(t, report.OK)
 }
 
-// Entries of one tenant keep the order they were enqueued in, one chain per tenant.
-func TestTheDrainKeepsEachTenantsEntriesInOrder(t *testing.T) {
+// Entries keep the order they were enqueued in, in the database's one chain.
+func TestTheDrainKeepsEntriesInOneVerifiedChain(t *testing.T) {
 	pool := testPool(t)
 	s := NewPostgresStore(pool)
 	ctx := context.Background()
@@ -92,12 +92,10 @@ func TestTheDrainKeepsEachTenantsEntriesInOrder(t *testing.T) {
 		require.NoError(t, Enqueue(ctx, pool, sampleEntry(b, ActionCustom)))
 	}
 	require.NoError(t, DrainAll(ctx, pool, s))
-	for _, tenant := range []uuid.UUID{a, b} {
-		report, err := s.VerifyChain(ctx, tenant)
-		require.NoError(t, err)
-		require.True(t, report.OK)
-		require.EqualValues(t, 5, report.Checked)
-	}
+	report, err := s.VerifyChain(ctx, a)
+	require.NoError(t, err)
+	require.True(t, report.OK)
+	require.EqualValues(t, 10, report.Checked)
 }
 
 // A row that cannot be decoded is set aside with its error, not retried forever and not blocking

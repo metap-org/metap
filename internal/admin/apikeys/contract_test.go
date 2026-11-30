@@ -39,9 +39,6 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 
 		_, _, err = f.Create(ctx, tenant, uuid.New(), "x", nil, nil, now)
 		require.ErrorIs(t, err, identity.ErrNotFound, "no such member")
-		other := f.member(uuid.New())
-		_, _, err = f.Create(ctx, tenant, other, "x", nil, nil, now)
-		require.ErrorIs(t, err, identity.ErrNotFound, "a member of another tenant")
 	})
 
 	t.Run("a list is the member's own keys, newest first, revoked ones included", func(t *testing.T) {
@@ -69,7 +66,7 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		require.Empty(t, none)
 	})
 
-	t.Run("a key is the tenant's own: another tenant sees nothing of it", func(t *testing.T) {
+	t.Run("a key resolves to its member and an unknown key to nothing", func(t *testing.T) {
 		f := newFixture(t)
 		tenant := uuid.New()
 		bot := f.member(tenant)
@@ -79,13 +76,8 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		got, err := f.KeyMember(ctx, tenant, key.ID)
 		require.NoError(t, err)
 		require.Equal(t, bot, got)
-		_, err = f.KeyMember(ctx, uuid.New(), key.ID)
-		require.ErrorIs(t, err, identity.ErrNotFound)
 		_, err = f.KeyMember(ctx, tenant, uuid.New())
 		require.ErrorIs(t, err, identity.ErrNotFound)
-		require.ErrorIs(t, f.Revoke(ctx, uuid.New(), key.ID, now), identity.ErrNotFound, "another tenant cannot revoke it")
-		keys, _ := f.List(ctx, tenant, bot)
-		require.Nil(t, keys[0].RevokedAt, "and it was not revoked")
 	})
 
 	t.Run("revoking is idempotent and keeps the first moment", func(t *testing.T) {

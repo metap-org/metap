@@ -18,18 +18,17 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 )
 
-// Roadmap 115 M9: the tenant's audit trail exports as CSV or JSON, filtered, admins only, never
-// another tenant's rows.
+// Roadmap 115 M9: the tenant's audit trail exports as CSV or JSON, filtered, admins only.
 func TestAuditExportCSVAndJSON(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
-	tenant, other := uuid.New(), uuid.New()
+	tenant := uuid.New()
 	adminID, analystID := uuid.New(), uuid.New()
 	for _, r := range []struct {
 		user uuid.UUID
 		role string
 	}{{adminID, "admin"}, {analystID, "analyst"}} {
-		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, $3)", tenant, r.user, r.role)
+		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)", r.user, r.role)
 		require.NoError(t, err)
 	}
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -48,8 +47,6 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 			Action: audit.ActionUpdate, ActorUserID: &who, OccurredAt: now.Add(time.Duration(i) * time.Second),
 			Diff: audit.JsonObject{"name": json.RawMessage(`{"before":"a, \"b\"","after":"c"}`)}}))
 	}
-	require.NoError(t, store.Record(ctx, other, audit.Entry{TenantID: other, Entity: "waf.zones", RecordID: uuid.New(),
-		Action: audit.ActionCreate, OccurredAt: now, Diff: audit.JsonObject{}}))
 
 	denied := doRequest(t, "GET", base+"/admin/audit/export", analystToken, nil)
 	assert.Equal(t, 403, denied.StatusCode)
@@ -62,7 +59,7 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 	rows, err := csv.NewReader(res.Body).ReadAll()
 	res.Body.Close()
 	require.NoError(t, err, "quotes and commas inside a diff survive CSV")
-	require.Len(t, rows, 4, "header + this tenant's 3 entries, not the other tenant's")
+	require.Len(t, rows, 4, "header + the 3 entries")
 	assert.Equal(t, "seq", rows[0][0])
 	assert.Contains(t, rows[1][8], `a, \"b\"`)
 

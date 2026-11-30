@@ -59,7 +59,7 @@ func qpE2EEntity(table string) metadata.EntityDefinition {
 func qpInsertRow(t *testing.T, pool *pgxpool.Pool, table string, tenantID uuid.UUID, priority *int) uuid.UUID {
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
-		"INSERT INTO "+table+" (tenant_id, priority) VALUES ($1, $2) RETURNING id", tenantID, priority).Scan(&id)
+		"INSERT INTO "+table+" (priority) VALUES ($1) RETURNING id", priority).Scan(&id)
 	require.NoError(t, err)
 	return id
 }
@@ -133,24 +133,6 @@ func TestKeysetPaginationAcrossANullContainingSortColumnNeverDropsOrDuplicatesRo
 	}
 }
 
-func TestPlanListTenantScopingActuallyExcludesOtherTenantsRows(t *testing.T) {
-	pool := qpTestPool(t)
-	table := qpE2ETable(t, pool)
-	entity := qpE2EEntity(table)
-	qpReconcile(t, pool, entity)
-	reg := qpTestRegistry(t, entity)
-	perms := permission.NewPermissionService(nil)
-
-	tenantA, tenantB := uuid.New(), uuid.New()
-	qpInsertRow(t, pool, table, tenantA, nil)
-	qpInsertRow(t, pool, table, tenantB, nil)
-
-	q, err := PlanList(reg, perms, entity.Name, ListInput{Limit: 50}, qpTestContext(tenantA), nil)
-	require.NoError(t, err)
-	ids := qpRunList(t, pool, q, table)
-	require.Len(t, ids, 1, "expected exactly 1 row for tenant A, got %d", len(ids))
-}
-
 func TestPlanAggregateGroupByActuallyCountsEachGroupCorrectly(t *testing.T) {
 	pool := qpTestPool(t)
 	table := qpE2ETable(t, pool)
@@ -169,7 +151,7 @@ func TestPlanAggregateGroupByActuallyCountsEachGroupCorrectly(t *testing.T) {
 	tenantID := uuid.New()
 
 	for _, country := range []string{"US", "US", "US", "VN", "VN"} {
-		_, err := pool.Exec(context.Background(), "INSERT INTO "+table+" (tenant_id, country) VALUES ($1, $2)", tenantID, country)
+		_, err := pool.Exec(context.Background(), "INSERT INTO "+table+" (country) VALUES ($1)", country)
 		require.NoError(t, err)
 	}
 

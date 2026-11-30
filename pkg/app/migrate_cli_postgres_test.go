@@ -78,7 +78,7 @@ func TestTheMigrateCommandAdoptsAnExistingDatabase(t *testing.T) {
 	_, err = run("down", "--to", "0", "--yes")
 	require.ErrorContains(t, err, "add --include-first", "--yes alone does not drop every table")
 
-	_, err = pool.Exec(context.Background(), `INSERT INTO migt.mig_shops (tenant_id) VALUES (gen_random_uuid()), (gen_random_uuid())`)
+	_, err = pool.Exec(context.Background(), `INSERT INTO migt.mig_shops DEFAULT VALUES; INSERT INTO migt.mig_shops DEFAULT VALUES`)
 	require.NoError(t, err)
 	out, err = run("down", "--to", "0")
 	require.ErrorIs(t, err, migrate.ErrNotConfirmed)

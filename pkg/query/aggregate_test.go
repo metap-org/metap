@@ -84,7 +84,7 @@ func TestPlanAggregateDefaultsToACountOfEverything(t *testing.T) {
 	q, err := PlanAggregate(reg, perms, "test.events", AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, Limit: DefaultGroups}, qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
 	require.Contains(t, q.SQL, "count(*)", "expected count(*), got %q", q.SQL)
-	require.Contains(t, q.SQL, "tenant_id = $1", "expected tenant scoping, got %q", q.SQL)
+	require.NotContains(t, q.SQL, "tenant_id", "a database holds one tenant, got %q", q.SQL)
 }
 
 func TestPlanAggregateRejectsGroupingByANonGroupableField(t *testing.T) {

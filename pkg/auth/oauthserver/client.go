@@ -57,7 +57,7 @@ func scanClient(row pgx.Row) (*OAuthClient, error) {
 	return &c, nil
 }
 
-const clientColumns = `id, tenant_id, client_id, name, redirect_uris, allowed_scopes, is_confidential, revoked_at,
+const clientColumns = `id, '00000000-0000-0000-0000-000000000000'::uuid, client_id, name, redirect_uris, allowed_scopes, is_confidential, revoked_at,
 	service_user_id`
 
 // CreateClient registers a new client and returns (client, clientSecret) — the only time the raw
@@ -81,17 +81,18 @@ func CreateClient(ctx context.Context, db DBTX, input CreateClientInput) (*OAuth
 
 	row := db.QueryRow(ctx,
 		`INSERT INTO oauth_clients
-			(tenant_id, client_id, client_secret_hash, name, redirect_uris, allowed_scopes, is_confidential,
+			(client_id, client_secret_hash, name, redirect_uris, allowed_scopes, is_confidential,
 			 service_user_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING `+clientColumns,
-		input.TenantID, clientID, clientSecretHash, input.Name, input.RedirectURIs, input.AllowedScopes,
+		clientID, clientSecretHash, input.Name, input.RedirectURIs, input.AllowedScopes,
 		input.IsConfidential, input.ServiceUserID,
 	)
 	client, err := scanClient(row)
 	if err != nil {
 		return nil, "", err
 	}
+	client.TenantID = input.TenantID
 	return client, clientSecret, nil
 }
 
@@ -100,7 +101,7 @@ func CreateClient(ctx context.Context, db DBTX, input CreateClientInput) (*OAuth
 // the token endpoint can verify a presented client_secret without a second query.
 func GetClientByClientID(ctx context.Context, db DBTX, clientID string) (*ClientWithSecret, error) {
 	row := db.QueryRow(ctx,
-		`SELECT id, tenant_id, client_id, client_secret_hash, name, redirect_uris, allowed_scopes,
+		`SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, client_id, client_secret_hash, name, redirect_uris, allowed_scopes,
 				is_confidential, revoked_at, service_user_id
 		 FROM oauth_clients WHERE client_id = $1`,
 		clientID,
@@ -123,8 +124,7 @@ func GetClientByClientID(ctx context.Context, db DBTX, clientID string) (*Client
 func ListClients(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]*OAuthClient, error) {
 	rows, err := db.Query(ctx,
 		`SELECT `+clientColumns+`
-		 FROM oauth_clients WHERE tenant_id = $1 AND revoked_at IS NULL ORDER BY created_at`,
-		tenantID,
+		 FROM oauth_clients WHERE revoked_at IS NULL ORDER BY created_at`,
 	)
 	if err != nil {
 		return nil, err
@@ -150,8 +150,8 @@ func ListClients(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]*OAuthClie
 // access — see ConsumeRefreshToken's doc comment for where that check lives.
 func RevokeClient(ctx context.Context, db DBTX, tenantID, id uuid.UUID) (bool, error) {
 	tag, err := db.Exec(ctx,
-		`UPDATE oauth_clients SET revoked_at = now() WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
-		id, tenantID,
+		`UPDATE oauth_clients SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`,
+		id,
 	)
 	if err != nil {
 		return false, err

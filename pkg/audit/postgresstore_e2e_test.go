@@ -110,7 +110,7 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 	require.True(t, present, "migration 0038's partitioning missing (present=%v err=%v)", present, err)
 	tenant := uuid.New()
 	t.Cleanup(func() {
-		pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE tenant_id = $1`, tenant)
+		pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE entity = 'test.e'`)
 	})
 
 	store := NewPostgresStore(pool)
@@ -118,7 +118,7 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 	require.NoError(t, store.Record(ctx, tenant, Entry{TenantID: tenant, Entity: "test.e", RecordID: uuid.New(), Action: ActionCreate, OccurredAt: now}))
 	var partition string
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.tenant_id = $1`, tenant).Scan(&partition))
+		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.entity = 'test.e' AND a.occurred_at >= $1`, now.Add(-time.Minute)).Scan(&partition))
 	want := "audit_trail_entries_" + now.Format("200601")
 	require.Equal(t, want, partition, "current-month row landed in %s, want %s", partition, want)
 
@@ -147,7 +147,7 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.record_id = $1`, futureRecord).Scan(&partition))
 	require.Equal(t, futurePart, partition, "after EnsurePartitions the row is in %s, want %s", partition, futurePart)
 	var total int
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE tenant_id = $1`, tenant).Scan(&total)
+	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE entity = 'test.e'`).Scan(&total)
 	require.Equal(t, 2, total, "no row may be lost, got %d", total)
 	again, err := EnsurePartitions(ctx, pool, monthsAhead)
 	require.NoError(t, err, "second run must be a no-op: created=%d err=", again)
@@ -231,12 +231,12 @@ func TestBackfillParentsFillsFromTheRecordsParentColumn(t *testing.T) {
 	store := NewPostgresStore(pool)
 	ctx := context.Background()
 	tenant := uuid.New()
-	_, err := pool.Exec(ctx, `CREATE TABLE public.test_audit_rules (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, "zoneId" uuid)`)
+	_, err := pool.Exec(ctx, `CREATE TABLE public.test_audit_rules (id uuid PRIMARY KEY, "zoneId" uuid)`)
 	require.NoError(t, err)
 	t.Cleanup(func() { pool.Exec(context.Background(), `DROP TABLE IF EXISTS public.test_audit_rules`) })
 
 	zone, withZone, noZone, gone := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	_, err = pool.Exec(ctx, `INSERT INTO public.test_audit_rules VALUES ($1, $3, $4), ($2, $3, NULL)`, withZone, noZone, tenant, zone)
+	_, err = pool.Exec(ctx, `INSERT INTO public.test_audit_rules VALUES ($1, $3), ($2, NULL)`, withZone, noZone, zone)
 	require.NoError(t, err)
 	for _, id := range []uuid.UUID{withZone, withZone, noZone, gone} {
 		require.NoError(t, store.Record(ctx, tenant, Entry{TenantID: tenant, Entity: "t.rules", RecordID: id,

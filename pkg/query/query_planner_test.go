@@ -45,16 +45,15 @@ func TestPlanListRejectsAnUnknownEntity(t *testing.T) {
 	require.Error(t, err, "expected an error for an unknown entity")
 }
 
-func TestPlanListScopesByTenantAndExcludesDeleted(t *testing.T) {
+func TestPlanListExcludesDeletedAndNamesNoTenant(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
 	tenantID := uuid.New()
 	q, err := PlanList(reg, perms, "test.widgets", ListInput{}, qpTestContext(tenantID), nil)
 	require.NoError(t, err)
-	require.Contains(t, q.WhereSQL, "tenant_id = $1", "expected tenant scoping, got %q", q.WhereSQL)
+	require.NotContains(t, q.WhereSQL, "tenant_id", "a database holds one tenant, got %q", q.WhereSQL)
 	require.Contains(t, q.WhereSQL, "deleted = false", "expected deleted exclusion, got %q", q.WhereSQL)
-	require.NotEqual(t, 0, len(q.Params), "expected the first param to be the tenant id, bound as a native UUID")
-	require.True(t, q.Params[0].IsUUID(), "expected the first param to be the tenant id, bound as a native UUID")
+	require.Empty(t, q.Params, "no tenant parameter is bound")
 }
 
 func TestPlanListRejectsAnUnknownListView(t *testing.T) {
@@ -136,7 +135,7 @@ func TestPlanListAppliesJqlWhereAndOrderBy(t *testing.T) {
 	// The JQL field name is bound as a parameter, not inlined into the SQL text (same
 	// jsonb_extract_path_text(data, $n) shape every other field path uses) — so check for the
 	// extra AND'd condition rather than a literal "status" substring.
-	require.False(t, strings.Count(q.WhereSQL, " AND ") < 2, "expected the JQL where fragment folded in as a 3rd condition, got %q", q.WhereSQL)
+	require.False(t, strings.Count(q.WhereSQL, " AND ") < 1, "expected the JQL where fragment folded in as a 2nd condition, got %q", q.WhereSQL)
 	require.Equal(t, "status", q.ResolvedSort.Field, "expected JQL's ORDER BY to win, got %+v", q.ResolvedSort)
 	require.True(t, q.ResolvedSort.Descending, "expected JQL's ORDER BY to win, got %+v", q.ResolvedSort)
 }

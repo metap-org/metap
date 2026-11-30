@@ -32,16 +32,13 @@ func runStoreContract(t *testing.T, newStore func(t *testing.T) Store) {
 		require.Equal(t, "en", got)
 	})
 
-	t.Run("members and tenants do not share a locale", func(t *testing.T) {
+	t.Run("members do not share a locale", func(t *testing.T) {
 		s := newStore(t)
 		tenant, a, b := uuid.New(), uuid.New(), uuid.New()
 		require.NoError(t, s.SetLocale(ctx, tenant, a, "vi"))
 		other, err := s.Locale(ctx, tenant, b)
 		require.NoError(t, err)
 		require.Equal(t, DefaultLocale, other)
-		otherTenant, err := s.Locale(ctx, uuid.New(), a)
-		require.NoError(t, err)
-		require.Equal(t, DefaultLocale, otherTenant)
 	})
 }
 

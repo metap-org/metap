@@ -32,8 +32,8 @@ func TestProvisionSchemaTenantWritesRegistryRowAndAdminUser(t *testing.T) {
 		ctx := context.Background()
 		schema := "t_" + tenantSimpleHex(tenantID)
 		pool.Exec(ctx, `DROP SCHEMA IF EXISTS "`+schema+`" CASCADE`)
-		pool.Exec(ctx, "DELETE FROM user_roles WHERE tenant_id = $1", tenantID)
-		pool.Exec(ctx, "DELETE FROM users WHERE tenant_id = $1", tenantID)
+		pool.Exec(ctx, "DELETE FROM user_roles WHERE user_id = $1", provisioned.AdminUserID)
+		pool.Exec(ctx, "DELETE FROM users WHERE id = $1", provisioned.AdminUserID)
 		pool.Exec(ctx, "DELETE FROM control.tenants WHERE id = $1", tenantID)
 	})
 
@@ -47,8 +47,8 @@ func TestProvisionSchemaTenantWritesRegistryRowAndAdminUser(t *testing.T) {
 	// Identity stays in the shared metadata tables, deliberately — users/user_roles are
 	// excluded from CreateTenantSchema's clone list (audit 06 finding #2).
 	var role string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT role FROM user_roles WHERE tenant_id = $1 AND user_id = $2",
-		tenantID, provisioned.AdminUserID).Scan(&role))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT role FROM user_roles WHERE user_id = $1",
+		provisioned.AdminUserID).Scan(&role))
 	require.Equal(t, "admin", role, "got role %q", role)
 
 	// Regression test for audit 06 finding #2: POST /auth/login with no tenantId in the body
@@ -56,9 +56,9 @@ func TestProvisionSchemaTenantWritesRegistryRowAndAdminUser(t *testing.T) {
 	// cannot know a tenant's schema before it has found the user, because finding the user is
 	// how it learns the tenant. Querying unqualified through the bare pool here reproduces that
 	// exact lookup.
-	var foundTenant uuid.UUID
-	require.NoError(t, pool.QueryRow(ctx, "SELECT tenant_id FROM users WHERE email = $1", email).Scan(&foundTenant))
-	require.Equal(t, tenantID, foundTenant, "a freshly provisioned tenant's admin must be resolvable by email alone — got %v, want %v", foundTenant, tenantID)
+	var foundUser uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, "SELECT id FROM users WHERE email = $1", email).Scan(&foundUser))
+	require.Equal(t, provisioned.AdminUserID, foundUser, "a freshly provisioned tenant's admin must be resolvable by email alone")
 }
 
 // Regression test: ProvisionSchemaTenant used to hold the dedicated connection it acquires for
@@ -89,8 +89,8 @@ func TestProvisionSchemaTenantDoesNotDeadlockASingleConnectionPool(t *testing.T)
 		ctx := context.Background()
 		schema := "t_" + tenantSimpleHex(tenantID)
 		pool.Exec(ctx, `DROP SCHEMA IF EXISTS "`+schema+`" CASCADE`)
-		pool.Exec(ctx, "DELETE FROM user_roles WHERE tenant_id = $1", tenantID)
-		pool.Exec(ctx, "DELETE FROM users WHERE tenant_id = $1", tenantID)
+		pool.Exec(ctx, "DELETE FROM user_roles WHERE user_id = $1", provisioned.AdminUserID)
+		pool.Exec(ctx, "DELETE FROM users WHERE id = $1", provisioned.AdminUserID)
 		pool.Exec(ctx, "DELETE FROM control.tenants WHERE id = $1", tenantID)
 	})
 

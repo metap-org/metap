@@ -63,8 +63,8 @@ func enqueuedRun(t *testing.T, pool *pgxpool.Pool, url string, maxAttempts int32
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cron.DeleteJob(context.Background(), pool, tenantID, job.ID) })
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, now())",
-		runID, tenantID, job.ID, string(cron.RunEnqueued))
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 	return &cron.CronJobDuePayload{RunID: runID, JobID: job.ID, TenantID: tenantID, TargetType: job.TargetType,
 		TargetConfig: job.TargetConfig, Attempt: 1, MaxAttempts: maxAttempts, RetryBackoffSeconds: 30, DispatchMode: job.DispatchMode}

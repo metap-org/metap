@@ -29,7 +29,7 @@ type DashboardConfig struct {
 	HasUpdater  bool
 }
 
-const columns = "id, tenant_id, owner_user_id, layout, updated_at, updated_by"
+const columns = "id, owner_user_id, layout, updated_at, updated_by"
 
 type executor interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -39,7 +39,7 @@ type executor interface {
 func rowToConfig(row pgx.Row) (*DashboardConfig, error) {
 	var c DashboardConfig
 	var ownerUserID, updatedBy *uuid.UUID
-	if err := row.Scan(&c.ID, &c.TenantID, &ownerUserID, &c.Layout, &c.UpdatedAt, &updatedBy); err != nil {
+	if err := row.Scan(&c.ID, &ownerUserID, &c.Layout, &c.UpdatedAt, &updatedBy); err != nil {
 		return nil, err
 	}
 	if ownerUserID != nil {
@@ -54,8 +54,8 @@ func rowToConfig(row pgx.Row) (*DashboardConfig, error) {
 // GetPersonal returns a user's own saved layout, if any.
 func GetPersonal(ctx context.Context, e executor, tenantID, userID uuid.UUID) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
-		"SELECT "+columns+" FROM metadata.dashboard_configs WHERE tenant_id = $1 AND owner_user_id = $2",
-		tenantID, userID)
+		"SELECT "+columns+" FROM metadata.dashboard_configs WHERE owner_user_id = $1",
+		userID)
 	cfg, err := rowToConfig(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -66,8 +66,7 @@ func GetPersonal(ctx context.Context, e executor, tenantID, userID uuid.UUID) (*
 // GetTenantDefault returns the tenant-wide default layout, if any.
 func GetTenantDefault(ctx context.Context, e executor, tenantID uuid.UUID) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
-		"SELECT "+columns+" FROM metadata.dashboard_configs WHERE tenant_id = $1 AND owner_user_id IS NULL",
-		tenantID)
+		"SELECT "+columns+" FROM metadata.dashboard_configs WHERE owner_user_id IS NULL")
 	cfg, err := rowToConfig(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -90,12 +89,12 @@ func GetEffectiveDashboard(ctx context.Context, e executor, tenantID, userID uui
 
 func upsert(ctx context.Context, e executor, tenantID uuid.UUID, ownerUserID *uuid.UUID, layout json.RawMessage, updatedBy uuid.UUID) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
-		`INSERT INTO metadata.dashboard_configs (tenant_id, owner_user_id, layout, updated_by)
-		 VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (tenant_id, owner_user_id) DO UPDATE
+		`INSERT INTO metadata.dashboard_configs (owner_user_id, layout, updated_by)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (owner_user_id) DO UPDATE
 		 SET layout = EXCLUDED.layout, updated_at = now(), updated_by = EXCLUDED.updated_by
 		 RETURNING `+columns,
-		tenantID, ownerUserID, layout, updatedBy)
+		ownerUserID, layout, updatedBy)
 	return rowToConfig(row)
 }
 

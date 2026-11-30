@@ -112,7 +112,7 @@ func startService(t *testing.T) *running {
 	s := &running{t: t, pool: pool, base: "http://127.0.0.1:" + strconv.Itoa(port),
 		tenant: uuid.New(), staff: uuid.New(), admin: uuid.New(), stopped: make(chan error, 1)}
 	for user, role := range map[uuid.UUID]string{s.staff: "staff", s.admin: "admin"} {
-		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, $3)", s.tenant, user, role)
+		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)", user, role)
 		require.NoError(t, err)
 	}
 	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), nil)

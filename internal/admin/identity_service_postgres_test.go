@@ -90,7 +90,7 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 		PasswordPolicy: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
 			if err := pool.QueryRow(ctx, `SELECT value::int FROM metadata.tenant_configs
-				WHERE tenant_id = $1 AND key = 'auth.passwordMinLength'`, tenant).Scan(&n); err != nil {
+				WHERE key = 'auth.passwordMinLength'`).Scan(&n); err != nil {
 				return identity.MinPasswordLength
 			}
 			return n
@@ -98,7 +98,7 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 		APIKeyMaxDays: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
 			if err := pool.QueryRow(ctx, `SELECT value::int FROM metadata.tenant_configs
-				WHERE tenant_id = $1 AND key = 'auth.apiKeyMaxLifetimeDays'`, tenant).Scan(&n); err != nil {
+				WHERE key = 'auth.apiKeyMaxLifetimeDays'`).Scan(&n); err != nil {
 				return 0
 			}
 			return n
@@ -131,8 +131,8 @@ func (h *identityHarness) member(tenant uuid.UUID, email string, roles ...string
 // policyRole adds a policy naming role, registering the role in the catalog the way the policy
 // store does.
 func (h *identityHarness) policyRole(tenant uuid.UUID, role string) {
-	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.policies (tenant_id, entity, action, roles)
-		VALUES ($1, 'test.things', 'read', jsonb_build_array($2::text))`, tenant, role)
+	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.policies (entity, action, roles)
+		VALUES ('test.things', 'read', jsonb_build_array($1::text))`, role)
 	require.NoError(h.t, err)
 	require.NoError(h.t, rolestore.EnsureRoles(context.Background(), h.pool, tenant, []string{role}, nil))
 }
@@ -160,6 +160,9 @@ func TestUserAdminLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	names := map[string]int32{}
 	for _, r := range roles.Roles {
+		if r.Name == "platform_admin" { // seeded by migration 0041 for the platform sentinel; not this account's
+			continue
+		}
 		names[r.Name] = r.UserCount
 	}
 	assert.Equal(t, map[string]int32{"admin": 1, "analyst": 0}, names)
@@ -201,17 +204,8 @@ func TestUserAdminLifecycle(t *testing.T) {
 	assert.EqualValues(t, 2, list.Total)
 	assert.Len(t, list.Users, 1)
 
-	// The same address in a second tenant is a separate account: its own password, and nothing the
-	// other tenant's admin does reaches it (and vice versa).
-	other := uuid.New()
-	otherAdmin := h.member(other, "boss@other.io", "admin")
-	again, err := h.client.Admin.Create(h.as(other, otherAdmin.ID), &users.CreateUserRequest{Email: "bob@acme.io", Password: "other-pass1"})
-	require.NoError(t, err)
-	assert.True(t, again.CreatedIdentity)
 	_, err = h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{Id: bob.Id, Password: "reset-by-acme"})
 	require.NoError(t, err)
-	_, err = identity.Authenticate(context.Background(), h.pool, "bob@acme.io", "other-pass1", &other, time.Now())
-	require.NoError(t, err, "the other tenant's account keeps its own password")
 
 	// Guards: no self-harm.
 	assert.Equal(t, "self_modification", errCode(t, func() error {
@@ -353,7 +347,7 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	assert.Equal(t, []string{"test.things read"}, se.FieldErrors["policies"])
 	assert.Empty(t, se.FieldErrors["members"])
 
-	_, err = h.pool.Exec(bg, `DELETE FROM metadata.policies WHERE tenant_id = $1`, tenant)
+	_, err = h.pool.Exec(bg, `DELETE FROM metadata.policies`)
 	require.NoError(t, err)
 	_, err = h.client.Roles.Delete(ctx, &roles.RoleNameRequest{Name: "analyst"})
 	require.NoError(t, err)
@@ -399,11 +393,11 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	_, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{Name: "analyst"})
 	require.NoError(t, err)
 	// Not this call's to touch: an advanced row naming the role, and a basic row it shares.
-	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (tenant_id, entity, action, roles, condition)
-		VALUES ($1, 'waf.zones', 'delete', '["analyst"]', '{"field":"status","op":"eq","value":"paused"}')`, tenant)
+	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (entity, action, roles, condition)
+		VALUES ('waf.zones', 'delete', '["analyst"]', '{"field":"status","op":"eq","value":"paused"}')`)
 	require.NoError(t, err)
-	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (tenant_id, entity, action, roles)
-		VALUES ($1, 'waf.rules', 'read', '["analyst","viewer"]')`, tenant)
+	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (entity, action, roles)
+		VALUES ('waf.rules', 'read', '["analyst","viewer"]')`)
 	require.NoError(t, err)
 
 	got, err := h.client.Roles.GetPermissions(ctx, &roles.RoleNameRequest{Name: "analyst"})
@@ -430,7 +424,7 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	require.Len(t, set.Advanced, 1, "the advanced row survives")
 
 	var shared []byte
-	require.NoError(t, h.pool.QueryRow(bg, `SELECT roles FROM metadata.policies WHERE tenant_id = $1 AND entity = 'waf.rules'`, tenant).Scan(&shared))
+	require.NoError(t, h.pool.QueryRow(bg, `SELECT roles FROM metadata.policies WHERE entity = 'waf.rules'`).Scan(&shared))
 	assert.JSONEq(t, `["viewer"]`, string(shared), "the shared row loses only this role")
 
 	// The saved grants are what the permission engine enforces, right away.
@@ -548,8 +542,8 @@ func TestInviteWithoutEmailReturnsTheLinkAndPolicyAppliesToAdminPasswords(t *tes
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
 	ctx := h.as(tenant, admin.ID)
-	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.tenant_configs (tenant_id, key, value)
-		VALUES ($1, 'auth.passwordMinLength', '12')`, tenant)
+	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.tenant_configs (key, value)
+		VALUES ('auth.passwordMinLength', '12')`)
 	require.NoError(t, err)
 
 	res, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{Email: uuid.NewString() + "@example.com"})
@@ -678,7 +672,7 @@ func TestAuditAdminSearchAndVerify(t *testing.T) {
 	assert.GreaterOrEqual(t, rep.Checked, int64(2))
 
 	_, err = h.pool.Exec(context.Background(),
-		`UPDATE metadata.audit_trail_entries SET diff = '{"x":1}' WHERE tenant_id = $1 AND seq = 1`, tenant)
+		`UPDATE metadata.audit_trail_entries SET diff = '{"x":1}' WHERE seq = 1`)
 	require.NoError(t, err)
 	h.drainAudit()
 	rep, err = h.client.Trail.Verify(ctx)

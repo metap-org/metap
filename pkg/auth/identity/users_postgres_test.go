@@ -50,11 +50,6 @@ func TestCreateUserAndVerifyCredentialsRoundTrip(t *testing.T) {
 	require.NotNil(t, found, "expected to find the user by id, got %+v err=%v", found, err)
 	require.Equal(t, email, found.Email, "expected to find the user by id, got %+v err=%v", found, err)
 
-	// A user id looked up under the wrong tenant must not resolve.
-	wrongTenant, err := FindUserByID(ctx, pool, uuid.New(), created.ID)
-	require.NoError(t, err)
-	require.Nil(t, wrongTenant, "expected a cross-tenant lookup to find nothing")
-
 	listed, err := ListTenantUsers(ctx, pool, tenantID)
 	require.NoError(t, err)
 	found2 := false
@@ -87,7 +82,7 @@ func TestLocalePreferencesRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "en", locale, "expected en, got %q", locale)
 
-	pool.Exec(ctx, "DELETE FROM user_preferences WHERE tenant_id = $1 AND user_id = $2", tenantID, userID)
+	pool.Exec(ctx, "DELETE FROM user_preferences WHERE user_id = $1", userID)
 }
 
 func TestFetchContextAttributesReadsTheCallersOwnRecordByUserID(t *testing.T) {

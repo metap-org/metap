@@ -412,7 +412,7 @@ func (s *Store) CachedTenant(tenantID uuid.UUID) (*TenantSnapshot, bool) {
 // LoadTenant reads one tenant's overrides through the caller-supplied tenant-routed executor and
 // caches the result.
 func (s *Store) LoadTenant(ctx context.Context, e executor, tenantID uuid.UUID) (*TenantSnapshot, error) {
-	rows, err := e.Query(ctx, "SELECT key, value FROM metadata.tenant_configs WHERE tenant_id = $1", tenantID)
+	rows, err := e.Query(ctx, "SELECT key, value FROM metadata.tenant_configs")
 	if err != nil {
 		return nil, err
 	}
@@ -477,9 +477,9 @@ func (s *Store) SetTenant(ctx context.Context, e executor, tenantID uuid.UUID, k
 		return invalidErr(key, err.Error())
 	}
 	if _, err := e.Exec(ctx,
-		`INSERT INTO metadata.tenant_configs (tenant_id, key, value) VALUES ($1, $2, $3)
-		 ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-		tenantID, key, value); err != nil {
+		`INSERT INTO metadata.tenant_configs (key, value) VALUES ($1, $2)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+		key, value); err != nil {
 		return dbErr(err)
 	}
 	tenancy.OnCommit(ctx, func() {
@@ -495,7 +495,7 @@ func (s *Store) ResetTenant(ctx context.Context, e executor, tenantID uuid.UUID,
 	if _, err := s.tenantWritableKey(key); err != nil {
 		return err
 	}
-	if _, err := e.Exec(ctx, "DELETE FROM metadata.tenant_configs WHERE tenant_id = $1 AND key = $2", tenantID, key); err != nil {
+	if _, err := e.Exec(ctx, "DELETE FROM metadata.tenant_configs WHERE key = $1", key); err != nil {
 		return dbErr(err)
 	}
 	tenancy.OnCommit(ctx, func() { s.tenants.Delete(tenantID.String()) })
@@ -532,9 +532,9 @@ func (s *Store) SetTenantSecretMarker(ctx context.Context, e executor, tenantID 
 	}
 	marker, _ := json.Marshal(map[string]string{"secretRef": secretRef})
 	if _, err := e.Exec(ctx,
-		`INSERT INTO metadata.tenant_configs (tenant_id, key, value) VALUES ($1, $2, $3)
-		 ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-		tenantID, key, marker); err != nil {
+		`INSERT INTO metadata.tenant_configs (key, value) VALUES ($1, $2)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+		key, marker); err != nil {
 		return dbErr(err)
 	}
 	s.tenants.Delete(tenantID.String())

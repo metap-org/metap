@@ -80,7 +80,7 @@ func (s *CrudService) SetSystemFields(ctx context.Context, tenantID uuid.UUID, e
 	var before, after *string
 	watched := s.contextInvalidation != nil && s.contextInvalidation.entityName == entityName
 	userOf := func(into **string) error {
-		err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT to_jsonb(t) ->> 'userId' FROM %s t WHERE t.id = $1 AND t.tenant_id = $2`, entity.TableName), id, tenantID).Scan(into)
+		err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT to_jsonb(t) ->> 'userId' FROM %s t WHERE t.id = $1`, entity.TableName), id).Scan(into)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -93,9 +93,9 @@ func (s *CrudService) SetSystemFields(ctx context.Context, tenantID uuid.UUID, e
 		}
 	}
 	tag, err := tx.Exec(ctx,
-		fmt.Sprintf(`UPDATE %s AS t SET %s FROM jsonb_to_record($1::jsonb) AS r(%s) WHERE t.id = $2 AND t.tenant_id = $3 AND t.deleted = false`,
+		fmt.Sprintf(`UPDATE %s AS t SET %s FROM jsonb_to_record($1::jsonb) AS r(%s) WHERE t.id = $2 AND t.deleted = false`,
 			entity.TableName, strings.Join(sets, ", "), recordTypeList(declared)),
-		json.RawMessage(patch), id, tenantID)
+		json.RawMessage(patch), id)
 	if err != nil {
 		tx.Rollback(ctx) //nolint:errcheck
 		return false, err

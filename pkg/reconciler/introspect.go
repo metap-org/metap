@@ -227,8 +227,8 @@ func isBackfillCompleted(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.
 	var completed *bool
 	err := pool.QueryRow(ctx,
 		`SELECT completed FROM metadata.reconciler_backfill_progress
-		 WHERE tenant_id = $1 AND entity_name = $2 AND op_id = $3`,
-		tenantID, entityName, opID).Scan(&completed)
+		 WHERE entity_name = $1 AND op_id = $2`,
+		entityName, opID).Scan(&completed)
 	if err != nil {
 		if err.Error() == "no rows in result set" {
 			return false, nil

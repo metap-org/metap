@@ -26,7 +26,7 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOidc(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users WHERE tenant_id = $1", tenantID) })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
 
 	noneYet, err := FindOidcUser(ctx, pool, tenantID, "repeat-subject-1")
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
@@ -48,7 +48,7 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOauth2(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users WHERE tenant_id = $1", tenantID) })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
 
 	noneYet, err := FindExternalUser(ctx, pool, tenantID, "oauth2", "repeat-subject-1")
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
@@ -66,12 +66,12 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOauth2(t *testing.T) {
 
 // The same externalSubject string under two different providers must resolve to two different
 // users, never collide — the reason users_tenant_external_subject_idx is keyed on
-// (tenant_id, auth_provider, external_subject), not just (tenant_id, external_subject).
+// (auth_provider, external_subject), not just (external_subject).
 func TestSameExternalSubjectUnderDifferentProvidersDoesNotCollide(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users WHERE tenant_id = $1", tenantID) })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
 
 	oidcUser, err := JitProvisionExternalUser(ctx, pool, tenantID, "oidc", "a@example.com", "shared-subject")
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
 	ctx := context.Background()
 	tenantID := uuid.New()
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM tenant_auth_configs WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM tenant_auth_configs")
 	})
 
 	none, err := EnabledProviders(ctx, pool, tenantID)
@@ -102,12 +102,10 @@ func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
 	require.Len(t, none, 0, "expected no providers yet, got %v err=%v", none, err)
 
 	_, err = pool.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (tenant_id, provider_kind, enabled, config) VALUES ($1, 'local', true, '{}'::jsonb)",
-		tenantID)
+		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)")
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (tenant_id, provider_kind, enabled, config) VALUES ($1, 'oidc', false, '{}'::jsonb)",
-		tenantID)
+		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)")
 	require.NoError(t, err)
 
 	enabled, err := EnabledProviders(ctx, pool, tenantID)

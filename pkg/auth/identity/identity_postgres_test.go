@@ -25,53 +25,42 @@ func addTenant(t *testing.T, pool *pgxpool.Pool, status, name string) uuid.UUID 
 	return id
 }
 
-// The same address in two tenants is two accounts, each with its own password (roadmap 128 P2).
-func TestSameAddressInTwoTenantsIsTwoAccounts(t *testing.T) {
+// An address is one account in a database (roadmap 128 P3: a database holds one tenant); a second
+// add of the same address, whatever its case, is refused.
+func TestAnAddressIsOneAccountInTheDatabase(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
-	acme := addTenant(t, pool, "active", "Acme")
-	beta := addTenant(t, pool, "active", "Beta")
-	gone := addTenant(t, pool, "suspended", "Gone")
+	acme := uuid.New()
 
 	first, created, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: "Ann@Example.com", Password: "first-password"})
 	require.NoError(t, err)
 	assert.True(t, created)
-	second, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: "ann@example.com", Password: "other-password"})
-	require.NoError(t, err)
-	assert.NotEqual(t, first.ID, second.ID)
 	assert.Equal(t, first.ID, first.AccountID, "the account is its own identity")
-	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: gone, Email: "ann@example.com", Password: "third-password"})
-	require.NoError(t, err)
 
 	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: "ANN@example.com"})
 	assert.ErrorIs(t, err, identity.ErrAlreadyMember)
 
-	// With a tenant, only that tenant's account and password count.
-	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", &acme, time.Now())
+	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "wrong-password", &acme, time.Now())
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
-	ident, err := identity.Authenticate(ctx, pool, "ANN@example.com", "other-password", &beta, time.Now())
-	require.NoError(t, err)
-	assert.Equal(t, second.ID, ident.ID)
-	ident, err = identity.Authenticate(ctx, pool, "ann@example.com", "first-password", &acme, time.Now())
+	ident, err := identity.Authenticate(ctx, pool, "ANN@example.com", "first-password", &acme, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, ident.ID)
-
-	// Without one, the account whose password fits is the one.
-	ident, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", nil, time.Now())
+	ident, err = identity.Authenticate(ctx, pool, "ann@example.com", "first-password", nil, time.Now())
 	require.NoError(t, err)
-	assert.Equal(t, second.ID, ident.ID)
+	assert.Equal(t, first.ID, ident.ID)
 
 	ms, err := identity.Memberships(ctx, pool, ident.ID)
 	require.NoError(t, err)
 	require.Len(t, ms, 1)
-	assert.Equal(t, "Beta", ms[0].TenantName)
-	m, ok := identity.PickMembership(ms, nil, nil)
+	m, ok := identity.PickMembership(ms, &acme, nil)
 	require.True(t, ok)
-	assert.Equal(t, second.ID, m.MemberID)
+	assert.Equal(t, first.ID, m.MemberID)
+	assert.Equal(t, acme, m.TenantID, "the membership is the one asked for")
 
-	// A password change in one tenant leaves the other alone.
 	require.NoError(t, identity.SetPassword(ctx, pool, first.ID, "changed-password", time.Now()))
-	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "other-password", &beta, time.Now())
+	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "first-password", &acme, time.Now())
+	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
+	_, err = identity.Authenticate(ctx, pool, "ann@example.com", "changed-password", &acme, time.Now())
 	require.NoError(t, err)
 }
 
@@ -149,23 +138,20 @@ func TestListMembersSearchesFiltersPagesAndHidesServicePrincipals(t *testing.T) 
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	tenant := addTenant(t, pool, "active", "Acme")
-	other := addTenant(t, pool, "active", "Other")
 	var ids []uuid.UUID
 	for _, e := range []string{"dora@example.com", "eve@example.com", "fay@corp.io"} {
 		m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: e, DisplayName: "Name " + e})
 		require.NoError(t, err)
 		ids = append(ids, m.ID)
 	}
-	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: other, Email: "zed@example.com"})
-	require.NoError(t, err)
-	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "client@service.internal",
+	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "client@service.internal",
 		AuthProvider: identity.ServicePrincipalProvider, ExternalSubject: "client-1"})
 	require.NoError(t, err)
 	require.NoError(t, identity.SetMemberStatus(ctx, pool, tenant, ids[1], identity.StatusDisabled, time.Now()))
 
 	all, total, err := identity.ListMembers(ctx, pool, tenant, identity.ListQuery{})
 	require.NoError(t, err)
-	assert.Equal(t, 3, total, "other tenants and service principals are not listed")
+	assert.Equal(t, 3, total, "service principals are not listed")
 	assert.Equal(t, "dora@example.com", all[0].Email)
 	assert.Equal(t, "Name dora@example.com", all[0].DisplayName)
 

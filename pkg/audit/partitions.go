@@ -40,7 +40,7 @@ func BackfillParents(ctx context.Context, pool *pgxpool.Pool, entity, table, par
 	tag, err := pool.Exec(ctx, `UPDATE metadata.audit_trail_entries a
 		SET parent_entity = $1, parent_id = t.`+fieldIdent+`
 		FROM `+tableIdent+` t
-		WHERE a.entity = $2 AND a.record_id = t.id AND a.tenant_id = t.tenant_id
+		WHERE a.entity = $2 AND a.record_id = t.id
 		  AND a.parent_id IS NULL AND t.`+fieldIdent+` IS NOT NULL`,
 		parentEntity, entity)
 	if err != nil {

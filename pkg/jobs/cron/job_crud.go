@@ -13,7 +13,7 @@ import (
 
 func jobFromRow(row pgx.Row) (*CronJob, error) {
 	var j CronJob
-	if err := row.Scan(&j.ID, &j.TenantID, &j.Name, &j.Enabled, &j.TriggerType, &j.TriggerConfig, &j.CronExpr,
+	if err := row.Scan(&j.ID, &j.Name, &j.Enabled, &j.TriggerType, &j.TriggerConfig, &j.CronExpr,
 		&j.Timezone, &j.TargetType, &j.TargetConfig, &j.DispatchMode, &j.MaxAttempts, &j.RetryBackoffSeconds,
 		&j.NextRunAt, &j.LastRunAt, &j.CreatedAt, &j.UpdatedAt, &j.CreatedBy); err != nil {
 		return nil, err
@@ -21,25 +21,25 @@ func jobFromRow(row pgx.Row) (*CronJob, error) {
 	return &j, nil
 }
 
-const jobColumns = `id, tenant_id, name, enabled, trigger_type, trigger_config, cron_expr, timezone, target_type,
+const jobColumns = `id, name, enabled, trigger_type, trigger_config, cron_expr, timezone, target_type,
 	target_config, dispatch_mode, max_attempts, retry_backoff_seconds, next_run_at, last_run_at, created_at,
 	updated_at, created_by`
 
 func runFromRow(row pgx.Row) (*CronJobRun, error) {
 	var r CronJobRun
-	if err := row.Scan(&r.ID, &r.TenantID, &r.JobID, &r.Status, &r.Attempt, &r.ScheduledFor, &r.StartedAt,
+	if err := row.Scan(&r.ID, &r.JobID, &r.Status, &r.Attempt, &r.ScheduledFor, &r.StartedAt,
 		&r.FinishedAt, &r.Error, &r.ResponseSummary, &r.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &r, nil
 }
 
-const runColumns = `id, tenant_id, job_id, status, attempt, scheduled_for, started_at, finished_at, error,
+const runColumns = `id, job_id, status, attempt, scheduled_for, started_at, finished_at, error,
 	response_summary, created_at`
 
 // ListJobs returns every cron job for a tenant, oldest first.
 func ListJobs(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID) ([]*CronJob, error) {
-	rows, err := pool.Query(ctx, "SELECT "+jobColumns+" FROM cron_jobs WHERE tenant_id = $1 ORDER BY created_at", tenantID)
+	rows, err := pool.Query(ctx, "SELECT "+jobColumns+" FROM cron_jobs ORDER BY created_at")
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func ListJobs(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID) ([]*C
 
 // GetJob returns one job by (tenantID, id), or nil if not found.
 func GetJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID) (*CronJob, error) {
-	row := pool.QueryRow(ctx, "SELECT "+jobColumns+" FROM cron_jobs WHERE tenant_id = $1 AND id = $2", tenantID, id)
+	row := pool.QueryRow(ctx, "SELECT "+jobColumns+" FROM cron_jobs WHERE id = $1", id)
 	j, err := jobFromRow(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -104,10 +104,10 @@ func CreateJob(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, inpu
 	}
 	row := pool.QueryRow(ctx,
 		`INSERT INTO cron_jobs
-		 (tenant_id, name, enabled, trigger_type, trigger_config, cron_expr, timezone, target_type,
+		 (name, enabled, trigger_type, trigger_config, cron_expr, timezone, target_type,
 		  target_config, dispatch_mode, max_attempts, retry_backoff_seconds, next_run_at, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING `+jobColumns,
-		tenantID, input.Name, input.Enabled, input.TriggerType, input.TriggerConfig, input.CronExpr, input.Timezone,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+jobColumns,
+		input.Name, input.Enabled, input.TriggerType, input.TriggerConfig, input.CronExpr, input.Timezone,
 		input.TargetType, input.TargetConfig, input.DispatchMode, input.MaxAttempts, input.RetryBackoffSeconds,
 		nextRun, createdBy)
 	return jobFromRow(row)
@@ -188,9 +188,9 @@ func UpdateJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID, 
 		`UPDATE cron_jobs SET name = $1, trigger_type = $2, trigger_config = $3, cron_expr = $4,
 		 timezone = $5, target_type = $6, target_config = $7, dispatch_mode = $8, max_attempts = $9,
 		 retry_backoff_seconds = $10, enabled = $11, next_run_at = $12, updated_at = now()
-		 WHERE tenant_id = $13 AND id = $14 RETURNING `+jobColumns,
+		 WHERE id = $13 RETURNING `+jobColumns,
 		name, triggerType, triggerConfig, cronExpr, timezone, targetType, targetConfig, dispatchMode,
-		maxAttempts, retryBackoffSeconds, enabled, nextRun, tenantID, id)
+		maxAttempts, retryBackoffSeconds, enabled, nextRun, id)
 	j, err := jobFromRow(row)
 	if err != nil {
 		return nil, err
@@ -200,15 +200,15 @@ func UpdateJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID, 
 
 // DeleteJob deletes a cron job by (tenantID, id). Deleting a non-existent one is not an error.
 func DeleteJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID) error {
-	_, err := pool.Exec(ctx, "DELETE FROM cron_jobs WHERE tenant_id = $1 AND id = $2", tenantID, id)
+	_, err := pool.Exec(ctx, "DELETE FROM cron_jobs WHERE id = $1", id)
 	return err
 }
 
 // ListJobRuns returns up to limit run-history rows for a job, newest first.
 func ListJobRuns(ctx context.Context, pool *pgxpool.Pool, tenantID, jobID uuid.UUID, limit int64) ([]*CronJobRun, error) {
 	rows, err := pool.Query(ctx,
-		"SELECT "+runColumns+" FROM cron_job_runs WHERE tenant_id = $1 AND job_id = $2 ORDER BY created_at DESC LIMIT $3",
-		tenantID, jobID, limit)
+		"SELECT "+runColumns+" FROM cron_job_runs WHERE job_id = $1 ORDER BY created_at DESC LIMIT $2",
+		jobID, limit)
 	if err != nil {
 		return nil, err
 	}

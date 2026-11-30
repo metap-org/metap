@@ -66,8 +66,8 @@ func TestExecuteRunsAWebhookJobAndRecordsSuccess(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, now())",
-		runID, tenantID, job.ID, string(cron.RunEnqueued))
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
 	payload := &cron.CronJobDuePayload{
@@ -110,8 +110,8 @@ func TestExecuteRecordsFailureAndSchedulesARetry(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, now(), 1)",
-		runID, tenantID, job.ID, string(cron.RunEnqueued))
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, now(), 1)",
+		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
 	payload := &cron.CronJobDuePayload{
@@ -166,8 +166,8 @@ func TestRunStepsExecutesEveryStepInOrderAndFinishes(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, now())",
-		runID, tenantID, job.ID, string(cron.RunEnqueued))
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
 	payload := &cron.CronJobDuePayload{
