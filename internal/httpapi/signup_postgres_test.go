@@ -34,7 +34,6 @@ func TestSelfServiceSignup(t *testing.T) {
 		pool.Exec(context.Background(), "DELETE FROM metadata.signups WHERE lower(email) = lower($1)", email)
 		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE user_id IN (SELECT id FROM metadata.users WHERE lower(email) = lower($1))", email)
 		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE lower(email) = lower($1)", email)
-		pool.Exec(context.Background(), "DELETE FROM metadata.identities WHERE lower(email) = lower($1)", email)
 		pool.Exec(context.Background(), "DELETE FROM metadata.platform_configs WHERE key = $1", config.SignupEnabled)
 	})
 	form := map[string]any{"email": email, "password": "long-enough-pw", "tenantName": "Acme Labs"}
@@ -64,7 +63,7 @@ func TestSelfServiceSignup(t *testing.T) {
 
 	// Nothing exists until the link is opened.
 	var n int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM metadata.identities WHERE lower(email) = lower($1)", email).Scan(&n))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM metadata.users WHERE lower(email) = lower($1)", email).Scan(&n))
 	assert.Zero(t, n)
 
 	// A bad or expired token is refused.
@@ -100,7 +99,7 @@ func TestSelfServiceSignup(t *testing.T) {
 	res = doRequest(t, "POST", base+"/auth/signup/verify", "", map[string]any{"token": token})
 	assert.Equal(t, 400, res.StatusCode)
 
-	// An address that already has an account keeps its password and gets a second tenant.
+	// The same address signing up again gets a second, independent account in its own workspace.
 	again, err := identity.CreateSignup(ctx, pool, email, "Second Co", "", "a-different-password", time.Now().Add(-30*time.Minute))
 	require.NoError(t, err)
 	res = doRequest(t, "POST", base+"/auth/signup/verify", "", map[string]any{"token": again})
@@ -109,7 +108,9 @@ func TestSelfServiceSignup(t *testing.T) {
 	assert.NotEqual(t, data["tenantId"], second)
 	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM control.tenants WHERE id = $1", second) })
 	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": "a-different-password"})
-	assert.Equal(t, 401, res.StatusCode, "the password was not replaced")
+	assert.Equal(t, 200, res.StatusCode, "the second workspace's account has its own password")
+	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": "long-enough-pw"})
+	assert.Equal(t, 200, res.StatusCode, "the first account's password is untouched")
 
 	// Hourly limit per address: the 4th request inside the hour yields no link, silently.
 	spam := uuid.NewString() + "@example.com"
@@ -314,7 +315,6 @@ func TestConcurrentSignupVerificationsDoNotExhaustTheConnectionPool(t *testing.T
 		t.Cleanup(func() {
 			pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE user_id IN (SELECT id FROM metadata.users WHERE lower(email) = lower($1))", email)
 			pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE lower(email) = lower($1)", email)
-			pool.Exec(context.Background(), "DELETE FROM metadata.identities WHERE lower(email) = lower($1)", email)
 		})
 		token, err := identity.CreateSignup(ctx, pool, email, "Tenant "+email[:6], "", "long-enough-pw", time.Now().Add(-2*time.Hour))
 		require.NoError(t, err)

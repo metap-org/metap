@@ -147,7 +147,7 @@ type LoginRequest struct {
 // then lands in one tenant: the one asked for, else the person's only or last used tenant.
 func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outcome, error) {
 	now := s.now()
-	ident, err := s.store.Authenticate(ctx, req.Email, req.Password, now)
+	ident, err := s.store.Authenticate(ctx, req.Email, req.Password, req.TenantID, now)
 	if err != nil {
 		return nil, IdentityError(err)
 	}

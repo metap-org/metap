@@ -68,7 +68,7 @@ func (o *outbox) count() int {
 func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
-	acme, beta := uuid.New(), uuid.New()
+	acme := uuid.New()
 	_, err := pool.Exec(ctx, `INSERT INTO metadata.tenant_configs (tenant_id, key, value) VALUES ($1, 'auth.passwordMinLength', '12')`, acme)
 	require.NoError(t, err)
 
@@ -112,13 +112,11 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 
 	// Someone who already has an account (in beta) invited to acme: the link alone isn't enough.
 	oldEmail := uuid.NewString() + "@example.com"
-	existing, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: oldEmail, Password: "existing-password"})
-	require.NoError(t, err)
-	joining, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: oldEmail, Status: identity.StatusInvited})
+	joining, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: oldEmail, Password: "existing-password", Status: identity.StatusInvited})
 	require.NoError(t, err)
 	ok, err := identity.CanSetPasswordOnAccept(ctx, pool, joining.IdentityID, joining.ID)
 	require.NoError(t, err)
-	require.False(t, ok, "an account with a password, in another tenant, is not the inviter's to set")
+	require.False(t, ok, "an account that already has a password is not the inviter's to set")
 	token2, _, err := identity.CreateInvitation(ctx, pool, acme, joining.ID, joining.IdentityID, false, nil, now)
 	require.NoError(t, err)
 
@@ -129,7 +127,7 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	res = doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token2, "password": "existing-password"})
 	require.Equal(t, 200, res.StatusCode)
 	assert.Equal(t, acme.String(), decodeJSON(t, res)["data"].(map[string]any)["tenantId"])
-	ok, err = identity.CheckPassword(ctx, pool, existing.IdentityID, "existing-password")
+	ok, err = identity.CheckPassword(ctx, pool, joining.IdentityID, "existing-password")
 	require.NoError(t, err)
 	assert.True(t, ok, "the existing password is unchanged")
 

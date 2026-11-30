@@ -67,7 +67,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 			return nil, InvitationError(err)
 		}
 	case inv.HasPassword:
-		ident, err := s.store.Authenticate(ctx, inv.Email, password, now)
+		ident, err := s.store.Authenticate(ctx, inv.Email, password, &inv.TenantID, now)
 		if err != nil {
 			return nil, IdentityError(err)
 		}

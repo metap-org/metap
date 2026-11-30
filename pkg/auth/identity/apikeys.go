@@ -140,7 +140,6 @@ func RevokeAPIKey(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID, now t
 // ListServiceAccounts returns the tenant's service accounts, ordered by name.
 func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Member, error) {
 	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM metadata.users u
-		JOIN metadata.identities i ON i.id = u.identity_id
 		WHERE u.tenant_id = $1 AND u.deleted_at IS NULL AND u.auth_provider = $2
 		ORDER BY lower(coalesce(u.display_name, '')), u.created_at`, tenantID, ServiceAccountProvider)
 	if err != nil {

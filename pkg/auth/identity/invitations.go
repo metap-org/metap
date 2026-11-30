@@ -92,12 +92,11 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, identity
 	return token, inv, err
 }
 
-const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.member_id, v.identity_id, i.email,
-	coalesce(u.display_name, ''), v.new_identity, i.password_hash IS NOT NULL, v.invited_by, v.created_at, v.expires_at
+const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.member_id, v.identity_id, u.email,
+	coalesce(u.display_name, ''), v.new_identity, u.password_hash IS NOT NULL, v.invited_by, v.created_at, v.expires_at
 	FROM metadata.invitations v
 	JOIN metadata.users u ON u.id = v.member_id
-	JOIN metadata.identities i ON i.id = v.identity_id
-	LEFT JOIN control.tenants t ON t.id = v.tenant_id`
+		LEFT JOIN control.tenants t ON t.id = v.tenant_id`
 
 func scanInvitation(row pgx.Row) (*Invitation, error) {
 	var inv Invitation
@@ -118,7 +117,7 @@ func invitationByID(ctx context.Context, db DBTX, id uuid.UUID) (*Invitation, er
 func FindInvitation(ctx context.Context, db DBTX, token string, now time.Time) (*Invitation, error) {
 	inv, err := scanInvitation(db.QueryRow(ctx, invitationSelect+`
 		WHERE v.token_hash = $1 AND v.accepted_at IS NULL AND v.revoked_at IS NULL AND v.expires_at > $2
-		  AND u.deleted_at IS NULL AND u.status = 'invited' AND i.status = 'active'`, hashToken(token), now))
+		  AND u.deleted_at IS NULL AND u.status = 'invited'`, hashToken(token), now))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInvitationInvalid
 	}
@@ -172,8 +171,9 @@ func FindIdentityByEmail(ctx context.Context, db DBTX, email string) (*Identity,
 		return nil, ErrNotFound
 	}
 	var ident Identity
-	err = db.QueryRow(ctx, `SELECT id, email, status, last_tenant_id FROM metadata.identities
-		WHERE lower(email) = lower($1)`, email).Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
+	err = db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users
+		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND status = 'active'
+		ORDER BY last_login_at DESC NULLS LAST, created_at LIMIT 1`, email).Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -231,7 +231,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 	validate func(identityID uuid.UUID) error) (uuid.UUID, error) {
 	var id, identityID uuid.UUID
 	err := db.QueryRow(ctx, `SELECT r.id, r.identity_id FROM metadata.password_resets r
-		JOIN metadata.identities i ON i.id = r.identity_id
+		JOIN metadata.users i ON i.id = r.identity_id
 		WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2 AND i.status = 'active'`,
 		hashToken(token), now).Scan(&id, &identityID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -257,7 +257,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 // IdentityTenants is every tenant identityID is (or is invited to be) a member of.
 func IdentityTenants(ctx context.Context, db DBTX, identityID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT tenant_id FROM metadata.users
-		WHERE identity_id = $1 AND deleted_at IS NULL`, identityID)
+		WHERE id = $1 AND deleted_at IS NULL`, identityID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,9 +320,7 @@ func CheckPasswordPolicy(ctx context.Context, db DBTX, identityID uuid.UUID, pas
 // account. Checked when the invitation is created and again when it is accepted.
 func CanSetPasswordOnAccept(ctx context.Context, db DBTX, identityID, memberID uuid.UUID) (bool, error) {
 	var ok bool
-	err := db.QueryRow(ctx, `SELECT i.password_hash IS NULL AND NOT EXISTS (
-			SELECT 1 FROM metadata.users u
-			WHERE u.identity_id = i.id AND u.id <> $2 AND u.deleted_at IS NULL)
-		FROM metadata.identities i WHERE i.id = $1`, identityID, memberID).Scan(&ok)
+	err := db.QueryRow(ctx, `SELECT password_hash IS NULL FROM metadata.users WHERE id = $1 AND id = $2`,
+		identityID, memberID).Scan(&ok)
 	return ok, err
 }

@@ -116,8 +116,8 @@ func isUniqueViolation(err error) bool {
 // MemberByEmail finds the tenant's (not removed) member with this address.
 func MemberByEmail(ctx context.Context, db DBTX, tenantID uuid.UUID, email string) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
-		FROM metadata.users u JOIN metadata.identities i ON i.id = u.identity_id
-		WHERE u.tenant_id = $1 AND lower(i.email) = lower($2) AND u.deleted_at IS NULL`, tenantID, email))
+		FROM metadata.users u
+		WHERE u.tenant_id = $1 AND lower(u.email) = lower($2) AND u.deleted_at IS NULL`, tenantID, email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

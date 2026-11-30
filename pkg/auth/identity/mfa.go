@@ -325,7 +325,7 @@ func PurgeChallenges(ctx context.Context, db DBTX, now time.Time) error {
 // FindIdentityByID returns the identity, or ErrNotFound.
 func FindIdentityByID(ctx context.Context, db DBTX, id uuid.UUID) (*Identity, error) {
 	var ident Identity
-	err := db.QueryRow(ctx, `SELECT id, email, status, last_tenant_id FROM metadata.identities WHERE id = $1`, id).
+	err := db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users WHERE id = $1`, id).
 		Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

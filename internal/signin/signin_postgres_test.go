@@ -50,7 +50,7 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	tenantA, tenantB := uuid.New(), uuid.New()
 	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantA, Email: email, Password: "first-password"})
 	require.NoError(t, err)
-	_, _, err = identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantB, Email: email})
+	_, _, err = identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantB, Email: email, Password: "second-password"})
 	require.NoError(t, err)
 	client := signin.Client{IP: "203.0.113.9", UserAgent: "test"}
 
@@ -60,24 +60,27 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	assert.Equal(t, uint16(http.StatusUnauthorized), se.Status)
 	assert.Equal(t, errcode.InvalidCredentials, se.Code)
 
-	// Two tenants and none named: the list comes back instead of a session.
-	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password"}, client)
+	// No tenant named: the account whose password fits is the one.
+	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "second-password"}, client)
 	require.NoError(t, err)
-	assert.Nil(t, out.Session)
-	assert.Len(t, out.SelectTenant, 2)
+	require.NotNil(t, out.Session)
+	assert.Equal(t, tenantB, out.Session.TenantID)
 
-	// Naming one gives a session whose token carries its row.
+	// Naming one gives a session whose token carries its row; the other tenant's password
+	// does not open it.
 	out, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &tenantA}, client)
 	require.NoError(t, err)
 	require.NotNil(t, out.Session)
 	assert.Equal(t, tenantA, out.Session.TenantID)
 	assert.Contains(t, out.Session.Token, "token-")
 	assert.NotZero(t, out.Session.TTLSeconds)
+	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "second-password", TenantID: &tenantA}, client)
+	assert.Equal(t, errcode.InvalidCredentials, serviceErr(t, err).Code)
 
-	// A tenant the person does not belong to is refused.
+	// A tenant the person does not belong to is refused like a wrong password.
 	other := uuid.New()
 	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &other}, client)
-	assert.Equal(t, errcode.NoTenantAccess, serviceErr(t, err).Code)
+	assert.Equal(t, errcode.InvalidCredentials, serviceErr(t, err).Code)
 }
 
 func TestSecondFactorStepsAndPasswordChange(t *testing.T) {

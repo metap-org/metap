@@ -202,21 +202,20 @@ func TestUserAdminLifecycle(t *testing.T) {
 	assert.EqualValues(t, 2, list.Total)
 	assert.Len(t, list.Users, 1)
 
-	// Bob in a second tenant: still one person, and now this tenant may not reset his password.
+	// The same address in a second tenant is a separate account: its own password, and nothing the
+	// other tenant's admin does reaches it (and vice versa).
 	other := uuid.New()
 	otherAdmin := h.member(other, "boss@other.io", "admin")
-	again, err := h.client.Admin.Create(h.as(other, otherAdmin.ID), &users.CreateUserRequest{Email: "bob@acme.io", Password: "ignored-pass"})
+	again, err := h.client.Admin.Create(h.as(other, otherAdmin.ID), &users.CreateUserRequest{Email: "bob@acme.io", Password: "other-pass1"})
 	require.NoError(t, err)
-	assert.False(t, again.CreatedIdentity)
+	assert.True(t, again.CreatedIdentity)
 	bobGot, err := h.client.Admin.Get(ctx, &users.UserIdRequest{Id: bob.Id})
 	require.NoError(t, err)
-	assert.True(t, bobGot.SharedIdentity)
-	assert.Equal(t, "forbidden", errCode(t, func() error {
-		_, err := h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{Id: bob.Id, Password: "taken-over"})
-		return err
-	}))
-	_, err = identity.Authenticate(context.Background(), h.pool, "bob@acme.io", "bob-password", time.Now())
-	require.NoError(t, err, "the second tenant's password was ignored, the first one still works")
+	assert.False(t, bobGot.SharedIdentity)
+	_, err = h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{Id: bob.Id, Password: "reset-by-acme"})
+	require.NoError(t, err)
+	_, err = identity.Authenticate(context.Background(), h.pool, "bob@acme.io", "other-pass1", &other, time.Now())
+	require.NoError(t, err, "the other tenant's account keeps its own password")
 
 	// Guards: no self-harm.
 	assert.Equal(t, "self_modification", errCode(t, func() error {
@@ -275,8 +274,8 @@ func TestUserAdminLifecycle(t *testing.T) {
 	h.drainAudit()
 	rest, err := h.client.Admin.ListAudit(ctx, &users.ListUserAuditRequest{Id: bob.Id, Cursor: hist.NextCursor})
 	require.NoError(t, err)
-	// create, disable, enable, assign admin, rename, remove = 6 entries.
-	assert.Len(t, rest.Events, 3)
+	// create, reset password, disable, enable, assign admin, rename, remove = 7 entries.
+	assert.Len(t, rest.Events, 4)
 	assert.Empty(t, rest.NextCursor)
 }
 

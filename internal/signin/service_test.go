@@ -54,7 +54,7 @@ type createdSession struct {
 	ip, ua         string
 }
 
-func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ time.Time) (*identity.Identity, error) {
+func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ *uuid.UUID, _ time.Time) (*identity.Identity, error) {
 	if f.person == nil || email != f.person.Email || password != f.password {
 		return nil, identity.ErrInvalidCredentials
 	}
