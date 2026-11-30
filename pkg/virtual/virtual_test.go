@@ -39,6 +39,17 @@ func (f fakePerms) ScopeFor(context.Context, *permission.RequestContext, string,
 	return f.scope, permission.Allowed(), nil
 }
 
+func (f fakePerms) CanReadEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+	if f.allowed {
+		return permission.Allowed(), nil
+	}
+	return permission.Forbidden(), nil
+}
+
+func (fakePerms) LoadSnapshot(context.Context, uuid.UUID, string) (*permission.PermissionSnapshot, error) {
+	return nil, nil
+}
+
 func (fakePerms) ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error) {
 	return uuid.Parse(rc.TenantID)
 }

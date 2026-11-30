@@ -52,7 +52,7 @@ func (b *Backend) entity(name string) (*Entity, error) {
 }
 
 func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext) (scope.Scope, error) {
-	s, err := e.Access.authorize(ctx, b.perms, rc)
+	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc)
 	if err != nil {
 		return scope.Scope{}, err
 	}
