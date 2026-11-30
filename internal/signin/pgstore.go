@@ -10,7 +10,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
-	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/auth/workspace"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
@@ -212,16 +212,10 @@ func (s *PgStore) CreateWorkspace(ctx context.Context, tenant uuid.UUID, su *ide
 		_, _ = registry.Deprovision(context.WithoutCancel(ctx), tenant)
 		return nil, cause
 	}
-	m, _, err := identity.AddMember(ctx, s.pool, identity.NewMember{
-		TenantID: tenant, Email: su.Email, DisplayName: su.DisplayName, PasswordHash: su.PasswordHash,
+	m, err := workspace.CreateFirstAdmin(ctx, s.pool, tenant, identity.NewMember{
+		Email: su.Email, DisplayName: su.DisplayName, PasswordHash: su.PasswordHash,
 	})
 	if err != nil {
-		return fail(err)
-	}
-	if err := rolestore.EnsureBuiltinRoles(ctx, s.pool, tenant); err != nil {
-		return fail(err)
-	}
-	if err := rolestore.AssignRole(ctx, s.pool, tenant, m.ID, permission.RoleAdmin, nil); err != nil {
 		return fail(err)
 	}
 	if ok, err := registry.SetStatus(ctx, tenant, "active"); err != nil || !ok {

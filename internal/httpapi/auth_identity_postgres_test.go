@@ -5,6 +5,7 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,4 +95,32 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	assert.Equal(t, "account_disabled", decodeJSON(t, res)["error"].(map[string]any)["code"])
 	res, _ = login(map[string]any{"email": email, "password": "second-password", "tenantId": acme})
 	assert.Equal(t, 403, res.StatusCode)
+}
+
+// A front proxy that resolved the tenant from the host passes it as X-Tenant-ID; it picks the account
+// when the body names no tenant.
+func TestLoginTakesTheTenantFromTheHeader(t *testing.T) {
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	acme, beta := uuid.New(), uuid.New()
+	email := uuid.NewString() + "@example.com"
+	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: email, Password: "same-password-1"})
+	require.NoError(t, err)
+	b, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: email, Password: "same-password-1"})
+	require.NoError(t, err)
+	state, _ := newTestAppState(t, pool, httpTestEntity())
+	base := startTestServer(t, state, nil)
+
+	payload := `{"email":"` + email + `","password":"same-password-1"}`
+	req, err := http.NewRequest("POST", base+"/auth/login", strings.NewReader(payload))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", beta.String())
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, 200, res.StatusCode)
+	data := decodeJSON(t, res)["data"].(map[string]any)
+	assert.Equal(t, beta.String(), data["tenantId"])
+	me := decodeJSON(t, doRequest(t, "GET", base+"/auth/me", data["token"].(string), nil))["data"].(map[string]any)
+	assert.Equal(t, b.ID.String(), me["userId"])
 }

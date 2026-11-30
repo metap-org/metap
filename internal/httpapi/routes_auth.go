@@ -52,6 +52,13 @@ func login(w http.ResponseWriter, r *http.Request, state *AppState) {
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	// A front proxy that resolved the tenant from the host (a tenancy service's /tenant/resolve) passes it
+	// as X-Tenant-ID; the body wins when both are there. The header grants nothing the body could not.
+	if body.TenantID == nil {
+		if id, err := uuid.Parse(r.Header.Get("X-Tenant-ID")); err == nil {
+			body.TenantID = &id
+		}
+	}
 	out, err := state.Signin().Login(r.Context(), signin.LoginRequest{Email: body.Email, Password: body.Password, TenantID: body.TenantID}, clientOf(r, state))
 	if err != nil {
 		writeCrudError(w, err)
