@@ -223,8 +223,6 @@ const (
 	AuthPasswordMinLength          = "auth.passwordMinLength"
 	AuthRequireMFA                 = "auth.requireMfa"
 	AuthAPIKeyMaxLifetimeDays      = "auth.apiKeyMaxLifetimeDays"
-	SignupEnabled                  = "signup.enabled"
-	SignupBlockedTenantNames       = "signup.blockedTenantNames"
 	CronWebhookAuthorization       = "cron.webhookAuthorization"
 	ThemePrimaryColor              = "theme.primaryColor"
 	ThemeLogoURL                   = "theme.logoUrl"
@@ -263,14 +261,6 @@ var Registry = []KeyDef{
 	// it may not exceed the cap.
 	{Key: AuthAPIKeyMaxLifetimeDays, Level: LevelTenant, Default: func() json.RawMessage { return num(0) },
 		Validate: positiveIntIn(0, 3650)},
-	// Anyone may register a tenant of their own through /auth/signup (roadmap 115 M2). Off until an
-	// operator decides the deployment is open to the public.
-	{Key: SignupEnabled, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return json.RawMessage("false") },
-		Validate: boolValue},
-	// Tenant names nobody may register through /auth/signup, on top of the reserved list built into
-	// the code (brand names, "admin", "support", ...). Compared ignoring case, spaces and punctuation.
-	{Key: SignupBlockedTenantNames, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return json.RawMessage("[]") },
-		Validate: stringList(200, 100)},
 	{Key: AuthSessionAbsoluteMaxSeconds, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(86_400) },
 		Validate: positiveIntIn(3600, 2_592_000)},
 	// --- Tenant + secret ---

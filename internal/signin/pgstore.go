@@ -2,7 +2,6 @@ package signin
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
-	"github.com/metap-org/metap/pkg/auth/workspace"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
@@ -186,42 +184,6 @@ func (s *PgStore) ConsumeDeletionCancelToken(ctx context.Context, token string, 
 }
 func (s *PgStore) CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error {
 	return tenancy.NewPostgresTenantRegistry(s.pool).CancelDeletion(ctx, tenant, now)
-}
-
-func (s *PgStore) PurgeSignups(ctx context.Context, now time.Time) error {
-	return identity.PurgeSignups(ctx, s.pool, now)
-}
-func (s *PgStore) CreateSignup(ctx context.Context, email, tenantName, displayName, password string, now time.Time) (string, error) {
-	return identity.CreateSignup(ctx, s.pool, email, tenantName, displayName, password, now)
-}
-func (s *PgStore) ConsumeSignup(ctx context.Context, token string, now time.Time) (*identity.Signup, error) {
-	return identity.ConsumeSignup(ctx, s.pool, token, now)
-}
-func (s *PgStore) RestoreSignup(ctx context.Context, su *identity.Signup) error {
-	return identity.RestoreSignup(ctx, s.pool, su)
-}
-
-// CreateWorkspace registers the tenant, adds the person as a member with the admin role and activates
-// it. The registry owns its writes, so a failure after the tenant exists undoes it by hand.
-func (s *PgStore) CreateWorkspace(ctx context.Context, tenant uuid.UUID, su *identity.Signup, tier string) (*identity.Member, error) {
-	registry := tenancy.NewPostgresTenantRegistry(s.pool)
-	if err := registry.RegisterShared(ctx, tenant, su.TenantName, tier, "provisioning"); err != nil {
-		return nil, err
-	}
-	fail := func(cause error) (*identity.Member, error) {
-		_, _ = registry.Deprovision(context.WithoutCancel(ctx), tenant)
-		return nil, cause
-	}
-	m, err := workspace.CreateFirstAdmin(ctx, s.pool, tenant, identity.NewMember{
-		Email: su.Email, DisplayName: su.DisplayName, PasswordHash: su.PasswordHash,
-	})
-	if err != nil {
-		return fail(err)
-	}
-	if ok, err := registry.SetStatus(ctx, tenant, "active"); err != nil || !ok {
-		return fail(errors.Join(err, errors.New("could not activate the tenant")))
-	}
-	return m, nil
 }
 
 func (s *PgStore) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {

@@ -69,7 +69,7 @@ type Challenges interface {
 }
 
 // Joining is how a person gets an account or a way back into one: invitations, password resets,
-// self-service signup and a workspace's deletion being called off.
+// and a workspace's deletion being called off.
 type Joining interface {
 	FindInvitation(ctx context.Context, token string, now time.Time) (*identity.Invitation, error)
 	CanSetPasswordOnAccept(ctx context.Context, person, member uuid.UUID) (bool, error)
@@ -83,14 +83,6 @@ type Joining interface {
 
 	ConsumeDeletionCancelToken(ctx context.Context, token string, now time.Time) (uuid.UUID, error)
 	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
-
-	PurgeSignups(ctx context.Context, now time.Time) error
-	CreateSignup(ctx context.Context, email, tenantName, displayName, password string, now time.Time) (string, error)
-	ConsumeSignup(ctx context.Context, token string, now time.Time) (*identity.Signup, error)
-	RestoreSignup(ctx context.Context, su *identity.Signup) error
-	// CreateWorkspace makes the tenant (an active one) with the person as its admin, from a signup. A
-	// failure leaves nothing behind.
-	CreateWorkspace(ctx context.Context, tenant uuid.UUID, su *identity.Signup, tier string) (*identity.Member, error)
 }
 
 // Federation is a tenant's single sign-on: its settings, the state a sign-in carries, and the members

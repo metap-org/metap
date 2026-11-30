@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/crud"
@@ -76,38 +75,6 @@ func passwordMode(setsPassword, hasPassword bool) string {
 	default:
 		return "provider"
 	}
-}
-
-// normalizeTenantName folds a name to lower-case letters and digits, so punctuation, spacing and
-// case cannot be used to slip past the blocklist.
-func normalizeTenantName(name string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// TenantNameBlocked reports whether name is reserved or in the operator's list.
-func TenantNameBlocked(name string, extra []string) bool {
-	n := normalizeTenantName(name)
-	if n == "" {
-		return true
-	}
-	for _, list := range [][]string{reservedTenantNames, extra} {
-		for _, b := range list {
-			if n == normalizeTenantName(b) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func errSignupDisabled() error {
-	return serviceErr(http.StatusForbidden, errcode.SignupDisabled, "Self-service signup is not open on this deployment.", nil)
 }
 
 // SameOrigin reports whether raw is an absolute http(s) URL on the same scheme, host and port as base.

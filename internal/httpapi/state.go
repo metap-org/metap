@@ -8,7 +8,6 @@ import (
 	"context"
 	"github.com/metap-org/metap/internal/authctx"
 	"github.com/metap-org/metap/pkg/action"
-	"github.com/metap-org/metap/pkg/auth/captcha"
 	"net/http"
 	"net/netip"
 	"sync/atomic"
@@ -90,8 +89,6 @@ type AppState struct {
 	Config *config.Store
 	// Mailer sends invitation and password-reset emails (roadmap 113 P2); nil sends none.
 	Mailer *mail.Mailer
-	// Captcha, when set, must pass for POST /auth/signup (CAPTCHA_PROVIDER + CAPTCHA_SECRET); nil = off.
-	Captcha captcha.Verifier
 	// TrustedProxies are the proxies whose X-Forwarded-For is believed when working out the caller's
 	// address (httpx.ClientIP): the rate limit and the signup captcha use it. Empty: the TCP peer.
 	TrustedProxies []netip.Prefix
@@ -249,7 +246,7 @@ func (s *AppState) ActionDeps() action.Deps {
 func (s *AppState) Signin() *signin.Service {
 	return signin.New(signin.Deps{
 		Pool: s.Pool, Effective: s.EffectiveConfig, MintSession: s.MintSessionToken, PasswordPolicy: s.PasswordPolicy(),
-		Platform: s.platformConfig, Mailer: s.Mailer, Captcha: s.Captcha,
+		Mailer:    s.Mailer,
 		PublicURL: s.PublicAppURL, Router: s.Router,
 	})
 }
