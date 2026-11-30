@@ -29,7 +29,7 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	// used to enrol (a time based code works once per step, so each use moves on).
 	enrolled := func(t *testing.T, f fixture) (uuid.UUID, string, time.Time) {
 		tenant := uuid.New()
-		id, err := f.IdentityOf(ctx, tenant, f.person(tenant))
+		id, err := f.AccountOf(ctx, tenant, f.person(tenant))
 		require.NoError(t, err)
 		secret, uri, err := f.Begin(ctx, id, "me@example.com", start)
 		require.NoError(t, err)
@@ -44,19 +44,19 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	t.Run("a membership has an identity and an address, a stranger does not", func(t *testing.T) {
 		f := newFixture(t)
 		tenant := uuid.New()
-		id, err := f.IdentityOf(ctx, tenant, f.person(tenant))
+		id, err := f.AccountOf(ctx, tenant, f.person(tenant))
 		require.NoError(t, err)
 		email, err := f.Email(ctx, id)
 		require.NoError(t, err)
 		require.NotEmpty(t, email)
-		_, err = f.IdentityOf(ctx, tenant, uuid.New())
+		_, err = f.AccountOf(ctx, tenant, uuid.New())
 		require.ErrorIs(t, err, identity.ErrNotFound)
 	})
 
 	t.Run("it starts off, and enrolment turns it on only with the right code", func(t *testing.T) {
 		f := newFixture(t)
 		tenant := uuid.New()
-		id, _ := f.IdentityOf(ctx, tenant, f.person(tenant))
+		id, _ := f.AccountOf(ctx, tenant, f.person(tenant))
 
 		on, left, err := f.Status(ctx, id)
 		require.NoError(t, err)
@@ -118,7 +118,7 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	t.Run("only an enrolled person can regenerate recovery codes", func(t *testing.T) {
 		f := newFixture(t)
 		tenant := uuid.New()
-		id, _ := f.IdentityOf(ctx, tenant, f.person(tenant))
+		id, _ := f.AccountOf(ctx, tenant, f.person(tenant))
 		_, err := f.Regenerate(ctx, id, "000000", start)
 		require.ErrorIs(t, err, identity.ErrMFANotEnrolled)
 		require.ErrorIs(t, f.Disable(ctx, id, "000000", start), identity.ErrMFANotEnrolled)

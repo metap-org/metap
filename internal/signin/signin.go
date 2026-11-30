@@ -90,12 +90,12 @@ type Grant struct {
 
 // Issue creates the session row for membership m, mints its token and records the sign-in. It is
 // what every sign-in path ends in; a fresh session's absolute-lifetime clock starts now.
-func (s *Service) Issue(ctx context.Context, identityID uuid.UUID, m identity.Membership, c Client) (*Grant, error) {
+func (s *Service) Issue(ctx context.Context, accountID uuid.UUID, m identity.Membership, c Client) (*Grant, error) {
 	now := s.now()
 	_ = s.store.PurgeSessions(ctx, now)
 	cfg := s.d.Effective(ctx, m.TenantID)
 	ttl := cfg.GetU64(config.AuthSessionTTLSeconds)
-	sessionID, err := s.store.CreateSession(ctx, identityID, m.MemberID, m.TenantID,
+	sessionID, err := s.store.CreateSession(ctx, accountID, m.MemberID, m.TenantID,
 		time.Duration(ttl)*time.Second, c.IP, c.UserAgent, now)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (s *Service) Issue(ctx context.Context, identityID uuid.UUID, m identity.Me
 		}
 		return nil, err
 	}
-	if err := s.store.RecordSignIn(ctx, identityID, m.MemberID, m.TenantID, now); err != nil {
+	if err := s.store.RecordSignIn(ctx, accountID, m.MemberID, m.TenantID, now); err != nil {
 		return nil, err
 	}
 	return &Grant{Token: token, TenantID: m.TenantID, TTLSeconds: ttl,
@@ -163,7 +163,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outco
 }
 
 // proceed is what follows "the password was right": SSO enforcement, the second factor, the session.
-func (s *Service) proceed(ctx context.Context, ident *identity.Identity, m identity.Membership, c Client, now time.Time) (*Outcome, error) {
+func (s *Service) proceed(ctx context.Context, ident *identity.Account, m identity.Membership, c Client, now time.Time) (*Outcome, error) {
 	if err := s.RequirePasswordAllowed(ctx, m); err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) proceed(ctx context.Context, ident *identity.Identity, m ident
 
 // LoginAfterPassword continues a sign-in whose password was already proven (signup verification):
 // the same SSO, second-factor and session steps Login runs after it.
-func (s *Service) LoginAfterPassword(ctx context.Context, ident *identity.Identity, m identity.Membership, c Client) (*Outcome, error) {
+func (s *Service) LoginAfterPassword(ctx context.Context, ident *identity.Account, m identity.Membership, c Client) (*Outcome, error) {
 	return s.proceed(ctx, ident, m, c, s.now())
 }
 
@@ -217,7 +217,7 @@ func (s *Service) callerIdentity(ctx context.Context, rc *permission.RequestCont
 	if err1 != nil || err2 != nil {
 		return uuid.Nil, notPerson
 	}
-	id, err := s.store.IdentityOf(ctx, tenantID, userID)
+	id, err := s.store.AccountOf(ctx, tenantID, userID)
 	if errors.Is(err, identity.ErrNotFound) {
 		return uuid.Nil, notPerson
 	}
@@ -227,27 +227,27 @@ func (s *Service) callerIdentity(ctx context.Context, rc *permission.RequestCont
 // ChangePassword sets the caller's own password. It revokes every session of the person (all
 // tenants, all devices) and hands this one a fresh session.
 func (s *Service) ChangePassword(ctx context.Context, caller *permission.RequestContext, current, next string, c Client) (*Grant, error) {
-	identityID, err := s.callerIdentity(ctx, caller)
+	accountID, err := s.callerIdentity(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
 	// A wrong current password counts toward the same lockout as a sign-in: a stolen session must
 	// not be a way to guess the password.
-	switch err := s.store.VerifyCurrentPassword(ctx, identityID, current, s.now()); {
+	switch err := s.store.VerifyCurrentPassword(ctx, accountID, current, s.now()); {
 	case errors.Is(err, identity.ErrInvalidCredentials):
 		return nil, serviceErr(http.StatusBadRequest, errcode.WrongPassword, "The current password is wrong.", nil)
 	case err != nil:
 		return nil, IdentityError(err)
 	}
-	if err := s.store.CheckPassword(ctx, identityID, next, uuid.Nil); err != nil {
+	if err := s.store.CheckPassword(ctx, accountID, next, uuid.Nil); err != nil {
 		return nil, IdentityError(err)
 	}
-	if err := s.store.SetPassword(ctx, identityID, next, s.now()); err != nil {
+	if err := s.store.SetPassword(ctx, accountID, next, s.now()); err != nil {
 		return nil, IdentityError(err)
 	}
 	tenantID, _ := uuid.Parse(caller.TenantID)
 	userID, _ := uuid.Parse(caller.UserID)
-	return s.Issue(ctx, identityID, identity.Membership{MemberID: userID, TenantID: tenantID}, c)
+	return s.Issue(ctx, accountID, identity.Membership{MemberID: userID, TenantID: tenantID}, c)
 }
 
 // EndSession revokes the caller's session on the server, so a copied token stops working. Best
@@ -262,7 +262,7 @@ func (s *Service) EndSession(ctx context.Context, caller *permission.RequestCont
 	}
 	tenant, _ := uuid.Parse(caller.TenantID)
 	user, _ := uuid.Parse(caller.UserID)
-	if ident, err := s.store.IdentityOf(ctx, tenant, user); err == nil {
+	if ident, err := s.store.AccountOf(ctx, tenant, user); err == nil {
 		_ = s.store.RevokeSession(ctx, ident, sid, s.now())
 	}
 }

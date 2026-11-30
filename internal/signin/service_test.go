@@ -23,7 +23,7 @@ import (
 type fakeStore struct {
 	Store
 
-	person      *identity.Identity
+	person      *identity.Account
 	password    string
 	memberships []identity.Membership
 	members     map[uuid.UUID]*identity.Member
@@ -54,7 +54,7 @@ type createdSession struct {
 	ip, ua         string
 }
 
-func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ *uuid.UUID, _ time.Time) (*identity.Identity, error) {
+func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ *uuid.UUID, _ time.Time) (*identity.Account, error) {
 	if f.person == nil || email != f.person.Email || password != f.password {
 		return nil, identity.ErrInvalidCredentials
 	}
@@ -63,7 +63,7 @@ func (f *fakeStore) Authenticate(_ context.Context, email, password string, _ *u
 func (f *fakeStore) Memberships(context.Context, uuid.UUID) ([]identity.Membership, error) {
 	return f.memberships, nil
 }
-func (f *fakeStore) IdentityOf(_ context.Context, _, member uuid.UUID) (uuid.UUID, error) {
+func (f *fakeStore) AccountOf(_ context.Context, _, member uuid.UUID) (uuid.UUID, error) {
 	if f.person == nil || !slices.ContainsFunc(f.memberships, func(m identity.Membership) bool { return m.MemberID == member }) {
 		return uuid.Nil, identity.ErrNotFound
 	}
@@ -92,7 +92,7 @@ func (f *fakeStore) RevokeSession(_ context.Context, _, session uuid.UUID, _ tim
 }
 func (f *fakeStore) CreateChallenge(_ context.Context, person uuid.UUID, tenant *uuid.UUID, purpose string, _ time.Time) (string, error) {
 	token := "challenge-" + purpose
-	f.challenges[token] = &identity.Challenge{IdentityID: person, TenantID: tenant, Purpose: purpose}
+	f.challenges[token] = &identity.Challenge{AccountID: person, TenantID: tenant, Purpose: purpose}
 	return token, nil
 }
 func (f *fakeStore) LookupChallenge(_ context.Context, token, purpose string, _ time.Time) (*identity.Challenge, error) {
@@ -160,7 +160,7 @@ func (f *fakeStore) LinkExternalSubject(_ context.Context, _, member uuid.UUID, 
 	return nil
 }
 func (f *fakeStore) AddExternalMember(_ context.Context, tenant uuid.UUID, email, _, subject, role string) (*identity.Member, error) {
-	m := &identity.Member{ID: uuid.New(), IdentityID: uuid.New(), TenantID: tenant, Email: email, Status: identity.StatusActive}
+	m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), TenantID: tenant, Email: email, Status: identity.StatusActive}
 	f.members[m.ID] = m
 	f.added = append(f.added, email+"/"+role)
 	return m, nil
@@ -192,7 +192,7 @@ type world struct {
 func newWorld() *world {
 	w := &world{tenantA: uuid.New(), tenantB: uuid.New(), memberA: uuid.New(), memberB: uuid.New(), now: time.Now()}
 	w.store = &fakeStore{
-		person:   &identity.Identity{ID: uuid.New(), Email: "me@acme.io", Status: identity.StatusActive},
+		person:   &identity.Account{ID: uuid.New(), Email: "me@acme.io", Status: identity.StatusActive},
 		password: "right-password",
 		memberships: []identity.Membership{
 			{MemberID: w.memberA, TenantID: w.tenantA, TenantName: "Acme"},
@@ -352,7 +352,7 @@ func TestInvitationModes(t *testing.T) {
 	_, err := w.svc.LookupInvitation(c, "nope")
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 
-	w.store.invitation = &identity.Invitation{MemberID: w.memberA, IdentityID: w.store.person.ID, TenantID: w.tenantA, Email: "me@acme.io"}
+	w.store.invitation = &identity.Invitation{MemberID: w.memberA, AccountID: w.store.person.ID, TenantID: w.tenantA, Email: "me@acme.io"}
 	w.store.setsPass = false
 	_, err = w.svc.AcceptInvitation(c, "t", "x", "", browser)
 	assert.Equal(t, http.StatusConflict, statusOf(err), "an account with no password and no provider has to sign in first")
@@ -388,7 +388,7 @@ func TestFinishSSORules(t *testing.T) {
 func TestFinishSSOLinksAnExistingMemberAndSyncsMappedRoles(t *testing.T) {
 	w := newWorld()
 	c := context.Background()
-	existing := &identity.Member{ID: uuid.New(), IdentityID: uuid.New(), Email: "ann@acme.io", Status: identity.StatusActive}
+	existing := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), Email: "ann@acme.io", Status: identity.StatusActive}
 	w.store.members[existing.ID] = existing
 	w.store.domainOK = true
 	w.store.roles[existing.ID] = []string{"analyst", "custom"}

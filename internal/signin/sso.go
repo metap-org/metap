@@ -55,7 +55,7 @@ func (s *Service) FinishSSO(ctx context.Context, tenant uuid.UUID, p SSOPolicy, 
 		slog.Error("sso: syncing roles from the identity provider", "tenant_id", tenant, "error", err)
 		return nil, serviceErr(http.StatusInternalServerError, errcode.SSOFailed, "Your roles could not be applied. Try again.", nil)
 	}
-	return s.Issue(ctx, member.IdentityID, identity.Membership{MemberID: member.ID, TenantID: tenant}, c)
+	return s.Issue(ctx, member.AccountID, identity.Membership{MemberID: member.ID, TenantID: tenant}, c)
 }
 
 // syncSSORoles brings the roles the provider's claim decides (the mapping's values) in line with

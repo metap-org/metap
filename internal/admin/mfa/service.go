@@ -66,7 +66,7 @@ func (s *Service) own(ctx context.Context) (kernel.Caller, uuid.UUID, error) {
 	if err != nil {
 		return kernel.Caller{}, uuid.Nil, err
 	}
-	id, err := s.store.IdentityOf(ctx, c.Tenant, c.Self)
+	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		return kernel.Caller{}, uuid.Nil, kernel.IdentityErr(err)
 	}

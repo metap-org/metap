@@ -36,11 +36,11 @@ func (s *Service) LookupInvitation(ctx context.Context, token string) (*Invitati
 	if err != nil {
 		return nil, InvitationError(err)
 	}
-	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.IdentityID, inv.MemberID)
+	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
 	}
-	minLength, err := s.store.RequiredPasswordLength(ctx, inv.IdentityID, inv.TenantID)
+	minLength, err := s.store.RequiredPasswordLength(ctx, inv.AccountID, inv.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -57,13 +57,13 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 	if err != nil {
 		return nil, InvitationError(err)
 	}
-	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.IdentityID, inv.MemberID)
+	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case setsPassword:
-		if err := s.store.CheckPassword(ctx, inv.IdentityID, password, inv.TenantID); err != nil {
+		if err := s.store.CheckPassword(ctx, inv.AccountID, password, inv.TenantID); err != nil {
 			return nil, InvitationError(err)
 		}
 	case inv.HasPassword:
@@ -71,7 +71,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 		if err != nil {
 			return nil, IdentityError(err)
 		}
-		if ident.ID != inv.IdentityID {
+		if ident.ID != inv.AccountID {
 			return nil, InvitationError(identity.ErrInvitationInvalid)
 		}
 	default:
@@ -82,7 +82,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 		return nil, InvitationError(err)
 	}
 
-	memberships, err := s.store.Memberships(ctx, inv.IdentityID)
+	memberships, err := s.store.Memberships(ctx, inv.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 			return nil, err
 		}
 		// SetPassword revoked earlier sessions; this one is minted after, so it survives.
-		return s.Issue(ctx, inv.IdentityID, m, c)
+		return s.Issue(ctx, inv.AccountID, m, c)
 	}
 	// Joined, but the tenant itself is not active (suspended): nothing to sign in to yet.
 	return nil, serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "Invitation accepted, but this tenant is not active right now.", nil)
@@ -108,7 +108,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 // links per account and hour.
 func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	now := s.now()
-	ident, err := s.store.FindIdentityByEmail(ctx, strings.TrimSpace(email))
+	ident, err := s.store.FindAccountByEmail(ctx, strings.TrimSpace(email))
 	if err != nil {
 		if !errors.Is(err, identity.ErrNotFound) {
 			slog.Error("password reset: looking up identity", standard.LogError, err)

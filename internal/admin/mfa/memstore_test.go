@@ -40,7 +40,7 @@ func (m *memStore) person(tenant uuid.UUID) (member uuid.UUID) {
 	return member
 }
 
-func (m *memStore) IdentityOf(_ context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+func (m *memStore) AccountOf(_ context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	id, ok := m.identities[[2]uuid.UUID{tenant, member}]

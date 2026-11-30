@@ -21,12 +21,12 @@ type PgStore struct{ db DB }
 
 func NewPgStore(db DB) *PgStore { return &PgStore{db: db} }
 
-func (s *PgStore) IdentityOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
-	return identity.IdentityOf(ctx, s.db, tenant, member)
+func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+	return identity.AccountOf(ctx, s.db, tenant, member)
 }
 
 func (s *PgStore) Email(ctx context.Context, id uuid.UUID) (string, error) {
-	ident, err := identity.FindIdentityByID(ctx, s.db, id)
+	ident, err := identity.FindAccountByID(ctx, s.db, id)
 	if err != nil {
 		return "", err
 	}

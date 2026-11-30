@@ -33,8 +33,8 @@ type Store interface {
 	// CancelToken is the secret a cancellation link carries, valid until expiresAt.
 	CancelToken(ctx context.Context, tenant uuid.UUID, expiresAt time.Time) (string, error)
 
-	// IdentityOf is the person behind a member (one person may be a member of several tenants).
-	IdentityOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// AccountOf is the person behind a member (one person may be a member of several tenants).
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	// VerifyPassword checks the current password; a wrong one counts toward the sign-in lockout.
 	VerifyPassword(ctx context.Context, id uuid.UUID, password string, now time.Time) error
 	MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error)

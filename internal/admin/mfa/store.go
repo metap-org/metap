@@ -16,8 +16,8 @@ import (
 // be counted (it is what stops guessing): how that is done is the store's business, not the
 // service's.
 type Store interface {
-	// IdentityOf is the person behind a membership; identity.ErrNotFound when there is none.
-	IdentityOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// AccountOf is the person behind a membership; identity.ErrNotFound when there is none.
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	// Email is the person's address, the account label an authenticator app shows.
 	Email(ctx context.Context, id uuid.UUID) (string, error)
 	// Status says whether a confirmed factor exists and how many recovery codes are unused (0 when off).

@@ -37,10 +37,10 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		f := newFixture(t)
 		tenant := uuid.New()
 		bob := f.person(tenant)
-		id, err := f.IdentityOf(ctx, tenant, bob)
+		id, err := f.AccountOf(ctx, tenant, bob)
 		require.NoError(t, err)
 		require.NotEqual(t, uuid.Nil, id)
-		_, err = f.IdentityOf(ctx, tenant, uuid.New())
+		_, err = f.AccountOf(ctx, tenant, uuid.New())
 		require.ErrorIs(t, err, identity.ErrNotFound)
 	})
 
@@ -53,7 +53,7 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		expired := f.signIn(tenant, bob, time.Hour, now.Add(-2*time.Hour))
 		evesOwn := f.signIn(tenant, eve, time.Hour, now)
 
-		bobID, _ := f.IdentityOf(ctx, tenant, bob)
+		bobID, _ := f.AccountOf(ctx, tenant, bob)
 		rows, err := f.List(ctx, bobID, now)
 		require.NoError(t, err)
 		got := ids(rows)
@@ -68,8 +68,8 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		tenant := uuid.New()
 		bob, eve := f.person(tenant), f.person(tenant)
 		phone := f.signIn(tenant, bob, time.Hour, now)
-		bobID, _ := f.IdentityOf(ctx, tenant, bob)
-		eveID, _ := f.IdentityOf(ctx, tenant, eve)
+		bobID, _ := f.AccountOf(ctx, tenant, bob)
+		eveID, _ := f.AccountOf(ctx, tenant, eve)
 
 		require.ErrorIs(t, f.Revoke(ctx, eveID, phone, now), identity.ErrNotFound, "not Eve's to end")
 		require.NoError(t, f.Revoke(ctx, bobID, phone, now))
@@ -87,8 +87,8 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		f.signIn(tenant, bob, time.Hour, now)
 		f.signIn(tenant, bob, time.Hour, now)
 		evesOwn := f.signIn(tenant, eve, time.Hour, now)
-		bobID, _ := f.IdentityOf(ctx, tenant, bob)
-		eveID, _ := f.IdentityOf(ctx, tenant, eve)
+		bobID, _ := f.AccountOf(ctx, tenant, bob)
+		eveID, _ := f.AccountOf(ctx, tenant, eve)
 
 		n, err := f.RevokeOthers(ctx, bobID, laptop, now)
 		require.NoError(t, err)

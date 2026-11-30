@@ -25,20 +25,20 @@ func NewPgStore(pool *pgxpool.Pool, router *tenancy.Router, policy identity.Pass
 	return &PgStore{pool: pool, router: router, policy: policy}
 }
 
-func (s *PgStore) Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Identity, error) {
+func (s *PgStore) Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Account, error) {
 	return identity.Authenticate(ctx, s.pool, email, password, tenant, now)
 }
-func (s *PgStore) FindIdentityByID(ctx context.Context, id uuid.UUID) (*identity.Identity, error) {
-	return identity.FindIdentityByID(ctx, s.pool, id)
+func (s *PgStore) FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.Account, error) {
+	return identity.FindAccountByID(ctx, s.pool, id)
 }
-func (s *PgStore) FindIdentityByEmail(ctx context.Context, email string) (*identity.Identity, error) {
-	return identity.FindIdentityByEmail(ctx, s.pool, email)
+func (s *PgStore) FindAccountByEmail(ctx context.Context, email string) (*identity.Account, error) {
+	return identity.FindAccountByEmail(ctx, s.pool, email)
 }
 func (s *PgStore) Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error) {
 	return identity.Memberships(ctx, s.pool, person)
 }
-func (s *PgStore) IdentityOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
-	return identity.IdentityOf(ctx, s.pool, tenant, member)
+func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+	return identity.AccountOf(ctx, s.pool, tenant, member)
 }
 func (s *PgStore) OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
 	return identity.OwnerID(ctx, s.pool, tenant)
@@ -159,7 +159,7 @@ func (s *PgStore) AcceptInvitation(ctx context.Context, inv *identity.Invitation
 		return err
 	}
 	if setPassword {
-		if err := identity.SetPassword(ctx, tx, inv.IdentityID, password, now); err != nil {
+		if err := identity.SetPassword(ctx, tx, inv.AccountID, password, now); err != nil {
 			return err
 		}
 	}

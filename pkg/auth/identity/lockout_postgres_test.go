@@ -58,10 +58,10 @@ func TestParallelWrongGuessesCannotOutrunTheLockout(t *testing.T) {
 	ctx, db, m := lockoutMember(t)
 	now := time.Now()
 	got := guessInParallel(40, func() error {
-		return identity.VerifyCurrentPassword(ctx, db, m.IdentityID, "wrong-guess", now)
+		return identity.VerifyCurrentPassword(ctx, db, m.AccountID, "wrong-guess", now)
 	})
 	assert.Equal(t, map[error]int{identity.ErrInvalidCredentials: identity.MaxFailedLogins, identity.ErrLocked: 40 - identity.MaxFailedLogins}, got)
-	assert.ErrorIs(t, identity.VerifyCurrentPassword(ctx, db, m.IdentityID, "right-password-1", now), identity.ErrLocked)
+	assert.ErrorIs(t, identity.VerifyCurrentPassword(ctx, db, m.AccountID, "right-password-1", now), identity.ErrLocked)
 }
 
 func TestParallelSignInGuessesLockTheAccount(t *testing.T) {

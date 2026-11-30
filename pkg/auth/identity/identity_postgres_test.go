@@ -39,7 +39,7 @@ func TestSameAddressInTwoTenantsIsTwoAccounts(t *testing.T) {
 	second, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: beta, Email: "ann@example.com", Password: "other-password"})
 	require.NoError(t, err)
 	assert.NotEqual(t, first.ID, second.ID)
-	assert.Equal(t, first.ID, first.IdentityID, "the account is its own identity")
+	assert.Equal(t, first.ID, first.AccountID, "the account is its own identity")
 	_, _, err = identity.AddMember(ctx, pool, identity.NewMember{TenantID: gone, Email: "ann@example.com", Password: "third-password"})
 	require.NoError(t, err)
 
@@ -112,7 +112,7 @@ func TestSessionsAreRevokedByDisableRemoveAndPasswordChange(t *testing.T) {
 	assert.ErrorIs(t, identity.CheckSession(ctx, pool, tenant, m.ID, &issued), identity.ErrDisabled)
 	_, err = identity.Authenticate(ctx, pool, "cy@example.com", "pw-123456", nil, time.Now())
 	assert.ErrorIs(t, err, identity.ErrDisabled)
-	ms, err := identity.Memberships(ctx, pool, m.IdentityID)
+	ms, err := identity.Memberships(ctx, pool, m.AccountID)
 	require.NoError(t, err)
 	assert.Empty(t, ms, "but the disabled membership is not offered")
 
@@ -123,7 +123,7 @@ func TestSessionsAreRevokedByDisableRemoveAndPasswordChange(t *testing.T) {
 	require.NoError(t, identity.CheckSession(ctx, pool, tenant, m.ID, &fresh))
 
 	changedAt := time.Now()
-	require.NoError(t, identity.SetPassword(ctx, pool, m.IdentityID, "new-password", changedAt))
+	require.NoError(t, identity.SetPassword(ctx, pool, m.AccountID, "new-password", changedAt))
 	before := changedAt.Add(-2 * time.Second)
 	assert.ErrorIs(t, identity.CheckSession(ctx, pool, tenant, m.ID, &before), identity.ErrSessionRevoked)
 	sameSecond := changedAt.Truncate(time.Second)
@@ -131,7 +131,7 @@ func TestSessionsAreRevokedByDisableRemoveAndPasswordChange(t *testing.T) {
 		"the session handed back by the change, minted in the same second, survives")
 	assert.ErrorIs(t, identity.CheckSession(ctx, pool, tenant, m.ID, nil), identity.ErrSessionRevoked,
 		"a token without iat cannot prove it is newer")
-	ok, err := identity.CheckPassword(ctx, pool, m.IdentityID, "new-password")
+	ok, err := identity.CheckPassword(ctx, pool, m.AccountID, "new-password")
 	require.NoError(t, err)
 	assert.True(t, ok)
 

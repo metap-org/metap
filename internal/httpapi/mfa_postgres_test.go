@@ -27,10 +27,10 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.AccountID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())
 	base := startTestServer(t, state, nil)
@@ -44,11 +44,11 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	assert.NotEmpty(t, login()["token"])
 
 	// Enrol (what AccountService does), confirm with a real code.
-	secret, _, err := identity.BeginMFAEnrollment(ctx, pool, m.IdentityID, email, time.Now())
+	secret, _, err := identity.BeginMFAEnrollment(ctx, pool, m.AccountID, email, time.Now())
 	require.NoError(t, err)
 	code, err := identity.TOTPAt(secret, time.Now())
 	require.NoError(t, err)
-	recovery, err := identity.ConfirmMFAEnrollment(ctx, pool, m.IdentityID, code, time.Now())
+	recovery, err := identity.ConfirmMFAEnrollment(ctx, pool, m.AccountID, code, time.Now())
 	require.NoError(t, err)
 	require.Len(t, recovery, 10)
 
@@ -92,7 +92,7 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	res = doRequest(t, "POST", base+"/auth/login/mfa", "", map[string]any{"mfaToken": locked, "code": recovery[0]})
 	assert.Equal(t, 429, res.StatusCode, "the factor is locked, even for a right code")
 	assert.Equal(t, "account_locked", decodeJSON(t, res)["error"].(map[string]any)["code"])
-	_, err = pool.Exec(ctx, `UPDATE metadata.mfa_factors SET locked_until = NULL, failed_attempts = 0 WHERE user_id = $1`, m.IdentityID)
+	_, err = pool.Exec(ctx, `UPDATE metadata.mfa_factors SET locked_until = NULL, failed_attempts = 0 WHERE user_id = $1`, m.AccountID)
 	require.NoError(t, err)
 
 	// A recovery code works once.
@@ -109,7 +109,7 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	assert.Nil(t, u)
 
 	// An admin reset turns it off again.
-	require.NoError(t, identity.DisableMFA(ctx, pool, m.IdentityID))
+	require.NoError(t, identity.DisableMFA(ctx, pool, m.AccountID))
 	assert.NotEmpty(t, login()["token"])
 }
 
@@ -122,11 +122,11 @@ func TestTenantRequiringMFAForcesSetup(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.AccountID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.tenant_configs WHERE tenant_id = $1", tenant)
-		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.AccountID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())
 	require.NoError(t, state.Config.SetTenant(ctx, pool, tenant, config.AuthRequireMFA, json.RawMessage("true")))
@@ -169,8 +169,8 @@ func TestEachSignInIsASessionAndLogoutEndsIt(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.sessions WHERE user_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.sessions WHERE user_id = $1", m.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.AccountID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())
 	base := startTestServer(t, state, nil)
@@ -181,7 +181,7 @@ func TestEachSignInIsASessionAndLogoutEndsIt(t *testing.T) {
 	}
 	a, b := login(), login()
 
-	live, err := identity.ListSessions(ctx, pool, m.IdentityID, time.Now())
+	live, err := identity.ListSessions(ctx, pool, m.AccountID, time.Now())
 	require.NoError(t, err)
 	require.Len(t, live, 2)
 
@@ -190,7 +190,7 @@ func TestEachSignInIsASessionAndLogoutEndsIt(t *testing.T) {
 	}
 
 	// Ending one session at the server ends that token and not the other.
-	require.NoError(t, identity.RevokeSession(ctx, pool, m.IdentityID, live[0].ID, time.Now()))
+	require.NoError(t, identity.RevokeSession(ctx, pool, m.AccountID, live[0].ID, time.Now()))
 	statuses := []int{doRequest(t, "GET", base+"/auth/me", a, nil).StatusCode, doRequest(t, "GET", base+"/auth/me", b, nil).StatusCode}
 	assert.ElementsMatch(t, []int{200, 401}, statuses)
 
@@ -202,7 +202,7 @@ func TestEachSignInIsASessionAndLogoutEndsIt(t *testing.T) {
 	res := doRequest(t, "POST", base+"/auth/logout", survivor, nil)
 	assert.Equal(t, 204, res.StatusCode)
 	assert.Equal(t, 401, doRequest(t, "GET", base+"/auth/me", survivor, nil).StatusCode)
-	live, err = identity.ListSessions(ctx, pool, m.IdentityID, time.Now())
+	live, err = identity.ListSessions(ctx, pool, m.AccountID, time.Now())
 	require.NoError(t, err)
 	assert.Empty(t, live)
 }
