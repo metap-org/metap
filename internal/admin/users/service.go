@@ -40,18 +40,13 @@ func New(store Store, owners Owners, notify Notifier, deps kernel.Deps) *Service
 	return &Service{store: store, owners: owners, notify: notify, deps: deps}
 }
 
-// users converts members, attaching their roles and the shared-identity flag.
+// users converts members, attaching their roles.
 func (s *Service) users(ctx context.Context, tenant uuid.UUID, ms []identity.Member) ([]*User, error) {
 	ids := make([]uuid.UUID, len(ms))
-	people := make([]uuid.UUID, len(ms))
 	for i, m := range ms {
-		ids[i], people[i] = m.ID, m.IdentityID
+		ids[i] = m.ID
 	}
 	roles, scoped, err := s.store.RolesOf(ctx, tenant, ids)
-	if err != nil {
-		return nil, err
-	}
-	shared, err := s.store.Shared(ctx, tenant, people)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +62,7 @@ func (s *Service) users(ctx context.Context, tenant uuid.UUID, ms []identity.Mem
 				inv = p
 			}
 		}
-		out[i] = view(m, roles[m.ID], scoped[m.ID], shared[m.IdentityID], m.ID == owner, inv)
+		out[i] = view(m, roles[m.ID], scoped[m.ID], m.ID == owner, inv)
 	}
 	return out, nil
 }
@@ -333,13 +328,6 @@ func (s *Service) ResetPassword(ctx context.Context, req *ResetPasswordRequest) 
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	shared, err := s.store.Shared(ctx, c.Tenant, []uuid.UUID{m.IdentityID})
-	if err != nil {
-		return nil, err
-	}
-	if shared[m.IdentityID] {
-		return nil, sharedPerson("password")
-	}
 	if err := s.store.CheckPassword(ctx, m.IdentityID, req.Password, uuid.Nil); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -353,7 +341,7 @@ func (s *Service) ResetPassword(ctx context.Context, req *ResetPasswordRequest) 
 }
 
 // ResetMfa turns off someone else's two-step sign-in. A person's own settings are internal/admin/mfa;
-// this needs the owner and shared-identity guards of user administration.
+// this needs the owner guard of user administration.
 func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Empty, error) {
 	c, err := s.deps.AdminDurable(ctx)
 	if err != nil {
@@ -369,13 +357,6 @@ func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Emp
 	m, err := s.store.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
-	}
-	shared, err := s.store.Shared(ctx, c.Tenant, []uuid.UUID{m.IdentityID})
-	if err != nil {
-		return nil, err
-	}
-	if shared[m.IdentityID] {
-		return nil, sharedPerson("two-factor settings")
 	}
 	// Taking away someone's second factor is the change an audit trail exists for: the entry and the
 	// reset are one transaction, never a reset whose entry was lost.

@@ -25,7 +25,6 @@ type fakeStore struct {
 	members   map[uuid.UUID]*identity.Member
 	roles     map[uuid.UUID][]string
 	scoped    map[uuid.UUID][]permission.ScopedRole
-	shared    map[uuid.UUID]bool
 	known     []string
 	grantErr  error
 	mfaOff    []uuid.UUID
@@ -35,7 +34,7 @@ type fakeStore struct {
 
 func newStore() *fakeStore {
 	return &fakeStore{members: map[uuid.UUID]*identity.Member{}, roles: map[uuid.UUID][]string{},
-		scoped: map[uuid.UUID][]permission.ScopedRole{}, shared: map[uuid.UUID]bool{}, passwords: map[uuid.UUID]string{},
+		scoped: map[uuid.UUID][]permission.ScopedRole{}, passwords: map[uuid.UUID]string{},
 		known: []string{"admin", "viewer", "analyst"}}
 }
 
@@ -89,13 +88,6 @@ func (f *fakeStore) Remove(_ context.Context, _, id uuid.UUID, _ time.Time) erro
 	f.removed = append(f.removed, id)
 	delete(f.members, id)
 	return nil
-}
-func (f *fakeStore) Shared(_ context.Context, _ uuid.UUID, people []uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := map[uuid.UUID]bool{}
-	for _, p := range people {
-		out[p] = f.shared[p]
-	}
-	return out, nil
 }
 func (f *fakeStore) PendingInvitation(context.Context, uuid.UUID, time.Time) (*identity.Invitation, error) {
 	return &identity.Invitation{ExpiresAt: time.Now().Add(time.Hour), TenantName: "Acme"}, nil
@@ -377,19 +369,10 @@ func TestScopedRoles(t *testing.T) {
 	assert.Empty(t, u.ScopedRoles)
 }
 
-func TestResetPasswordAndMfaRefuseASharedPerson(t *testing.T) {
+func TestResetPasswordAndMfa(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	w.store.shared[w.viewer.IdentityID] = true
-	_, err := w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "long-enough-pw"})
-	assert.Equal(t, http.StatusConflict, statusOf(err))
-	_, err = w.svc.ResetMfa(ctx, &UserIdRequest{Id: w.viewer.ID.String()})
-	assert.Equal(t, http.StatusConflict, statusOf(err))
-	assert.Empty(t, w.store.passwords)
-	assert.Empty(t, w.store.mfaOff)
-
-	w.store.shared[w.viewer.IdentityID] = false
-	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "short"})
+	_, err := w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "short"})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the policy applies to a reset too")
 	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "long-enough-pw"})
 	require.NoError(t, err)

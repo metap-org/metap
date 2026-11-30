@@ -28,16 +28,15 @@ func TestView(t *testing.T) {
 	inv := &identity.Invitation{ExpiresAt: now.Add(time.Hour)}
 	scoped := []permission.ScopedRole{{Role: "analyst", ScopeType: "zone", ScopeID: "z1"}}
 
-	u := view(m, nil, scoped, true, true, inv)
+	u := view(m, nil, scoped, true, inv)
 	assert.Equal(t, []string{}, u.Roles, "no roles is an empty list, not null")
 	assert.True(t, u.IsOwner)
-	assert.True(t, u.SharedIdentity)
 	assert.Equal(t, inviter.String(), u.InvitedBy)
 	assert.NotEmpty(t, u.InvitationExpiresAt)
 	require.Len(t, u.ScopedRoles, 1)
 	assert.Equal(t, "z1", u.ScopedRoles[0].ScopeId)
 
-	plain := view(m, []string{"viewer"}, nil, false, false, nil)
+	plain := view(m, []string{"viewer"}, nil, false, nil)
 	assert.Empty(t, plain.InvitationExpiresAt)
 	assert.Empty(t, plain.ScopedRoles)
 }
@@ -67,6 +66,5 @@ func TestErrors(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status(t, passwordRequired()))
 	assert.Equal(t, http.StatusConflict, status(t, selfModification("disable")))
 	assert.Equal(t, http.StatusConflict, status(t, lastAdmin()))
-	assert.Equal(t, http.StatusConflict, status(t, sharedPerson("password")))
 	assert.Equal(t, http.StatusBadRequest, status(t, scopeInvalid(errors.New("bad scope"))))
 }

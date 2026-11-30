@@ -37,9 +37,6 @@ func (s *PgStore) SetStatus(ctx context.Context, t, id uuid.UUID, status string,
 func (s *PgStore) Remove(ctx context.Context, t, id uuid.UUID, now time.Time) error {
 	return identity.RemoveMember(ctx, s.db(), t, id, now)
 }
-func (s *PgStore) Shared(ctx context.Context, t uuid.UUID, people []uuid.UUID) (map[uuid.UUID]bool, error) {
-	return identity.SharedIdentities(ctx, s.db(), t, people)
-}
 func (s *PgStore) PendingInvitation(ctx context.Context, member uuid.UUID, now time.Time) (*identity.Invitation, error) {
 	return identity.PendingInvitation(ctx, s.db(), member, now)
 }

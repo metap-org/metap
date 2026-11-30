@@ -27,9 +27,9 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE identity_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE identity_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE identity_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.IdentityID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())
@@ -92,7 +92,7 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	res = doRequest(t, "POST", base+"/auth/login/mfa", "", map[string]any{"mfaToken": locked, "code": recovery[0]})
 	assert.Equal(t, 429, res.StatusCode, "the factor is locked, even for a right code")
 	assert.Equal(t, "account_locked", decodeJSON(t, res)["error"].(map[string]any)["code"])
-	_, err = pool.Exec(ctx, `UPDATE metadata.mfa_factors SET locked_until = NULL, failed_attempts = 0 WHERE identity_id = $1`, m.IdentityID)
+	_, err = pool.Exec(ctx, `UPDATE metadata.mfa_factors SET locked_until = NULL, failed_attempts = 0 WHERE user_id = $1`, m.IdentityID)
 	require.NoError(t, err)
 
 	// A recovery code works once.
@@ -122,9 +122,9 @@ func TestTenantRequiringMFAForcesSetup(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE identity_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE identity_id = $1", m.IdentityID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE identity_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.IdentityID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.tenant_configs WHERE tenant_id = $1", tenant)
 		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
 	})
@@ -169,7 +169,7 @@ func TestEachSignInIsASessionAndLogoutEndsIt(t *testing.T) {
 	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.sessions WHERE identity_id = $1", m.IdentityID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.sessions WHERE user_id = $1", m.IdentityID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.IdentityID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())

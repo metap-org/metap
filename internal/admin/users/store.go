@@ -26,8 +26,6 @@ type Store interface {
 	Rename(ctx context.Context, tenant, id uuid.UUID, displayName string) error
 	SetStatus(ctx context.Context, tenant, id uuid.UUID, status string, now time.Time) error
 	Remove(ctx context.Context, tenant, id uuid.UUID, now time.Time) error
-	// Shared says, per person, whether they are a member of more than this tenant.
-	Shared(ctx context.Context, tenant uuid.UUID, people []uuid.UUID) (map[uuid.UUID]bool, error)
 	// PendingInvitation is the member's invitation that has not been used or expired (nil: none).
 	PendingInvitation(ctx context.Context, member uuid.UUID, now time.Time) (*identity.Invitation, error)
 	// NewInvitation makes a fresh invitation for an invited member and says whether the person has to

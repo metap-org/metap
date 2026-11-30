@@ -83,7 +83,7 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, identity
 	var id uuid.UUID
 	expires := now.Add(InvitationTTL)
 	if err := db.QueryRow(ctx, `INSERT INTO metadata.invitations
-		(tenant_id, member_id, identity_id, new_identity, token_hash, invited_by, created_at, expires_at)
+		(tenant_id, member_id, user_id, new_identity, token_hash, invited_by, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
 		tenantID, memberID, identityID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
 		return "", nil, err
@@ -92,7 +92,7 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, identity
 	return token, inv, err
 }
 
-const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.member_id, v.identity_id, u.email,
+const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.member_id, v.user_id, u.email,
 	coalesce(u.display_name, ''), v.new_identity, u.password_hash IS NOT NULL, v.invited_by, v.created_at, v.expires_at
 	FROM metadata.invitations v
 	JOIN metadata.users u ON u.id = v.member_id
@@ -202,7 +202,7 @@ func CreatePasswordReset(ctx context.Context, db DBTX, identityID uuid.UUID, now
 	}
 	var recent int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM metadata.password_resets
-		WHERE identity_id = $1 AND created_at > $2`, identityID, now.Add(-time.Hour)).Scan(&recent); err != nil {
+		WHERE user_id = $1 AND created_at > $2`, identityID, now.Add(-time.Hour)).Scan(&recent); err != nil {
 		return "", err
 	}
 	if recent >= MaxPasswordResetsPerHour {
@@ -212,7 +212,7 @@ func CreatePasswordReset(ctx context.Context, db DBTX, identityID uuid.UUID, now
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO metadata.password_resets (identity_id, token_hash, created_at, expires_at)
+	if _, err := tx.Exec(ctx, `INSERT INTO metadata.password_resets (user_id, token_hash, created_at, expires_at)
 		VALUES ($1, $2, $3, $4)`, identityID, hash, now, now.Add(PasswordResetTTL)); err != nil {
 		return "", err
 	}
@@ -230,8 +230,8 @@ type beginner interface {
 func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string, now time.Time,
 	validate func(identityID uuid.UUID) error) (uuid.UUID, error) {
 	var id, identityID uuid.UUID
-	err := db.QueryRow(ctx, `SELECT r.id, r.identity_id FROM metadata.password_resets r
-		JOIN metadata.users i ON i.id = r.identity_id
+	err := db.QueryRow(ctx, `SELECT r.id, r.user_id FROM metadata.password_resets r
+		JOIN metadata.users i ON i.id = r.user_id
 		WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2 AND i.status = 'active'`,
 		hashToken(token), now).Scan(&id, &identityID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -244,7 +244,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 		return uuid.Nil, err
 	}
 	tag, err := db.Exec(ctx, `UPDATE metadata.password_resets SET used_at = $2
-		WHERE identity_id = $1 AND used_at IS NULL`, identityID, now)
+		WHERE user_id = $1 AND used_at IS NULL`, identityID, now)
 	if err != nil {
 		return uuid.Nil, err
 	}

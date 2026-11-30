@@ -2045,9 +2045,6 @@
               "null"
             ]
           },
-          "sharedIdentity": {
-            "type": "boolean"
-          },
           "status": {
             "type": "string"
           }
