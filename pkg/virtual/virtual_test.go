@@ -233,3 +233,37 @@ func TestAWritingStoreCannotSitBehindAReadOnlyAccessOption(t *testing.T) {
 	_, err := virtual.Declare(def(), &virtual.Memory{}, virtual.AccessByResource("waf.security_events", "read"))
 	assert.Error(t, err)
 }
+
+func TestAccessAnyUsesTheFirstOptionThatLetsTheCallerIn(t *testing.T) {
+	tenant := uuid.NewString()
+	// Not allowed by the entity, allowed on one zone by the resource.
+	perms := fakePerms{scope: scope.ForTenant(tenant).Limit("zone", "z1")}
+	either := virtual.AccessAny(virtual.AccessByRoles("nobody"), virtual.AccessByResource("waf.security_events", "read"))
+	b, repo, _ := serve(t, virtual.Capabilities{}, either, perms)
+	perms.allowed = true
+	b2, err := virtual.New(perms, mustDeclare(t, repo, either))
+	require.NoError(t, err)
+	_ = b
+
+	in, out := virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}}, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "b"}}
+	repo.Add(tenant, map[string]string{"zone": "z1"}, in)
+	repo.Add(tenant, map[string]string{"zone": "z2"}, out)
+	res, err := b2.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))
+	require.NoError(t, err)
+	require.Len(t, res.Data, 1)
+	assert.Equal(t, in.ID, res.Data[0].ID)
+
+	// Nothing lets them in: still a 403.
+	denied, err := virtual.New(fakePerms{}, mustDeclare(t, repo, either))
+	require.NoError(t, err)
+	_, err = denied.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))
+	status, _ := code(t, err)
+	assert.Equal(t, uint16(http.StatusForbidden), status)
+}
+
+func mustDeclare(t *testing.T, repo *virtual.Memory, access virtual.Access) *virtual.Entity {
+	t.Helper()
+	e, err := virtual.Declare(def(), readOnlyRepo{repo}, access)
+	require.NoError(t, err)
+	return e
+}

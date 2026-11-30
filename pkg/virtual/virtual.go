@@ -59,9 +59,12 @@ type Page struct {
 	Total      *int64
 }
 
-// AggQuery is an aggregate request; Input is the same shape the Postgres planner takes.
+// AggQuery is an aggregate request. Input is the parsed shape the Postgres planner takes; Spec is
+// the wire form it came from, for a store that forwards the request as it was made. Both have
+// passed the adapter's checks (the metrics parse, every filter is one a list view allows).
 type AggQuery struct {
 	Scope scope.Scope
+	Spec  query.AggregateSpec
 	Input query.AggregateInput
 }
 

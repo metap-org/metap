@@ -164,3 +164,27 @@ func canDo(ctx context.Context, p ScopeResolver, rc *permission.RequestContext, 
 	}
 	return p.CanReadEntity(ctx, rc, entity)
 }
+
+// AccessAny lets a caller in when any of the options does, using the first that lets them in. It
+// is for an entity read two ways, e.g. the whole entity by its RBAC grant, or only some zones by a
+// resource grant. A refusal other than "forbidden" (a failure to ask) is returned at once.
+func AccessAny(options ...Access) Access {
+	write := len(options) > 0
+	for _, o := range options {
+		write = write && o.writable()
+	}
+	return accessFunc{write: write, fn: func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
+		var last error = forbidden()
+		for _, o := range options {
+			s, err := o.authorize(ctx, p, def, rc, action)
+			if err == nil {
+				return s, nil
+			}
+			if se, ok := crud.AsServiceError(err); !ok || se.Status != http.StatusForbidden {
+				return scope.Scope{}, err
+			}
+			last = err
+		}
+		return scope.Scope{}, last
+	}}
+}

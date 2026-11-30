@@ -238,7 +238,7 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 				map[string][]string{kv[0]: {"not a filter of this entity"}})
 		}
 	}
-	return e.Repo.Aggregate(ctx, AggQuery{Scope: s, Input: input})
+	return e.Repo.Aggregate(ctx, AggQuery{Scope: s, Spec: spec, Input: input})
 }
 
 func mapStoreError(err error) error {
