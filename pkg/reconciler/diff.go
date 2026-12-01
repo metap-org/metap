@@ -94,6 +94,12 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 	if actual == nil {
 		ops = append(ops, DdlOp{Kind: OpCreateTable})
 		actualCopy = EmptySchema(desired.Table)
+		// CREATE TABLE already holds the framework columns: adding them again is a no-op statement.
+		for _, c := range frameworkColumns {
+			if spec, ok := desired.Columns[c.name]; ok {
+				actualCopy.Columns[c.name] = spec
+			}
+		}
 	} else {
 		actualCopy = clonePhysicalSchema(*actual)
 	}
