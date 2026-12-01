@@ -17,7 +17,7 @@ import (
 )
 
 func testPool(t *testing.T) *pgxpool.Pool {
-	return testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	return testkit.NewPostgres(t)
 }
 
 func testRouter(pool *pgxpool.Pool) *tenancy.Router {

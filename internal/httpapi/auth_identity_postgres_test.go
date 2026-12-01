@@ -27,7 +27,7 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	a, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: email, Password: "first-password"})
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", a.AccountID)
+		pool.Exec(context.Background(), "DELETE FROM meta_users WHERE id = $1", a.AccountID)
 	})
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())

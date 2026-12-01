@@ -32,7 +32,7 @@ const ContextAttributePrefix = "$ctx."
 
 // WorkflowAttributePrefix is the reserved subject key CrudService adds for workflow guards and
 // validators (see workflow.WithWorkflowContext): `$workflow.actors.<action>` is the user who most
-// recently performed <action> on the record, read from the append-only workflow_events ledger so
+// recently performed <action> on the record, read from the append-only meta_workflow_events ledger so
 // a client can never forge it. Field names cannot start with `$` (compiler.Validate), so neither
 // prefix can collide with a real field.
 const WorkflowAttributePrefix = "$workflow."

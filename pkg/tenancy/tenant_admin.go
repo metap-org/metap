@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	// ErrTenantNotFound: no control.tenants row has that id.
+	// ErrTenantNotFound: no meta_tenants row has that id.
 	ErrTenantNotFound = errors.New("tenant not found")
 	// ErrTenantState: the tenant is not in a state that allows the operation (a deleted tenant
 	// can't be suspended, a deletion can't be requested twice, ...).
@@ -24,7 +24,7 @@ var (
 // DefaultDeletionRetention is how long a deletion request can be cancelled.
 const DefaultDeletionRetention = 30 * 24 * time.Hour
 
-// TenantDetail is a control.tenants row with the admin-facing columns.
+// TenantDetail is a meta_tenants row with the admin-facing columns.
 type TenantDetail struct {
 	TenantSummary
 	Name                string
@@ -66,7 +66,7 @@ func scanTenantDetail(row pgx.Row) (*TenantDetail, error) {
 
 // GetDetail reads one tenant. ErrTenantNotFound when there is no such row.
 func (r *PostgresTenantRegistry) GetDetail(ctx context.Context, id uuid.UUID) (*TenantDetail, error) {
-	d, err := scanTenantDetail(r.db.QueryRow(ctx, "SELECT "+tenantDetailColumns+" FROM control.tenants WHERE id = $1", id))
+	d, err := scanTenantDetail(r.db.QueryRow(ctx, "SELECT "+tenantDetailColumns+" FROM meta_tenants WHERE id = $1", id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrTenantNotFound
 	}
@@ -83,10 +83,10 @@ func (r *PostgresTenantRegistry) Search(ctx context.Context, f TenantFilter) ([]
 		AND ($2 = '' OR status = $2) AND ($3 = '' OR tier = $3)`
 	q := strings.TrimSpace(f.Query)
 	var total int
-	if err := r.db.QueryRow(ctx, "SELECT count(*) FROM control.tenants "+where, escapeLike(q), f.Status, f.Tier).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT count(*) FROM meta_tenants "+where, escapeLike(q), f.Status, f.Tier).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.Query(ctx, "SELECT "+tenantDetailColumns+" FROM control.tenants "+where+
+	rows, err := r.db.Query(ctx, "SELECT "+tenantDetailColumns+" FROM meta_tenants "+where+
 		" ORDER BY created_at DESC, id LIMIT $4 OFFSET $5", escapeLike(q), f.Status, f.Tier, limit, f.Offset)
 	if err != nil {
 		return nil, 0, err
@@ -113,7 +113,7 @@ func escapeLike(s string) string {
 func (r *PostgresTenantRegistry) RegisterShared(ctx context.Context, id uuid.UUID, name, tier, status string) error {
 	public := "public"
 	_, err := r.db.Exec(ctx,
-		`INSERT INTO control.tenants (id, name, tier, strategy, schema_name, status) VALUES ($1, $2, $3, 'schema', $4, $5)`,
+		`INSERT INTO meta_tenants (id, name, tier, strategy, schema_name, status) VALUES ($1, $2, $3, 'schema', $4, $5)`,
 		id, name, tier, public, status)
 	return err
 }
@@ -121,7 +121,7 @@ func (r *PostgresTenantRegistry) RegisterShared(ctx context.Context, id uuid.UUI
 // Update renames a tenant and/or changes its tier; nil leaves a field alone.
 func (r *PostgresTenantRegistry) Update(ctx context.Context, id uuid.UUID, name, tier *string) error {
 	tag, err := r.db.Exec(ctx,
-		`UPDATE control.tenants SET name = coalesce($2, name), tier = coalesce($3, tier) WHERE id = $1`, id, name, tier)
+		`UPDATE meta_tenants SET name = coalesce($2, name), tier = coalesce($3, tier) WHERE id = $1`, id, name, tier)
 	if err != nil {
 		return err
 	}
@@ -147,14 +147,14 @@ func (r *PostgresTenantRegistry) transition(ctx context.Context, id uuid.UUID, s
 
 // Suspend blocks an active tenant: Router refuses it until Resume.
 func (r *PostgresTenantRegistry) Suspend(ctx context.Context, id uuid.UUID) error {
-	return r.transition(ctx, id, `UPDATE control.tenants SET status = 'suspended'
+	return r.transition(ctx, id, `UPDATE meta_tenants SET status = 'suspended'
 		WHERE id = $1 AND status = 'active' AND deletion_requested_at IS NULL`)
 }
 
 // Resume reopens a suspended tenant. A tenant with a deletion pending is reopened by
 // CancelDeletion, not here, so a stray Resume can't silently void a deletion request.
 func (r *PostgresTenantRegistry) Resume(ctx context.Context, id uuid.UUID) error {
-	return r.transition(ctx, id, `UPDATE control.tenants SET status = 'active'
+	return r.transition(ctx, id, `UPDATE meta_tenants SET status = 'active'
 		WHERE id = $1 AND status = 'suspended' AND deletion_requested_at IS NULL`)
 }
 
@@ -164,7 +164,7 @@ func (r *PostgresTenantRegistry) RequestDeletion(ctx context.Context, id uuid.UU
 	if retention <= 0 {
 		retention = DefaultDeletionRetention
 	}
-	return r.transition(ctx, id, `UPDATE control.tenants
+	return r.transition(ctx, id, `UPDATE meta_tenants
 		SET status = 'suspended', deletion_requested_at = $2, deletion_effective_at = $3
 		WHERE id = $1 AND status IN ('active', 'suspended') AND deletion_requested_at IS NULL`,
 		now, now.Add(retention))
@@ -172,7 +172,7 @@ func (r *PostgresTenantRegistry) RequestDeletion(ctx context.Context, id uuid.UU
 
 // CancelDeletion reopens a tenant whose deletion has been requested and has not yet taken effect.
 func (r *PostgresTenantRegistry) CancelDeletion(ctx context.Context, id uuid.UUID, now time.Time) error {
-	return r.transition(ctx, id, `UPDATE control.tenants
+	return r.transition(ctx, id, `UPDATE meta_tenants
 		SET status = 'active', deletion_requested_at = NULL, deletion_effective_at = NULL
 		WHERE id = $1 AND status = 'suspended' AND deletion_requested_at IS NOT NULL AND deletion_effective_at > $2`, now)
 }
@@ -181,7 +181,7 @@ func (r *PostgresTenantRegistry) CancelDeletion(ctx context.Context, id uuid.UUI
 // Deleting is the registry state only (Router refuses the tenant for good); physical data
 // removal is a separate, deliberate step.
 func (r *PostgresTenantRegistry) PurgeDue(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
-	rows, err := r.db.Query(ctx, `UPDATE control.tenants SET status = 'deleted'
+	rows, err := r.db.Query(ctx, `UPDATE meta_tenants SET status = 'deleted'
 		WHERE status <> 'deleted' AND deletion_effective_at IS NOT NULL AND deletion_effective_at <= $1
 		RETURNING id`, now)
 	if err != nil {

@@ -22,7 +22,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -39,7 +39,7 @@ func webhookJob(tenantID uuid.UUID, dispatchMode, url string) cron.NewCronJob {
 // makeDueNow pushes a job's next_run_at into the past, so the next ClaimDueJobs call claims it.
 func makeDueNow(t *testing.T, pool *pgxpool.Pool, jobID uuid.UUID) {
 	t.Helper()
-	_, err := pool.Exec(context.Background(), "UPDATE cron_jobs SET next_run_at = now() - interval '1 minute' WHERE id = $1", jobID)
+	_, err := pool.Exec(context.Background(), "UPDATE meta_cron_jobs SET next_run_at = now() - interval '1 minute' WHERE id = $1", jobID)
 	require.NoError(t, err)
 }
 
@@ -66,7 +66,7 @@ func TestExecuteRunsAWebhookJobAndRecordsSuccess(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
 		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
@@ -110,7 +110,7 @@ func TestExecuteRecordsFailureAndSchedulesARetry(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, now(), 1)",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, now(), 1)",
 		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
@@ -127,7 +127,7 @@ func TestExecuteRecordsFailureAndSchedulesARetry(t *testing.T) {
 
 	var retryCount int
 	require.NoError(t, pool.QueryRow(ctx,
-		"SELECT count(*) FROM cron_job_runs WHERE job_id = $1 AND attempt = 2", job.ID).Scan(&retryCount))
+		"SELECT count(*) FROM meta_cron_job_runs WHERE job_id = $1 AND attempt = 2", job.ID).Scan(&retryCount))
 	require.Equal(t, 1, retryCount, "expected exactly 1 scheduled retry row, got %d", retryCount)
 }
 
@@ -166,7 +166,7 @@ func TestRunStepsExecutesEveryStepInOrderAndFinishes(t *testing.T) {
 	t.Cleanup(func() { _ = cron.DeleteJob(ctx, pool, tenantID, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
 		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 
@@ -226,7 +226,7 @@ func TestTickRunsADirectModeJobImmediately(t *testing.T) {
 	direct.wait() // the result is recorded after the call returns
 
 	var runCount int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM cron_job_runs WHERE job_id = $1 AND status = $2", job.ID, string(cron.RunSuccess)).Scan(&runCount))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_cron_job_runs WHERE job_id = $1 AND status = $2", job.ID, string(cron.RunSuccess)).Scan(&runCount))
 	require.Equal(t, 1, runCount, "expected exactly 1 successful run row, got %d", runCount)
 }
 

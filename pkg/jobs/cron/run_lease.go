@@ -28,7 +28,7 @@ const (
 func ClaimRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, ttl time.Duration) (uuid.UUID, ClaimOutcome, error) {
 	token := uuid.New()
 	tag, err := pool.Exec(ctx,
-		`UPDATE cron_job_runs SET started_at = now(), lease_token = $2, lease_expires_at = now() + make_interval(secs => $3)
+		`UPDATE meta_cron_job_runs SET started_at = now(), lease_token = $2, lease_expires_at = now() + make_interval(secs => $3)
 		 WHERE id = $1 AND status = $4 AND (lease_expires_at IS NULL OR lease_expires_at <= now())`,
 		runID, token, ttl.Seconds(), string(RunEnqueued))
 	if err != nil {
@@ -50,7 +50,7 @@ func ClaimRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, ttl time
 // RenewRunLease pushes the expiry of a held run forward. false: the caller no longer holds it.
 func RenewRunLease(ctx context.Context, pool *pgxpool.Pool, runID, token uuid.UUID, ttl time.Duration) (bool, error) {
 	tag, err := pool.Exec(ctx,
-		"UPDATE cron_job_runs SET lease_expires_at = now() + make_interval(secs => $3) WHERE id = $1 AND lease_token = $2",
+		"UPDATE meta_cron_job_runs SET lease_expires_at = now() + make_interval(secs => $3) WHERE id = $1 AND lease_token = $2",
 		runID, token, ttl.Seconds())
 	if err != nil {
 		return false, err

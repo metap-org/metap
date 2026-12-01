@@ -27,12 +27,12 @@ import (
 // Audit entities: the names administrative changes are recorded under, so a trail reads the same
 // whichever slice made the change.
 const (
-	AuditEntityUsers          = "metadata.users"
-	AuditEntityRoles          = "metadata.roles"
-	AuditEntityPolicies       = "metadata.policies"
+	AuditEntityUsers          = "meta_users"
+	AuditEntityRoles          = "meta_roles"
+	AuditEntityPolicies       = "meta_policies"
 	AuditEntityOwner          = "metadata.tenant_owner"
 	AuditEntitySSO            = "metadata.sso_config"
-	AuditEntityCredentials    = "metadata.tenant_credentials"
+	AuditEntityCredentials    = "meta_tenant_credentials"
 	AuditEntityConfig         = "metadata.tenant_config"
 	AuditEntityPlatformConfig = "metadata.platform_config"
 )

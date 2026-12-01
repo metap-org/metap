@@ -141,14 +141,14 @@ func TestFullHTTPLifecycleOverARealServerAndARealJWT(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), "DELETE FROM metadata.workflow_events")
+		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
+		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events")
 		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	ensureTestOrdersTable(t, pool)

@@ -45,8 +45,8 @@ func TestRunAppliesEveryMigrationFromScratchAndIsIdempotent(t *testing.T) {
 
 	// Spot-check that real tables from early and late migrations actually exist.
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM metadata.users").Scan(&count), "metadata.users should exist after migrating")
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM metadata.audit_trail_entries").Scan(&count), "metadata.audit_trail_entries (a late migration) should exist")
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_users").Scan(&count), "meta_users should exist after migrating")
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_audit_trail_entries").Scan(&count), "meta_audit_trail_entries (a late migration) should exist")
 }
 
 // TestRunDetectsAnEditedAlreadyAppliedMigration is self-contained: it runs the real migrations

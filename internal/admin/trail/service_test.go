@@ -49,7 +49,7 @@ func rowsAt(n int) []audit.Row {
 	base := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	out := make([]audit.Row, n)
 	for i := range out {
-		out[i] = audit.Row{ID: uuid.New(), Entity: "metadata.users", RecordID: uuid.New(), Action: "update",
+		out[i] = audit.Row{ID: uuid.New(), Entity: "meta_users", RecordID: uuid.New(), Action: "update",
 			OccurredAt: base.Add(-time.Duration(i) * time.Minute), Diff: []byte(`{}`)}
 	}
 	return out
@@ -58,7 +58,7 @@ func rowsAt(n int) []audit.Row {
 func TestFiltersBecomeAQuery(t *testing.T) {
 	actor, rec := uuid.New(), uuid.New()
 	q, bad := SearchFromRequest(&SearchAuditRequest{
-		ActorUserId: actor.String(), Entity: "metadata.users", RecordId: rec.String(),
+		ActorUserId: actor.String(), Entity: "meta_users", RecordId: rec.String(),
 		Actions: []string{" update ", "update", "", "create"}, From: "2026-01-01T00:00:00Z", To: "2026-02-01T00:00:00Z", Limit: 10})
 	require.Empty(t, bad)
 	require.Equal(t, actor, *q.ActorUserID)

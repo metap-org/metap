@@ -15,7 +15,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -26,7 +26,7 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOidc(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_users") })
 
 	noneYet, err := FindOidcUser(ctx, pool, tenantID, "repeat-subject-1")
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
@@ -48,7 +48,7 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOauth2(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_users") })
 
 	noneYet, err := FindExternalUser(ctx, pool, tenantID, "oauth2", "repeat-subject-1")
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
@@ -71,7 +71,7 @@ func TestSameExternalSubjectUnderDifferentProvidersDoesNotCollide(t *testing.T) 
 	pool := testPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM users") })
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_users") })
 
 	oidcUser, err := JitProvisionExternalUser(ctx, pool, tenantID, "oidc", "a@example.com", "shared-subject")
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
 	ctx := context.Background()
 	tenantID := uuid.New()
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM tenant_auth_configs")
+		pool.Exec(context.Background(), "DELETE FROM meta_tenant_auth_configs")
 	})
 
 	none, err := EnabledProviders(ctx, pool, tenantID)
@@ -102,10 +102,10 @@ func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
 	require.Len(t, none, 0, "expected no providers yet, got %v err=%v", none, err)
 
 	_, err = pool.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)")
+		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)")
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)")
+		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)")
 	require.NoError(t, err)
 
 	enabled, err := EnabledProviders(ctx, pool, tenantID)

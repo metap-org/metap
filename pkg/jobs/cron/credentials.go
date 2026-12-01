@@ -52,7 +52,7 @@ func MissingCredential(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 	for _, id := range ids {
 		var exists bool
 		if err := pool.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM metadata.tenant_credentials WHERE id = $1)`,
+			`SELECT EXISTS (SELECT 1 FROM meta_tenant_credentials WHERE id = $1)`,
 			id).Scan(&exists); err != nil {
 			return uuid.Nil, false, err
 		}

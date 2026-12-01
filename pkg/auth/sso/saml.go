@@ -387,7 +387,7 @@ func SaveSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *SamlCon
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('saml', $1, $2)
+	_, err = db.Exec(ctx, `INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('saml', $1, $2)
 		ON CONFLICT (provider_kind) DO UPDATE SET enabled = EXCLUDED.enabled, config = EXCLUDED.config`, enabled, raw)
 	return err
 }
@@ -396,7 +396,7 @@ func SaveSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *SamlCon
 func StoredSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig, bool, error) {
 	var raw []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM tenant_auth_configs WHERE provider_kind = 'saml'`).Scan(&raw, &enabled)
+	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`).Scan(&raw, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -421,6 +421,6 @@ func SamlConfigFor(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig,
 
 // DeleteSamlConfig removes the tenant's SAML settings.
 func DeleteSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) error {
-	_, err := db.Exec(ctx, `DELETE FROM tenant_auth_configs WHERE provider_kind = 'saml'`)
+	_, err := db.Exec(ctx, `DELETE FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`)
 	return err
 }

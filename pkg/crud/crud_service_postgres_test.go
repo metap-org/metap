@@ -77,17 +77,17 @@ func reconcileEntities(pool *pgxpool.Pool, entities ...metadata.EntityDefinition
 func cleanupTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) {
 	ctx := context.Background()
 	for _, table := range []string{ordersTable, auditedOrdersTable, parentsTable, childrenTable, peopleTable, apiKeysTable} {
-		pool.Exec(ctx, `DELETE FROM metadata.outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+`)`)
+		pool.Exec(ctx, `DELETE FROM meta_outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+`)`)
 	}
-	pool.Exec(ctx, `DELETE FROM metadata.workflow_events`)
-	pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries`)
+	pool.Exec(ctx, `DELETE FROM meta_workflow_events`)
+	pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries`)
 	for _, table := range []string{ordersTable, auditedOrdersTable, parentsTable, childrenTable, peopleTable, apiKeysTable} {
 		pool.Exec(ctx, `DELETE FROM `+table+``)
 	}
-	pool.Exec(ctx, `DELETE FROM metadata.policies`)
+	pool.Exec(ctx, `DELETE FROM meta_policies`)
 }
 
-// testRouter: no control.tenants row is ever inserted by these tests, so Router.Begin always
+// testRouter: no meta_tenants row is ever inserted by these tests, so Router.Begin always
 // takes the unregistered-tenant fallback (public schema) — same behavior CrudService had before
 // Router existed.
 func testRouter(pool *pgxpool.Pool) *tenancy.Router {
@@ -276,10 +276,10 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	require.Equal(t, "record_not_found", afterDeleteErr.Code, "expected record_not_found, got %+v", afterDelete)
 
 	var eventCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.workflow_events WHERE record_id = $1`, created.ID).Scan(&eventCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_workflow_events WHERE record_id = $1`, created.ID).Scan(&eventCount)
 	require.EqualValues(t, 1, eventCount, "expected 1 workflow event, got %d", eventCount)
 
-	rows, err := pool.Query(ctx, `SELECT topic FROM metadata.outbox_events WHERE aggregate_id = $1 ORDER BY created_at`, created.ID)
+	rows, err := pool.Query(ctx, `SELECT topic FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at`, created.ID)
 	require.NoError(t, err)
 	var topics []string
 	for rows.Next() {
@@ -522,13 +522,13 @@ func TestAuditedEntityWritesAreRecordedAndUnauditedEntityWritesAreNot(t *testing
 
 	// The entry is in the outbox from the moment the write commits; the drain puts it in the chain.
 	var queued int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, audited.ID).Scan(&queued)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, audited.ID).Scan(&queued)
 	require.EqualValues(t, 1, queued, "the audited write left its entry in the outbox, in its own transaction")
 	require.NoError(t, audit.DrainAll(ctx, pool, store))
 
 	var plainCount, auditedCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE record_id = $1`, unaudited.ID).Scan(&plainCount)
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE record_id = $1`, audited.ID).Scan(&auditedCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, unaudited.ID).Scan(&plainCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, audited.ID).Scan(&auditedCount)
 	require.EqualValues(t, 0, plainCount, "expected no audit row for unaudited entity, got %d", plainCount)
 	require.EqualValues(t, 1, auditedCount, "expected exactly 1 audit row for audited entity, got %d", auditedCount)
 
@@ -647,12 +647,12 @@ func TestSystemFieldsAreWrittenOnlyBySetSystemFieldsWithoutVersionBumpOrAudit(t 
 
 	countAudit := func() int64 {
 		var n int64
-		pool.QueryRow(ctx, `SELECT count(*) FROM metadata.outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, id).Scan(&n)
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, id).Scan(&n)
 		return n
 	}
 	countOutbox := func() int64 {
 		var n int64
-		pool.QueryRow(ctx, `SELECT count(*) FROM metadata.outbox_events WHERE aggregate_id = $1`, id).Scan(&n)
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1`, id).Scan(&n)
 		return n
 	}
 	auditBefore, outboxBefore := countAudit(), countOutbox()

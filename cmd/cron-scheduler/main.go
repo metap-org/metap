@@ -147,7 +147,7 @@ func main() {
 	}
 
 	// AUDIT_PARTITION_INTERVAL_SECONDS=0 turns audit partition maintenance off. It runs against
-	// the main DATABASE_URL, where metadata.audit_trail_entries lives (audit.PostgresStore's pool).
+	// the main DATABASE_URL, where meta_audit_trail_entries lives (audit.PostgresStore's pool).
 	auditPartitionSecs := uint64(env.Int("AUDIT_PARTITION_INTERVAL_SECONDS", 86400))
 	auditMonthsAhead := int(env.Int("AUDIT_PARTITION_MONTHS_AHEAD", 3))
 	var auditPool *pgxpool.Pool
@@ -167,7 +167,7 @@ func main() {
 	}
 
 	// TENANT_PURGE_INTERVAL_SECONDS=0 turns the tenant deletion sweep off. The registry
-	// (control.tenants) lives in the main database, like the audit trail.
+	// (meta_tenants) lives in the main database, like the audit trail.
 	tenantPurgeSecs := uint64(env.Int("TENANT_PURGE_INTERVAL_SECONDS", 3600))
 
 	g, gctx := errgroup.WithContext(ctx)

@@ -1,5 +1,5 @@
 // Package outbox is the outbox pattern's read side. metap-infra's EnqueueOutboxEvent (the
-// write side) writes a row into outbox_events inside the same transaction as a business write; this
+// write side) writes a row into meta_outbox_events inside the same transaction as a business write; this
 // loop drains that table and publishes each row to an EventBus, so RabbitMQ downtime can't lose an
 // event.
 package outbox
@@ -101,7 +101,7 @@ func publishPending(ctx context.Context, pool *pgxpool.Pool, bus eventbus.EventB
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		"SELECT id, topic, payload FROM outbox_events WHERE published_at IS NULL AND topic <> $2 ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+		"SELECT id, topic, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic <> $2 ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
 		batchSize, AuditTopic)
 	if err != nil {
 		return false, err
@@ -142,12 +142,12 @@ func publishPending(ctx context.Context, pool *pgxpool.Pool, bus eventbus.EventB
 }
 
 func markPublished(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, "UPDATE outbox_events SET published_at = now(), last_error = NULL WHERE id = $1", id)
+	_, err := tx.Exec(ctx, "UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1", id)
 	return err
 }
 
 func markFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, errMsg string) error {
-	_, err := tx.Exec(ctx, "UPDATE outbox_events SET attempts = attempts + 1, last_error = $1 WHERE id = $2 AND published_at IS NULL",
+	_, err := tx.Exec(ctx, "UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $1 WHERE id = $2 AND published_at IS NULL",
 		errMsg, id)
 	return err
 }

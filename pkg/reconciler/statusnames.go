@@ -1,6 +1,6 @@
 package reconciler
 
-// Values of metadata.reconciler_entity_status.status (one entity's reconcile state).
+// Values of meta_reconciler_entity_status.status (one entity's reconcile state).
 const (
 	entityStatusActive    = "active"
 	entityStatusMigrating = "migrating"

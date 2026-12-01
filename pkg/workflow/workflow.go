@@ -197,7 +197,7 @@ func WithWorkflowContext(data JSONObject, actors map[string]string) JSONObject {
 }
 
 // LastActors returns, per record, the user who most recently performed each action on it
-// (action -> user ID), from the append-only workflow_events ledger. Events without an actor
+// (action -> user ID), from the append-only meta_workflow_events ledger. Events without an actor
 // (system transitions) are skipped. Records with no events are absent from the map.
 func LastActors(
 	ctx context.Context,
@@ -212,7 +212,7 @@ func LastActors(
 	}
 	rows, err := db.Query(ctx,
 		`SELECT DISTINCT ON (record_id, action) record_id, action, actor
-		 FROM workflow_events
+		 FROM meta_workflow_events
 		 WHERE entity = $1 AND record_id = ANY($2) AND actor IS NOT NULL
 		 ORDER BY record_id, action, created_at DESC, id DESC`,
 		entity, recordIDs)
@@ -277,7 +277,7 @@ func RecordEvent(
 		return err
 	}
 	_, err = db.Exec(ctx,
-		`INSERT INTO workflow_events (entity, record_id, action, from_state, to_state, actor)
+		`INSERT INTO meta_workflow_events (entity, record_id, action, from_state, to_state, actor)
 		 VALUES ($1, $2, $3, $4, $5, $6)`,
 		entity.Name, recordID, action, fromState, toState, actor)
 	return err
@@ -307,7 +307,7 @@ func ListEvents(
 ) ([]WorkflowEvent, error) {
 	rows, err := db.Query(ctx,
 		`SELECT id, entity, record_id, action, from_state, to_state, actor, created_at
-		 FROM workflow_events WHERE entity = $1 AND record_id = $2
+		 FROM meta_workflow_events WHERE entity = $1 AND record_id = $2
 		 ORDER BY created_at ASC`,
 		entity, recordID)
 	if err != nil {

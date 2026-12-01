@@ -83,7 +83,7 @@ func createUser(args []string) error {
 	return nil
 }
 
-// provisionTenant registers a control.tenants row and creates the tenant's first admin user —
+// provisionTenant registers a meta_tenants row and creates the tenant's first admin user —
 // the bootstrap path for a tenant, mirroring how seedAdmin/createUser above already bootstrap a
 // user/role without going through an admin-authorized HTTP call (there's no admin yet to
 // authorize one).
@@ -133,7 +133,7 @@ func provisionTenant(args []string) error {
 // bootstrapPlatformAdmin bootstraps the very first platform-superadmin — same con-gà-quả-trứng
 // bootstrap as seedAdmin/createUser above, CLI-only because no platform-admin exists yet to
 // authorize an HTTP call. Creates a user in tenancy.PlatformTenantID (a sentinel tenant, never a
-// real control.tenants row) and grants it the "platform_admin" role.
+// real meta_tenants row) and grants it the "platform_admin" role.
 func bootstrapPlatformAdmin(args []string) error {
 	if len(args) < 4 {
 		fmt.Fprintln(os.Stderr, "Usage: dev-tools bootstrap-platform-admin <email> <password>")
@@ -167,7 +167,7 @@ func bootstrapPlatformAdmin(args []string) error {
 //
 // Operator-only, and there is deliberately no HTTP equivalent — a tenant able to claim an
 // arbitrary hostname could claim another tenant's and serve its own branding there. Writes to
-// the shared DATABASE_URL pool, not a tenant-routed one: control.tenant_hostnames has to be
+// the shared DATABASE_URL pool, not a tenant-routed one: meta_tenant_hostnames has to be
 // readable *before* a tenant is known, which is the whole point of the lookup.
 func setTenantHostname(args []string) error {
 	if len(args) < 4 {

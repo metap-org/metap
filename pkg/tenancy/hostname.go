@@ -1,4 +1,4 @@
-// Which tenant answers on a given hostname (control.tenant_hostnames). Exists for exactly one
+// Which tenant answers on a given hostname (meta_tenant_hostnames). Exists for exactly one
 // caller shape: a request that has no tenant yet — a public theme endpoint served before anyone
 // has logged in, with a Host header as all it has to go on. A Host header is attacker-
 // controlled, so a caller must treat the resolved tenant as a presentation hint and never as an
@@ -46,7 +46,7 @@ func TenantIDForHostname(ctx context.Context, db DBTX, hostname string) (uuid.UU
 		return uuid.Nil, false, nil
 	}
 	var tenantID uuid.UUID
-	err := db.QueryRow(ctx, "SELECT tenant_id FROM control.tenant_hostnames WHERE hostname = $1", host).Scan(&tenantID)
+	err := db.QueryRow(ctx, "SELECT tenant_id FROM meta_tenant_hostnames WHERE hostname = $1", host).Scan(&tenantID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return uuid.Nil, false, nil
@@ -64,7 +64,7 @@ func SetTenantHostname(ctx context.Context, db DBTX, tenantID uuid.UUID, hostnam
 		return "", fmt.Errorf("%q is not a usable hostname", hostname)
 	}
 	_, err := db.Exec(ctx,
-		"INSERT INTO control.tenant_hostnames (hostname, tenant_id) VALUES ($1, $2) ON CONFLICT (hostname) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+		"INSERT INTO meta_tenant_hostnames (hostname, tenant_id) VALUES ($1, $2) ON CONFLICT (hostname) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
 		host, tenantID)
 	if err != nil {
 		return "", err

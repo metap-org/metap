@@ -1,4 +1,4 @@
-// Keeps metadata.audit_trail_entries' month partitions created ahead of time (migration 0038),
+// Keeps meta_audit_trail_entries' month partitions created ahead of time (migration 0038),
 // alongside the cron loops — same reason RunOAuthCleanup lives here: this is the one always-on
 // housekeeping process. Rows never fail to insert without it (the default partition catches
 // them); this only keeps each month in its own partition so old months can be detached and

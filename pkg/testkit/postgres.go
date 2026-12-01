@@ -144,7 +144,7 @@ func createDatabase(t testing.TB, template string) string {
 // copyDatabaseSettings re-applies the source database's `ALTER DATABASE ... SET` settings to dst.
 // CREATE DATABASE ... TEMPLATE copies schema and data but not these (they live in the shared
 // pg_db_role_setting catalog, keyed by database oid) — and migration 0028 relies on one
-// (search_path = public, metadata, control) for every unqualified metadata.*/control.* query.
+// (a leftover search_path from before migration 0065 is reset by it).
 func copyDatabaseSettings(ctx context.Context, admin *pgx.Conn, src, dst string) error {
 	rows, err := admin.Query(ctx, `
 		SELECT unnest(s.setconfig) FROM pg_db_role_setting s

@@ -74,7 +74,7 @@ func (s *PostgresPolicyStore) FindContextPolicies(ctx context.Context, tenantID 
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx,
-		"SELECT "+policyColumns+" FROM policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = 'context'",
+		"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = 'context'",
 		entity, action)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (s *PostgresPolicyStore) LoadContextPolicies(ctx context.Context, tenantID 
 	}
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx,
-		"SELECT "+policyColumns+" FROM policies WHERE field IS NULL AND subject = 'context'")
+		"SELECT "+policyColumns+" FROM meta_policies WHERE field IS NULL AND subject = 'context'")
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *PostgresPolicyStore) LoadAllPolicies(ctx context.Context, tenantID uuid
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, "SELECT "+policyColumns+" FROM policies WHERE entity = $1", entity)
+	rows, err := tx.Query(ctx, "SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1", entity)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (s *PostgresPolicyStore) FindExplainPolicies(ctx context.Context, tenantID 
 	var rows pgx.Rows
 	if opts.Field != "" {
 		rows, err = tx.Query(ctx,
-			"SELECT "+policyColumns+" FROM policies WHERE entity = $1 AND action = $2 AND field = $3",
+			"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field = $3",
 			entity, action, opts.Field)
 	} else {
 		subject := permission.SubjectContext
@@ -142,7 +142,7 @@ func (s *PostgresPolicyStore) FindExplainPolicies(ctx context.Context, tenantID 
 			subject = *opts.Subject
 		}
 		rows, err = tx.Query(ctx,
-			"SELECT "+policyColumns+" FROM policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = $3",
+			"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = $3",
 			entity, action, subject.String())
 	}
 	if err != nil {
@@ -164,9 +164,9 @@ func (s *PostgresPolicyStore) ListPolicies(ctx context.Context, tenantID uuid.UU
 
 	var rows pgx.Rows
 	if hasEntity {
-		rows, err = tx.Query(ctx, "SELECT "+policyColumns+" FROM policies WHERE entity = $1", entity)
+		rows, err = tx.Query(ctx, "SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1", entity)
 	} else {
-		rows, err = tx.Query(ctx, "SELECT "+policyColumns+" FROM policies")
+		rows, err = tx.Query(ctx, "SELECT "+policyColumns+" FROM meta_policies")
 	}
 	if err != nil {
 		return nil, err
@@ -209,7 +209,7 @@ func (s *PostgresPolicyStore) CreatePolicy(ctx context.Context, tenantID uuid.UU
 		}
 	}
 	row := tx.QueryRow(ctx,
-		"INSERT INTO policies (entity, action, roles, condition, created_by, field, subject, effect) "+
+		"INSERT INTO meta_policies (entity, action, roles, condition, created_by, field, subject, effect) "+
 			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING "+policyColumns,
 		entity, action, rolesJSON, condJSON, createdBy, fieldArg, subj.String(), effect.String())
 	p, err := scanPolicyRow(row, tenantID)
@@ -225,7 +225,7 @@ func (s *PostgresPolicyStore) DeletePolicy(ctx context.Context, tenantID, id uui
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "DELETE FROM policies WHERE id = $1", id); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM meta_policies WHERE id = $1", id); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -241,7 +241,7 @@ func (s *PostgresPolicyStore) SyncBasicPolicies(ctx context.Context, tenantID uu
 	// Delete every existing basic-shaped row for this entity — matches isBasicShapedRow on the
 	// frontend exactly, so this can never touch an Advanced-tab row.
 	if _, err := tx.Exec(ctx,
-		"DELETE FROM policies WHERE entity = $1 AND condition IS NULL AND field IS NULL AND subject = 'context' AND effect = 'allow'",
+		"DELETE FROM meta_policies WHERE entity = $1 AND condition IS NULL AND field IS NULL AND subject = 'context' AND effect = 'allow'",
 		entity); err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func (s *PostgresPolicyStore) SyncBasicPolicies(ctx context.Context, tenantID uu
 			rolesJSON, _ = json.Marshal([]string{g.Role})
 		}
 		row := tx.QueryRow(ctx,
-			"INSERT INTO policies (entity, action, roles, condition, created_by, field, subject, effect) "+
+			"INSERT INTO meta_policies (entity, action, roles, condition, created_by, field, subject, effect) "+
 				"VALUES ($1, $2, $3, NULL, $4, NULL, 'context', 'allow') RETURNING "+policyColumns,
 			entity, g.Action, rolesJSON, createdBy)
 		p, err := scanPolicyRow(row, tenantID)

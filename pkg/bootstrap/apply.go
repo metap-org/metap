@@ -211,7 +211,7 @@ type PgIdentity struct{ DB rolestore.DBTX }
 
 func (p PgIdentity) FindUserByEmail(ctx context.Context, tenantID uuid.UUID, email string) (uuid.UUID, bool, error) {
 	var id uuid.UUID
-	err := p.DB.QueryRow(ctx, `SELECT u.id FROM metadata.users u
+	err := p.DB.QueryRow(ctx, `SELECT u.id FROM meta_users u
 		WHERE lower(u.email) = $1 AND u.deleted_at IS NULL`,
 		strings.ToLower(email)).Scan(&id)
 	if err == pgx.ErrNoRows {

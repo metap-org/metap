@@ -1,4 +1,4 @@
-// Package identity stores who can sign in and where. An account is a row of metadata.users: the
+// Package identity stores who can sign in and where. An account is a row of meta_users: the
 // email, the password and its lockout counters, the second factor and the sessions all belong to
 // it, and its id is the JWT subject, user_roles.user_id and the audit actor. A person belongs to
 // exactly one tenant (roadmap 128 P2); the same address in two tenants is two independent accounts.
@@ -67,7 +67,7 @@ var (
 	ErrInvalidEmail   = errors.New("a valid email is required")
 )
 
-// Account is a person's sign-in in one tenant (a row of metadata.users).
+// Account is a person's sign-in in one tenant (a row of meta_users).
 type Account struct {
 	ID           uuid.UUID
 	Email        string
@@ -137,7 +137,7 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 		hash   string
 		status string
 	}
-	rows, err := db.Query(ctx, `SELECT id, email, password_hash, status FROM metadata.users
+	rows, err := db.Query(ctx, `SELECT id, email, password_hash, status FROM meta_users
 		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND password_hash IS NOT NULL
 		ORDER BY last_login_at DESC NULLS LAST, created_at`, strings.TrimSpace(email))
 	if err != nil {
@@ -186,7 +186,7 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 			disabled = true
 			continue
 		}
-		if _, err := db.Exec(ctx, `UPDATE metadata.users
+		if _, err := db.Exec(ctx, `UPDATE meta_users
 			SET failed_logins = 0, locked_until = NULL, last_login_at = $2 WHERE id = $1`, c.id, now); err != nil {
 			return nil, err
 		}
@@ -203,7 +203,7 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 // attempt fails (a right password clears it with clearAttempts); the one that reaches
 // MaxFailedLogins locks the identity. false: it is locked, and the password must not be judged.
 func claimAttempt(ctx context.Context, db DBTX, id uuid.UUID, now time.Time) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE metadata.users SET
+	tag, err := db.Exec(ctx, `UPDATE meta_users SET
 			failed_logins = CASE WHEN failed_logins + 1 >= $3 THEN 0 ELSE failed_logins + 1 END,
 			locked_until = CASE WHEN failed_logins + 1 >= $3 THEN $4::timestamptz ELSE locked_until END
 		WHERE id = $1 AND (locked_until IS NULL OR locked_until <= $2)`,
@@ -217,16 +217,16 @@ func claimAttempt(ctx context.Context, db DBTX, id uuid.UUID, now time.Time) (bo
 // clearAttempts forgets the failed attempts (and the lock the claimed attempt itself may have set)
 // once a password proved right.
 func clearAttempts(ctx context.Context, db DBTX, id uuid.UUID) error {
-	_, err := db.Exec(ctx, `UPDATE metadata.users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, id)
+	_, err := db.Exec(ctx, `UPDATE meta_users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, id)
 	return err
 }
 
 // Memberships lists the tenants accountID (an account) can sign in to right now: its own, when
-// active, not removed, in an active tenant. A tenant with no control.tenants row (the platform
+// active, not removed, in an active tenant. A tenant with no meta_tenants row (the platform
 // tenant, or one Router serves through its unregistered-tenant fallback) counts as active, as it
 // does for Router.
 func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membership, error) {
-	rows, err := db.Query(ctx, `SELECT u.id FROM metadata.users u
+	rows, err := db.Query(ctx, `SELECT u.id FROM meta_users u
 		WHERE u.id = $1 AND u.deleted_at IS NULL AND u.status = 'active'`, accountID)
 	if err != nil {
 		return nil, err
@@ -245,14 +245,14 @@ func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membershi
 
 // RecordSignIn remembers when the account signed in.
 func RecordSignIn(ctx context.Context, db DBTX, accountID, memberID, tenantID uuid.UUID, now time.Time) error {
-	_, err := db.Exec(ctx, `UPDATE metadata.users SET last_login_at = $2 WHERE id = $1`, memberID, now)
+	_, err := db.Exec(ctx, `UPDATE meta_users SET last_login_at = $2 WHERE id = $1`, memberID, now)
 	return err
 }
 
 // AccountOf returns the identity behind a member, or ErrNotFound.
 func AccountOf(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := db.QueryRow(ctx, `SELECT id FROM metadata.users
+	err := db.QueryRow(ctx, `SELECT id FROM meta_users
 		WHERE id = $1 AND deleted_at IS NULL`, memberID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
@@ -312,7 +312,7 @@ func AddMember(ctx context.Context, db DBTX, in NewMember) (m *Member, createdId
 		status = StatusActive
 	}
 	var id uuid.UUID
-	err = db.QueryRow(ctx, `INSERT INTO metadata.users
+	err = db.QueryRow(ctx, `INSERT INTO meta_users
 		(email, password_hash, display_name, invited_by, auth_provider, external_subject, status)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		email, passwordHash, display, in.InvitedBy, provider, subject, status).Scan(&id)
@@ -342,7 +342,7 @@ func scanMember(row pgx.Row) (*Member, error) {
 // GetMember returns one (not removed) member of tenantID, or ErrNotFound.
 func GetMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
-		FROM metadata.users u
+		FROM meta_users u
 		WHERE u.id = $1 AND u.deleted_at IS NULL`, memberID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -356,7 +356,7 @@ func GetMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (*Mem
 // FindExternalMember finds the member a tenant's external IdP provisioned for subject.
 func FindExternalMember(ctx context.Context, db DBTX, tenantID uuid.UUID, provider, subject string) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
-		FROM metadata.users u
+		FROM meta_users u
 		WHERE u.auth_provider = $1 AND u.external_subject = $2 AND u.deleted_at IS NULL`,
 		provider, subject))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -405,7 +405,7 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 		args = append(args, q.IDs)
 		where += ` AND u.id = ANY($` + strconv.Itoa(len(args)) + `)`
 	}
-	from := ` FROM metadata.users u WHERE ` + where
+	from := ` FROM meta_users u WHERE ` + where
 	var total int
 	if err := db.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -435,7 +435,7 @@ func UpdateMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, di
 	if d := strings.TrimSpace(displayName); d != "" {
 		display = &d
 	}
-	return expectOne(db.Exec(ctx, `UPDATE metadata.users SET display_name = $2, updated_at = now()
+	return expectOne(db.Exec(ctx, `UPDATE meta_users SET display_name = $2, updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL`, memberID, display))
 }
 
@@ -445,7 +445,7 @@ func SetMemberStatus(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID,
 	if status != StatusActive && status != StatusDisabled {
 		return errors.New("status must be active or disabled")
 	}
-	return expectOne(db.Exec(ctx, `UPDATE metadata.users
+	return expectOne(db.Exec(ctx, `UPDATE meta_users
 		SET status = $2, updated_at = now(),
 		    sessions_revoked_at = CASE WHEN $2 = 'disabled' THEN $3 ELSE sessions_revoked_at END
 		WHERE id = $1 AND deleted_at IS NULL`, memberID, status, now))
@@ -454,7 +454,7 @@ func SetMemberStatus(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID,
 // RemoveMember removes a member from the tenant (soft delete, sessions revoked, any open
 // invitation revoked). The identity and its other memberships are untouched.
 func RemoveMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, now time.Time) error {
-	if err := expectOne(db.Exec(ctx, `UPDATE metadata.users
+	if err := expectOne(db.Exec(ctx, `UPDATE meta_users
 		SET deleted_at = $2, status = 'disabled', sessions_revoked_at = $2, updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL`, memberID, now)); err != nil {
 		return err
@@ -468,7 +468,7 @@ func SetPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password str
 	if err != nil {
 		return err
 	}
-	return expectOne(db.Exec(ctx, `UPDATE metadata.users
+	return expectOne(db.Exec(ctx, `UPDATE meta_users
 		SET password_hash = $2, sessions_revoked_at = $3, failed_logins = 0, locked_until = NULL, updated_at = now()
 		WHERE id = $1`, accountID, hash, now))
 }
@@ -477,7 +477,7 @@ func SetPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password str
 // failure: for tests and tools. A request path must use VerifyCurrentPassword (or Authenticate).
 func CheckPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string) (bool, error) {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, accountID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).Scan(&hash); err != nil {
 		return false, err
 	}
 	if hash == nil {
@@ -492,7 +492,7 @@ func CheckPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password s
 // session cannot be used to guess the password without limit.
 func VerifyCurrentPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string, now time.Time) error {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM metadata.users WHERE id = $1`, accountID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).Scan(&hash); err != nil {
 		return err
 	}
 	if hash == nil {
@@ -525,7 +525,7 @@ func CheckSession(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, issu
 		revoked *time.Time
 	)
 	err := db.QueryRow(ctx, `SELECT status, deleted_at, sessions_revoked_at
-		FROM metadata.users WHERE id = $1`, userID).Scan(&status, &deleted, &revoked)
+		FROM meta_users WHERE id = $1`, userID).Scan(&status, &deleted, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

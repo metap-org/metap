@@ -139,7 +139,7 @@ type MigrationOutcome struct {
 
 // RunMigration runs one MigrationOp end to end: preflight -> apply policy -> batched transform
 // (only the rows still needing it — idempotent, safe to call again). migrationID identifies
-// this run in metadata.reconciler_backfill_progress/quarantine rows (checkpoint/resume key) —
+// this run in meta_reconciler_backfill_progress/quarantine rows (checkpoint/resume key) —
 // callers should pass something stable across retries of the *same* logical migration.
 func RunMigration(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table string, op MigrationOp, policy QuarantinePolicy, migrationID string) (MigrationOutcome, error) {
 	report, err := Preflight(ctx, pool, tenantID, table, op)

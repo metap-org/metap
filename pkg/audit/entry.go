@@ -73,7 +73,7 @@ type Entry struct {
 	ParentID     *uuid.UUID
 }
 
-// Row is one row read back from metadata.audit_trail_entries — the read side of Store.Record's
+// Row is one row read back from meta_audit_trail_entries — the read side of Store.Record's
 // write.
 type Row struct {
 	ID               uuid.UUID       `json:"id"`

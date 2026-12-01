@@ -78,7 +78,7 @@ func CreateRefreshToken(ctx context.Context, tx pgx.Tx, input CreateRefreshInput
 	expiresAt := time.Now().UTC().Add(RefreshTokenTTLSeconds * time.Second)
 
 	row := tx.QueryRow(ctx,
-		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at)
+		`INSERT INTO meta_oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at)
 		 VALUES ($1, $2, $3, $4, $5)
 		 RETURNING id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, scope`,
 		HashToken(rawToken), input.ClientID, input.UserID, input.Scope, expiresAt,
@@ -108,7 +108,7 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 
 	row := tx.QueryRow(ctx,
 		`SELECT id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, scope, revoked_at, expires_at
-		 FROM oauth_refresh_tokens WHERE token_hash = $1 AND client_id = $2`,
+		 FROM meta_oauth_refresh_tokens WHERE token_hash = $1 AND client_id = $2`,
 		tokenHash, clientID,
 	)
 	var id, rowClientID, tenantID, userID uuid.UUID
@@ -124,7 +124,7 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 
 	if revokedAt != nil {
 		if _, err := tx.Exec(ctx,
-			`UPDATE oauth_refresh_tokens SET revoked_at = now()
+			`UPDATE meta_oauth_refresh_tokens SET revoked_at = now()
 			 WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
 			clientID, userID,
 		); err != nil {
@@ -148,7 +148,7 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 	}
 
 	if _, err := tx.Exec(ctx,
-		`UPDATE oauth_refresh_tokens SET revoked_at = now(), replaced_by = $1 WHERE id = $2`,
+		`UPDATE meta_oauth_refresh_tokens SET revoked_at = now(), replaced_by = $1 WHERE id = $2`,
 		newRecord.ID, id,
 	); err != nil {
 		return nil, err
@@ -164,7 +164,7 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 // to probe whether a guessed token was ever valid.
 func RevokeRefreshToken(ctx context.Context, db DBTX, rawToken string, clientID uuid.UUID) error {
 	_, err := db.Exec(ctx,
-		`UPDATE oauth_refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND client_id = $2 AND revoked_at IS NULL`,
+		`UPDATE meta_oauth_refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND client_id = $2 AND revoked_at IS NULL`,
 		HashToken(rawToken), clientID,
 	)
 	return err

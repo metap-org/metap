@@ -151,7 +151,7 @@ func TestSecretMarkerFlowStoresOnlyTheReferenceNeverThePlaintext(t *testing.T) {
 
 	// The plaintext must never appear anywhere in the stored row.
 	var raw json.RawMessage
-	require.NoError(t, pool.QueryRow(ctx, "SELECT value FROM metadata.tenant_configs WHERE key = $1",
+	require.NoError(t, pool.QueryRow(ctx, "SELECT value FROM meta_tenant_configs WHERE key = $1",
 		CronWebhookAuthorization).Scan(&raw))
 	require.NotContains(t, string(raw), "sk_live_abc123", "plaintext credential must never be stored")
 }

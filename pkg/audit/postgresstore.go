@@ -15,7 +15,7 @@ import (
 // record with a long edit history must not turn one response into an unbounded payload.
 const MaxPageSize = 200
 
-// PostgresStore is the default Store — one shared table (metadata.audit_trail_entries), matching
+// PostgresStore is the default Store — one shared table (meta_audit_trail_entries), matching
 // this codebase's own convention for every other framework-level append-only log (workflow_events,
 // outbox_events are all single shared tables too — table-per-entity is reserved for
 // business-entity data, a different concept).
@@ -59,21 +59,21 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 	// Make sure the head exists, then lock it: a database has one chain, written one entry at a
 	// time (see migrations 0050 and 0064).
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO metadata.audit_chain_heads (seq, hash) VALUES (0, '\x00')
+		`INSERT INTO meta_audit_chain_heads (seq, hash) VALUES (0, '\x00')
 		 ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
 	var prevSeq int64
 	var prevHash []byte
 	if err := tx.QueryRow(ctx,
-		`SELECT seq, hash FROM metadata.audit_chain_heads FOR UPDATE`).
+		`SELECT seq, hash FROM meta_audit_chain_heads FOR UPDATE`).
 		Scan(&prevSeq, &prevHash); err != nil {
 		return err
 	}
 	if once {
 		var exists bool
 		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM metadata.audit_trail_entries WHERE id = $1 AND occurred_at = $2)`,
+			`SELECT EXISTS (SELECT 1 FROM meta_audit_trail_entries WHERE id = $1 AND occurred_at = $2)`,
 			id, occurred).Scan(&exists); err != nil {
 			return err
 		}
@@ -84,11 +84,11 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 	seq := prevSeq + 1
 	var hash []byte
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO metadata.audit_trail_entries
+		`INSERT INTO meta_audit_trail_entries
 		 (id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
 		  parent_entity, parent_id, seq, prev_hash, hash)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-		  metadata.audit_entry_hash($14, $13, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12))
+		  meta_audit_entry_hash($14, $13, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12))
 		 RETURNING hash`,
 		id, entry.Entity, entry.RecordID, entry.Action.String(), entry.TransitionAction,
 		entry.ActorUserID, entry.Reason, diffJSON, entry.VersionAfter, occurred,
@@ -96,7 +96,7 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 		return err
 	}
 	if _, err := tx.Exec(ctx,
-		`UPDATE metadata.audit_chain_heads SET seq = $1, hash = $2`, seq, hash); err != nil {
+		`UPDATE meta_audit_chain_heads SET seq = $1, hash = $2`, seq, hash); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -140,7 +140,7 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 
 	sql := `SELECT id, entity, record_id, action, transition_action, actor_user_id,
 		 reason, diff, version_after, occurred_at, parent_entity, parent_id
-		 FROM metadata.audit_trail_entries
+		 FROM meta_audit_trail_entries
 		 WHERE ` + strings.Join(where, " AND ") + `
 		 ORDER BY occurred_at DESC, id DESC LIMIT ` + arg(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)

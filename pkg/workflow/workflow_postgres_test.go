@@ -18,7 +18,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -42,10 +42,12 @@ func TestRecordEventWritesAnAppendOnlyAuditRow(t *testing.T) {
 	rctx := &permission.RequestContext{TenantID: uuid.NewString(), UserID: uuid.NewString()}
 
 	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx))
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM workflow_events WHERE record_id = $1", recordID) })
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events WHERE record_id = $1", recordID)
+	})
 
 	var gotEntity, gotAction, gotFrom, gotTo string
-	row := pool.QueryRow(ctx, "SELECT entity, action, from_state, to_state FROM workflow_events WHERE record_id = $1", recordID)
+	row := pool.QueryRow(ctx, "SELECT entity, action, from_state, to_state FROM meta_workflow_events WHERE record_id = $1", recordID)
 	require.NoError(t, row.Scan(&gotEntity, &gotAction, &gotFrom, &gotTo))
 	require.Equal(t, "test.widgets", gotEntity, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
 	require.Equal(t, "activate", gotAction, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
@@ -63,9 +65,11 @@ func TestEmitTransitionedAndEmitCreatedEnqueueOutboxRowsWithCorrectTopics(t *tes
 	require.NoError(t, EmitTransitioned(ctx, pool, entity, tenantID, recordID, "activate", "draft", "active", nil))
 	data := JSONObject{"name": mustRaw("Acme")}
 	require.NoError(t, EmitCreated(ctx, pool, entity, tenantID, recordID, data))
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM outbox_events WHERE aggregate_id = $1", recordID) })
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_id = $1", recordID)
+	})
 
-	rows, err := pool.Query(ctx, "SELECT topic, payload FROM outbox_events WHERE aggregate_id = $1 ORDER BY created_at", recordID)
+	rows, err := pool.Query(ctx, "SELECT topic, payload FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at", recordID)
 	require.NoError(t, err)
 	defer rows.Close()
 
@@ -103,7 +107,9 @@ func TestListEventsReturnsHistoryInChronologicalOrder(t *testing.T) {
 
 	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "create", "", "draft", rctx))
 	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx))
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM workflow_events WHERE record_id = $1", recordID) })
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events WHERE record_id = $1", recordID)
+	})
 
 	events, err := ListEvents(ctx, pool, tenantID, entity.Name, recordID)
 	require.NoError(t, err)

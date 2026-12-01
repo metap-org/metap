@@ -16,7 +16,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	return testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	return testkit.NewPostgres(t)
 }
 
 func TestCreateUserAndVerifyCredentialsRoundTrip(t *testing.T) {
@@ -27,7 +27,7 @@ func TestCreateUserAndVerifyCredentialsRoundTrip(t *testing.T) {
 
 	created, err := CreateUser(ctx, pool, tenantID, email, "correct-password")
 	require.NoError(t, err)
-	t.Cleanup(func() { pool.Exec(ctx, "DELETE FROM users WHERE id = $1", created.ID) })
+	t.Cleanup(func() { pool.Exec(ctx, "DELETE FROM meta_users WHERE id = $1", created.ID) })
 
 	require.Equal(t, email, created.Email, "unexpected created user: %+v", created)
 	require.Equal(t, tenantID, created.TenantID, "unexpected created user: %+v", created)
@@ -82,7 +82,7 @@ func TestLocalePreferencesRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "en", locale, "expected en, got %q", locale)
 
-	pool.Exec(ctx, "DELETE FROM user_preferences WHERE user_id = $1", userID)
+	pool.Exec(ctx, "DELETE FROM meta_user_preferences WHERE user_id = $1", userID)
 }
 
 func TestFetchContextAttributesReadsTheCallersOwnRecordByUserID(t *testing.T) {

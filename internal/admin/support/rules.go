@@ -10,7 +10,7 @@ import (
 )
 
 // AuditEntity is the audit-trail entity support grants are recorded under.
-const AuditEntity = "metadata.support_grants"
+const AuditEntity = "meta_support_grants"
 
 // view is a grant as the API shows it, with whether it is active at now. Pure.
 func view(g identity.SupportGrant, now time.Time) *SupportGrant {

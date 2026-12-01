@@ -36,7 +36,7 @@ const (
 	// ErrTenantDeleted maps to 404 — an admin deprovisioned the tenant; there is no resume path
 	// back from this.
 	ErrTenantDeleted
-	// ErrInvalidSchemaName: a control.tenants row has a schema_name that doesn't pass the
+	// ErrInvalidSchemaName: a meta_tenants row has a schema_name that doesn't pass the
 	// whitelist in ValidateSchemaName — should never happen in practice, re-validated on every
 	// read as defense-in-depth.
 	ErrInvalidSchemaName
@@ -67,7 +67,7 @@ func (e *RouterError) Error() string {
 
 // ValidateSchemaName whitelists what may be interpolated into `SET LOCAL search_path TO {name}`
 // — Postgres DDL-ish session settings don't accept bind parameters, so this is the only thing
-// standing between a corrupted/malicious control.tenants row and SQL injection into every
+// standing between a corrupted/malicious meta_tenants row and SQL injection into every
 // tenant-scoped transaction. "public" is the legacy/unregistered-tenant fallback; anything else
 // must match ^t_[a-z0-9]+$.
 func ValidateSchemaName(name string) error {
@@ -174,7 +174,7 @@ func (r *Router) schemaPool(ctx context.Context, schemaName string) (*pgxpool.Po
 			return v.(*pgxpool.Pool), nil
 		}
 		cfg := r.sharedPool.Config().Copy()
-		searchPathSQL := fmt.Sprintf(`SET search_path TO %q, metadata, control`, schemaName)
+		searchPathSQL := fmt.Sprintf(`SET search_path TO %q`, schemaName)
 		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 			_, err := conn.Exec(ctx, searchPathSQL)
 			return err
@@ -193,7 +193,7 @@ func (r *Router) schemaPool(ctx context.Context, schemaName string) (*pgxpool.Po
 }
 
 // resolve is the shared status/strategy resolution for Begin/PoolFor — a tenant with no
-// control.tenants row is treated as {Active, Schema("public")} — the pre-Router behavior (single
+// meta_tenants row is treated as {Active, Schema("public")} — the pre-Router behavior (single
 // shared public schema, isolation via the tenant_id column). This is a deliberate transitional
 // compatibility shim, not the intended end state: a new caller should provision a real tenant
 // rather than leaning on this fallback.
@@ -252,7 +252,7 @@ func (r *Router) begin(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error) 
 		// SET LOCAL = transaction-scoped, cleans up on commit/rollback automatically — must
 		// never be session-level SET, which would leak this tenant's schema to whichever
 		// request the pool hands this physical connection to next.
-		if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+strategy.SchemaName+", metadata, control"); err != nil {
+		if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+strategy.SchemaName); err != nil {
 			tx.Rollback(ctx)
 			return nil, err
 		}
@@ -294,7 +294,7 @@ type singleDatabase struct{}
 
 func (singleDatabase) Get(context.Context, uuid.UUID) (*TenantRouting, error) { return nil, nil }
 
-// NewSingleDatabaseRouter is a Router that never reads control.tenants: whatever tenant id a caller
+// NewSingleDatabaseRouter is a Router that never reads meta_tenants: whatever tenant id a caller
 // passes, its data is in sharedPool's database. Use it for a product that has no tenants of its own.
 // A product that does (one database each) brings its own registry through NewRouter.
 func NewSingleDatabaseRouter(sharedPool *pgxpool.Pool, secretStore secrets.Store) *Router {

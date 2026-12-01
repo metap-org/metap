@@ -76,7 +76,7 @@ func TestSsoAdminConfig(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "admin" }), "SSO never mints admins")
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "no-such-role" }))
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.EmailDomains = []string{"not a domain"} }))
-	// Group to role mapping: needs a claim, never admin, only roles the tenant has.
+	// Group to role mapping: needs a claim, never admin, only meta_roles the tenant has.
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.RoleMap = map[string]string{"g": "viewer"} }), "a map needs a claim to read")
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) {
 		r.RoleClaim, r.RoleMap = "groups", map[string]string{"g": "admin"}
