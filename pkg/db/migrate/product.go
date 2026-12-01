@@ -12,11 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const productLedger = "metadata.metap_product_migrations"
+const productLedger = "metap_product_migrations"
 
-// The ledger lives in the platform's metadata schema, so the platform's migrations run first.
+// The ledger lives next to the platform tables (search_path), so the platform migrations run first.
 const productLedgerDDL = `
-CREATE TABLE IF NOT EXISTS metadata.metap_product_migrations (
+CREATE TABLE IF NOT EXISTS metap_product_migrations (
 	product text NOT NULL,
 	version bigint NOT NULL,
 	description text NOT NULL,

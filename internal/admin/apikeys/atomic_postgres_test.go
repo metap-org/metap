@@ -25,14 +25,14 @@ func auditRows(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) int {
 	t.Helper()
 	var n int
 	require.NoError(t, pool.QueryRow(context.Background(),
-		"SELECT count(*) FROM outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, member).Scan(&n))
+		"SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, member).Scan(&n))
 	return n
 }
 
 // The key and its audit entry are one transaction on the shared database, for a tenant with a database
 // of its own as well as for one without, on a pool of one connection.
 func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrategy(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	cfg := pool.Config().Copy()
 	cfg.MaxConns = 1
 	small, err := pgxpool.NewWithConfig(context.Background(), cfg)
@@ -47,9 +47,9 @@ func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrate
 				// The shared unit never opens the tenant's own database, so a secret that points nowhere is fine:
 				// a unit on the tenant's database would fail to resolve it.
 				_, err := pool.Exec(context.Background(),
-					"INSERT INTO control.tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', 'no-such-secret', 'active')", tenant)
+					"INSERT INTO meta_tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', 'no-such-secret', 'active')", tenant)
 				require.NoError(t, err)
-				t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM control.tenants WHERE id = $1", tenant) })
+				t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", tenant) })
 			}
 			member, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
 				TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "password-1"})

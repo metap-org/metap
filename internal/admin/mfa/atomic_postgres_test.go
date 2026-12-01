@@ -27,7 +27,7 @@ func outboxAudits(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) int {
 	t.Helper()
 	var n int
 	require.NoError(t, pool.QueryRow(context.Background(),
-		"SELECT count(*) FROM outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, member).Scan(&n))
+		"SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, member).Scan(&n))
 	return n
 }
 
@@ -35,7 +35,7 @@ func outboxAudits(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) int {
 // refusal commits the attempt count (or guessing would never be stopped) and writes no entry, and the
 // right code writes its entry with the change.
 func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	cfg := pool.Config().Copy()
 	cfg.MaxConns = 1
 	small, err := pgxpool.NewWithConfig(context.Background(), cfg)

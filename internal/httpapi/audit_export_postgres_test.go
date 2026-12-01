@@ -28,7 +28,7 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 		user uuid.UUID
 		role string
 	}{{adminID, "admin"}, {analystID, "analyst"}} {
-		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)", r.user, r.role)
+		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", r.user, r.role)
 		require.NoError(t, err)
 	}
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())

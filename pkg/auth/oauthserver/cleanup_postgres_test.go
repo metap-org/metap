@@ -38,7 +38,7 @@ func makeCleanupTestClient(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID)
 func insertCode(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, expiresAt time.Time) uuid.UUID {
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
-		`INSERT INTO oauth_authorization_codes
+		`INSERT INTO meta_oauth_authorization_codes
 			(code_hash, client_id, user_id, redirect_uri, scope, expires_at)
 		 VALUES ($1, $2, $3, 'https://example.com/callback', '', $4)
 		 RETURNING id`,
@@ -51,7 +51,7 @@ func insertCode(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, 
 func insertRefreshToken(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, expiresAt time.Time, revokedAt *time.Time) uuid.UUID {
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
-		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at, revoked_at)
+		`INSERT INTO meta_oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at, revoked_at)
 		 VALUES ($1, $2, $3, '', $4, $5)
 		 RETURNING id`,
 		uuid.NewString(), clientID, uuid.New(), expiresAt, revokedAt,
@@ -91,16 +91,16 @@ func TestDeletesOnlyRowsPastTheirGracePeriod(t *testing.T) {
 	require.False(t, counts.AuthorizationCodesDeleted < 1, "expected at least 1 code deleted, got %+v", counts)
 	require.False(t, counts.RefreshTokensDeleted < 2, "expected at least 2 tokens deleted, got %+v", counts)
 
-	require.False(t, rowExists(t, pool, "oauth_authorization_codes", longExpiredCode), "expected long-expired code to be deleted")
-	require.False(t, rowExists(t, pool, "oauth_refresh_tokens", longExpiredToken), "expected long-expired token to be deleted")
-	require.False(t, rowExists(t, pool, "oauth_refresh_tokens", longRevokedToken), "expected long-revoked token to be deleted")
+	require.False(t, rowExists(t, pool, "meta_oauth_authorization_codes", longExpiredCode), "expected long-expired code to be deleted")
+	require.False(t, rowExists(t, pool, "meta_oauth_refresh_tokens", longExpiredToken), "expected long-expired token to be deleted")
+	require.False(t, rowExists(t, pool, "meta_oauth_refresh_tokens", longRevokedToken), "expected long-revoked token to be deleted")
 
-	require.True(t, rowExists(t, pool, "oauth_authorization_codes", liveCode), "expected live code to survive")
-	require.True(t, rowExists(t, pool, "oauth_refresh_tokens", liveToken), "expected live token to survive")
+	require.True(t, rowExists(t, pool, "meta_oauth_authorization_codes", liveCode), "expected live code to survive")
+	require.True(t, rowExists(t, pool, "meta_oauth_refresh_tokens", liveToken), "expected live token to survive")
 
 	// Cleanup this test's own live leftovers so a re-run of the suite starts clean.
-	pool.Exec(ctx, "DELETE FROM oauth_authorization_codes WHERE id = $1", liveCode)
-	pool.Exec(ctx, "DELETE FROM oauth_refresh_tokens WHERE id = $1", liveToken)
+	pool.Exec(ctx, "DELETE FROM meta_oauth_authorization_codes WHERE id = $1", liveCode)
+	pool.Exec(ctx, "DELETE FROM meta_oauth_refresh_tokens WHERE id = $1", liveToken)
 }
 
 // With a batch size far below the stale-row count the sweep must loop until nothing stale is
@@ -134,14 +134,14 @@ func TestSweepsEveryStaleRowAcrossMultipleBatches(t *testing.T) {
 	require.False(t, counts.RefreshTokensDeleted < 7, "expected at least 7 tokens deleted, got %+v", counts)
 
 	for _, id := range staleCodes {
-		require.False(t, rowExists(t, pool, "oauth_authorization_codes", id), "stale code %s survived", id)
+		require.False(t, rowExists(t, pool, "meta_oauth_authorization_codes", id), "stale code %s survived", id)
 	}
 	for _, id := range staleTokens {
-		require.False(t, rowExists(t, pool, "oauth_refresh_tokens", id), "stale token %s survived", id)
+		require.False(t, rowExists(t, pool, "meta_oauth_refresh_tokens", id), "stale token %s survived", id)
 	}
-	require.True(t, rowExists(t, pool, "oauth_authorization_codes", liveCode), "expected live code to survive")
-	require.True(t, rowExists(t, pool, "oauth_refresh_tokens", liveToken), "expected live token to survive")
+	require.True(t, rowExists(t, pool, "meta_oauth_authorization_codes", liveCode), "expected live code to survive")
+	require.True(t, rowExists(t, pool, "meta_oauth_refresh_tokens", liveToken), "expected live token to survive")
 
-	pool.Exec(ctx, "DELETE FROM oauth_authorization_codes WHERE id = $1", liveCode)
-	pool.Exec(ctx, "DELETE FROM oauth_refresh_tokens WHERE id = $1", liveToken)
+	pool.Exec(ctx, "DELETE FROM meta_oauth_authorization_codes WHERE id = $1", liveCode)
+	pool.Exec(ctx, "DELETE FROM meta_oauth_refresh_tokens WHERE id = $1", liveToken)
 }

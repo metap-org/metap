@@ -101,7 +101,7 @@ type Options struct {
 	Configure func(state *httpapi.AppState) error
 
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
-	// id resolves to it and control.tenants is never read. TENANCY_MODE=single sets it from the
+	// id resolves to it and meta_tenants is never read. TENANCY_MODE=single sets it from the
 	// environment. A product with a database per tenant leaves it false and brings the tenancy
 	// repository's registry instead.
 	SingleDatabase bool

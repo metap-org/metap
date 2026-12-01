@@ -81,7 +81,7 @@ func CreateAPIKey(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, na
 	token := APIKeyPrefix + base64.RawURLEncoding.EncodeToString(b)
 	prefix := token[:len(APIKeyPrefix)+5]
 	var k APIKey
-	err := db.QueryRow(ctx, `INSERT INTO metadata.api_keys
+	err := db.QueryRow(ctx, `INSERT INTO meta_api_keys
 		(member_id, name, prefix, token_hash, expires_at, created_by, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)
 		RETURNING id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
@@ -100,7 +100,7 @@ func ResolveAPIKey(ctx context.Context, db DBTX, token string, now time.Time) (*
 		return nil, ErrAPIKeyInvalid
 	}
 	var k APIKey
-	err := db.QueryRow(ctx, `UPDATE metadata.api_keys SET last_used_at = $2
+	err := db.QueryRow(ctx, `UPDATE meta_api_keys SET last_used_at = $2
 		WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)
 		RETURNING id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at`,
 		hashAPIKey(token), now).
@@ -114,7 +114,7 @@ func ResolveAPIKey(ctx context.Context, db DBTX, token string, now time.Time) (*
 // ListAPIKeys returns a member's keys, newest first, revoked ones included.
 func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]APIKey, error) {
 	rows, err := db.Query(ctx, `SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at
-		FROM metadata.api_keys WHERE member_id = $1 ORDER BY created_at DESC`, memberID)
+		FROM meta_api_keys WHERE member_id = $1 ORDER BY created_at DESC`, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,14 +132,14 @@ func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]
 
 // RevokeAPIKey revokes one key of the tenant (idempotent for an already revoked one).
 func RevokeAPIKey(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID, now time.Time) error {
-	tag, err := db.Exec(ctx, `UPDATE metadata.api_keys SET revoked_at = coalesce(revoked_at, $2)
+	tag, err := db.Exec(ctx, `UPDATE meta_api_keys SET revoked_at = coalesce(revoked_at, $2)
 		WHERE id = $1`, keyID, now)
 	return expectOne(tag, err)
 }
 
 // ListServiceAccounts returns the tenant's service accounts, ordered by name.
 func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Member, error) {
-	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM metadata.users u
+	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM meta_users u
 		WHERE u.deleted_at IS NULL AND u.auth_provider = $1
 		ORDER BY lower(coalesce(u.display_name, '')), u.created_at`, ServiceAccountProvider)
 	if err != nil {
@@ -161,7 +161,7 @@ func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Me
 // is another tenant's).
 func KeyTenant(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID) (uuid.UUID, error) {
 	var member uuid.UUID
-	err := db.QueryRow(ctx, `SELECT member_id FROM metadata.api_keys WHERE id = $1`, keyID).Scan(&member)
+	err := db.QueryRow(ctx, `SELECT member_id FROM meta_api_keys WHERE id = $1`, keyID).Scan(&member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}

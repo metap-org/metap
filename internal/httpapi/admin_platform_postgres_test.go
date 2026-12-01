@@ -26,13 +26,13 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.policies")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
-		pool.Exec(context.Background(), "DELETE FROM metadata.users")
+		pool.Exec(context.Background(), "DELETE FROM meta_policies")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_users")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -132,13 +132,13 @@ func TestCronJobLifecycleAndValidation(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.cron_job_runs")
-		pool.Exec(context.Background(), "DELETE FROM metadata.cron_jobs")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_cron_job_runs")
+		pool.Exec(context.Background(), "DELETE FROM meta_cron_jobs")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -203,12 +203,12 @@ func TestDashboardsPersonalAndTenantDefault(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.dashboard_configs")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_dashboard_configs")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -257,12 +257,12 @@ func TestPreferencesGetAndPut(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'member')", userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'member')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_preferences")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_preferences")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -294,16 +294,16 @@ func TestPlatformConfigListSetAndReset(t *testing.T) {
 	tenantAdminTenantID := uuid.New()
 	tenantAdminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.platform_configs WHERE key = 'auth.sessionTtlSeconds'")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE user_id = $1", platformAdminUserID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_platform_configs WHERE key = 'auth.sessionTtlSeconds'")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", platformAdminUserID)
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -376,19 +376,19 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
-	// SetTenantHostname below needs a real control.tenants row to satisfy the hostname table's FK
+	// SetTenantHostname below needs a real meta_tenants row to satisfy the hostname table's FK
 	// — a minimal schema-strategy row is enough, no real provisioning needed for this test.
-	if _, err := pool.Exec(ctx, "INSERT INTO control.tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'free', 'schema', 'public', 'active')", tenantID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'free', 'schema', 'public', 'active')", tenantID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM control.tenant_hostnames WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM control.tenants WHERE id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.tenant_configs")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_tenant_hostnames WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM meta_tenant_configs")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -479,16 +479,16 @@ func TestPlatformAdminContextGatesBySentinelTenantAndRole(t *testing.T) {
 	sentinelUserID := uuid.New()
 	platformAdminUserID := uuid.New()
 
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID)
+	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", sentinelUserID)
+	_, err = pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", sentinelUserID)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID)
+	_, err = pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE user_id = $1", sentinelUserID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE user_id = $1", platformAdminUserID)
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", sentinelUserID)
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", platformAdminUserID)
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())

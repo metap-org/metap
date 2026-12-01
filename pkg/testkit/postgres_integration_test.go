@@ -28,8 +28,8 @@ func TestNewPostgresGivesEachCallerAnIsolatedMigratedDatabase(t *testing.T) {
 	testkit.SeedRole(t, a, tenant, user, "admin")
 
 	var inA, inB int
-	require.NoError(t, a.QueryRow(ctx, `SELECT count(*) FROM metadata.user_roles`).Scan(&inA))
-	require.NoError(t, b.QueryRow(ctx, `SELECT count(*) FROM metadata.user_roles`).Scan(&inB))
+	require.NoError(t, a.QueryRow(ctx, `SELECT count(*) FROM meta_user_roles`).Scan(&inA))
+	require.NoError(t, b.QueryRow(ctx, `SELECT count(*) FROM meta_user_roles`).Scan(&inB))
 	require.Equal(t, 1, inA)
 	require.Equal(t, 0, inB)
 }
@@ -41,17 +41,19 @@ func TestNewEmptyDatabaseURLHasNoMigrationsApplied(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close(ctx)
 
-	var hasMetadata bool
-	require.NoError(t, conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'metadata')`).Scan(&hasMetadata))
-	require.False(t, hasMetadata)
+	var hasUsers bool
+	require.NoError(t, conn.QueryRow(ctx, `SELECT to_regclass('meta_users') IS NOT NULL`).Scan(&hasUsers))
+	require.False(t, hasUsers)
 }
 
-// CREATE DATABASE ... TEMPLATE drops `ALTER DATABASE ... SET` settings; testkit re-applies them,
-// so a clone sees migration 0028's database-level search_path like a real migrated database.
-func TestClonedDatabaseKeepsTheMigratedDatabaseLevelSearchPath(t *testing.T) {
+// There is no metadata or control schema any more: every platform table is a meta_* table in the
+// connection's own schema, found through the default search_path.
+func TestMigratedDatabaseHoldsPlatformTablesWithoutSchemas(t *testing.T) {
 	pool := testkit.NewPostgres(t)
-	var searchPath string
-	require.NoError(t, pool.QueryRow(context.Background(), `SHOW search_path`).Scan(&searchPath))
-	require.Contains(t, searchPath, "metadata")
-	require.Contains(t, searchPath, "control")
+	ctx := context.Background()
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM meta_users`).Scan(&n))
+	var schemas int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname IN ('metadata', 'control')`).Scan(&schemas))
+	require.Zero(t, schemas)
 }

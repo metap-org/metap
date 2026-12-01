@@ -45,8 +45,8 @@ func RunOAuthCleanup(ctx context.Context, pool *pgxpool.Pool, interval time.Dura
 func oauthTablesPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	var present bool
 	err := pool.QueryRow(ctx,
-		`SELECT to_regclass('oauth_authorization_codes') IS NOT NULL
-		 AND to_regclass('oauth_refresh_tokens') IS NOT NULL
-		 AND to_regclass('oauth_pending_authorizations') IS NOT NULL`).Scan(&present)
+		`SELECT to_regclass('meta_oauth_authorization_codes') IS NOT NULL
+		 AND to_regclass('meta_oauth_refresh_tokens') IS NOT NULL
+		 AND to_regclass('meta_oauth_pending_authorizations') IS NOT NULL`).Scan(&present)
 	return present, err
 }

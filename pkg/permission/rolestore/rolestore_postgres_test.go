@@ -15,7 +15,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	return testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	return testkit.NewPostgres(t)
 }
 
 func TestRoleAssignmentRoundTrip(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRoleAssignmentRoundTrip(t *testing.T) {
 	require.Len(t, roles, 1, "expected [support], got %v", roles)
 	require.Equal(t, "support", roles[0], "expected [support], got %v", roles)
 
-	pool.Exec(ctx, "DELETE FROM user_roles")
+	pool.Exec(ctx, "DELETE FROM meta_user_roles")
 }
 
 func containsAll(haystack []string, needles ...string) bool {

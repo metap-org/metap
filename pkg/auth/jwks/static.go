@@ -20,7 +20,7 @@ type claims struct {
 	TenantID string `json:"tenantId"`
 	Scope    string `json:"scope,omitempty"`
 	ClientID string `json:"clientId,omitempty"`
-	// SessionID ("sid") ties a login session's token to its row in metadata.sessions, so one
+	// SessionID ("sid") ties a login session's token to its row in meta_sessions, so one
 	// session can be listed and revoked on its own (roadmap 115 M4).
 	SessionID string `json:"sid,omitempty"`
 }

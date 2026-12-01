@@ -89,7 +89,7 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 	cfg := IdentityConfig{Shared: pool, Router: router, Audit: audit.NewPostgresStore(pool), Sink: action.NewSink(router), PublicURL: "http://portal.test",
 		PasswordPolicy: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
-			if err := pool.QueryRow(ctx, `SELECT value::int FROM metadata.tenant_configs
+			if err := pool.QueryRow(ctx, `SELECT value::int FROM meta_tenant_configs
 				WHERE key = 'auth.passwordMinLength'`).Scan(&n); err != nil {
 				return identity.MinPasswordLength
 			}
@@ -97,7 +97,7 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 		},
 		APIKeyMaxDays: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
-			if err := pool.QueryRow(ctx, `SELECT value::int FROM metadata.tenant_configs
+			if err := pool.QueryRow(ctx, `SELECT value::int FROM meta_tenant_configs
 				WHERE key = 'auth.apiKeyMaxLifetimeDays'`).Scan(&n); err != nil {
 				return 0
 			}
@@ -131,7 +131,7 @@ func (h *identityHarness) member(tenant uuid.UUID, email string, roles ...string
 // policyRole adds a policy naming role, registering the role in the catalog the way the policy
 // store does.
 func (h *identityHarness) policyRole(tenant uuid.UUID, role string) {
-	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.policies (entity, action, roles)
+	_, err := h.pool.Exec(context.Background(), `INSERT INTO meta_policies (entity, action, roles)
 		VALUES ('test.things', 'read', jsonb_build_array($1::text))`, role)
 	require.NoError(h.t, err)
 	require.NoError(h.t, rolestore.EnsureRoles(context.Background(), h.pool, tenant, []string{role}, nil))
@@ -347,7 +347,7 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	assert.Equal(t, []string{"test.things read"}, se.FieldErrors["policies"])
 	assert.Empty(t, se.FieldErrors["members"])
 
-	_, err = h.pool.Exec(bg, `DELETE FROM metadata.policies`)
+	_, err = h.pool.Exec(bg, `DELETE FROM meta_policies`)
 	require.NoError(t, err)
 	_, err = h.client.Roles.Delete(ctx, &roles.RoleNameRequest{Name: "analyst"})
 	require.NoError(t, err)
@@ -393,10 +393,10 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	_, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{Name: "analyst"})
 	require.NoError(t, err)
 	// Not this call's to touch: an advanced row naming the role, and a basic row it shares.
-	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (entity, action, roles, condition)
+	_, err = h.pool.Exec(bg, `INSERT INTO meta_policies (entity, action, roles, condition)
 		VALUES ('waf.zones', 'delete', '["analyst"]', '{"field":"status","op":"eq","value":"paused"}')`)
 	require.NoError(t, err)
-	_, err = h.pool.Exec(bg, `INSERT INTO metadata.policies (entity, action, roles)
+	_, err = h.pool.Exec(bg, `INSERT INTO meta_policies (entity, action, roles)
 		VALUES ('waf.rules', 'read', '["analyst","viewer"]')`)
 	require.NoError(t, err)
 
@@ -424,7 +424,7 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	require.Len(t, set.Advanced, 1, "the advanced row survives")
 
 	var shared []byte
-	require.NoError(t, h.pool.QueryRow(bg, `SELECT roles FROM metadata.policies WHERE entity = 'waf.rules'`).Scan(&shared))
+	require.NoError(t, h.pool.QueryRow(bg, `SELECT roles FROM meta_policies WHERE entity = 'waf.rules'`).Scan(&shared))
 	assert.JSONEq(t, `["viewer"]`, string(shared), "the shared row loses only this role")
 
 	// The saved grants are what the permission engine enforces, right away.
@@ -487,7 +487,7 @@ func TestInviteUserEmailsALinkAndResendReplacesIt(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
-	_, err := h.pool.Exec(context.Background(), `UPDATE metadata.users SET display_name = 'Alice' WHERE id = $1`, admin.ID)
+	_, err := h.pool.Exec(context.Background(), `UPDATE meta_users SET display_name = 'Alice' WHERE id = $1`, admin.ID)
 	require.NoError(t, err)
 	h.policyRole(tenant, "analyst")
 	ctx := h.as(tenant, admin.ID)
@@ -542,7 +542,7 @@ func TestInviteWithoutEmailReturnsTheLinkAndPolicyAppliesToAdminPasswords(t *tes
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
 	ctx := h.as(tenant, admin.ID)
-	_, err := h.pool.Exec(context.Background(), `INSERT INTO metadata.tenant_configs (key, value)
+	_, err := h.pool.Exec(context.Background(), `INSERT INTO meta_tenant_configs (key, value)
 		VALUES ('auth.passwordMinLength', '12')`)
 	require.NoError(t, err)
 
@@ -672,7 +672,7 @@ func TestAuditAdminSearchAndVerify(t *testing.T) {
 	assert.GreaterOrEqual(t, rep.Checked, int64(2))
 
 	_, err = h.pool.Exec(context.Background(),
-		`UPDATE metadata.audit_trail_entries SET diff = '{"x":1}' WHERE seq = 1`)
+		`UPDATE meta_audit_trail_entries SET diff = '{"x":1}' WHERE seq = 1`)
 	require.NoError(t, err)
 	h.drainAudit()
 	rep, err = h.client.Trail.Verify(ctx)

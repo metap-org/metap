@@ -34,7 +34,7 @@ func attachmentsTableFor(state *httpapi.AppState, entity string) string {
 	if t, ok := state.AttachmentTables[entity]; ok {
 		return t
 	}
-	return "attachments"
+	return "meta_attachments"
 }
 
 // ensureRecordPermission checks entity-level and record-level (ABAC) permission for action

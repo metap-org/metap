@@ -110,7 +110,7 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 	require.True(t, present, "migration 0038's partitioning missing (present=%v err=%v)", present, err)
 	tenant := uuid.New()
 	t.Cleanup(func() {
-		pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE entity = 'test.e'`)
+		pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries WHERE entity = 'test.e'`)
 	})
 
 	store := NewPostgresStore(pool)
@@ -118,8 +118,8 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 	require.NoError(t, store.Record(ctx, tenant, Entry{TenantID: tenant, Entity: "test.e", RecordID: uuid.New(), Action: ActionCreate, OccurredAt: now}))
 	var partition string
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.entity = 'test.e' AND a.occurred_at >= $1`, now.Add(-time.Minute)).Scan(&partition))
-	want := "audit_trail_entries_" + now.Format("200601")
+		`SELECT c.relname FROM meta_audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.entity = 'test.e' AND a.occurred_at >= $1`, now.Add(-time.Minute)).Scan(&partition))
+	want := "meta_audit_trail_entries_" + now.Format("200601")
 	require.Equal(t, want, partition, "current-month row landed in %s, want %s", partition, want)
 
 	// The month right after the last existing partition has none yet, so it goes to the default
@@ -128,26 +128,26 @@ func TestAuditRowsRouteToMonthPartitionsAndDefaultRowsMoveWhenThePartitionIsCrea
 	var lastMonth time.Time
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT max(to_date(substring(relname from '[0-9]{6}$'), 'YYYYMM'))::timestamptz
-		 FROM pg_class WHERE relname ~ '^audit_trail_entries_[0-9]{6}$'`).Scan(&lastMonth))
+		 FROM pg_class WHERE relname ~ '^meta_audit_trail_entries_[0-9]{6}$'`).Scan(&lastMonth))
 	future := time.Date(lastMonth.Year(), lastMonth.Month()+1, 15, 12, 0, 0, 0, time.UTC)
 	monthsAhead := (future.Year()-now.Year())*12 + int(future.Month()) - int(now.Month())
 	futureRecord := uuid.New()
 	require.NoError(t, store.Record(ctx, tenant, Entry{TenantID: tenant, Entity: "test.e", RecordID: futureRecord, Action: ActionCreate, OccurredAt: future}))
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.record_id = $1`, futureRecord).Scan(&partition))
-	require.Equal(t, "audit_trail_entries_default", partition, "future row landed in %s, want the default partition", partition)
+		`SELECT c.relname FROM meta_audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.record_id = $1`, futureRecord).Scan(&partition))
+	require.Equal(t, "meta_audit_trail_entries_default", partition, "future row landed in %s, want the default partition", partition)
 
-	futurePart := "audit_trail_entries_" + future.Format("200601")
+	futurePart := "meta_audit_trail_entries_" + future.Format("200601")
 	t.Cleanup(func() {
-		pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE record_id = $1`, futureRecord)
+		pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries WHERE record_id = $1`, futureRecord)
 	})
 	_, err = EnsurePartitions(ctx, pool, monthsAhead)
 	require.NoError(t, err)
 	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT c.relname FROM metadata.audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.record_id = $1`, futureRecord).Scan(&partition))
+		`SELECT c.relname FROM meta_audit_trail_entries a JOIN pg_class c ON c.oid = a.tableoid WHERE a.record_id = $1`, futureRecord).Scan(&partition))
 	require.Equal(t, futurePart, partition, "after EnsurePartitions the row is in %s, want %s", partition, futurePart)
 	var total int
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE entity = 'test.e'`).Scan(&total)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE entity = 'test.e'`).Scan(&total)
 	require.Equal(t, 2, total, "no row may be lost, got %d", total)
 	again, err := EnsurePartitions(ctx, pool, monthsAhead)
 	require.NoError(t, err, "second run must be a no-op: created=%d err=", again)

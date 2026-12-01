@@ -90,7 +90,7 @@ func (LocalPasswordProvider) Verify(
 func EnabledProviders(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]AuthProviderKind, error) {
 	rows, err := db.Query(
 		ctx,
-		"SELECT provider_kind FROM tenant_auth_configs WHERE enabled = true",
+		"SELECT provider_kind FROM meta_tenant_auth_configs WHERE enabled = true",
 	)
 	if err != nil {
 		return nil, err

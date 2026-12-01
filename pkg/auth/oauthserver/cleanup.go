@@ -1,4 +1,4 @@
-// Deletes expired/spent rows from oauth_authorization_codes/oauth_refresh_tokens/
+// Deletes expired/spent rows from meta_oauth_authorization_codes/oauth_refresh_tokens/
 // oauth_pending_authorizations — none of the 3 had a cleanup path before this.
 // Deliberately a plain age-based sweep, not a "delete the instant it's no longer valid" trigger:
 // a short grace period past expires_at/revoked_at keeps a just-expired row around long enough to
@@ -17,7 +17,7 @@ import (
 )
 
 // CleanupGracePeriodSeconds: kept short — these rows carry no audit/compliance value once spent
-// (unlike metadata.audit_trail_entries, which is never pruned by design), only short-lived
+// (unlike meta_audit_trail_entries, which is never pruned by design), only short-lived
 // operational value while debugging a client integration issue.
 const CleanupGracePeriodSeconds = 24 * 3600
 
@@ -54,7 +54,7 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 	// Every authorization code is single-use and short-lived (60s) — once its own expires_at plus
 	// the grace period has passed it's worthless whether or not used_at was ever set, so this
 	// doesn't need to distinguish "expired unused" from "already redeemed".
-	codes, err := deleteInBatches(ctx, pool, "oauth_authorization_codes", "expires_at < $1", cutoff, batchSize)
+	codes, err := deleteInBatches(ctx, pool, "meta_oauth_authorization_codes", "expires_at < $1", cutoff, batchSize)
 	if err != nil {
 		return CleanupCounts{}, err
 	}
@@ -65,7 +65,7 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 	// around past the grace period serves no purpose ConsumeRefreshToken's own reuse check needs
 	// (that check only ever looks up a *presented* token, and a deleted row is indistinguishable
 	// from one that never existed — both correctly answer RefreshInvalid).
-	tokens, err := deleteInBatches(ctx, pool, "oauth_refresh_tokens",
+	tokens, err := deleteInBatches(ctx, pool, "meta_oauth_refresh_tokens",
 		"expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1)", cutoff, batchSize)
 	if err != nil {
 		return CleanupCounts{}, err
@@ -74,7 +74,7 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 	// Already single-use and short-lived (10min) like authorization codes above — a pending
 	// authorization abandoned mid-decision (tab closed, browser crash) is worthless once expired,
 	// whether or not the user ever saw the screen.
-	pending, err := deleteInBatches(ctx, pool, "oauth_pending_authorizations", "expires_at < $1", cutoff, batchSize)
+	pending, err := deleteInBatches(ctx, pool, "meta_oauth_pending_authorizations", "expires_at < $1", cutoff, batchSize)
 	if err != nil {
 		return CleanupCounts{}, err
 	}

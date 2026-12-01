@@ -132,7 +132,7 @@ func maxUUID(ids []uuid.UUID) uuid.UUID {
 	return max
 }
 
-// The checkpoint ledger (metadata.reconciler_backfill_progress). It is exported for a batch job
+// The checkpoint ledger (meta_reconciler_backfill_progress). It is exported for a batch job
 // outside this package that checkpoints the same way, so one package owns what the table means: load
 // the cursor, save it in the same transaction as each batch, mark the op completed at the end.
 
@@ -140,7 +140,7 @@ func maxUUID(ids []uuid.UUID) uuid.UUID {
 func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) (uuid.UUID, error) {
 	var cursor *uuid.UUID
 	err := pool.QueryRow(ctx,
-		"SELECT cursor_id FROM metadata.reconciler_backfill_progress WHERE entity_name = $1 AND op_id = $2",
+		"SELECT cursor_id FROM meta_reconciler_backfill_progress WHERE entity_name = $1 AND op_id = $2",
 		entityName, opID).Scan(&cursor)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -157,7 +157,7 @@ func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 // SaveBackfillCursor records cursor in tx, the transaction of the batch that reached it.
 func SaveBackfillCursor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, entityName, opID string, cursor uuid.UUID) error {
 	_, err := tx.Exec(ctx,
-		`INSERT INTO metadata.reconciler_backfill_progress (entity_name, op_id, cursor_id, completed, updated_at)
+		`INSERT INTO meta_reconciler_backfill_progress (entity_name, op_id, cursor_id, completed, updated_at)
 		 VALUES ($1, $2, $3, false, now())
 		 ON CONFLICT (entity_name, op_id) DO UPDATE
 		 SET cursor_id = EXCLUDED.cursor_id, completed = EXCLUDED.completed, updated_at = now()`,
@@ -168,7 +168,7 @@ func SaveBackfillCursor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, enti
 // CompleteBackfill marks (tenantID, entityName, opID) done.
 func CompleteBackfill(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) error {
 	_, err := pool.Exec(ctx,
-		`INSERT INTO metadata.reconciler_backfill_progress (entity_name, op_id, completed, updated_at)
+		`INSERT INTO meta_reconciler_backfill_progress (entity_name, op_id, completed, updated_at)
 		 VALUES ($1, $2, true, now())
 		 ON CONFLICT (entity_name, op_id) DO UPDATE SET completed = true, updated_at = now()`,
 		entityName, opID)

@@ -1,4 +1,4 @@
-// outbox-publisher drains metadata.outbox_events and publishes each row to RabbitMQ.
+// outbox-publisher drains meta_outbox_events and publishes each row to RabbitMQ.
 package main
 
 import (

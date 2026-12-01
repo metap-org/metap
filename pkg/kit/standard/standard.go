@@ -46,9 +46,7 @@ const (
 
 // Postgres schema names the platform creates and routes by.
 const (
-	SchemaMetadata = "metadata" // framework tables: users, policies, outbox, audit, ...
-	SchemaControl  = "control"  // global control plane: tenants, tenant hostnames
-	SchemaPublic   = "public"
+	SchemaPublic = "public"
 )
 
 // Structured-log attribute keys used across services, so a query on one key finds every service's

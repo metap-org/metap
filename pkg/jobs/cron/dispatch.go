@@ -33,7 +33,7 @@ func ClaimDueJobs(ctx context.Context, pool *pgxpool.Pool, now time.Time, batchS
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		"SELECT "+jobColumns+" FROM cron_jobs WHERE enabled AND next_run_at <= $1 ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED",
+		"SELECT "+jobColumns+" FROM meta_cron_jobs WHERE enabled AND next_run_at <= $1 ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED",
 		now, batchSize)
 	if err != nil {
 		return nil, err
@@ -57,7 +57,7 @@ func ClaimDueJobs(ctx context.Context, pool *pgxpool.Pool, now time.Time, batchS
 	for _, job := range jobs {
 		if job.CronExpr == nil {
 			slog.Error("disabling cron job: schedule job with no cron_expr", standard.LogJobID, job.ID)
-			if _, err := tx.Exec(ctx, "UPDATE cron_jobs SET enabled = false, updated_at = now() WHERE id = $1", job.ID); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE meta_cron_jobs SET enabled = false, updated_at = now() WHERE id = $1", job.ID); err != nil {
 				return nil, err
 			}
 			continue
@@ -65,19 +65,19 @@ func ClaimDueJobs(ctx context.Context, pool *pgxpool.Pool, now time.Time, batchS
 		next, err := NextRunAt(*job.CronExpr, job.Timezone, now)
 		if err != nil {
 			slog.Error("disabling cron job: cannot compute next run", standard.LogJobID, job.ID, standard.LogError, err)
-			if _, err := tx.Exec(ctx, "UPDATE cron_jobs SET enabled = false, updated_at = now() WHERE id = $1", job.ID); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE meta_cron_jobs SET enabled = false, updated_at = now() WHERE id = $1", job.ID); err != nil {
 				return nil, err
 			}
 			continue
 		}
 
-		if _, err := tx.Exec(ctx, "UPDATE cron_jobs SET next_run_at = $1, last_run_at = $2, updated_at = now() WHERE id = $3",
+		if _, err := tx.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1, last_run_at = $2, updated_at = now() WHERE id = $3",
 			next, now, job.ID); err != nil {
 			return nil, err
 		}
 
 		runID := uuid.New()
-		if _, err := tx.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		if _, err := tx.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
 			runID, job.ID, string(RunEnqueued), job.NextRunAt); err != nil {
 			return nil, err
 		}
@@ -107,7 +107,7 @@ func DispatchOnTransitionMatches(ctx context.Context, pool *pgxpool.Pool, tenant
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		`SELECT `+jobColumns+` FROM cron_jobs
+		`SELECT `+jobColumns+` FROM meta_cron_jobs
 		 WHERE enabled AND trigger_type = 'on_transition'
 		 AND trigger_config ->> 'entity' = $1 AND trigger_config ->> 'action' = $2`,
 		entity, action)
@@ -141,7 +141,7 @@ func DispatchOnRecordEventMatches(ctx context.Context, pool *pgxpool.Pool, tenan
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		`SELECT `+jobColumns+` FROM cron_jobs
+		`SELECT `+jobColumns+` FROM meta_cron_jobs
 		 WHERE enabled AND trigger_type = 'on_record_event'
 		 AND trigger_config ->> 'entity' = $1 AND trigger_config ->> 'event' = $2`,
 		entity, event)
@@ -194,7 +194,7 @@ func fireMatchedJobs(ctx context.Context, tx pgx.Tx, jobs []*CronJob, triggerKin
 		// and so starts nothing. A Direct job whose first delivery died before running it is therefore
 		// not run by the second: Direct is fire-and-forget by definition (DispatchDirect), unlike Outbox,
 		// whose cron.job.due event was written in this same transaction and is not lost.
-		tag, err := tx.Exec(ctx, `INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, trigger_event_id)
+		tag, err := tx.Exec(ctx, `INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for, trigger_event_id)
 			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (job_id, trigger_event_id) WHERE trigger_event_id IS NOT NULL DO NOTHING`,
 			runID, job.ID, string(RunEnqueued), now, trigger)
 		if err != nil {
@@ -206,7 +206,7 @@ func fireMatchedJobs(ctx context.Context, tx pgx.Tx, jobs []*CronJob, triggerKin
 			continue
 		}
 		result.Claimed++
-		if _, err := tx.Exec(ctx, "UPDATE cron_jobs SET last_run_at = $1, updated_at = now() WHERE id = $2", now, job.ID); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE meta_cron_jobs SET last_run_at = $1, updated_at = now() WHERE id = $2", now, job.ID); err != nil {
 			return nil, err
 		}
 
@@ -235,8 +235,8 @@ func ClaimDueRetries(ctx context.Context, pool *pgxpool.Pool, now time.Time, bat
 		 j.id, j.name, j.enabled, j.trigger_type, j.trigger_config, j.cron_expr, j.timezone,
 		 j.target_type, j.target_config, j.dispatch_mode, j.max_attempts, j.retry_backoff_seconds,
 		 j.next_run_at, j.last_run_at, j.created_at, j.updated_at, j.created_by
-		 FROM cron_job_runs r
-		 JOIN cron_jobs j ON j.id = r.job_id
+		 FROM meta_cron_job_runs r
+		 JOIN meta_cron_jobs j ON j.id = r.job_id
 		 WHERE r.attempt > 1 AND r.status = $1 AND (r.started_at IS NULL OR r.started_at < $4)
 		 AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= now())
 		 AND r.scheduled_for <= $2 AND j.enabled
@@ -277,7 +277,7 @@ func ClaimDueRetries(ctx context.Context, pool *pgxpool.Pool, now time.Time, bat
 		if err := dispatchClaimed(ctx, tx, retry.job, retry.runID, retry.attempt, nil, nil, result); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE cron_job_runs SET started_at = now() WHERE id = $1", retry.runID); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE meta_cron_job_runs SET started_at = now() WHERE id = $1", retry.runID); err != nil {
 			return nil, err
 		}
 		if retry.reclaimed {

@@ -72,7 +72,7 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	// Disabling the account stops its keys at once, and enabling it again does not bring them back:
 	// a key issued before the disable stays dead (the comparison is to the second, so the key is
 	// backdated to keep the test off a second boundary). A key made afterwards works.
-	_, err = h.pool.Exec(context.Background(), `UPDATE metadata.api_keys SET created_at = now() - interval '1 hour' WHERE id = $1`, created.ApiKey.Id)
+	_, err = h.pool.Exec(context.Background(), `UPDATE meta_api_keys SET created_at = now() - interval '1 hour' WHERE id = $1`, created.ApiKey.Id)
 	require.NoError(t, err)
 	_, err = h.client.Admin.Disable(asAdmin, &users.UserIdRequest{Id: sa.Id})
 	require.NoError(t, err)
@@ -117,7 +117,7 @@ func TestAPIKeyLifetimeIsCappedByTheTenant(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = h.pool.Exec(context.Background(),
-		`INSERT INTO metadata.tenant_configs (key, value) VALUES ('auth.apiKeyMaxLifetimeDays', '90')`)
+		`INSERT INTO meta_tenant_configs (key, value) VALUES ('auth.apiKeyMaxLifetimeDays', '90')`)
 	require.NoError(t, err)
 	for _, days := range []int32{0, 91, 3650} {
 		_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "too long", ExpiresInDays: days})

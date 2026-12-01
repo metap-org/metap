@@ -25,8 +25,8 @@ type SSOState struct {
 
 // CreateSSOState stores one sign-in in flight and returns its state token.
 func CreateSSOState(ctx context.Context, db DBTX, tenant uuid.UUID, state, nonce, verifier string, now time.Time) error {
-	_, _ = db.Exec(ctx, `DELETE FROM metadata.sso_states WHERE expires_at < $1`, now)
-	_, err := db.Exec(ctx, `INSERT INTO metadata.sso_states (state, nonce, pkce_verifier, expires_at, created_at)
+	_, _ = db.Exec(ctx, `DELETE FROM meta_sso_states WHERE expires_at < $1`, now)
+	_, err := db.Exec(ctx, `INSERT INTO meta_sso_states (state, nonce, pkce_verifier, expires_at, created_at)
 		VALUES ($1,$2,$3,$4,$5)`, state, nonce, verifier, now.Add(SSOStateTTL), now)
 	return err
 }
@@ -35,7 +35,7 @@ func CreateSSOState(ctx context.Context, db DBTX, tenant uuid.UUID, state, nonce
 // lifetime, is ErrSSOState.
 func ConsumeSSOState(ctx context.Context, db DBTX, state string, now time.Time) (*SSOState, error) {
 	var s SSOState
-	err := db.QueryRow(ctx, `DELETE FROM metadata.sso_states WHERE state = $1 AND expires_at > $2
+	err := db.QueryRow(ctx, `DELETE FROM meta_sso_states WHERE state = $1 AND expires_at > $2
 		RETURNING '00000000-0000-0000-0000-000000000000'::uuid, nonce, pkce_verifier`, state, now).Scan(&s.Tenant, &s.Nonce, &s.PKCEVerifier)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrSSOState
@@ -49,7 +49,7 @@ func SaveOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *OidcCon
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `INSERT INTO tenant_auth_configs (provider_kind, enabled, config)
+	_, err = db.Exec(ctx, `INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config)
 		VALUES ('oidc', $1, $2)
 		ON CONFLICT (provider_kind) DO UPDATE SET enabled = $1, config = $2, updated_at = now()`, enabled, raw)
 	return err
@@ -60,7 +60,7 @@ func SaveOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *OidcCon
 func StoredOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*OidcConfig, bool, error) {
 	var raw []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM tenant_auth_configs WHERE provider_kind = 'oidc'`).Scan(&raw, &enabled)
+	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`).Scan(&raw, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -76,7 +76,7 @@ func StoredOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*OidcConf
 
 // DeleteOidcConfig removes the tenant's OIDC settings.
 func DeleteOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) error {
-	_, err := db.Exec(ctx, `DELETE FROM tenant_auth_configs WHERE provider_kind = 'oidc'`)
+	_, err := db.Exec(ctx, `DELETE FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`)
 	return err
 }
 
@@ -111,8 +111,8 @@ func ProviderOf(ctx context.Context, db DBTX, tenant uuid.UUID) (string, error) 
 // verified owning it.
 func TenantsForEmailDomain(ctx context.Context, db DBTX, domain string) ([]uuid.UUID, error) {
 	// Only a tenant that proved it owns the domain is routed to; naming it is not enough.
-	rows, err := db.Query(ctx, `SELECT DISTINCT '00000000-0000-0000-0000-000000000000'::uuid FROM tenant_auth_configs c
-		JOIN sso_domains d ON d.domain = $1 AND d.verified_at IS NOT NULL
+	rows, err := db.Query(ctx, `SELECT DISTINCT '00000000-0000-0000-0000-000000000000'::uuid FROM meta_tenant_auth_configs c
+		JOIN meta_sso_domains d ON d.domain = $1 AND d.verified_at IS NOT NULL
 		WHERE c.provider_kind IN ('oidc', 'saml') AND c.enabled AND c.config->'emailDomains' ? $1`, strings.ToLower(domain))
 	if err != nil {
 		return nil, err

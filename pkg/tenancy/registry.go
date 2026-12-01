@@ -16,7 +16,7 @@ type TenantRegistry interface {
 	Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error)
 }
 
-// TenantSummary is one control.tenants row, for listing — unlike TenantRouting (which Router
+// TenantSummary is one meta_tenants row, for listing — unlike TenantRouting (which Router
 // needs and nothing else), this carries the columns an operator actually wants to see.
 type TenantSummary struct {
 	ID             uuid.UUID
@@ -32,16 +32,16 @@ func parseStrategy(strategyCol string, schemaName, dsnSecretRef *string) (Tenant
 	switch strategyCol {
 	case "schema":
 		if schemaName == nil {
-			return TenantStrategy{}, fmt.Errorf("control.tenants row with strategy='schema' has no schema_name")
+			return TenantStrategy{}, fmt.Errorf("meta_tenants row with strategy='schema' has no schema_name")
 		}
 		return SchemaStrategy(*schemaName), nil
 	case "dedicated_db":
 		if dsnSecretRef == nil {
-			return TenantStrategy{}, fmt.Errorf("control.tenants row with strategy='dedicated_db' has no dsn_secret_ref")
+			return TenantStrategy{}, fmt.Errorf("meta_tenants row with strategy='dedicated_db' has no dsn_secret_ref")
 		}
 		return DedicatedDbStrategy(*dsnSecretRef), nil
 	default:
-		return TenantStrategy{}, fmt.Errorf("unknown control.tenants.strategy value: %s", strategyCol)
+		return TenantStrategy{}, fmt.Errorf("unknown meta_tenants.strategy value: %s", strategyCol)
 	}
 }
 
@@ -59,12 +59,12 @@ func (r *PostgresTenantRegistry) In(db DBTX) *PostgresTenantRegistry {
 	return &PostgresTenantRegistry{db: db}
 }
 
-// Provision writes a new control.tenants row — the provisioning-side counterpart to Get.
+// Provision writes a new meta_tenants row — the provisioning-side counterpart to Get.
 // schemaName/dsnSecretRef are mutually exclusive depending on strategy, same shape TenantStrategy
 // enforces on the read side.
 func (r *PostgresTenantRegistry) Provision(ctx context.Context, id uuid.UUID, tier, strategy string, schemaName, dsnSecretRef *string, status string) error {
 	_, err := r.db.Exec(ctx,
-		"INSERT INTO control.tenants (id, tier, strategy, schema_name, dsn_secret_ref, status) VALUES ($1, $2, $3, $4, $5, $6)",
+		"INSERT INTO meta_tenants (id, tier, strategy, schema_name, dsn_secret_ref, status) VALUES ($1, $2, $3, $4, $5, $6)",
 		id, tier, strategy, schemaName, dsnSecretRef, status)
 	return err
 }
@@ -72,7 +72,7 @@ func (r *PostgresTenantRegistry) Provision(ctx context.Context, id uuid.UUID, ti
 // SetStatus flips status on an existing tenant. Returns (false, nil) when id doesn't match any
 // row, so the caller can turn that into a clean 404.
 func (r *PostgresTenantRegistry) SetStatus(ctx context.Context, id uuid.UUID, status string) (bool, error) {
-	tag, err := r.db.Exec(ctx, "UPDATE control.tenants SET status = $2 WHERE id = $1", id, status)
+	tag, err := r.db.Exec(ctx, "UPDATE meta_tenants SET status = $2 WHERE id = $1", id, status)
 	if err != nil {
 		return false, err
 	}
@@ -81,7 +81,7 @@ func (r *PostgresTenantRegistry) SetStatus(ctx context.Context, id uuid.UUID, st
 
 // SetProduct sets which downstream product/app a tenant belongs to.
 func (r *PostgresTenantRegistry) SetProduct(ctx context.Context, id uuid.UUID, product string) (bool, error) {
-	tag, err := r.db.Exec(ctx, "UPDATE control.tenants SET product = $2 WHERE id = $1", id, product)
+	tag, err := r.db.Exec(ctx, "UPDATE meta_tenants SET product = $2 WHERE id = $1", id, product)
 	if err != nil {
 		return false, err
 	}
@@ -92,7 +92,7 @@ func (r *PostgresTenantRegistry) SetProduct(ctx context.Context, id uuid.UUID, p
 // has one but never had a product set.
 func (r *PostgresTenantRegistry) GetProduct(ctx context.Context, id uuid.UUID) (*string, error) {
 	var product *string
-	err := r.db.QueryRow(ctx, "SELECT product FROM control.tenants WHERE id = $1", id).Scan(&product)
+	err := r.db.QueryRow(ctx, "SELECT product FROM meta_tenants WHERE id = $1", id).Scan(&product)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -105,18 +105,18 @@ func (r *PostgresTenantRegistry) GetProduct(ctx context.Context, id uuid.UUID) (
 // Deprovision sets status = 'deleted'. Idempotent: deprovisioning an already-deleted tenant is a
 // no-op, still returns true. Returns (false, nil) when id doesn't match any row.
 func (r *PostgresTenantRegistry) Deprovision(ctx context.Context, id uuid.UUID) (bool, error) {
-	tag, err := r.db.Exec(ctx, "UPDATE control.tenants SET status = 'deleted' WHERE id = $1", id)
+	tag, err := r.db.Exec(ctx, "UPDATE meta_tenants SET status = 'deleted' WHERE id = $1", id)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
 }
 
-// List returns every control.tenants row, newest first. A row whose strategy/status value
+// List returns every meta_tenants row, newest first. A row whose strategy/status value
 // doesn't parse is skipped with a warning rather than failing the whole listing.
 func (r *PostgresTenantRegistry) List(ctx context.Context) ([]TenantSummary, error) {
 	rows, err := r.db.Query(ctx,
-		"SELECT id, tier, strategy, schema_name, dsn_secret_ref, status, created_at, trial_expires_at, product FROM control.tenants ORDER BY created_at DESC")
+		"SELECT id, tier, strategy, schema_name, dsn_secret_ref, status, created_at, trial_expires_at, product FROM meta_tenants ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +151,7 @@ func (r *PostgresTenantRegistry) Get(ctx context.Context, tenantID uuid.UUID) (*
 	var strategyCol, statusCol string
 	var schemaName, dsnSecretRef *string
 	err := r.db.QueryRow(ctx,
-		"SELECT strategy, schema_name, dsn_secret_ref, status FROM control.tenants WHERE id = $1", tenantID).
+		"SELECT strategy, schema_name, dsn_secret_ref, status FROM meta_tenants WHERE id = $1", tenantID).
 		Scan(&strategyCol, &schemaName, &dsnSecretRef, &statusCol)
 	if err != nil {
 		if err == pgx.ErrNoRows {

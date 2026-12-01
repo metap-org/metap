@@ -24,13 +24,13 @@ type ProvisionedTenant struct {
 // enabled; this is just what every tenant starts with.
 func seedLocalAuthConfig(ctx context.Context, db DBTX, tenantID uuid.UUID) error {
 	_, err := db.Exec(ctx,
-		"INSERT INTO tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb) ON CONFLICT (provider_kind) DO NOTHING")
+		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb) ON CONFLICT (provider_kind) DO NOTHING")
 	return err
 }
 
 // ProvisionDedicatedDbTenant is the paid tier — migrates dedicatedDatabaseURL (a fresh Postgres
 // database) with the same migrations/*.sql the main database runs, so
-// records/user_roles/... exist there too, then writes the control.tenants row, creates the admin
+// records/user_roles/... exist there too, then writes the meta_tenants row, creates the admin
 // member in the shared database and grants its role on the dedicated database. The caller is responsible for making dsnSecretRef resolvable
 // (EnvStore reads it as an env var name) before this tenant is actually routed to — this
 // function only writes the registry row, it doesn't touch the running process's environment.
@@ -44,7 +44,7 @@ func ProvisionDedicatedDbTenant(ctx context.Context, registry *PostgresTenantReg
 	if _, err := migrate.Run(ctx, dedicatedPool, migrationsDir); err != nil {
 		return nil, err
 	}
-	// control.tenants is genuinely global platform data — the one registry every tenant is
+	// meta_tenants is genuinely global platform data — the one registry every tenant is
 	// looked up through — never tenant-scoped data itself. There's no way to skip a migration
 	// file, so drop the control schema right back out post-migrate — the dedicated DB's own
 	// migration-tracking table still records it as applied, which is correct (it did run);

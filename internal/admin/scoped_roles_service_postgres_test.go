@@ -86,7 +86,7 @@ func TestScopedRoleAdministration(t *testing.T) {
 	// Audited, and revoking works.
 	h.drainAudit()
 	var n int
-	require.NoError(t, h.pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries
+	require.NoError(t, h.pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries
 		WHERE entity = $1 AND record_id = $2 AND diff ? 'scopedRoles'`, AuditEntityUsers, bob.ID).Scan(&n))
 	assert.GreaterOrEqual(t, n, 3, "assign, assign admin, revoke admin")
 	u, err = h.client.Admin.RevokeRole(asAdmin, &users.RoleRequest{Id: bob.ID.String(), Role: "analyst", ScopeType: "zone", ScopeId: zone})

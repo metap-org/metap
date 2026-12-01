@@ -53,7 +53,7 @@ func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member
 
 func (s *PgStore) TenantName(ctx context.Context, tenant uuid.UUID) string {
 	var name string
-	_ = s.deps.Cfg.Shared.QueryRow(ctx, `SELECT name FROM control.tenants WHERE id = $1`, tenant).Scan(&name)
+	_ = s.deps.Cfg.Shared.QueryRow(ctx, `SELECT name FROM meta_tenants WHERE id = $1`, tenant).Scan(&name)
 	return name
 }
 

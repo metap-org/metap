@@ -62,7 +62,7 @@ func TestDBStoreEncryptsAtRest(t *testing.T) {
 	require.NoError(t, db.Put(ctx, "REF_A", "Bearer s3cret"))
 
 	var raw []byte
-	require.NoError(t, db.pool.QueryRow(ctx, `SELECT ciphertext FROM metadata.tenant_secrets WHERE ref = 'REF_A'`).Scan(&raw))
+	require.NoError(t, db.pool.QueryRow(ctx, `SELECT ciphertext FROM meta_tenant_secrets WHERE ref = 'REF_A'`).Scan(&raw))
 	assert.NotContains(t, string(raw), "s3cret")
 
 	got, err := db.Get(ctx, "REF_A")

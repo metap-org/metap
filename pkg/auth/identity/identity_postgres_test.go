@@ -19,7 +19,7 @@ import (
 func addTenant(t *testing.T, pool *pgxpool.Pool, status, name string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	_, err := pool.Exec(context.Background(), `INSERT INTO control.tenants (id, tier, strategy, status, name)
+	_, err := pool.Exec(context.Background(), `INSERT INTO meta_tenants (id, tier, strategy, status, name)
 		VALUES ($1, 'trial', 'schema', $2, $3)`, id, status, name)
 	require.NoError(t, err)
 	return id

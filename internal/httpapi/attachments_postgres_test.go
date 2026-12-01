@@ -94,15 +94,15 @@ func TestAttachmentsUploadListDownloadAndDelete(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM attachments")
-		pool.Exec(context.Background(), "DELETE FROM metadata.outbox_events WHERE aggregate_type = 'test.orders'")
+		pool.Exec(context.Background(), "DELETE FROM meta_attachments")
+		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
 		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -161,11 +161,11 @@ func TestAttachmentsReturn503WhenObjectStoreIsNotConfigured(t *testing.T) {
 	ctx := context.Background()
 	tenantID := uuid.New()
 	userID := uuid.New()
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -183,15 +183,15 @@ func TestWorkflowEventsAndAuditEventsForARecord(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.workflow_events")
-		pool.Exec(context.Background(), "DELETE FROM metadata.outbox_events WHERE aggregate_type = 'test.orders'")
+		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events")
+		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
 		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
@@ -265,14 +265,14 @@ func TestAttachmentUploadOverTheLimitIsRefusedWith413(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID)
+	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID)
 	require.NoError(t, err)
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM attachments")
-		pool.Exec(context.Background(), "DELETE FROM metadata.outbox_events WHERE aggregate_type = 'test.orders'")
+		pool.Exec(context.Background(), "DELETE FROM meta_attachments")
+		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
 		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())

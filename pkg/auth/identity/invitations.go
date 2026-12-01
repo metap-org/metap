@@ -82,7 +82,7 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, accountI
 	}
 	var id uuid.UUID
 	expires := now.Add(InvitationTTL)
-	if err := db.QueryRow(ctx, `INSERT INTO metadata.invitations
+	if err := db.QueryRow(ctx, `INSERT INTO meta_invitations
 		(member_id, user_id, new_identity, token_hash, invited_by, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		memberID, accountID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
@@ -94,8 +94,8 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, accountI
 
 const invitationSelect = `SELECT v.id, '00000000-0000-0000-0000-000000000000'::uuid, '', v.member_id, v.user_id, u.email,
 	coalesce(u.display_name, ''), v.new_identity, u.password_hash IS NOT NULL, v.invited_by, v.created_at, v.expires_at
-	FROM metadata.invitations v
-	JOIN metadata.users u ON u.id = v.member_id`
+	FROM meta_invitations v
+	JOIN meta_users u ON u.id = v.member_id`
 
 func scanInvitation(row pgx.Row) (*Invitation, error) {
 	var inv Invitation
@@ -136,7 +136,7 @@ func PendingInvitation(ctx context.Context, db DBTX, memberID uuid.UUID, now tim
 
 // RevokeInvitations makes every open invitation of memberID stop working.
 func RevokeInvitations(ctx context.Context, db DBTX, memberID uuid.UUID, now time.Time) error {
-	_, err := db.Exec(ctx, `UPDATE metadata.invitations SET revoked_at = $2
+	_, err := db.Exec(ctx, `UPDATE meta_invitations SET revoked_at = $2
 		WHERE member_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL`, memberID, now)
 	return err
 }
@@ -144,7 +144,7 @@ func RevokeInvitations(ctx context.Context, db DBTX, memberID uuid.UUID, now tim
 // AcceptInvitation marks inv used and activates its member. Exactly-once: a second accept of the
 // same invitation (a double submit, a race) gets ErrInvitationInvalid.
 func AcceptInvitation(ctx context.Context, db DBTX, inv *Invitation, now time.Time) error {
-	tag, err := db.Exec(ctx, `UPDATE metadata.invitations SET accepted_at = $2
+	tag, err := db.Exec(ctx, `UPDATE meta_invitations SET accepted_at = $2
 		WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2`, inv.ID, now)
 	if err != nil {
 		return err
@@ -152,7 +152,7 @@ func AcceptInvitation(ctx context.Context, db DBTX, inv *Invitation, now time.Ti
 	if tag.RowsAffected() != 1 {
 		return ErrInvitationInvalid
 	}
-	tag, err = db.Exec(ctx, `UPDATE metadata.users SET status = 'active', updated_at = now()
+	tag, err = db.Exec(ctx, `UPDATE meta_users SET status = 'active', updated_at = now()
 		WHERE id = $1 AND status = 'invited' AND deleted_at IS NULL`, inv.MemberID)
 	if err != nil {
 		return err
@@ -170,7 +170,7 @@ func FindAccountByEmail(ctx context.Context, db DBTX, email string) (*Account, e
 		return nil, ErrNotFound
 	}
 	var ident Account
-	err = db.QueryRow(ctx, `SELECT id, email, status, NULL::uuid FROM metadata.users
+	err = db.QueryRow(ctx, `SELECT id, email, status, NULL::uuid FROM meta_users
 		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND status = 'active'
 		ORDER BY last_login_at DESC NULLS LAST, created_at LIMIT 1`, email).Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -200,7 +200,7 @@ func CreatePasswordReset(ctx context.Context, db DBTX, accountID uuid.UUID, now 
 		return "", err
 	}
 	var recent int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM metadata.password_resets
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM meta_password_resets
 		WHERE user_id = $1 AND created_at > $2`, accountID, now.Add(-time.Hour)).Scan(&recent); err != nil {
 		return "", err
 	}
@@ -211,7 +211,7 @@ func CreatePasswordReset(ctx context.Context, db DBTX, accountID uuid.UUID, now 
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO metadata.password_resets (user_id, token_hash, created_at, expires_at)
+	if _, err := tx.Exec(ctx, `INSERT INTO meta_password_resets (user_id, token_hash, created_at, expires_at)
 		VALUES ($1, $2, $3, $4)`, accountID, hash, now, now.Add(PasswordResetTTL)); err != nil {
 		return "", err
 	}
@@ -229,8 +229,8 @@ type beginner interface {
 func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string, now time.Time,
 	validate func(accountID uuid.UUID) error) (uuid.UUID, error) {
 	var id, accountID uuid.UUID
-	err := db.QueryRow(ctx, `SELECT r.id, r.user_id FROM metadata.password_resets r
-		JOIN metadata.users i ON i.id = r.user_id
+	err := db.QueryRow(ctx, `SELECT r.id, r.user_id FROM meta_password_resets r
+		JOIN meta_users i ON i.id = r.user_id
 		WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2 AND i.status = 'active'`,
 		hashToken(token), now).Scan(&id, &accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -242,7 +242,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 	if err := validate(accountID); err != nil {
 		return uuid.Nil, err
 	}
-	tag, err := db.Exec(ctx, `UPDATE metadata.password_resets SET used_at = $2
+	tag, err := db.Exec(ctx, `UPDATE meta_password_resets SET used_at = $2
 		WHERE user_id = $1 AND used_at IS NULL`, accountID, now)
 	if err != nil {
 		return uuid.Nil, err
@@ -255,7 +255,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 
 // AccountTenants is every tenant accountID is (or is invited to be) a member of.
 func AccountTenants(ctx context.Context, db DBTX, accountID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := db.Query(ctx, `SELECT '00000000-0000-0000-0000-000000000000'::uuid FROM metadata.users
+	rows, err := db.Query(ctx, `SELECT '00000000-0000-0000-0000-000000000000'::uuid FROM meta_users
 		WHERE id = $1 AND deleted_at IS NULL`, accountID)
 	if err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ func CheckPasswordPolicy(ctx context.Context, db DBTX, accountID uuid.UUID, pass
 // account. Checked when the invitation is created and again when it is accepted.
 func CanSetPasswordOnAccept(ctx context.Context, db DBTX, accountID, memberID uuid.UUID) (bool, error) {
 	var ok bool
-	err := db.QueryRow(ctx, `SELECT password_hash IS NULL FROM metadata.users WHERE id = $1 AND id = $2`,
+	err := db.QueryRow(ctx, `SELECT password_hash IS NULL FROM meta_users WHERE id = $1 AND id = $2`,
 		accountID, memberID).Scan(&ok)
 	return ok, err
 }

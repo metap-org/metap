@@ -61,7 +61,7 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 	runDirectJobs(ctx, pool, direct, due.DirectJobs)
 
 	// Retries scheduled by a prior failed attempt (FinishRunWithRetry) — same claim/dispatch
-	// shape as ClaimDueJobs, just sourced from cron_job_runs instead of cron_jobs.
+	// shape as ClaimDueJobs, just sourced from meta_cron_job_runs instead of cron_jobs.
 	retries, err := cron.ClaimDueRetries(ctx, pool, time.Now().UTC(), batchSize)
 	if err != nil {
 		return err

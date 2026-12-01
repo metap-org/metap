@@ -16,7 +16,7 @@ import (
 )
 
 // gateStore serves entity-level policies from memory and fails the test if anything else is read:
-// a refused request must not touch the record store, so the gate has to decide from policies alone.
+// a refused request must not touch the record store, so the gate has to decide from meta_policies alone.
 type gateStore struct {
 	permission.PolicyStore
 	rows []permission.PolicyRow

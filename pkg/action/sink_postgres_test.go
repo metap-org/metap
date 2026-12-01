@@ -21,7 +21,7 @@ import (
 
 func testSink(t *testing.T) (Sink, *pgxpool.Pool) {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secrets.EnvStore{})
 	return NewSink(router), pool
 }
@@ -29,7 +29,7 @@ func testSink(t *testing.T) (Sink, *pgxpool.Pool) {
 func countOutbox(t *testing.T, pool *pgxpool.Pool, aggregate uuid.UUID) int {
 	t.Helper()
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM outbox_events WHERE aggregate_id = $1", aggregate).Scan(&n))
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1", aggregate).Scan(&n))
 	return n
 }
 
@@ -77,7 +77,7 @@ func TestAnErrorFromTheWorkRollsBackTheEventsAlreadyEnqueued(t *testing.T) {
 func countAudit(t *testing.T, pool *pgxpool.Pool, record uuid.UUID) int {
 	t.Helper()
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM metadata.outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, record).Scan(&n))
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, record).Scan(&n))
 	return n
 }
 
