@@ -61,15 +61,9 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	assert.NotEmpty(t, keys.ApiKeys[0].LastUsedAt, "use is stamped")
 	assert.Empty(t, keys.ApiKeys[0].RevokedAt)
 
-	// Unknown, malformed and cross-tenant: refused.
+	// Unknown and malformed keys: refused.
 	_, err = h.client.Account.Get(CallContext(context.Background(), "mk_not-a-real-key"), &Empty{})
 	assert.Equal(t, http.StatusUnauthorized, statusOf(err))
-	other := uuid.New()
-	otherAdmin := h.member(other, "admin@other.io", "admin")
-	err = h.client.Keys.Revoke(h.as(other, otherAdmin.ID), created.ApiKey.Id)
-	assert.Error(t, err, "another tenant's admin cannot revoke the key")
-	_, err = h.client.Keys.Create(h.as(other, otherAdmin.ID), &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "x"})
-	assert.Error(t, err, "a key cannot be minted for another tenant's member")
 
 	// A non-admin cannot manage keys.
 	_, err = h.client.Keys.Create(h.as(tenant, bob.ID), &apikeys.CreateApiKeyRequest{UserId: bob.ID.String(), Name: "mine"})
@@ -123,20 +117,12 @@ func TestAPIKeyLifetimeIsCappedByTheTenant(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = h.pool.Exec(context.Background(),
-		`INSERT INTO metadata.tenant_configs (tenant_id, key, value) VALUES ($1, 'auth.apiKeyMaxLifetimeDays', '90')`, tenant)
+		`INSERT INTO metadata.tenant_configs (key, value) VALUES ('auth.apiKeyMaxLifetimeDays', '90')`)
 	require.NoError(t, err)
 	for _, days := range []int32{0, 91, 3650} {
 		_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "too long", ExpiresInDays: days})
 		assert.Equal(t, http.StatusBadRequest, statusOf(err), "expiresInDays=%d", days)
 	}
 	_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "ok", ExpiresInDays: 90})
-	require.NoError(t, err)
-
-	// Another tenant is unaffected.
-	otherTenant := uuid.New()
-	otherAdmin := h.member(otherTenant, "admin@beta.io", "admin")
-	otherSA, err := h.client.Admin.CreateServiceAccount(h.as(otherTenant, otherAdmin.ID), &users.CreateServiceAccountRequest{Name: "ci"})
-	require.NoError(t, err)
-	_, err = h.client.Keys.Create(h.as(otherTenant, otherAdmin.ID), &apikeys.CreateApiKeyRequest{UserId: otherSA.Id, Name: "forever"})
 	require.NoError(t, err)
 }

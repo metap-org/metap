@@ -39,13 +39,13 @@ func (s *CrudService) Delete(ctx context.Context, entityName string, id uuid.UUI
 
 	deleteSQL := fmt.Sprintf(
 		`UPDATE %s AS t SET deleted = true, version = t.version + 1, updated_at = now(), updated_by = $1
-		 WHERE t.id = $2 AND t.tenant_id = $3 AND t.version = $4 AND t.deleted = false RETURNING %s`,
+		 WHERE t.id = $2 AND t.version = $3 AND t.deleted = false RETURNING %s`,
 		c.entity.TableName, recordSelectList(c.entity),
 	)
 	return s.persist(ctx, c, snapshot, write{
 		userID: userID, reason: reason,
 		sql:       deleteSQL,
-		args:      []any{userID, id, c.tenantID, expectedVersion},
+		args:      []any{userID, id, expectedVersion},
 		versioned: true,
 		previous:  cur.record.Data,
 		before: func(ctx context.Context, tx pgx.Tx) error {

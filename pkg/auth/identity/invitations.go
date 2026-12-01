@@ -83,20 +83,19 @@ func CreateInvitation(ctx context.Context, db DBTX, tenantID, memberID, accountI
 	var id uuid.UUID
 	expires := now.Add(InvitationTTL)
 	if err := db.QueryRow(ctx, `INSERT INTO metadata.invitations
-		(tenant_id, member_id, user_id, new_identity, token_hash, invited_by, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		tenantID, memberID, accountID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
+		(member_id, user_id, new_identity, token_hash, invited_by, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		memberID, accountID, newIdentity, hash, invitedBy, now, expires).Scan(&id); err != nil {
 		return "", nil, err
 	}
 	inv, err := invitationByID(ctx, db, id)
 	return token, inv, err
 }
 
-const invitationSelect = `SELECT v.id, v.tenant_id, coalesce(t.name, ''), v.member_id, v.user_id, u.email,
+const invitationSelect = `SELECT v.id, '00000000-0000-0000-0000-000000000000'::uuid, '', v.member_id, v.user_id, u.email,
 	coalesce(u.display_name, ''), v.new_identity, u.password_hash IS NOT NULL, v.invited_by, v.created_at, v.expires_at
 	FROM metadata.invitations v
-	JOIN metadata.users u ON u.id = v.member_id
-		LEFT JOIN control.tenants t ON t.id = v.tenant_id`
+	JOIN metadata.users u ON u.id = v.member_id`
 
 func scanInvitation(row pgx.Row) (*Invitation, error) {
 	var inv Invitation
@@ -171,7 +170,7 @@ func FindAccountByEmail(ctx context.Context, db DBTX, email string) (*Account, e
 		return nil, ErrNotFound
 	}
 	var ident Account
-	err = db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users
+	err = db.QueryRow(ctx, `SELECT id, email, status, NULL::uuid FROM metadata.users
 		WHERE lower(email) = lower($1) AND deleted_at IS NULL AND status = 'active'
 		ORDER BY last_login_at DESC NULLS LAST, created_at LIMIT 1`, email).Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -256,7 +255,7 @@ func ResetPasswordWithToken(ctx context.Context, db DBTX, token, password string
 
 // AccountTenants is every tenant accountID is (or is invited to be) a member of.
 func AccountTenants(ctx context.Context, db DBTX, accountID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := db.Query(ctx, `SELECT DISTINCT tenant_id FROM metadata.users
+	rows, err := db.Query(ctx, `SELECT '00000000-0000-0000-0000-000000000000'::uuid FROM metadata.users
 		WHERE id = $1 AND deleted_at IS NULL`, accountID)
 	if err != nil {
 		return nil, err

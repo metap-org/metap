@@ -24,15 +24,15 @@ func RedisURL(t testing.TB) string {
 func SeedRole(t testing.TB, pool *pgxpool.Pool, tenantID, userID uuid.UUID, role string) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
-		`INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, $3)`,
-		tenantID, userID, role); err != nil {
+		`INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)`,
+		userID, role); err != nil {
 		t.Fatalf("testkit: seeding role %q for user %s: %v", role, userID, err)
 	}
 	// The role catalog holds every role in use (roadmap 114), as AssignRole keeps it.
 	if _, err := pool.Exec(context.Background(),
-		`INSERT INTO metadata.roles (tenant_id, name, builtin) VALUES ($1, $2, $3)
-		 ON CONFLICT (tenant_id, name) DO NOTHING`,
-		tenantID, role, role == "admin" || (tenantID == uuid.Nil && role == "platform_admin")); err != nil {
+		`INSERT INTO metadata.roles (name, builtin) VALUES ($1, $2)
+		 ON CONFLICT (name) DO NOTHING`,
+		role, role == "admin" || (tenantID == uuid.Nil && role == "platform_admin")); err != nil {
 		t.Fatalf("testkit: seeding role %q in the catalog: %v", role, err)
 	}
 }

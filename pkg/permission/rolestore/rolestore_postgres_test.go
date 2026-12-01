@@ -49,7 +49,7 @@ func TestRoleAssignmentRoundTrip(t *testing.T) {
 	require.Len(t, roles, 1, "expected [support], got %v", roles)
 	require.Equal(t, "support", roles[0], "expected [support], got %v", roles)
 
-	pool.Exec(ctx, "DELETE FROM user_roles WHERE tenant_id = $1", tenantID)
+	pool.Exec(ctx, "DELETE FROM user_roles")
 }
 
 func containsAll(haystack []string, needles ...string) bool {

@@ -212,7 +212,8 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 		return nil, fmt.Errorf("Entity not found: %s", entityName)
 	}
 
-	tenantID, err := permissions.ScopedTenant(context)
+	// A database holds one tenant, so the scope adds no predicate; the call still rejects a caller with no valid tenant.
+	_, err := permissions.ScopedTenant(context)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +253,6 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 	params.SetEntity(entity)
 	var conditions []string
 
-	conditions = append(conditions, "tenant_id = "+params.Push(UUIDBind(tenantID)))
 	conditions = append(conditions, "deleted = false")
 
 	if recordCondition, ok, err := recordVisibility(entity, recordReadPolicies, context, params, opts); err != nil {

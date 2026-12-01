@@ -53,7 +53,7 @@ func validateTableName(tableName string) error {
 
 func rowToRecord(row pgx.Row) (*Record, error) {
 	var r Record
-	if err := row.Scan(&r.ID, &r.TenantID, &r.EntityName, &r.RecordID, &r.Filename, &r.Key, &r.Size,
+	if err := row.Scan(&r.ID, &r.EntityName, &r.RecordID, &r.Filename, &r.Key, &r.Size,
 		&r.ContentType, &r.CreatedBy, &r.CreatedAt); err != nil {
 		return nil, err
 	}
@@ -70,7 +70,6 @@ func EnsureDedicatedTable(ctx context.Context, pool interface {
 	}
 	if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 		id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-		tenant_id    uuid NOT NULL,
 		entity_name  text NOT NULL,
 		record_id    uuid NOT NULL,
 		filename     text NOT NULL,
@@ -83,7 +82,7 @@ func EnsureDedicatedTable(ctx context.Context, pool interface {
 		return err
 	}
 	_, err := pool.Exec(ctx, fmt.Sprintf(
-		"CREATE INDEX IF NOT EXISTS %s_tenant_entity_record_idx ON %s (tenant_id, entity_name, record_id)",
+		"CREATE INDEX IF NOT EXISTS %s_entity_record_idx ON %s (entity_name, record_id)",
 		tableName, tableName))
 	return err
 }
@@ -95,11 +94,11 @@ func CreateAttachment(ctx context.Context, e executor, tableName string, tenantI
 		return nil, err
 	}
 	row := e.QueryRow(ctx, fmt.Sprintf(
-		`INSERT INTO %s (tenant_id, entity_name, record_id, filename, key, size, content_type, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		 RETURNING id, tenant_id, entity_name, record_id, filename, key, size, content_type, created_by, created_at`,
+		`INSERT INTO %s (entity_name, record_id, filename, key, size, content_type, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		 RETURNING id, entity_name, record_id, filename, key, size, content_type, created_by, created_at`,
 		tableName),
-		tenantID, entityName, recordID, filename, key, size, contentType, createdBy)
+		entityName, recordID, filename, key, size, contentType, createdBy)
 	return rowToRecord(row)
 }
 
@@ -109,10 +108,10 @@ func ListAttachments(ctx context.Context, e executor, tableName string, tenantID
 		return nil, err
 	}
 	rows, err := e.Query(ctx, fmt.Sprintf(
-		`SELECT id, tenant_id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
-		 FROM %s WHERE tenant_id = $1 AND entity_name = $2 AND record_id = $3
+		`SELECT id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
+		 FROM %s WHERE entity_name = $1 AND record_id = $2
 		 ORDER BY created_at DESC`, tableName),
-		tenantID, entityName, recordID)
+		entityName, recordID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +135,9 @@ func GetAttachment(ctx context.Context, e executor, tableName string, tenantID, 
 		return nil, err
 	}
 	row := e.QueryRow(ctx, fmt.Sprintf(
-		`SELECT id, tenant_id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
-		 FROM %s WHERE tenant_id = $1 AND id = $2`, tableName),
-		tenantID, id)
+		`SELECT id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
+		 FROM %s WHERE id = $1`, tableName),
+		id)
 	rec, err := rowToRecord(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -151,6 +150,6 @@ func DeleteAttachment(ctx context.Context, e executor, tableName string, tenantI
 	if err := validateTableName(tableName); err != nil {
 		return err
 	}
-	_, err := e.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1 AND id = $2", tableName), tenantID, id)
+	_, err := e.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE id = $1", tableName), id)
 	return err
 }

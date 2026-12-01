@@ -35,7 +35,7 @@ func nameTaken(err error) error {
 
 func (s *PgStore) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
 	c, err := scan(s.deps.DB().QueryRow(ctx,
-		`SELECT `+columns+` FROM metadata.tenant_credentials WHERE tenant_id = $1 AND id = $2`, tenant, id))
+		`SELECT `+columns+` FROM metadata.tenant_credentials WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -44,7 +44,7 @@ func (s *PgStore) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
 
 func (s *PgStore) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
 	rows, err := s.deps.DB().Query(ctx,
-		`SELECT `+columns+` FROM metadata.tenant_credentials WHERE tenant_id = $1 ORDER BY lower(name)`, tenant)
+		`SELECT `+columns+` FROM metadata.tenant_credentials ORDER BY lower(name)`)
 	if err != nil {
 		return nil, err
 	}
@@ -61,20 +61,20 @@ func (s *PgStore) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
 }
 
 func (s *PgStore) Insert(ctx context.Context, tenant uuid.UUID, r Row, createdBy *uuid.UUID) error {
-	_, err := s.deps.DB().Exec(ctx, `INSERT INTO metadata.tenant_credentials (id, tenant_id, name, description, kind, source, username, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, r.ID, tenant, r.Name, r.Description, r.Kind, r.Source, r.Username, createdBy)
+	_, err := s.deps.DB().Exec(ctx, `INSERT INTO metadata.tenant_credentials (id, name, description, kind, source, username, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, r.ID, r.Name, r.Description, r.Kind, r.Source, r.Username, createdBy)
 	return nameTaken(err)
 }
 
 func (s *PgStore) Update(ctx context.Context, tenant uuid.UUID, r Row) error {
 	_, err := s.deps.DB().Exec(ctx, `UPDATE metadata.tenant_credentials
-		SET name = $3, description = $4, source = $5, username = $6, updated_at = now() WHERE tenant_id = $1 AND id = $2`,
-		tenant, r.ID, r.Name, r.Description, r.Source, r.Username)
+		SET name = $2, description = $3, source = $4, username = $5, updated_at = now() WHERE id = $1`,
+		r.ID, r.Name, r.Description, r.Source, r.Username)
 	return nameTaken(err)
 }
 
 func (s *PgStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
-	_, err := s.deps.DB().Exec(ctx, `DELETE FROM metadata.tenant_credentials WHERE tenant_id = $1 AND id = $2`, tenant, id)
+	_, err := s.deps.DB().Exec(ctx, `DELETE FROM metadata.tenant_credentials WHERE id = $1`, id)
 	return err
 }
 

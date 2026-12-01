@@ -89,23 +89,6 @@ func TestDeleteJobThenGetReturnsNil(t *testing.T) {
 	require.Nil(t, got, "expected job to be gone")
 }
 
-func TestListJobsReturnsOnlyThisTenantsJobs(t *testing.T) {
-	pool := testPool(t)
-	ctx := context.Background()
-	tenantA, tenantB := uuid.New(), uuid.New()
-	jobA, err := CreateJob(ctx, pool, tenantA, scheduleJob("job a", true), nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenantA, jobA.ID) })
-	jobB, err := CreateJob(ctx, pool, tenantB, scheduleJob("job b", true), nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenantB, jobB.ID) })
-
-	jobsA, err := ListJobs(ctx, pool, tenantA)
-	require.NoError(t, err)
-	require.Len(t, jobsA, 1, "got %+v", jobsA)
-	require.Equal(t, jobA.ID, jobsA[0].ID, "got %+v", jobsA)
-}
-
 func TestClaimDueJobsClaimsAnEnabledDueJobAndAdvancesNextRunAt(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -165,8 +148,8 @@ func TestRunLifecycleStartFinishAndRetry(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
-		runID, tenant, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 
 	status, ok, err := RunStatusOf(ctx, pool, runID)
@@ -207,8 +190,8 @@ func TestFinishRunWithRetryDoesNotRetryOnceMaxAttemptsExhausted(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5, $6)",
-		runID, tenant, job.ID, string(RunEnqueued), time.Now().UTC(), 3)
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5)",
+		runID, job.ID, string(RunEnqueued), time.Now().UTC(), 3)
 	require.NoError(t, err)
 
 	payload := &CronJobDuePayload{RunID: runID, JobID: job.ID, TenantID: tenant, Attempt: 3, MaxAttempts: 3, RetryBackoffSeconds: 30}
@@ -280,8 +263,8 @@ func TestWorkflowRunLifecycleStartAdvanceFinish(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
-		runID, tenant, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 
 	workflowRunID, err := StartWorkflowRun(ctx, pool, tenant, job.ID, runID, 2)
@@ -306,8 +289,8 @@ func TestWorkflowRunPauseAndResumeOnTransition(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, tenant_id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
-		runID, tenant, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 	workflowRunID, err := StartWorkflowRun(ctx, pool, tenant, job.ID, runID, 2)
 	require.NoError(t, err)

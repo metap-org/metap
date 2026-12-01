@@ -47,10 +47,8 @@ func serviceErr(t *testing.T, err error) *crud.ServiceError {
 func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	s, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
-	tenantA, tenantB := uuid.New(), uuid.New()
+	tenantA := uuid.New()
 	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantA, Email: email, Password: "first-password"})
-	require.NoError(t, err)
-	_, _, err = identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantB, Email: email, Password: "second-password"})
 	require.NoError(t, err)
 	client := signin.Client{IP: "203.0.113.9", UserAgent: "test"}
 
@@ -60,27 +58,18 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	assert.Equal(t, uint16(http.StatusUnauthorized), se.Status)
 	assert.Equal(t, errcode.InvalidCredentials, se.Code)
 
-	// No tenant named: the account whose password fits is the one.
-	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "second-password"}, client)
-	require.NoError(t, err)
-	require.NotNil(t, out.Session)
-	assert.Equal(t, tenantB, out.Session.TenantID)
-
-	// Naming one gives a session whose token carries its row; the other tenant's password
-	// does not open it.
-	out, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &tenantA}, client)
+	// Naming the tenant gives a session whose token carries its row.
+	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &tenantA}, client)
 	require.NoError(t, err)
 	require.NotNil(t, out.Session)
 	assert.Equal(t, tenantA, out.Session.TenantID)
 	assert.Contains(t, out.Session.Token, "token-")
 	assert.NotZero(t, out.Session.TTLSeconds)
-	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "second-password", TenantID: &tenantA}, client)
-	assert.Equal(t, errcode.InvalidCredentials, serviceErr(t, err).Code)
 
-	// A tenant the person does not belong to is refused like a wrong password.
-	other := uuid.New()
-	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &other}, client)
-	assert.Equal(t, errcode.InvalidCredentials, serviceErr(t, err).Code)
+	// Without one, the database's only account answers (a database holds one tenant).
+	out, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password"}, client)
+	require.NoError(t, err)
+	require.NotNil(t, out.Session)
 }
 
 func TestSecondFactorStepsAndPasswordChange(t *testing.T) {

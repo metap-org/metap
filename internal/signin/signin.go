@@ -8,6 +8,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"net/http"
 	"time"
 
@@ -150,6 +151,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outco
 		return nil, err
 	}
 	m, ok := identity.PickMembership(memberships, req.TenantID, ident.LastTenantID)
+	m.TenantID = tenantctx.Or(ctx, m.TenantID)
 	if !ok {
 		switch {
 		case len(memberships) == 0:

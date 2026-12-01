@@ -180,6 +180,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	idp := startMockIdP(t)
 	tenant := uuid.New()
 	state, _ := newTestAppState(t, pool, httpTestEntity())
+	state.DefaultTenant = tenant
 	base := startTestServerWithPublicURL(t, state)
 
 	store := state.Router.Secrets()
@@ -223,7 +224,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	require.NotNil(t, member)
 	assert.Equal(t, "newbie@acme.io", member.Email)
 	var roles []string
-	rows, err := pool.Query(ctx, `SELECT role FROM metadata.user_roles WHERE tenant_id = $1 AND user_id = $2`, tenant, member.ID)
+	rows, err := pool.Query(ctx, `SELECT role FROM metadata.user_roles WHERE user_id = $1`, member.ID)
 	require.NoError(t, err)
 	for rows.Next() {
 		var r string
@@ -335,13 +336,13 @@ func verifyTestDomain(t *testing.T, pool identity.DBTX, tenant uuid.UUID, domain
 	require.NoError(t, err)
 	require.True(t, ok)
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM metadata.sso_domains WHERE tenant_id = $1`, tenant)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM metadata.sso_domains`)
 	})
 }
 
 func rolesOf(t *testing.T, pool identity.DBTX, tenant, member uuid.UUID) []string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `SELECT role FROM metadata.user_roles WHERE tenant_id = $1 AND user_id = $2 ORDER BY role`, tenant, member)
+	rows, err := pool.Query(context.Background(), `SELECT role FROM metadata.user_roles WHERE user_id = $1 ORDER BY role`, member)
 	require.NoError(t, err)
 	defer rows.Close()
 	var roles []string
@@ -473,7 +474,7 @@ func TestSSODomainMustBeVerified(t *testing.T) {
 	state, base, tenant, _, pool := setupSSOTenant(t, idp, nil)
 	ctx := context.Background()
 	// setupSSOTenant verified acme.io; un-verify it to model a freshly named domain.
-	_, err := pool.Exec(ctx, `UPDATE metadata.sso_domains SET verified_at = NULL WHERE tenant_id = $1`, tenant)
+	_, err := pool.Exec(ctx, `UPDATE metadata.sso_domains SET verified_at = NULL`)
 	require.NoError(t, err)
 	_ = state
 

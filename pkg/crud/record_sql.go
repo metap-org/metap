@@ -114,13 +114,13 @@ func plainStatusValue(entity metadata.EntityDefinition, data JsonObject) *string
 	return nil
 }
 
-// buildInsertSQL: parameters are $1 tenant_id, $2 code, $3 status, $4 created_by, $5 updated_by,
-// $6 the payload as JSON.
+// buildInsertSQL: parameters are $1 code, $2 status, $3 created_by, $4 updated_by,
+// $5 the payload as JSON.
 func buildInsertSQL(entity metadata.EntityDefinition) string {
 	fields := nativeFields(entity)
 	if len(fields) == 0 {
 		return fmt.Sprintf(
-			"INSERT INTO %s AS t (tenant_id, code, status, created_by, updated_by) SELECT $1::uuid, $2::varchar, $3::varchar, $4::uuid, $5::uuid WHERE $6::jsonb IS NOT NULL RETURNING %s",
+			"INSERT INTO %s AS t (code, status, created_by, updated_by) SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL RETURNING %s",
 			entity.TableName, recordSelectList(entity))
 	}
 	cols := make([]string, len(fields))
@@ -130,15 +130,15 @@ func buildInsertSQL(entity metadata.EntityDefinition) string {
 		vals[i] = "r." + quoteCol(f.Name)
 	}
 	return fmt.Sprintf(
-		"INSERT INTO %s AS t (tenant_id, code, status, created_by, updated_by, %s) "+
-			"SELECT $1::uuid, $2::varchar, $3::varchar, $4::uuid, $5::uuid, %s FROM jsonb_to_record($6::jsonb) AS r(%s) RETURNING %s",
+		"INSERT INTO %s AS t (code, status, created_by, updated_by, %s) "+
+			"SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s) RETURNING %s",
 		entity.TableName, strings.Join(cols, ", "), strings.Join(vals, ", "), recordTypeList(fields), recordSelectList(entity))
 }
 
 // buildUpdateSQL covers update and transition: both rewrite the record's writable fields from the
-// full merged payload and bump the version. extraSet is one more assignment (code = $6 for an
-// update, status = $6 for a transition). Parameters: $1 payload JSON, $2 updated_by, $3 id,
-// $4 tenant_id, $5 expected version, $6 whatever extraSet binds.
+// full merged payload and bump the version. extraSet is one more assignment (code = $5 for an
+// update, status = $5 for a transition). Parameters: $1 payload JSON, $2 updated_by, $3 id,
+// $4 expected version, $5 whatever extraSet binds.
 func buildUpdateSQL(entity metadata.EntityDefinition, extraSet string) string {
 	fields := writableFields(entity)
 	sets := make([]string, 0, len(fields)+5)
@@ -154,7 +154,7 @@ func buildUpdateSQL(entity metadata.EntityDefinition, extraSet string) string {
 		guard = " AND $1::jsonb IS NOT NULL"
 	}
 	return fmt.Sprintf(
-		"UPDATE %s AS t SET %s%s WHERE t.id = $3 AND t.tenant_id = $4 AND t.version = $5 AND t.deleted = false%s RETURNING %s",
+		"UPDATE %s AS t SET %s%s WHERE t.id = $3 AND t.version = $4 AND t.deleted = false%s RETURNING %s",
 		entity.TableName, strings.Join(sets, ", "), from, guard, recordSelectList(entity))
 }
 

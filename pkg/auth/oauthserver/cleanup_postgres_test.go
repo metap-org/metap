@@ -39,10 +39,10 @@ func insertCode(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, 
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
 		`INSERT INTO oauth_authorization_codes
-			(code_hash, client_id, tenant_id, user_id, redirect_uri, scope, expires_at)
-		 VALUES ($1, $2, $3, $4, 'https://example.com/callback', '', $5)
+			(code_hash, client_id, user_id, redirect_uri, scope, expires_at)
+		 VALUES ($1, $2, $3, 'https://example.com/callback', '', $4)
 		 RETURNING id`,
-		uuid.NewString(), clientID, tenantID, uuid.New(), expiresAt,
+		uuid.NewString(), clientID, uuid.New(), expiresAt,
 	).Scan(&id)
 	require.NoError(t, err)
 	return id
@@ -51,10 +51,10 @@ func insertCode(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, 
 func insertRefreshToken(t *testing.T, pool *pgxpool.Pool, clientID, tenantID uuid.UUID, expiresAt time.Time, revokedAt *time.Time) uuid.UUID {
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
-		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, tenant_id, user_id, scope, expires_at, revoked_at)
-		 VALUES ($1, $2, $3, $4, '', $5, $6)
+		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at, revoked_at)
+		 VALUES ($1, $2, $3, '', $4, $5)
 		 RETURNING id`,
-		uuid.NewString(), clientID, tenantID, uuid.New(), expiresAt, revokedAt,
+		uuid.NewString(), clientID, uuid.New(), expiresAt, revokedAt,
 	).Scan(&id)
 	require.NoError(t, err)
 	return id

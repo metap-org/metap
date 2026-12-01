@@ -125,7 +125,7 @@ func TestTenantRequiringMFAForcesSetup(t *testing.T) {
 		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_challenges WHERE user_id = $1", m.AccountID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_recovery_codes WHERE user_id = $1", m.AccountID)
 		pool.Exec(context.Background(), "DELETE FROM metadata.mfa_factors WHERE user_id = $1", m.AccountID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.tenant_configs WHERE tenant_id = $1", tenant)
+		pool.Exec(context.Background(), "DELETE FROM metadata.tenant_configs")
 		pool.Exec(context.Background(), "DELETE FROM metadata.users WHERE id = $1", m.AccountID)
 	})
 	state, _ := newTestAppState(t, pool, httpTestEntity())

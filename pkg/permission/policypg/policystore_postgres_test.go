@@ -85,12 +85,12 @@ func TestCreatePolicyWithConditionRoundTripsJsonb(t *testing.T) {
 
 // LoadContextPolicies is what MatrixStore holds in memory: it must return exactly the rows
 // FindContextPolicies returns, entity by entity and action by action, and nothing else (no
-// field-level or record-level policy, nobody else's tenant).
+// field-level or record-level policy).
 func TestLoadContextPoliciesMatchesFindContextPolicies(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	store := NewPostgresPolicyStore(testRouter(pool))
-	tenantID, otherTenant := uuid.New(), uuid.New()
+	tenantID := uuid.New()
 
 	contextSubject, recordSubject := permission.SubjectContext, permission.SubjectRecord
 	create := func(tenant uuid.UUID, entity, action string, roles []string, field string, subject *permission.PolicySubject, effect permission.PolicyEffect) {
@@ -104,7 +104,6 @@ func TestLoadContextPoliciesMatchesFindContextPolicies(t *testing.T) {
 	create(tenantID, permission.ResourceKey("waf.requests"), "view", []string{"analyst"}, "", &contextSubject, permission.EffectAllow)
 	create(tenantID, "waf.zones", "read", []string{"viewer"}, "secret", &contextSubject, permission.EffectDeny) // field-level: not entity-level
 	create(tenantID, "waf.zones", "update", []string{"viewer"}, "", &recordSubject, permission.EffectAllow)     // record subject: not entity-level
-	create(otherTenant, "waf.zones", "read", []string{"stranger"}, "", &contextSubject, permission.EffectAllow) // another tenant
 
 	loaded, err := store.LoadContextPolicies(ctx, tenantID)
 	require.NoError(t, err)

@@ -92,6 +92,9 @@ type AppState struct {
 	// TrustedProxies are the proxies whose X-Forwarded-For is believed when working out the caller's
 	// address (httpx.ClientIP): the rate limit and the signup captcha use it. Empty: the TCP peer.
 	TrustedProxies []netip.Prefix
+	// DefaultTenant is the tenant a request belongs to when neither its token nor an X-Tenant-ID header
+	// names one: a service with one database and no tenants (SingleDatabase) has exactly this one.
+	DefaultTenant uuid.UUID
 
 	// CookieSecure is the Secure attribute on the session/CSRF cookies — true.
 	CookieSecure bool

@@ -20,8 +20,8 @@ func CreateDeletionCancelToken(ctx context.Context, db DBTX, tenant uuid.UUID, e
 	if err != nil {
 		return "", err
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO metadata.deletion_cancel_tokens (tenant_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-		tenant, hash, expiresAt); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO metadata.deletion_cancel_tokens (token_hash, expires_at) VALUES ($1, $2)`,
+		hash, expiresAt); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -32,7 +32,7 @@ func CreateDeletionCancelToken(ctx context.Context, db DBTX, tenant uuid.UUID, e
 func ConsumeDeletionCancelToken(ctx context.Context, db DBTX, token string, now time.Time) (uuid.UUID, error) {
 	var tenant uuid.UUID
 	err := db.QueryRow(ctx, `UPDATE metadata.deletion_cancel_tokens SET used_at = $2
-		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING tenant_id`,
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING '00000000-0000-0000-0000-000000000000'::uuid`,
 		hashToken(token), now).Scan(&tenant)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrCancelInvalid

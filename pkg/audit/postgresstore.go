@@ -56,25 +56,25 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Make sure the tenant's head exists, then lock it: the chain is written one entry at a time
-	// per tenant (see migration 0050).
+	// Make sure the head exists, then lock it: a database has one chain, written one entry at a
+	// time (see migrations 0050 and 0064).
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO metadata.audit_chain_heads (tenant_id, seq, hash) VALUES ($1, 0, '\x00')
-		 ON CONFLICT (tenant_id) DO NOTHING`, tenantID); err != nil {
+		`INSERT INTO metadata.audit_chain_heads (seq, hash) VALUES (0, '\x00')
+		 ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
 	var prevSeq int64
 	var prevHash []byte
 	if err := tx.QueryRow(ctx,
-		`SELECT seq, hash FROM metadata.audit_chain_heads WHERE tenant_id = $1 FOR UPDATE`, tenantID).
+		`SELECT seq, hash FROM metadata.audit_chain_heads FOR UPDATE`).
 		Scan(&prevSeq, &prevHash); err != nil {
 		return err
 	}
 	if once {
 		var exists bool
 		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM metadata.audit_trail_entries WHERE tenant_id = $1 AND id = $2 AND occurred_at = $3)`,
-			tenantID, id, occurred).Scan(&exists); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM metadata.audit_trail_entries WHERE id = $1 AND occurred_at = $2)`,
+			id, occurred).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
@@ -85,18 +85,18 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 	var hash []byte
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO metadata.audit_trail_entries
-		 (id, tenant_id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
+		 (id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
 		  parent_entity, parent_id, seq, prev_hash, hash)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-		  metadata.audit_entry_hash($15, $14, $2, $1, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13))
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		  metadata.audit_entry_hash($14, $13, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12))
 		 RETURNING hash`,
-		id, entry.TenantID, entry.Entity, entry.RecordID, entry.Action.String(), entry.TransitionAction,
+		id, entry.Entity, entry.RecordID, entry.Action.String(), entry.TransitionAction,
 		entry.ActorUserID, entry.Reason, diffJSON, entry.VersionAfter, occurred,
 		entry.ParentEntity, entry.ParentID, seq, prevHash).Scan(&hash); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx,
-		`UPDATE metadata.audit_chain_heads SET seq = $2, hash = $3 WHERE tenant_id = $1`, tenantID, seq, hash); err != nil {
+		`UPDATE metadata.audit_chain_heads SET seq = $1, hash = $2`, seq, hash); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -107,17 +107,17 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	args := []any{tenantID, q.Entity, q.RecordID}
+	args := []any{q.Entity, q.RecordID}
 	arg := func(v any) string {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
 
-	owner := "(entity = $2 AND record_id = $3)"
+	owner := "(entity = $1 AND record_id = $2)"
 	if len(q.ChildEntities) > 0 {
-		owner = fmt.Sprintf("(%s OR (parent_entity = $2 AND parent_id = $3 AND entity = ANY(%s)))", owner, arg(q.ChildEntities))
+		owner = fmt.Sprintf("(%s OR (parent_entity = $1 AND parent_id = $2 AND entity = ANY(%s)))", owner, arg(q.ChildEntities))
 	}
-	where := []string{"tenant_id = $1", owner}
+	where := []string{owner}
 	if len(q.Entities) > 0 {
 		where = append(where, "entity = ANY("+arg(q.Entities)+")")
 	}
@@ -138,7 +138,7 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 		where = append(where, fmt.Sprintf("(occurred_at, id) < (%s, %s)", at, id))
 	}
 
-	sql := `SELECT id, tenant_id, entity, record_id, action, transition_action, actor_user_id,
+	sql := `SELECT id, entity, record_id, action, transition_action, actor_user_id,
 		 reason, diff, version_after, occurred_at, parent_entity, parent_id
 		 FROM metadata.audit_trail_entries
 		 WHERE ` + strings.Join(where, " AND ") + `
@@ -154,10 +154,11 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 	out := make([]Row, 0)
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.ID, &r.TenantID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
+		if err := rows.Scan(&r.ID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
 			&r.ActorUserID, &r.Reason, &r.Diff, &r.VersionAfter, &r.OccurredAt, &r.ParentEntity, &r.ParentID); err != nil {
 			return nil, err
 		}
+		r.TenantID = tenantID
 		out = append(out, r)
 	}
 	return out, rows.Err()

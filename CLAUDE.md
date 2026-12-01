@@ -252,6 +252,18 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   deletion) and `/platform/config*` (platform-wide configuration, not tenancy). The tables (`metadata.support_grants`, `owner_recoveries`)
   and the `identity.*` functions tenant-manager calls are unchanged. Every `/platform/tenants`, support-session or owner-recovery mention
   above is history.
+- **`tenant_id` is gone from the database (2026-11-30, roadmap 128 P3, migration 0064).** A database holds one tenant, so the platform tables in
+  `metadata` (users, roles, policies, sessions, audit, cron, oauth, ... except `low_code_*`, `lowcode_*`, `reconciler_entity_*` and `control.*`) and every entity
+  table have no `tenant_id` column, and no key or index names one: users are unique by `lower(email)`, `user_roles` by `(user_id, role)`, `tenant_configs`
+  by `(key)`, and there is **one audit chain per database** (`audit_chain_heads` is a singleton row; `metadata.audit_entry_hash` no longer takes a tenant, and
+  0064 re-chains existing rows in time order). 0064 fails on a database that still holds several tenants (a unique key would repeat): split it first.
+  The tenant is still a **routing key**, never stored: `RequestContext.TenantID` (the token's claim) picks the database through `tenancy.Router`, and Go
+  functions keep their `tenantID` parameters (often unused now). What a row cannot tell you comes from the request: `tenantctx.From(ctx)` is the
+  `X-Tenant-ID` header, else `AppState.DefaultTenant` (`app.Options.DefaultTenant` or `DEFAULT_TENANT_ID`); sign-in, MFA, invitations, SSO, OAuth2 and API-key
+  resolution read it, and `cron-scheduler` takes `DEFAULT_TENANT_ID` for a job's webhook credentials. A single-database product sets `DefaultTenant` to its one
+  constant (waap: `model.SingleTenantID`). Removed with it: schema-per-tenant cloning (`CreateTenantSchema`, `ProvisionSchemaTenant`, `dev-tools
+  provision-tenant ... schema`). **Not done:** `scope.Scope` still carries a tenant, `tenancy.Router`/`PLATFORM_TENANT_ID`/`/platform/config*` stay, and the
+  `low_code_*` tables, `control.*` and waap's ClickHouse `a-api` still have `tenant_id` (roadmap 128 P4).
 - **Login sessions (2026-11-19, roadmap 115 M4).** Every sign-in (`startSessionWith`: login, MFA step, signup, invitation, password change, switch-tenant)
   inserts a row in `metadata.sessions` (migration 0049: identity, member, tenant, created/last-seen/expires, `RemoteAddr` ip, user agent) and mints a
   token carrying its id as the `sid` claim (`MintSessionJWT`, `jwks.MintSessionWithSigner`, `AppState.MintSessionToken`; `AccessClaims.SessionID`).

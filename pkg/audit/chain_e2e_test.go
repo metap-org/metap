@@ -21,45 +21,35 @@ func record(t *testing.T, s *PostgresStore, tenant uuid.UUID, entity string, act
 		Diff: JsonObject{field: json.RawMessage(`{"before":1,"after":2.50}`)}}))
 }
 
-// Roadmap 115 M9: each tenant has its own chain; editing, deleting or reordering a row is found.
+// Roadmap 115 M9: a database has one chain; editing, deleting or reordering a row is found.
 func TestChainVerifiesAndDetectsTampering(t *testing.T) {
 	pool := testPool(t)
 	s := NewPostgresStore(pool)
 	ctx := context.Background()
-	a, b := uuid.New(), uuid.New()
+	a := uuid.New()
 	now := time.Now()
 	for i := 0; i < 5; i++ {
 		record(t, s, a, "waf.zones", nil, now.Add(time.Duration(i)*time.Second), "name")
 	}
-	record(t, s, b, "waf.zones", nil, now, "name")
 
 	rep, err := s.VerifyChain(ctx, a)
 	require.NoError(t, err)
 	assert.True(t, rep.OK, "%+v", rep)
 	assert.EqualValues(t, 5, rep.Checked)
 	assert.EqualValues(t, 5, rep.HeadSeq)
-	other, err := s.VerifyChain(ctx, b)
-	require.NoError(t, err)
-	assert.True(t, other.OK)
-	assert.EqualValues(t, 1, other.HeadSeq, "chains are per tenant")
-
-	empty, err := s.VerifyChain(ctx, uuid.New())
-	require.NoError(t, err)
-	assert.True(t, empty.OK, "a tenant with no history has an empty, valid chain")
-
 	// Edit a value: that entry's hash no longer matches.
-	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = 'forged' WHERE tenant_id = $1 AND seq = 3`, a)
+	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = 'forged' WHERE seq = 3`)
 	require.NoError(t, err)
 	rep, err = s.VerifyChain(ctx, a)
 	require.NoError(t, err)
 	assert.False(t, rep.OK)
 	assert.EqualValues(t, 3, rep.BrokenSeq)
 	assert.Equal(t, "hash", rep.Reason)
-	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = NULL WHERE tenant_id = $1 AND seq = 3`, a)
+	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = NULL WHERE seq = 3`)
 	require.NoError(t, err)
 
 	// Delete a middle entry: a gap.
-	_, err = pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE tenant_id = $1 AND seq = 2`, a)
+	_, err = pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE seq = 2`)
 	require.NoError(t, err)
 	rep, err = s.VerifyChain(ctx, a)
 	require.NoError(t, err)
@@ -76,7 +66,7 @@ func TestChainDetectsATruncatedTail(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		record(t, s, tenant, "waf.zones", nil, time.Now(), "name")
 	}
-	_, err := pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE tenant_id = $1 AND seq = 3`, tenant)
+	_, err := pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE seq = 3`)
 	require.NoError(t, err)
 	rep, err := s.VerifyChain(ctx, tenant)
 	require.NoError(t, err)
@@ -113,11 +103,10 @@ func TestSearchFiltersByPersonObjectAndTime(t *testing.T) {
 	record(t, s, tenant, "waf.zones", &alice, base, "name")
 	record(t, s, tenant, "waf.rules", &alice, base.Add(10*time.Minute), "expr")
 	record(t, s, tenant, "waf.zones", &bob, base.Add(20*time.Minute), "name")
-	record(t, s, uuid.New(), "waf.zones", &alice, base, "name") // another tenant
 
 	all, err := s.Search(ctx, tenant, SearchQuery{})
 	require.NoError(t, err)
-	assert.Len(t, all, 3, "tenant only")
+	assert.Len(t, all, 3, "every entry of the database")
 	assert.Equal(t, bob, *all[0].ActorUserID, "newest first")
 	require.NotNil(t, all[0].Seq)
 	assert.EqualValues(t, 3, *all[0].Seq)

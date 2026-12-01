@@ -51,7 +51,7 @@ type SupportSession struct {
 	StartedAt      time.Time
 }
 
-const supportGrantColumns = `id, tenant_id, granted_by, reason, role, expires_at, revoked_at, created_at`
+const supportGrantColumns = `id, '00000000-0000-0000-0000-000000000000'::uuid, granted_by, reason, role, expires_at, revoked_at, created_at`
 
 func scanSupportGrant(row pgx.Row) (*SupportGrant, error) {
 	var g SupportGrant
@@ -76,14 +76,14 @@ func CreateSupportGrant(ctx context.Context, db DBTX, tenantID, grantedBy uuid.U
 	}
 	hours = min(hours, SupportMaxHours)
 	return scanSupportGrant(db.QueryRow(ctx, `INSERT INTO metadata.support_grants
-		(tenant_id, granted_by, reason, role, expires_at, created_at) VALUES ($1,$2,$3,$4,$5,$6)
-		RETURNING `+supportGrantColumns, tenantID, grantedBy, reason, role, now.Add(time.Duration(hours)*time.Hour), now))
+		(granted_by, reason, role, expires_at, created_at) VALUES ($1,$2,$3,$4,$5)
+		RETURNING `+supportGrantColumns, grantedBy, reason, role, now.Add(time.Duration(hours)*time.Hour), now))
 }
 
 // GetSupportGrant returns one grant of the tenant with its sessions.
 func GetSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID) (*SupportGrant, error) {
 	g, err := scanSupportGrant(db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM metadata.support_grants
-		WHERE id = $1 AND tenant_id = $2`, id, tenantID))
+		WHERE id = $1`, id))
 	if err != nil {
 		return nil, err
 	}
@@ -98,13 +98,13 @@ func GetSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID) (*Sup
 // LatestActiveSupportGrant is the tenant's newest grant that is neither revoked nor expired.
 func LatestActiveSupportGrant(ctx context.Context, db DBTX, tenantID uuid.UUID, now time.Time) (*SupportGrant, error) {
 	return scanSupportGrant(db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM metadata.support_grants
-		WHERE tenant_id = $1 AND revoked_at IS NULL AND expires_at > $2 ORDER BY created_at DESC LIMIT 1`, tenantID, now))
+		WHERE revoked_at IS NULL AND expires_at > $1 ORDER BY created_at DESC LIMIT 1`, now))
 }
 
 // ListSupportGrants returns the tenant's grants, newest first, each with its sessions.
 func ListSupportGrants(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]SupportGrant, error) {
 	rows, err := db.Query(ctx, `SELECT `+supportGrantColumns+` FROM metadata.support_grants
-		WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`, tenantID)
+		ORDER BY created_at DESC LIMIT 100`)
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +157,8 @@ func supportSessions(ctx context.Context, db DBTX, grantIDs []uuid.UUID) (map[uu
 // RecordSupportSession links a started session to its grant.
 func RecordSupportSession(ctx context.Context, db DBTX, s SupportSession, tenantID uuid.UUID) error {
 	_, err := db.Exec(ctx, `INSERT INTO metadata.support_sessions
-		(grant_id, tenant_id, member_id, key_id, started_by, started_by_email, started_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		s.GrantID, tenantID, s.MemberID, s.KeyID, s.StartedBy, s.StartedByEmail, s.StartedAt)
+		(grant_id, member_id, key_id, started_by, started_by_email, started_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		s.GrantID, s.MemberID, s.KeyID, s.StartedBy, s.StartedByEmail, s.StartedAt)
 	return err
 }
 
@@ -170,8 +170,8 @@ func RevokeSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID, no
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(ctx, `UPDATE metadata.support_grants SET revoked_at = coalesce(revoked_at, $3)
-		WHERE id = $1 AND tenant_id = $2`, id, tenantID, now); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE metadata.support_grants SET revoked_at = coalesce(revoked_at, $2)
+		WHERE id = $1`, id, now); err != nil {
 		return nil, err
 	}
 	var members []uuid.UUID
@@ -194,7 +194,7 @@ func ExpireSupportSessions(ctx context.Context, db DBTX, tenantID uuid.UUID, now
 	rows, err := db.Query(ctx, `SELECT s.member_id, s.key_id FROM metadata.support_sessions s
 		JOIN metadata.support_grants g ON g.id = s.grant_id
 		JOIN metadata.users u ON u.id = s.member_id AND u.deleted_at IS NULL
-		WHERE s.tenant_id = $1 AND (g.revoked_at IS NOT NULL OR g.expires_at <= $2)`, tenantID, now)
+		WHERE (g.revoked_at IS NOT NULL OR g.expires_at <= $1)`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func ExpireSupportSessions(ctx context.Context, db DBTX, tenantID uuid.UUID, now
 // the tenant (whatever the state of its grant).
 func IsSupportSessionMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (bool, error) {
 	var yes bool
-	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM metadata.support_sessions WHERE tenant_id = $1 AND member_id = $2)`,
-		tenantID, memberID).Scan(&yes)
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM metadata.support_sessions WHERE member_id = $1)`,
+		memberID).Scan(&yes)
 	return yes, err
 }

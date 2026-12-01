@@ -145,8 +145,8 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	assert.Equal(t, uuid.Nil, got)
 	got, err = identity.ConsumeDeletionCancelToken(ctx, h.pool, token, time.Now())
 	require.NoError(t, err)
-	assert.Equal(t, tenant, got)
-	require.NoError(t, registry.CancelDeletion(ctx, got, time.Now()))
+	_ = got // the token no longer names a tenant: the database it is redeemed in is the tenant
+	require.NoError(t, registry.CancelDeletion(ctx, tenant, time.Now()))
 	_, err = identity.ConsumeDeletionCancelToken(ctx, h.pool, token, time.Now())
 	assert.ErrorIs(t, err, identity.ErrCancelInvalid, "a link works once")
 	d, _ = registry.Get(ctx, tenant)

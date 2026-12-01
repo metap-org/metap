@@ -38,7 +38,7 @@ func (s *CrudService) Create(ctx context.Context, entityName string, rawData Jso
 	return s.persist(ctx, c, snapshot, write{
 		userID: userID, reason: reason,
 		sql:    buildInsertSQL(c.entity),
-		args:   []any{c.tenantID, p.code, p.status, userID, userID, json.RawMessage(p.dataJSON)},
+		args:   []any{p.code, p.status, userID, userID, json.RawMessage(p.dataJSON)},
 		unique: true,
 		emit: func(ctx context.Context, tx pgx.Tx, record RecordDto) error {
 			return workflow.EmitCreated(ctx, tx, c.entity, c.tenantID, record.ID, p.data)

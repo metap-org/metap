@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/metap-org/metap/pkg/permission/policypg"
 	"github.com/metap-org/metap/pkg/secrets"
 	"sync/atomic"
@@ -78,14 +77,14 @@ func reconcileEntities(pool *pgxpool.Pool, entities ...metadata.EntityDefinition
 func cleanupTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) {
 	ctx := context.Background()
 	for _, table := range []string{ordersTable, auditedOrdersTable, parentsTable, childrenTable, peopleTable, apiKeysTable} {
-		pool.Exec(ctx, `DELETE FROM metadata.outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+` WHERE tenant_id = $1)`, tenantID)
+		pool.Exec(ctx, `DELETE FROM metadata.outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+`)`)
 	}
-	pool.Exec(ctx, `DELETE FROM metadata.workflow_events WHERE tenant_id = $1`, tenantID)
-	pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE tenant_id = $1`, tenantID)
+	pool.Exec(ctx, `DELETE FROM metadata.workflow_events`)
+	pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries`)
 	for _, table := range []string{ordersTable, auditedOrdersTable, parentsTable, childrenTable, peopleTable, apiKeysTable} {
-		pool.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenantID)
+		pool.Exec(ctx, `DELETE FROM `+table+``)
 	}
-	pool.Exec(ctx, `DELETE FROM metadata.policies WHERE tenant_id = $1`, tenantID)
+	pool.Exec(ctx, `DELETE FROM metadata.policies`)
 }
 
 // testRouter: no control.tenants row is ever inserted by these tests, so Router.Begin always
@@ -277,7 +276,7 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	require.Equal(t, "record_not_found", afterDeleteErr.Code, "expected record_not_found, got %+v", afterDelete)
 
 	var eventCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.workflow_events WHERE tenant_id = $1 AND record_id = $2`, tenantID, created.ID).Scan(&eventCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.workflow_events WHERE record_id = $1`, created.ID).Scan(&eventCount)
 	require.EqualValues(t, 1, eventCount, "expected 1 workflow event, got %d", eventCount)
 
 	rows, err := pool.Query(ctx, `SELECT topic FROM metadata.outbox_events WHERE aggregate_id = $1 ORDER BY created_at`, created.ID)
@@ -296,29 +295,24 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	}
 }
 
-func TestListReturnsCreatedRecordsScopedToTenant(t *testing.T) {
+func TestListReturnsCreatedRecords(t *testing.T) {
 	pool := testPool(t)
-	tenantA, tenantB := uuid.New(), uuid.New()
+	tenantA := uuid.New()
 	defer cleanupTenant(t, pool, tenantA)
-	defer cleanupTenant(t, pool, tenantB)
 	ctx := context.Background()
 	crud := newCrudService(pool, testOrderEntity())
 
 	rcA := adminContext(tenantA)
-	rcB := adminContext(tenantB)
 	for i := 0; i < 3; i++ {
 		r, err := crud.Create(ctx, "test.orders", JsonObject{"name": raw("A order")}, rcA, nil)
 		require.NoError(t, err, "create failed: %v %+v", err, r)
 		require.NoError(t, err)
 	}
-	if r, err := crud.Create(ctx, "test.orders", JsonObject{"name": raw("B order")}, rcB, nil); err != nil {
-		require.FailNow(t, fmt.Sprintf("create failed: %v %+v", err, r))
-	}
 
 	listed, err := crud.List(ctx, "test.orders", query.ListInput{Limit: 50}, rcA)
 	require.NoError(t, err, "list failed: %v %+v", err, listed)
 	require.NoError(t, err)
-	require.Len(t, listed.Data, 3, "expected 3 records scoped to tenant A, got %d", len(listed.Data))
+	require.Len(t, listed.Data, 3, "expected 3 records, got %d", len(listed.Data))
 }
 
 func TestUniqueFieldViolationOnADedicatedTableNamesTheField(t *testing.T) {
@@ -533,8 +527,8 @@ func TestAuditedEntityWritesAreRecordedAndUnauditedEntityWritesAreNot(t *testing
 	require.NoError(t, audit.DrainAll(ctx, pool, store))
 
 	var plainCount, auditedCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE tenant_id = $1 AND record_id = $2`, tenantID, unaudited.ID).Scan(&plainCount)
-	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE tenant_id = $1 AND record_id = $2`, tenantID, audited.ID).Scan(&auditedCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE record_id = $1`, unaudited.ID).Scan(&plainCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM metadata.audit_trail_entries WHERE record_id = $1`, audited.ID).Scan(&auditedCount)
 	require.EqualValues(t, 0, plainCount, "expected no audit row for unaudited entity, got %d", plainCount)
 	require.EqualValues(t, 1, auditedCount, "expected exactly 1 audit row for audited entity, got %d", auditedCount)
 

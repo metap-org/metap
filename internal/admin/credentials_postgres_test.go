@@ -126,15 +126,6 @@ func TestCredentialsAdmin(t *testing.T) {
 	assert.Equal(t, credentials.SourceExternal, credentialNamed(view, newName).Source)
 	assert.Equal(t, "external", fake.source[crmRef])
 
-	// Another tenant cannot see or touch it.
-	other := uuid.New()
-	otherAdmin := h.member(other, "admin@other.io", "admin")
-	otherView, err := svc.List(h.as(other, otherAdmin.ID), &Empty{})
-	require.NoError(t, err)
-	assert.Empty(t, otherView.Credentials)
-	_, err = svc.Delete(h.as(other, otherAdmin.ID), &credentials.CredentialIdRequest{Id: crm.Id})
-	assert.Equal(t, http.StatusNotFound, statusOf(err))
-
 	// A job that uses it blocks removal, and is listed as a user.
 	job, err := cron.CreateJob(context.Background(), h.pool, tenant, cron.NewCronJob{Name: "notify CRM", TriggerType: "schedule",
 		CronExpr: strPtr("0 * * * *"), Timezone: "UTC", TargetType: "webhook", DispatchMode: "direct", MaxAttempts: 1, Enabled: true,

@@ -38,9 +38,9 @@ func clip(s string, n int) string {
 // CreateSession records a sign-in and returns its id (the token's "sid").
 func CreateSession(ctx context.Context, db DBTX, accountID, memberID, tenantID uuid.UUID, ttl time.Duration, ip, userAgent string, now time.Time) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := db.QueryRow(ctx, `INSERT INTO metadata.sessions (user_id, member_id, tenant_id, created_at, last_seen_at, expires_at, ip, user_agent)
-		VALUES ($1,$2,$3,$4,$4,$5,$6,$7) RETURNING id`,
-		accountID, memberID, tenantID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).Scan(&id)
+	err := db.QueryRow(ctx, `INSERT INTO metadata.sessions (user_id, member_id, created_at, last_seen_at, expires_at, ip, user_agent)
+		VALUES ($1,$2,$3,$3,$4,$5,$6) RETURNING id`,
+		accountID, memberID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).Scan(&id)
 	return id, err
 }
 
@@ -55,8 +55,8 @@ func nullIfEmpty(s string) *string {
 // longer exists, and otherwise records activity (at most once per SessionTouchEvery).
 func CheckSessionID(ctx context.Context, db DBTX, tenantID, memberID, sessionID uuid.UUID, now time.Time) error {
 	var revoked *time.Time
-	err := db.QueryRow(ctx, `SELECT revoked_at FROM metadata.sessions WHERE id = $1 AND tenant_id = $2 AND member_id = $3`,
-		sessionID, tenantID, memberID).Scan(&revoked)
+	err := db.QueryRow(ctx, `SELECT revoked_at FROM metadata.sessions WHERE id = $1 AND member_id = $2`,
+		sessionID, memberID).Scan(&revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSessionRevoked
 	}
@@ -79,9 +79,9 @@ func ExtendSession(ctx context.Context, db DBTX, sessionID uuid.UUID, ttl time.D
 
 // ListSessions returns the identity's live sessions (not revoked, not past expiry), newest first.
 func ListSessions(ctx context.Context, db DBTX, accountID uuid.UUID, now time.Time) ([]Session, error) {
-	rows, err := db.Query(ctx, `SELECT s.id, s.user_id, s.member_id, s.tenant_id, coalesce(t.name, ''), s.created_at,
+	rows, err := db.Query(ctx, `SELECT s.id, s.user_id, s.member_id, '00000000-0000-0000-0000-000000000000'::uuid, '', s.created_at,
 		s.last_seen_at, s.expires_at, coalesce(s.ip, ''), coalesce(s.user_agent, '')
-		FROM metadata.sessions s LEFT JOIN control.tenants t ON t.id = s.tenant_id
+		FROM metadata.sessions s
 		WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
 		ORDER BY s.last_seen_at DESC`, accountID, now)
 	if err != nil {

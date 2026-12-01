@@ -287,15 +287,15 @@ func CreateChallenge(ctx context.Context, db DBTX, accountID uuid.UUID, tenantID
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
-	_, err := db.Exec(ctx, `INSERT INTO metadata.mfa_challenges (token_hash, user_id, tenant_id, purpose, expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6)`, challengeHash(token), accountID, tenantID, purpose, now.Add(ChallengeTTL), now)
+	_, err := db.Exec(ctx, `INSERT INTO metadata.mfa_challenges (token_hash, user_id, purpose, expires_at, created_at)
+		VALUES ($1,$2,$3,$4,$5)`, challengeHash(token), accountID, purpose, now.Add(ChallengeTTL), now)
 	return token, err
 }
 
 // LookupChallenge returns a live challenge of purpose without using it up.
 func LookupChallenge(ctx context.Context, db DBTX, token, purpose string, now time.Time) (*Challenge, error) {
 	var c Challenge
-	err := db.QueryRow(ctx, `SELECT user_id, tenant_id, purpose FROM metadata.mfa_challenges
+	err := db.QueryRow(ctx, `SELECT user_id, NULL::uuid, purpose FROM metadata.mfa_challenges
 		WHERE token_hash = $1 AND purpose = $2 AND expires_at > $3 AND attempts < $4`,
 		challengeHash(token), purpose, now, MaxChallengeTry).Scan(&c.AccountID, &c.TenantID, &c.Purpose)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -325,7 +325,7 @@ func PurgeChallenges(ctx context.Context, db DBTX, now time.Time) error {
 // FindAccountByID returns the identity, or ErrNotFound.
 func FindAccountByID(ctx context.Context, db DBTX, id uuid.UUID) (*Account, error) {
 	var ident Account
-	err := db.QueryRow(ctx, `SELECT id, email, status, tenant_id FROM metadata.users WHERE id = $1`, id).
+	err := db.QueryRow(ctx, `SELECT id, email, status, NULL::uuid FROM metadata.users WHERE id = $1`, id).
 		Scan(&ident.ID, &ident.Email, &ident.Status, &ident.LastTenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

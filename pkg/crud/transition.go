@@ -49,8 +49,8 @@ func (s *CrudService) Transition(ctx context.Context, entityName string, id uuid
 	return s.persist(ctx, c, snapshot, write{
 		previous: cur.record.Data,
 		userID:   userID, reason: reason,
-		sql:       buildUpdateSQL(c.entity, "status = $6::varchar"),
-		args:      []any{json.RawMessage(p.dataJSON), userID, id, c.tenantID, expectedVersion, p.toState},
+		sql:       buildUpdateSQL(c.entity, "status = $5::varchar"),
+		args:      []any{json.RawMessage(p.dataJSON), userID, id, expectedVersion, p.toState},
 		versioned: true,
 		emit: func(ctx context.Context, tx pgx.Tx, record RecordDto) error {
 			if err := workflow.RecordEvent(ctx, tx, c.entity, record.ID, action, p.fromState, p.toState, rc); err != nil {

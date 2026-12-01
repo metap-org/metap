@@ -78,15 +78,16 @@ func CreateRefreshToken(ctx context.Context, tx pgx.Tx, input CreateRefreshInput
 	expiresAt := time.Now().UTC().Add(RefreshTokenTTLSeconds * time.Second)
 
 	row := tx.QueryRow(ctx,
-		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, tenant_id, user_id, scope, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
-		 RETURNING id, client_id, tenant_id, user_id, scope`,
-		HashToken(rawToken), input.ClientID, input.TenantID, input.UserID, input.Scope, expiresAt,
+		`INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at)
+		 VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, scope`,
+		HashToken(rawToken), input.ClientID, input.UserID, input.Scope, expiresAt,
 	)
 	record, err := scanRefreshToken(row)
 	if err != nil {
 		return nil, "", err
 	}
+	record.TenantID = input.TenantID
 	return record, rawToken, nil
 }
 
@@ -106,7 +107,7 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 	tokenHash := HashToken(rawToken)
 
 	row := tx.QueryRow(ctx,
-		`SELECT id, client_id, tenant_id, user_id, scope, revoked_at, expires_at
+		`SELECT id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, scope, revoked_at, expires_at
 		 FROM oauth_refresh_tokens WHERE token_hash = $1 AND client_id = $2`,
 		tokenHash, clientID,
 	)

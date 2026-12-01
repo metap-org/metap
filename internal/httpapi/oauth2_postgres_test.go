@@ -77,17 +77,17 @@ func oauthSetup(t *testing.T) (*httpapi.AppState, string, string, uuid.UUID, uui
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, 'admin')", tenantID, userID); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_consents WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_pending_authorizations WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_refresh_tokens WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_authorization_codes WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_clients WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM users WHERE tenant_id = $1 AND id != $2", tenantID, userID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_consents")
+		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_pending_authorizations")
+		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_refresh_tokens")
+		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_authorization_codes")
+		pool.Exec(context.Background(), "DELETE FROM metadata.oauth_clients")
+		pool.Exec(context.Background(), "DELETE FROM users WHERE id != $1", userID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())

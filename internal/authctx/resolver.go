@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -128,7 +129,7 @@ func (r *Resolver) APIKey(ctx context.Context, token string, now time.Time) (*pe
 		return nil, err
 	}
 	created := key.CreatedAt
-	return r.Context(ctx, key.TenantID, key.MemberID, "", &created)
+	return r.Context(ctx, tenantctx.Or(ctx, key.TenantID), key.MemberID, "", &created)
 }
 
 // ApplySession checks the login session behind a token's "sid" claim (roadmap 115 M4): a revoked or unknown

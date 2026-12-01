@@ -28,6 +28,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/metap-org/metap/pkg/auth/jwks"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"html"
 	"net/http"
 	"strings"
@@ -210,7 +211,7 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *httpapi.AppS
 		httpapi.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidClient, "This client has been revoked.", nil)
 		return
 	}
-	if client.TenantID != tenantID {
+	if client.TenantID != uuid.Nil && client.TenantID != tenantID {
 		httpapi.WriteServiceError(w, http.StatusForbidden, errcode.OAuthInvalidClient, "This client does not belong to your tenant.", nil)
 		return
 	}
@@ -411,7 +412,7 @@ func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *httpapi.AppSta
 	case "refresh_token":
 		refreshTokenGrant(w, r, state, client)
 	case "client_credentials":
-		clientCredentialsGrant(w, state, client)
+		clientCredentialsGrant(w, r, state, client)
 	default:
 		httpapi.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnsupportedGrantType,
 			"Only authorization_code, refresh_token, and client_credentials are supported.", nil)
@@ -424,7 +425,7 @@ func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *httpapi.AppSta
 // rather than any particular tenant user. No refresh token is issued (§4.4.3) — the client
 // already holds its own long-lived credential and can request a fresh access token the same way
 // at any time.
-func clientCredentialsGrant(w http.ResponseWriter, state *httpapi.AppState, client *oauthserver.ClientWithSecret) {
+func clientCredentialsGrant(w http.ResponseWriter, r *http.Request, state *httpapi.AppState, client *oauthserver.ClientWithSecret) {
 	if !client.Client.IsConfidential {
 		httpapi.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnauthorizedClient, "client_credentials requires a confidential client.", nil)
 		return
@@ -440,7 +441,7 @@ func clientCredentialsGrant(w http.ResponseWriter, state *httpapi.AppState, clie
 		httpapi.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds what this client is allowed to request.", nil)
 		return
 	}
-	accessToken, err := state.MintOAuthToken(client.Client.TenantID, *client.Client.ServiceUserID,
+	accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), client.Client.TenantID), *client.Client.ServiceUserID,
 		oauthAccessTokenTTLSeconds, requestedScope, client.Client.ClientID)
 	if err != nil {
 		httpapi.WriteInternalError(w, err)
@@ -483,7 +484,7 @@ func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *httpa
 		}
 	}
 
-	accessToken, err := state.MintOAuthToken(record.TenantID, record.UserID, oauthAccessTokenTTLSeconds, record.Scope, client.Client.ClientID)
+	accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), record.TenantID), record.UserID, oauthAccessTokenTTLSeconds, record.Scope, client.Client.ClientID)
 	if err != nil {
 		httpapi.WriteInternalError(w, err)
 		return
@@ -495,7 +496,7 @@ func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *httpa
 		return
 	}
 	_, rawRefresh, err := oauthserver.CreateRefreshToken(r.Context(), tx, oauthserver.CreateRefreshInput{
-		ClientID: client.Client.ID, TenantID: record.TenantID, UserID: record.UserID, Scope: record.Scope,
+		ClientID: client.Client.ID, TenantID: tenantctx.Or(r.Context(), record.TenantID), UserID: record.UserID, Scope: record.Scope,
 	})
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
@@ -555,7 +556,7 @@ func refreshTokenGrant(w http.ResponseWriter, r *http.Request, state *httpapi.Ap
 			httpapi.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds the originally granted scope.", nil)
 			return
 		}
-		accessToken, err := state.MintOAuthToken(outcome.Record.TenantID, outcome.Record.UserID, oauthAccessTokenTTLSeconds,
+		accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), outcome.Record.TenantID), outcome.Record.UserID, oauthAccessTokenTTLSeconds,
 			requestedScope, client.Client.ClientID)
 		if err != nil {
 			tx.Rollback(r.Context()) //nolint:errcheck

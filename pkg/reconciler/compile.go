@@ -19,7 +19,6 @@ type frameworkColumn struct {
 
 var frameworkColumns = []frameworkColumn{
 	{"id", "uuid", false},
-	{"tenant_id", "uuid", false},
 	{"code", "varchar(120)", true},
 	{"status", "varchar(80)", true},
 	{"version", "integer", false},

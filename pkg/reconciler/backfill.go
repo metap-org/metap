@@ -68,36 +68,20 @@ func RunBatchedUpdate(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUI
 		extra = fmt.Sprintf(" AND (%s)", whereExtra)
 	}
 
-	// t.tenant_id = $2 scoping (SingleTenant) makes the "every dedicated table belongs to
-	// exactly one DedicatedDb tenant" convention structurally true rather than merely
-	// documented. ScopeAllTenants drops the filter entirely instead of binding it to a sentinel
-	// tenant_id that owns zero real rows — both branches still key the progress ledger off
-	// tenantID as given, unrelated to what the query itself scans.
-	var sql string
-	switch scope {
-	case ScopeAllTenants:
-		sql = fmt.Sprintf(
-			`WITH batch AS (SELECT id FROM %s t WHERE id > $1%s ORDER BY id LIMIT %d)
-			 UPDATE %s t SET %s FROM batch WHERE t.id = batch.id RETURNING t.id`,
-			quotedTable, extra, backfillBatchSize, quotedTable, setClause)
-	default:
-		sql = fmt.Sprintf(
-			`WITH batch AS (SELECT id FROM %s t WHERE t.tenant_id = $2 AND id > $1%s ORDER BY id LIMIT %d)
-			 UPDATE %s t SET %s FROM batch WHERE t.id = batch.id RETURNING t.id`,
-			quotedTable, extra, backfillBatchSize, quotedTable, setClause)
-	}
+	// A database holds one tenant's rows (roadmap 128), so the scope does not change the query:
+	// every row of the table is backfilled either way.
+	_ = scope
+	sql := fmt.Sprintf(
+		`WITH batch AS (SELECT id FROM %s t WHERE id > $1%s ORDER BY id LIMIT %d)
+		 UPDATE %s t SET %s FROM batch WHERE t.id = batch.id RETURNING t.id`,
+		quotedTable, extra, backfillBatchSize, quotedTable, setClause)
 
 	for {
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			return err
 		}
-		var rows pgx.Rows
-		if scope == ScopeAllTenants {
-			rows, err = tx.Query(ctx, sql, cursor)
-		} else {
-			rows, err = tx.Query(ctx, sql, cursor, tenantID)
-		}
+		rows, err := tx.Query(ctx, sql, cursor)
 		if err != nil {
 			tx.Rollback(ctx) //nolint:errcheck
 			return err
@@ -156,8 +140,8 @@ func maxUUID(ids []uuid.UUID) uuid.UUID {
 func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) (uuid.UUID, error) {
 	var cursor *uuid.UUID
 	err := pool.QueryRow(ctx,
-		"SELECT cursor_id FROM metadata.reconciler_backfill_progress WHERE tenant_id = $1 AND entity_name = $2 AND op_id = $3",
-		tenantID, entityName, opID).Scan(&cursor)
+		"SELECT cursor_id FROM metadata.reconciler_backfill_progress WHERE entity_name = $1 AND op_id = $2",
+		entityName, opID).Scan(&cursor)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return uuid.Nil, nil
@@ -173,20 +157,20 @@ func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 // SaveBackfillCursor records cursor in tx, the transaction of the batch that reached it.
 func SaveBackfillCursor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, entityName, opID string, cursor uuid.UUID) error {
 	_, err := tx.Exec(ctx,
-		`INSERT INTO metadata.reconciler_backfill_progress (tenant_id, entity_name, op_id, cursor_id, completed, updated_at)
-		 VALUES ($1, $2, $3, $4, false, now())
-		 ON CONFLICT (tenant_id, entity_name, op_id) DO UPDATE
+		`INSERT INTO metadata.reconciler_backfill_progress (entity_name, op_id, cursor_id, completed, updated_at)
+		 VALUES ($1, $2, $3, false, now())
+		 ON CONFLICT (entity_name, op_id) DO UPDATE
 		 SET cursor_id = EXCLUDED.cursor_id, completed = EXCLUDED.completed, updated_at = now()`,
-		tenantID, entityName, opID, cursor)
+		entityName, opID, cursor)
 	return err
 }
 
 // CompleteBackfill marks (tenantID, entityName, opID) done.
 func CompleteBackfill(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) error {
 	_, err := pool.Exec(ctx,
-		`INSERT INTO metadata.reconciler_backfill_progress (tenant_id, entity_name, op_id, completed, updated_at)
-		 VALUES ($1, $2, $3, true, now())
-		 ON CONFLICT (tenant_id, entity_name, op_id) DO UPDATE SET completed = true, updated_at = now()`,
-		tenantID, entityName, opID)
+		`INSERT INTO metadata.reconciler_backfill_progress (entity_name, op_id, completed, updated_at)
+		 VALUES ($1, $2, true, now())
+		 ON CONFLICT (entity_name, op_id) DO UPDATE SET completed = true, updated_at = now()`,
+		entityName, opID)
 	return err
 }

@@ -32,12 +32,12 @@ func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q Search
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	args := []any{tenantID}
+	var args []any
 	arg := func(v any) string {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
-	where := []string{"tenant_id = $1"}
+	where := []string{"true"}
 	if q.ActorUserID != nil {
 		where = append(where, "actor_user_id = "+arg(*q.ActorUserID))
 	}
@@ -60,7 +60,7 @@ func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q Search
 		at, id := arg(q.After.OccurredAt), arg(q.After.ID)
 		where = append(where, fmt.Sprintf("(occurred_at, id) < (%s, %s)", at, id))
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, tenant_id, entity, record_id, action, transition_action, actor_user_id,
+	rows, err := s.pool.Query(ctx, `SELECT id, entity, record_id, action, transition_action, actor_user_id,
 		 reason, diff, version_after, occurred_at, parent_entity, parent_id, seq, hash
 		 FROM metadata.audit_trail_entries
 		 WHERE `+strings.Join(where, " AND ")+`
@@ -73,11 +73,12 @@ func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q Search
 	for rows.Next() {
 		var r Row
 		var hash []byte
-		if err := rows.Scan(&r.ID, &r.TenantID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
+		if err := rows.Scan(&r.ID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
 			&r.ActorUserID, &r.Reason, &r.Diff, &r.VersionAfter, &r.OccurredAt, &r.ParentEntity, &r.ParentID,
 			&r.Seq, &hash); err != nil {
 			return nil, err
 		}
+		r.TenantID = tenantID
 		if hash != nil {
 			r.Hash = fmt.Sprintf("%x", hash)
 		}
@@ -109,7 +110,7 @@ const verifyBatch = 5000
 func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (ChainReport, error) {
 	var rep ChainReport
 	var headHash []byte
-	err := s.pool.QueryRow(ctx, `SELECT seq, hash FROM metadata.audit_chain_heads WHERE tenant_id = $1`, tenantID).
+	err := s.pool.QueryRow(ctx, `SELECT seq, hash FROM metadata.audit_chain_heads`).
 		Scan(&rep.HeadSeq, &headHash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return rep, err
@@ -120,10 +121,10 @@ func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (Ch
 	next := int64(1)
 	for {
 		rows, err := s.pool.Query(ctx, `SELECT seq, prev_hash, hash,
-			metadata.audit_entry_hash(prev_hash, seq, tenant_id, id, entity, record_id, action, transition_action,
+			metadata.audit_entry_hash(prev_hash, seq, id, entity, record_id, action, transition_action,
 			  actor_user_id, reason, diff, version_after, occurred_at, parent_entity, parent_id)
 			FROM metadata.audit_trail_entries
-			WHERE tenant_id = $1 AND seq >= $2 ORDER BY seq LIMIT $3`, tenantID, next, verifyBatch)
+			WHERE seq >= $1 ORDER BY seq LIMIT $2`, next, verifyBatch)
 		if err != nil {
 			return rep, err
 		}

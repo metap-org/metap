@@ -219,9 +219,13 @@ func TestCompositeUniqueIndexNameIsDeterministicallyTruncatedWhenTooLong(t *test
 }
 
 func TestFieldNameCollidingWithAFrameworkColumnIsRejected(t *testing.T) {
-	_, err := Compile(testEntity("t.e", []metadata.EntityField{plainField("tenant_id", metadata.KindString)}))
+	_, err := Compile(testEntity("t.e", []metadata.EntityField{plainField("version", metadata.KindString)}))
 	require.Error(t, err, "got %v", err)
-	require.Contains(t, err.Error(), "tenant_id", "got %v", err)
+	require.Contains(t, err.Error(), "version", "got %v", err)
+}
+
+func TestNoFrameworkColumnIsNamedTenantID(t *testing.T) {
+	require.NotContains(t, FrameworkColumnNames(), "tenant_id")
 }
 
 func TestShortEntityNamePassesTheTableNameLengthGuard(t *testing.T) {

@@ -12,14 +12,14 @@ import (
 
 func workflowRunFromRow(row pgx.Row) (*WorkflowRun, error) {
 	var w WorkflowRun
-	if err := row.Scan(&w.ID, &w.TenantID, &w.JobID, &w.CronJobRunID, &w.Status, &w.CurrentStepIndex, &w.TotalSteps,
+	if err := row.Scan(&w.ID, &w.JobID, &w.CronJobRunID, &w.Status, &w.CurrentStepIndex, &w.TotalSteps,
 		&w.Context, &w.Error, &w.WaitEntity, &w.WaitAction, &w.WaitRecordEvent, &w.StartedAt, &w.FinishedAt, &w.CreatedAt); err != nil {
 		return nil, err
 	}
 	return &w, nil
 }
 
-const workflowRunColumns = `id, tenant_id, job_id, cron_job_run_id, status, current_step_index, total_steps,
+const workflowRunColumns = `id, job_id, cron_job_run_id, status, current_step_index, total_steps,
 	context, error, wait_entity, wait_action, wait_record_event, started_at, finished_at, created_at`
 
 // StartWorkflowRun creates the workflow_runs row for a TargetType "steps" firing — called once
@@ -27,8 +27,8 @@ const workflowRunColumns = `id, tenant_id, job_id, cron_job_run_id, status, curr
 func StartWorkflowRun(ctx context.Context, pool *pgxpool.Pool, tenantID, jobID, cronJobRunID uuid.UUID, totalSteps int32) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pool.QueryRow(ctx,
-		"INSERT INTO workflow_runs (tenant_id, job_id, cron_job_run_id, status, total_steps) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-		tenantID, jobID, cronJobRunID, string(WorkflowRunning), totalSteps).Scan(&id)
+		"INSERT INTO workflow_runs (job_id, cron_job_run_id, status, total_steps) VALUES ($1, $2, $3, $4) RETURNING id",
+		jobID, cronJobRunID, string(WorkflowRunning), totalSteps).Scan(&id)
 	return id, err
 }
 
@@ -57,8 +57,8 @@ func FailWorkflowRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, s
 
 // GetWorkflowRunByCronJobRun looks up the workflow_runs row for a given cron_job_runs.id.
 func GetWorkflowRunByCronJobRun(ctx context.Context, pool *pgxpool.Pool, tenantID, cronJobRunID uuid.UUID) (*WorkflowRun, error) {
-	row := pool.QueryRow(ctx, "SELECT "+workflowRunColumns+" FROM workflow_runs WHERE tenant_id = $1 AND cron_job_run_id = $2",
-		tenantID, cronJobRunID)
+	row := pool.QueryRow(ctx, "SELECT "+workflowRunColumns+" FROM workflow_runs WHERE cron_job_run_id = $1",
+		cronJobRunID)
 	w, err := workflowRunFromRow(row)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -98,14 +98,14 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 	defer tx.Rollback(ctx)
 
 	query := fmt.Sprintf(
-		`SELECT w.id AS workflow_run_id, w.cron_job_run_id, w.job_id, w.tenant_id, w.current_step_index,
+		`SELECT w.id AS workflow_run_id, w.cron_job_run_id, w.job_id, w.current_step_index,
 		 j.target_config, j.dispatch_mode, j.max_attempts, j.retry_backoff_seconds, r.attempt
 		 FROM workflow_runs w
 		 JOIN cron_jobs j ON j.id = w.job_id
 		 JOIN cron_job_runs r ON r.id = w.cron_job_run_id
-		 WHERE w.tenant_id = $1 AND w.status = '%s' AND w.wait_entity = $2 AND w.%s = $3
+		 WHERE w.status = '%s' AND w.wait_entity = $1 AND w.%s = $2
 		 FOR UPDATE OF w SKIP LOCKED`, WorkflowWaiting, waitColumn)
-	rows, err := tx.Query(ctx, query, tenantID, entity, detail)
+	rows, err := tx.Query(ctx, query, entity, detail)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,6 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 		workflowRunID    uuid.UUID
 		cronJobRunID     uuid.UUID
 		jobID            uuid.UUID
-		tenantID         uuid.UUID
 		currentStepIndex int32
 		targetConfig     json.RawMessage
 		dispatchMode     string
@@ -125,7 +124,7 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 	var items []matched
 	for rows.Next() {
 		var m matched
-		if err := rows.Scan(&m.workflowRunID, &m.cronJobRunID, &m.jobID, &m.tenantID, &m.currentStepIndex,
+		if err := rows.Scan(&m.workflowRunID, &m.cronJobRunID, &m.jobID, &m.currentStepIndex,
 			&m.targetConfig, &m.dispatchMode, &m.maxAttempts, &m.retryBackoff, &m.attempt); err != nil {
 			rows.Close()
 			return nil, err
@@ -143,7 +142,7 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 			return nil, err
 		}
 		resumed = append(resumed, ResumedWorkflowRun{
-			WorkflowRunID: m.workflowRunID, CronJobRunID: m.cronJobRunID, JobID: m.jobID, TenantID: m.tenantID,
+			WorkflowRunID: m.workflowRunID, CronJobRunID: m.cronJobRunID, JobID: m.jobID, TenantID: tenantID,
 			ResumeFromStepIndex: m.currentStepIndex + 1, TargetConfig: m.targetConfig, DispatchMode: m.dispatchMode,
 			MaxAttempts: m.maxAttempts, RetryBackoffSeconds: m.retryBackoff, Attempt: m.attempt,
 			ResumingRecordID: resumingRecordID, ResumingEntity: entity,

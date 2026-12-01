@@ -22,10 +22,10 @@ func TestAnActionBodyWithAnythingButInputIsRefused(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, 'admin')", tenantID, userID)
+	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	entity := httpTestEntity()

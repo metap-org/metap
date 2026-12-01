@@ -213,9 +213,9 @@ func LastActors(
 	rows, err := db.Query(ctx,
 		`SELECT DISTINCT ON (record_id, action) record_id, action, actor
 		 FROM workflow_events
-		 WHERE tenant_id = $1 AND entity = $2 AND record_id = ANY($3) AND actor IS NOT NULL
+		 WHERE entity = $1 AND record_id = ANY($2) AND actor IS NOT NULL
 		 ORDER BY record_id, action, created_at DESC, id DESC`,
-		tenantID, entity, recordIDs)
+		entity, recordIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -272,14 +272,14 @@ func RecordEvent(
 	action, fromState, toState string,
 	context_ *permission.RequestContext,
 ) error {
-	tenantID, actor, err := parseContextIDs(context_)
+	_, actor, err := parseContextIDs(context_)
 	if err != nil {
 		return err
 	}
 	_, err = db.Exec(ctx,
-		`INSERT INTO workflow_events (tenant_id, entity, record_id, action, from_state, to_state, actor)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		tenantID, entity.Name, recordID, action, fromState, toState, actor)
+		`INSERT INTO workflow_events (entity, record_id, action, from_state, to_state, actor)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		entity.Name, recordID, action, fromState, toState, actor)
 	return err
 }
 
@@ -307,9 +307,9 @@ func ListEvents(
 ) ([]WorkflowEvent, error) {
 	rows, err := db.Query(ctx,
 		`SELECT id, entity, record_id, action, from_state, to_state, actor, created_at
-		 FROM workflow_events WHERE tenant_id = $1 AND entity = $2 AND record_id = $3
+		 FROM workflow_events WHERE entity = $1 AND record_id = $2
 		 ORDER BY created_at ASC`,
-		tenantID, entity, recordID)
+		entity, recordID)
 	if err != nil {
 		return nil, err
 	}

@@ -44,14 +44,14 @@ func (s *CrudService) Update(ctx context.Context, entityName string, id uuid.UUI
 
 	// System fields are not part of the write (see writableFields): they keep whatever is stored
 	// now, so a concurrent SetSystemFields cannot be overwritten by this update.
-	extraSet := "code = $6::varchar"
+	extraSet := "code = $5::varchar"
 	if sv := plainStatusValue(c.entity, p.data); sv != nil {
 		extraSet += ", status = " + quoteLit(*sv)
 	}
 	return s.persist(ctx, c, snapshot, write{
 		userID: userID, reason: reason,
 		sql:       buildUpdateSQL(c.entity, extraSet),
-		args:      []any{json.RawMessage(p.dataJSON), userID, id, c.tenantID, expectedVersion, p.code},
+		args:      []any{json.RawMessage(p.dataJSON), userID, id, expectedVersion, p.code},
 		unique:    true,
 		versioned: true,
 		emit: func(ctx context.Context, tx pgx.Tx, record RecordDto) error {

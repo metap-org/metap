@@ -43,7 +43,7 @@ func scanCode(row pgx.Row) (*AuthorizationCode, error) {
 	return &c, nil
 }
 
-const codeColumns = `id, client_id, tenant_id, user_id, redirect_uri, scope, code_challenge, code_challenge_method`
+const codeColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, redirect_uri, scope, code_challenge, code_challenge_method`
 
 // CreateAuthorizationCode is issued by the authorize endpoint once the caller (an
 // already-authenticated session) is treated as approving the client's request. Returns (row,
@@ -57,17 +57,18 @@ func CreateAuthorizationCode(ctx context.Context, db DBTX, input CreateCodeInput
 
 	row := db.QueryRow(ctx,
 		`INSERT INTO oauth_authorization_codes
-			(code_hash, client_id, tenant_id, user_id, redirect_uri, scope, code_challenge,
+			(code_hash, client_id, user_id, redirect_uri, scope, code_challenge,
 			 code_challenge_method, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING `+codeColumns,
-		HashToken(rawCode), input.ClientID, input.TenantID, input.UserID, input.RedirectURI, input.Scope,
+		HashToken(rawCode), input.ClientID, input.UserID, input.RedirectURI, input.Scope,
 		input.CodeChallenge, input.CodeChallengeMethod, expiresAt,
 	)
 	code, err := scanCode(row)
 	if err != nil {
 		return nil, "", err
 	}
+	code.TenantID = input.TenantID
 	return code, rawCode, nil
 }
 

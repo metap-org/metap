@@ -3,6 +3,8 @@ package signin
 import (
 	"context"
 	"errors"
+	"github.com/google/uuid"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"net/http"
 	"time"
 
@@ -44,10 +46,11 @@ func (s *Service) membershipFor(ctx context.Context, c *identity.Challenge) (ide
 	if err != nil {
 		return identity.Membership{}, err
 	}
-	if c.TenantID == nil {
-		return identity.Membership{}, noAccess
+	tenant := tenantctx.Or(ctx, uuid.Nil)
+	if c.TenantID != nil {
+		tenant = *c.TenantID
 	}
-	m, ok := identity.PickMembership(ms, c.TenantID, nil)
+	m, ok := identity.PickMembership(ms, &tenant, nil)
 	if !ok {
 		return identity.Membership{}, noAccess
 	}

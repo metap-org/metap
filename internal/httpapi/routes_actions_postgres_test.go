@@ -28,10 +28,10 @@ func TestDeclaredActionsOverREST(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, 'admin')", tenantID, userID)
+	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	entity := httpTestEntity()
@@ -84,11 +84,11 @@ func TestDeclaredActionRequiresEntityPermission(t *testing.T) {
 	ctx := context.Background()
 	tenantID, adminID, viewerID := uuid.New(), uuid.New(), uuid.New()
 	for user, role := range map[uuid.UUID]string{adminID: "admin", viewerID: "viewer"} {
-		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, $3)", tenantID, user, role)
+		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)", user, role)
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	entity := httpTestEntity()
@@ -123,10 +123,10 @@ func TestTypedActionOverRESTWritesRecordAuditAndOutboxEvent(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, 'admin')", tenantID, userID)
+	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	ensureTestOrdersTable(t, pool)
@@ -210,10 +210,10 @@ func TestAStepThatFailsUndoesItsRecordWriteAndLeavesNoEventOrAudit(t *testing.T)
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, 'admin')", tenantID, userID)
+	_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, 'admin')", userID)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
 	})
 
 	ensureTestOrdersTable(t, pool)
@@ -321,12 +321,12 @@ func TestDeclaredActionRolesAndTenantPolicyOverride(t *testing.T) {
 	tenantID := uuid.New()
 	adminID, analystID, viewerID := uuid.New(), uuid.New(), uuid.New()
 	for user, role := range map[uuid.UUID]string{adminID: "admin", analystID: "analyst", viewerID: "viewer"} {
-		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (tenant_id, user_id, role) VALUES ($1, $2, $3)", tenantID, user, role)
+		_, err := pool.Exec(ctx, "INSERT INTO metadata.user_roles (user_id, role) VALUES ($1, $2)", user, role)
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM metadata.policies WHERE tenant_id = $1", tenantID)
+		pool.Exec(context.Background(), "DELETE FROM metadata.user_roles")
+		pool.Exec(context.Background(), "DELETE FROM metadata.policies")
 	})
 
 	entity := httpTestEntity()

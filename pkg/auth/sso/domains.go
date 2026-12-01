@@ -37,18 +37,18 @@ func SyncDomains(ctx context.Context, db DBTX, tenant uuid.UUID, domains []strin
 			continue
 		}
 		keep = append(keep, d)
-		if _, err := db.Exec(ctx, `INSERT INTO sso_domains (tenant_id, domain, token) VALUES ($1, $2, $3)
-			ON CONFLICT (tenant_id, domain) DO NOTHING`, tenant, d, generateRandomToken()); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO sso_domains (domain, token) VALUES ($1, $2)
+			ON CONFLICT (domain) DO NOTHING`, d, generateRandomToken()); err != nil {
 			return err
 		}
 	}
-	_, err := db.Exec(ctx, `DELETE FROM sso_domains WHERE tenant_id = $1 AND NOT (domain = ANY($2))`, tenant, keep)
+	_, err := db.Exec(ctx, `DELETE FROM sso_domains WHERE NOT (domain = ANY($1))`, keep)
 	return err
 }
 
 // Domains lists the tenant's domains, oldest first.
 func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error) {
-	rows, err := db.Query(ctx, `SELECT domain, token, verified_at FROM sso_domains WHERE tenant_id = $1 ORDER BY created_at, domain`, tenant)
+	rows, err := db.Query(ctx, `SELECT domain, token, verified_at FROM sso_domains ORDER BY created_at, domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +67,8 @@ func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error
 // MarkDomainVerified records that the tenant proved the domain. ErrDomainClaimed when another
 // tenant got there first; a tenant that never named the domain gets (false, nil).
 func MarkDomainVerified(ctx context.Context, db DBTX, tenant uuid.UUID, domain string, now time.Time) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE sso_domains SET verified_at = $3 WHERE tenant_id = $1 AND domain = $2 AND verified_at IS NULL`,
-		tenant, strings.ToLower(domain), now)
+	tag, err := db.Exec(ctx, `UPDATE sso_domains SET verified_at = $2 WHERE domain = $1 AND verified_at IS NULL`,
+		strings.ToLower(domain), now)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return false, ErrDomainClaimed
@@ -78,7 +78,7 @@ func MarkDomainVerified(ctx context.Context, db DBTX, tenant uuid.UUID, domain s
 	}
 	if tag.RowsAffected() == 0 {
 		var one int
-		err := db.QueryRow(ctx, `SELECT 1 FROM sso_domains WHERE tenant_id = $1 AND domain = $2`, tenant, strings.ToLower(domain)).Scan(&one)
+		err := db.QueryRow(ctx, `SELECT 1 FROM sso_domains WHERE domain = $1`, strings.ToLower(domain)).Scan(&one)
 		return err == nil, nil
 	}
 	return true, nil
@@ -92,7 +92,7 @@ func DomainVerifiedFor(ctx context.Context, db DBTX, tenant uuid.UUID, address s
 	}
 	var verified bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sso_domains
-		WHERE tenant_id = $1 AND domain = $2 AND verified_at IS NOT NULL)`, tenant, strings.ToLower(address[at+1:])).Scan(&verified)
+		WHERE domain = $1 AND verified_at IS NOT NULL)`, strings.ToLower(address[at+1:])).Scan(&verified)
 	return verified, err
 }
 

@@ -165,7 +165,6 @@ func buildSQL(table string, op DdlOp) []string {
 		return []string{fmt.Sprintf(
 			`CREATE TABLE IF NOT EXISTS %s (
 			 id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-			 tenant_id uuid NOT NULL,
 			 code varchar(120),
 			 status varchar(80),
 			 version integer NOT NULL DEFAULT 1,

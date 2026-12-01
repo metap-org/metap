@@ -123,7 +123,7 @@ func createLegacyTable(t *testing.T, pool *pgxpool.Pool, bare string) {
 	for _, stmt := range []string{
 		`CREATE SCHEMA IF NOT EXISTS entities`,
 		fmt.Sprintf(`CREATE TABLE entities.%s (
-			id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, code varchar(120), status varchar(80),
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(), code varchar(120), status varchar(80),
 			data jsonb NOT NULL DEFAULT '{}'::jsonb, version integer NOT NULL DEFAULT 1, deleted boolean NOT NULL DEFAULT false,
 			created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), created_by uuid, updated_by uuid,
 			amount numeric(18,4))`, bare),
@@ -146,15 +146,15 @@ func legacyEntity(entityName string) metadata.EntityDefinition {
 
 func seedLegacyRows(t *testing.T, pool *pgxpool.Pool, bare string, tenants ...uuid.UUID) {
 	t.Helper()
-	for i, tenant := range tenants {
+	for i := range tenants {
 		_, err := pool.Exec(context.Background(), fmt.Sprintf(
-			`INSERT INTO entities.%s (tenant_id, data) VALUES ($1, $2::jsonb)`, bare),
-			tenant, fmt.Sprintf(`{"amount":"%d.50","title":"row %d","due":"2026-01-%02d","done":true,"extra":{"a":[1,2]}}`, 10+i, i, i+1))
+			`INSERT INTO entities.%s (data) VALUES ($1::jsonb)`, bare),
+			fmt.Sprintf(`{"amount":"%d.50","title":"row %d","due":"2026-01-%02d","done":true,"extra":{"a":[1,2]}}`, 10+i, i, i+1))
 		require.NoError(t, err)
 	}
 	// A row with most fields absent and a JSON null: neither may become a value.
 	_, err := pool.Exec(context.Background(), fmt.Sprintf(
-		`INSERT INTO entities.%s (tenant_id, data) VALUES ($1, '{"title":"sparse","due":null}'::jsonb)`, bare), tenants[0])
+		`INSERT INTO entities.%s (data) VALUES ('{"title":"sparse","due":null}'::jsonb)`, bare))
 	require.NoError(t, err)
 }
 
@@ -185,7 +185,7 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 	var due *string
 	var extra *string
 	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(
-		`SELECT title, amount::float8, done, due::text, extra::text FROM %s WHERE tenant_id = $1 AND title = 'row 1'`, table), tenantB).
+		`SELECT title, amount::float8, done, due::text, extra::text FROM %s WHERE title = 'row 1'`, table)).
 		Scan(&title, &amount, &done, &due, &extra))
 	require.Equal(t, "row 1", *title)
 	require.Equal(t, 11.5, *amount)
@@ -222,31 +222,6 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 	require.Equal(t, 3, count, "no row may be lost by the move")
 }
 
-// SingleTenant scope under a sentinel owns zero rows, so it must not be mistaken for a finished
-// migration: the report keeps blocking the drop.
-func TestDropLegacyDataRefusesWhileAValueExistsOnlyInData(t *testing.T) {
-	pool := reconcilerTestPool(t)
-	ctx := context.Background()
-	sentinel := uuid.New()
-	entityName, bare := "test.reconciler_legacy_refuse", "test_reconciler_legacy_refuse"
-	createLegacyTable(t, pool, bare)
-	seedLegacyRows(t, pool, bare, uuid.New())
-	def := legacyEntity(entityName)
-
-	_, err := MigrateLegacy(ctx, pool, sentinel, def, ScopeSingleTenant)
-	require.NoError(t, err)
-
-	report, err := VerifyLegacy(ctx, pool, sentinel, def)
-	require.NoError(t, err)
-	require.False(t, report.Ok(), "rows the sentinel does not own were never copied: %+v", report)
-	require.Error(t, DropLegacyData(ctx, pool, sentinel, def))
-
-	var hasData bool
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = $1 AND column_name = 'data')`, bare).Scan(&hasData))
-	require.True(t, hasData, "the data column must survive a refused drop")
-}
-
 // A new entity is created native from the start: no data column at all.
 func TestNewEntityTableHasNoDataColumn(t *testing.T) {
 	pool := reconcilerTestPool(t)
@@ -269,7 +244,7 @@ func TestNewEntityTableHasNoDataColumn(t *testing.T) {
 	}
 	rows.Close()
 	require.NotContains(t, cols, "data")
-	require.Subset(t, cols, []string{"amount", "title", "due", "done", "extra", "id", "tenant_id", "version", "deleted"})
+	require.Subset(t, cols, []string{"amount", "title", "due", "done", "extra", "id", "version", "deleted"})
 
 	again, err := Reconcile(ctx, pool, uuid.New(), def, nil)
 	require.NoError(t, err)
@@ -311,18 +286,17 @@ func TestReferenceFieldGetsARealFkOnceBothEntitiesAreTables(t *testing.T) {
 
 // insertRawRow writes one row straight into a reconciled table, bypassing CrudService, so a test
 // can probe what the physical unique indexes allow.
-func insertRawRow(ctx context.Context, pool *pgxpool.Pool, table string, tenantID uuid.UUID, data string) error {
+func insertRawRow(ctx context.Context, pool *pgxpool.Pool, table string, data string) error {
 	// data is a JSON object keyed by column name; jsonb_populate_record spreads it over the table's
 	// own columns, so the helper does not care which fields a test entity declares.
 	_, err := pool.Exec(ctx, fmt.Sprintf(
-		`INSERT INTO %[1]s SELECT r.* FROM jsonb_populate_record(NULL::%[1]s, $3::jsonb || jsonb_build_object('id', $1::text, 'tenant_id', $2::text, 'version', 1, 'deleted', false, 'created_at', now()::text, 'updated_at', now()::text)) r`, table),
-		uuid.New(), tenantID, data)
+		`INSERT INTO %[1]s SELECT r.* FROM jsonb_populate_record(NULL::%[1]s, $2::jsonb || jsonb_build_object('id', $1::text, 'version', 1, 'deleted', false, 'created_at', now()::text, 'updated_at', now()::text)) r`, table),
+		uuid.New(), data)
 	return err
 }
 
-// A unique field is unique in the database (roadmap 128): no tenant in the index, so the same
-// value in two tenants' rows is refused. Also covers the upgrade path: a table whose unique index
-// still leads with tenant_id converges to the plain shape in one corrective pass.
+// A unique field is unique in the database (roadmap 128). Also covers the upgrade path: a table
+// whose unique index is the old blanket (not partial) shape converges in one corrective pass.
 func TestUniqueMeansUniqueInTheDatabase(t *testing.T) {
 	pool := reconcilerTestPool(t)
 	ctx := context.Background()
@@ -339,12 +313,12 @@ func TestUniqueMeansUniqueInTheDatabase(t *testing.T) {
 	_, err := Reconcile(ctx, pool, uuid.Nil, def, nil)
 	require.NoError(t, err)
 
-	// A table reconciled before roadmap 128: the slug index leads with tenant_id.
+	// An index of the old shape: unique over every row, soft-deleted ones included.
 	slugIdx := indexName(entityName, "slug", "uniq")
 	_, err = pool.Exec(ctx, fmt.Sprintf(`DROP INDEX "entities".%q`, slugIdx))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, fmt.Sprintf(
-		`CREATE UNIQUE INDEX %q ON %s (tenant_id, slug) WHERE deleted = false`, slugIdx, table))
+		`CREATE UNIQUE INDEX %q ON %s (slug)`, slugIdx, table))
 	require.NoError(t, err)
 	_, err = Reconcile(ctx, pool, uuid.Nil, def, nil)
 	require.NoError(t, err)
@@ -352,9 +326,8 @@ func TestUniqueMeansUniqueInTheDatabase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, again.OpsApplied, "must converge within 1 corrective pass, got %d ops", again.OpsApplied)
 
-	tenantA, tenantB := uuid.New(), uuid.New()
-	require.NoError(t, insertRawRow(ctx, pool, table, tenantA, `{"slug":"web"}`))
-	require.Error(t, insertRawRow(ctx, pool, table, tenantB, `{"slug":"web"}`), "the same value must be refused whichever tenant column it carries")
+	require.NoError(t, insertRawRow(ctx, pool, table, `{"slug":"web"}`))
+	require.Error(t, insertRawRow(ctx, pool, table, `{"slug":"web"}`), "the same value must be refused")
 
 	var tenantIndexes int
 	require.NoError(t, pool.QueryRow(ctx,
@@ -388,7 +361,7 @@ func TestRestoreLegacyDataRebuildsDataAfterTheDropAndCanRollForwardAgain(t *test
 	require.NoError(t, DropLegacyData(ctx, pool, sentinel, def))
 
 	// The new code writes a row natively: columns only.
-	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (tenant_id, title, amount, done) VALUES ($1, 'native', 99.5, true)`, table), tenant)
+	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (title, amount, done) VALUES ('native', 99.5, true)`, table))
 	require.NoError(t, err)
 
 	report, err := RestoreLegacyData(ctx, pool, sentinel, def, ScopeAllTenants)
@@ -410,7 +383,7 @@ func TestRestoreLegacyDataRebuildsDataAfterTheDropAndCanRollForwardAgain(t *test
 	require.Equal(t, 1, triggers, "the old sync trigger for the Storage: column field is back")
 
 	// The old code now runs and writes data only; the trigger keeps its column in step.
-	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (tenant_id, data) VALUES ($1, '{"title":"old code","amount":"5.25"}'::jsonb)`, table), tenant)
+	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (data) VALUES ('{"title":"old code","amount":"5.25"}'::jsonb)`, table))
 	require.NoError(t, err)
 
 	// Roll forward again: refused until migrated, then the old-code row reaches its columns.
