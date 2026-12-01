@@ -39,6 +39,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]")
 	fmt.Fprintln(os.Stderr, "  dev-tools migrate-to-native-columns <tenantId> <entityJsonPath> <tableName> [--all-tenants] [--drop-data]")
 	fmt.Fprintln(os.Stderr, "  dev-tools backfill-audit-parents <entityJsonPath> [entityJsonPath ...]")
+	fmt.Fprintln(os.Stderr, "  dev-tools list-tenants                                             (tenant ids a pre-0064 database holds)")
+	fmt.Fprintln(os.Stderr, "  dev-tools keep-tenant <tenantId> [--apply]                         (on a COPY: delete every other tenant's rows)")
 	os.Exit(1)
 }
 
@@ -85,6 +87,10 @@ func main() {
 		err = migrateToNativeColumns(args)
 	case "backfill-audit-parents":
 		err = backfillAuditParents(args)
+	case "list-tenants":
+		err = listTenants(args)
+	case "keep-tenant":
+		err = keepTenant(args)
 	default:
 		usage()
 	}

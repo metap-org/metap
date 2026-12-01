@@ -263,6 +263,13 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   resolution read it, and `cron-scheduler` takes `DEFAULT_TENANT_ID` for a job's webhook credentials. A single-database product sets `DefaultTenant` to its one
   constant (waap: `model.SingleTenantID`). Removed with it: schema-per-tenant cloning (`CreateTenantSchema`, `ProvisionSchemaTenant`, `dev-tools
   provision-tenant ... schema`). **`scope.Scope` carries no tenant (roadmap 128 P4):** `scope.All()` is the one valid starting scope (the zero Scope is still refused), `Plan(columns)` adds no tenant clause, `ScopeFromPlan(plan, bindings)` and `virtual.Memory.Add(dims, rec)` lost their tenant argument, and waap's ClickHouse `security_events` has no `tenant_id` (a-api's read token still carries a `tenantId` claim, set from `ReadTokens.Tenant`). **Not done:** `tenancy.Router`/`PLATFORM_TENANT_ID`/`/platform/config*` stay, as do the `low_code_*` tables and `control.*` (they still have `tenant_id`), and the token claim, `RequestContext.TenantID` and the rule-set contract still carry the routing key.
+- **Splitting a shared database for 0064 (2026-12-01).** A pre-0064 database holding several tenants fails 0064 on purpose (a key that was
+  per tenant is now database-wide). `dev-tools list-tenants` shows the tenant ids in `DATABASE_URL`'s database; on a COPY of it,
+  `dev-tools keep-tenant <tenantId> [--apply]` (`pkg/tenancy/split`) deletes every other tenant's rows from each table with a `tenant_id`
+  (foreign-key order worked out by retrying, one transaction, no `--apply` = counted then rolled back; nil-tenant rows go too; `control.*`,
+  `low_code_*`, `lowcode_*`, `reconciler_entity_*` untouched). Guide: `docs/guides/03-tach-db-nhieu-tenant.md` in `../metap-docs`.
+- **A new table's migration holds no redundant `ADD COLUMN` (2026-12-01).** `reconciler.Diff` treats the nine framework columns as present when
+  the table is created (CREATE TABLE has them), so `migrate generate` emits only the entity's own fields.
 - **Login sessions (2026-11-19, roadmap 115 M4).** Every sign-in (`startSessionWith`: login, MFA step, signup, invitation, password change, switch-tenant)
   inserts a row in `metadata.sessions` (migration 0049: identity, member, tenant, created/last-seen/expires, `RemoteAddr` ip, user agent) and mints a
   token carrying its id as the `sid` claim (`MintSessionJWT`, `jwks.MintSessionWithSigner`, `AppState.MintSessionToken`; `AccessClaims.SessionID`).
