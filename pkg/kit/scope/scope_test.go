@@ -12,31 +12,27 @@ var zoneColumns = map[string]string{"zone": "zone_id", "account": "account_id"}
 
 func TestTheZeroScopeCannotBoundARead(t *testing.T) {
 	require.ErrorIs(t, Scope{}.Valid(), ErrInvalid)
-	_, err := Scope{}.Plan("tenant_id", zoneColumns)
+	_, err := Scope{}.Plan(zoneColumns)
 	require.ErrorIs(t, err, ErrInvalid, "an adapter that is handed the zero scope refuses it")
-	require.ErrorIs(t, ForTenant("  ").Valid(), ErrInvalid)
-	require.NoError(t, ForTenant("t1").Valid())
+	require.NoError(t, All().Valid())
 }
 
-func TestAScopeLimitedOnNothingSeesTheWholeTenant(t *testing.T) {
-	plan, err := ForTenant("t1").Plan("tenant_id", zoneColumns)
+func TestAScopeLimitedOnNothingSeesEverything(t *testing.T) {
+	plan, err := All().Plan(zoneColumns)
 	require.NoError(t, err)
 	require.False(t, plan.None)
-	require.Equal(t, []Clause{{Column: "tenant_id", Values: []string{"t1"}}}, plan.Clauses)
-	require.True(t, ForTenant("t1").Allows("zone", "anything"))
+	require.Empty(t, plan.Clauses)
+	require.True(t, All().Allows("zone", "anything"))
 }
 
 func TestALimitAddsAConditionOnItsColumn(t *testing.T) {
-	plan, err := ForTenant("t1").Limit("zone", "z1", "z2").Plan("tenant_id", zoneColumns)
+	plan, err := All().Limit("zone", "z1", "z2").Plan(zoneColumns)
 	require.NoError(t, err)
-	require.Equal(t, []Clause{
-		{Column: "tenant_id", Values: []string{"t1"}},
-		{Column: "zone_id", Values: []string{"z1", "z2"}},
-	}, plan.Clauses)
+	require.Equal(t, []Clause{{Column: "zone_id", Values: []string{"z1", "z2"}}}, plan.Clauses)
 }
 
 func TestLimitingTwiceKeepsOnlyWhatBothAllow(t *testing.T) {
-	s := ForTenant("t1").Limit("zone", "z1", "z2", "z3").Limit("zone", "z2", "z3", "z9")
+	s := All().Limit("zone", "z1", "z2", "z3").Limit("zone", "z2", "z3", "z9")
 	require.True(t, s.Allows("zone", "z2"))
 	require.True(t, s.Allows("zone", "z3"))
 	require.False(t, s.Allows("zone", "z1"), "narrowed away")
@@ -44,7 +40,7 @@ func TestLimitingTwiceKeepsOnlyWhatBothAllow(t *testing.T) {
 }
 
 func TestALimitDoesNotChangeTheScopeItWasCalledOn(t *testing.T) {
-	base := ForTenant("t1")
+	base := All()
 	narrowed := base.Limit("zone", "z1")
 	require.True(t, base.Allows("zone", "z2"), "the original is unchanged")
 	require.False(t, narrowed.Allows("zone", "z2"))
@@ -55,10 +51,10 @@ func TestALimitDoesNotChangeTheScopeItWasCalledOn(t *testing.T) {
 
 func TestADimensionWithNothingLeftMatchesNothing(t *testing.T) {
 	for name, s := range map[string]Scope{
-		"limited to nothing":       ForTenant("t1").Limit("zone"),
-		"limited to disjoint sets": ForTenant("t1").Limit("zone", "z1").Limit("zone", "z2"),
+		"limited to nothing":       All().Limit("zone"),
+		"limited to disjoint sets": All().Limit("zone", "z1").Limit("zone", "z2"),
 	} {
-		plan, err := s.Plan("tenant_id", zoneColumns)
+		plan, err := s.Plan(zoneColumns)
 		require.NoError(t, err, name)
 		require.True(t, plan.None, "%s: an empty limit is closed, not open", name)
 		require.False(t, s.Allows("zone", "z1"), name)
@@ -66,18 +62,18 @@ func TestADimensionWithNothingLeftMatchesNothing(t *testing.T) {
 }
 
 func TestADimensionTheStoreCannotFilterOnIsAnErrorNotASkippedLimit(t *testing.T) {
-	_, err := ForTenant("t1").Limit("region", "eu").Plan("tenant_id", zoneColumns)
+	_, err := All().Limit("region", "eu").Plan(zoneColumns)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "region")
 	require.False(t, errors.Is(err, ErrInvalid))
 }
 
 func TestClausesComeOutInAStableOrder(t *testing.T) {
-	s := ForTenant("t1").Limit("zone", "z1").Limit("account", "a1")
+	s := All().Limit("zone", "z1").Limit("account", "a1")
 	for range 20 {
-		plan, err := s.Plan("tenant_id", zoneColumns)
+		plan, err := s.Plan(zoneColumns)
 		require.NoError(t, err)
-		require.Equal(t, []string{"tenant_id", "account_id", "zone_id"}, []string{plan.Clauses[0].Column, plan.Clauses[1].Column, plan.Clauses[2].Column})
+		require.Equal(t, []string{"account_id", "zone_id"}, []string{plan.Clauses[0].Column, plan.Clauses[1].Column})
 	}
 }
 
@@ -95,7 +91,7 @@ func TestAClauseIsRenderedWithParametersNeverWithItsValues(t *testing.T) {
 }
 
 func TestDuplicateValuesAreCollapsed(t *testing.T) {
-	plan, err := ForTenant("t1").Limit("zone", "z1", "z1", "z2").Plan("tenant_id", zoneColumns)
+	plan, err := All().Limit("zone", "z1", "z1", "z2").Plan(zoneColumns)
 	require.NoError(t, err)
-	require.Equal(t, []string{"z1", "z2"}, plan.Clauses[1].Values)
+	require.Equal(t, []string{"z1", "z2"}, plan.Clauses[0].Values)
 }

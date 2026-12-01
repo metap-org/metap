@@ -97,20 +97,12 @@ func TestAJournalFailureDoesNotUndoTheWrite(t *testing.T) {
 	require.NoError(t, err, "the store changed and the caller is told so")
 }
 
-func TestUpdateAndDeleteAreBoundToTheCallersTenant(t *testing.T) {
+func TestUpdateAndDeleteAreBoundToTheRecordsVersion(t *testing.T) {
 	b, _, spy, tenant := writable(t)
 	ctx, mine := context.Background(), rc(tenant, "analyst")
-	other := rc(uuid.NewString(), "analyst")
 
 	dto, err := b.Create(ctx, "ext.events", obj(t, map[string]any{"kind": "a"}), mine, nil)
 	require.NoError(t, err)
-
-	_, err = b.Update(ctx, "ext.events", dto.ID, 1, obj(t, map[string]any{"kind": "b"}), other, nil)
-	_, c := code(t, err)
-	assert.Equal(t, errcode.RecordNotFound, c)
-	_, err = b.Delete(ctx, "ext.events", dto.ID, 1, other, nil)
-	_, c = code(t, err)
-	assert.Equal(t, errcode.RecordNotFound, c)
 
 	_, err = b.Update(ctx, "ext.events", dto.ID, 7, obj(t, map[string]any{"kind": "b"}), mine, nil)
 	status, c := code(t, err)

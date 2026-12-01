@@ -2,9 +2,10 @@
 //
 // A store outside metap (security events in ClickHouse, documents in Elasticsearch) has no entity
 // and no policy engine. What it does need is the one rule metap's records already follow: a read is
-// always bounded by the caller's tenant, and narrower still when the caller holds a role on only
-// some zones or accounts. A Scope carries that bound, and an adapter that reads takes one instead
-// of a bare tenant id, so there is no read that forgot to bound itself.
+// always bounded, and narrower still when the caller holds a role on only some zones or accounts.
+// (A store belongs to one tenant, so the tenant is not part of the bound: the store the read goes
+// to is already the tenant's.) A Scope carries the bound, and an adapter that reads takes one instead
+// of nothing, so there is no read that forgot to bound itself.
 //
 // Standard library only, so the edge and the analytics API (which may import only pkg/kit) use it.
 package scope
@@ -16,23 +17,24 @@ import (
 	"strings"
 )
 
-// Scope is the tenant a read is for, and for each dimension it is limited on, the values it may
-// see. A dimension with no limit is unrestricted; a limit only ever narrows. The zero Scope is
-// invalid: it has no tenant, and every adapter refuses it.
+// Scope is, for each dimension a read is limited on, the values it may see. A dimension with no
+// limit is unrestricted; a limit only ever narrows. The zero Scope is invalid: it was never built
+// on purpose, and every adapter refuses it.
 type Scope struct {
-	tenant string
+	valid  bool
 	limits map[string][]string
 }
 
-// ForTenant is the scope of one tenant's data, limited on nothing yet.
-func ForTenant(tenant string) Scope { return Scope{tenant: tenant} }
+// All is the scope of everything the store holds, limited on nothing yet. It is the starting point
+// a read builds on, and the only way to a valid Scope: a read that did not choose one is refused.
+func All() Scope { return Scope{valid: true} }
 
 // Limit narrows the scope on a dimension to the given values (a zone, an account). Limiting a
 // dimension that is already limited keeps only the values both allow, so a scope can be narrowed
 // further but never widened. Limit with no values leaves the dimension with nothing to see. It
 // returns a new Scope; s is unchanged.
 func (s Scope) Limit(dimension string, values ...string) Scope {
-	out := Scope{tenant: s.tenant, limits: make(map[string][]string, len(s.limits)+1)}
+	out := Scope{valid: s.valid, limits: make(map[string][]string, len(s.limits)+1)}
 	for d, v := range s.limits {
 		out.limits[d] = v
 	}
@@ -44,15 +46,12 @@ func (s Scope) Limit(dimension string, values ...string) Scope {
 	return out
 }
 
-// Tenant is the tenant the scope is for.
-func (s Scope) Tenant() string { return s.tenant }
-
 // ErrInvalid is returned for a scope that cannot bound a read.
-var ErrInvalid = errors.New("scope: a read needs a scope with a tenant")
+var ErrInvalid = errors.New("scope: a read needs a scope built with scope.All")
 
-// Valid reports whether the scope can bound a read: it names a tenant.
+// Valid reports whether the scope can bound a read: it was built with All.
 func (s Scope) Valid() error {
-	if strings.TrimSpace(s.tenant) == "" {
+	if !s.valid {
 		return ErrInvalid
 	}
 	return nil
@@ -100,21 +99,20 @@ func (c Clause) SQL(placeholder string) (string, []any) {
 
 // Plan is a scope compiled for one store: the conditions every read of it must carry.
 type Plan struct {
-	// Clauses are the tenant first, then each limited dimension in name order.
+	// Clauses are each limited dimension in name order.
 	Clauses []Clause
 	// None is true when a limited dimension has nothing left to see: the read matches nothing, and
 	// an adapter answers empty without querying.
 	None bool
 }
 
-// Plan compiles the scope for a store. tenantColumn is the store's tenant column; columns maps each
-// dimension the store can filter on to its column. A limited dimension the store does not list is an
+// Plan compiles the scope for a store. columns maps each dimension the store can filter on to its column. A limited dimension the store does not list is an
 // error: a limit that is silently skipped would be a hole, so it is refused.
-func (s Scope) Plan(tenantColumn string, columns map[string]string) (Plan, error) {
+func (s Scope) Plan(columns map[string]string) (Plan, error) {
 	if err := s.Valid(); err != nil {
 		return Plan{}, err
 	}
-	plan := Plan{Clauses: []Clause{{Column: tenantColumn, Values: []string{s.tenant}}}}
+	plan := Plan{}
 	dims := make([]string, 0, len(s.limits))
 	for d := range s.limits {
 		dims = append(dims, d)

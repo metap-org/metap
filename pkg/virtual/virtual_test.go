@@ -146,11 +146,11 @@ func TestAccessByRolesLetsInOnlyThoseRoles(t *testing.T) {
 
 func TestAccessByResourceReadsThroughTheScopeItIsGiven(t *testing.T) {
 	tenant := uuid.NewString()
-	perms := fakePerms{allowed: true, scope: scope.ForTenant(tenant).Limit("zone", "z1")}
+	perms := fakePerms{allowed: true, scope: scope.All().Limit("zone", "z1")}
 	b, repo, _ := serve(t, virtual.Capabilities{}, virtual.AccessByResource("waf.security_events", "read"), perms)
 	mine, other := virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}}, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "b"}}
-	repo.Add(tenant, map[string]string{"zone": "z1"}, mine)
-	repo.Add(tenant, map[string]string{"zone": "z2"}, other)
+	repo.Add(map[string]string{"zone": "z1"}, mine)
+	repo.Add(map[string]string{"zone": "z2"}, other)
 
 	res, err := b.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestAccessByResourceReadsThroughTheScopeItIsGiven(t *testing.T) {
 func TestListValidatesTheRequestLikeThePostgresPlanner(t *testing.T) {
 	b, repo, tenant := serve(t, virtual.Capabilities{}, virtual.AccessByRoles("analyst"), fakePerms{})
 	for i := 0; i < 5; i++ {
-		repo.Add(tenant, nil, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}})
+		repo.Add(nil, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}})
 	}
 	ctx, caller := context.Background(), rc(tenant, "analyst")
 
@@ -237,7 +237,7 @@ func TestAWritingStoreCannotSitBehindAReadOnlyAccessOption(t *testing.T) {
 func TestAccessAnyUsesTheFirstOptionThatLetsTheCallerIn(t *testing.T) {
 	tenant := uuid.NewString()
 	// Not allowed by the entity, allowed on one zone by the resource.
-	perms := fakePerms{scope: scope.ForTenant(tenant).Limit("zone", "z1")}
+	perms := fakePerms{scope: scope.All().Limit("zone", "z1")}
 	either := virtual.AccessAny(virtual.AccessByRoles("nobody"), virtual.AccessByResource("waf.security_events", "read"))
 	b, repo, _ := serve(t, virtual.Capabilities{}, either, perms)
 	perms.allowed = true
@@ -246,8 +246,8 @@ func TestAccessAnyUsesTheFirstOptionThatLetsTheCallerIn(t *testing.T) {
 	_ = b
 
 	in, out := virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}}, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "b"}}
-	repo.Add(tenant, map[string]string{"zone": "z1"}, in)
-	repo.Add(tenant, map[string]string{"zone": "z2"}, out)
+	repo.Add(map[string]string{"zone": "z1"}, in)
+	repo.Add(map[string]string{"zone": "z2"}, out)
 	res, err := b2.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))
 	require.NoError(t, err)
 	require.Len(t, res.Data, 1)
