@@ -48,12 +48,6 @@ func TestGenericRecordsTableIsNoLongerAValidTableName(t *testing.T) {
 	require.Error(t, err, "expected rejection")
 }
 
-func TestABareTableNameWithNoSchemaIsRejected(t *testing.T) {
-	e := ent("crm.customers", "crm_customers", nil)
-	err := Validate(e)
-	require.Error(t, err, "expected rejection")
-}
-
 func TestDuplicateFieldNameIsRejected(t *testing.T) {
 	err := Validate(validEntity(f("name", KindString), f("name", KindNumber)))
 	mustHaveIssueContaining(t, err, "duplicate field name")
@@ -369,4 +363,18 @@ func TestScopesValidation(t *testing.T) {
 	mustHaveIssueContaining(t, Validate(withScopes(Scope("zone", "zoneId"), Scope("zone", "name"))), "more than one entry")
 	mustHaveIssueContaining(t, Validate(withScopes(Scope("zone", "nope"))), "unknown field")
 	mustHaveIssueContaining(t, Validate(withScopes(permission.ScopeBinding{Type: "x", Field: "id", Array: true})), "cannot be a list")
+}
+
+func TestTableNameMayBeBareOrSchemaQualified(t *testing.T) {
+	for name, valid := range map[string]bool{
+		"waf_zones": true, "waf.waf_zones": true,
+		"": false, "a.b.c": false, "records": false, "Zones": false, `waf."zones"`: false, "waf.": false, "meta_users": false,
+	} {
+		err := Validate(ent("test.zones", name, nil))
+		if valid {
+			require.NoError(t, err, name)
+		} else {
+			require.ErrorContains(t, err, "tableName", name)
+		}
+	}
 }

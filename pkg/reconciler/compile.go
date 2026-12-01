@@ -65,15 +65,22 @@ func QualifiedTableNameIn(entityName, schema string) string {
 	return schema + "." + TableNameFor(entityName)
 }
 
-// schemaOf is the schema portion of an already-qualified table identifier ("waf.zones" ->
-// "waf"). Panics on a tableName with no "." at all — Compile (this function's only caller) is
-// never invoked for a generic-table entity.
+// schemaOf is the schema a table_name names ("waf.zones" -> "waf"), or "" for a bare one, which
+// lives in the connection's current schema (so one set of definitions serves a schema per tenant).
 func schemaOf(tableName string) string {
 	schema, _, ok := strings.Cut(tableName, ".")
 	if !ok {
-		panic(fmt.Sprintf("reconciler: Compile called with a non-schema-qualified table_name: %q", tableName))
+		return ""
 	}
 	return schema
+}
+
+// siblingTable is the table_name of another entity beside tableName: qualified the same way.
+func siblingTable(tableName, entityName string) string {
+	if schema := schemaOf(tableName); schema != "" {
+		return QualifiedTableNameIn(entityName, schema)
+	}
+	return TableNameFor(entityName)
 }
 
 // CheckTableNameLength rejects an entity name whose mangled table name would exceed Postgres's
@@ -154,7 +161,6 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 	// Uses entity.TableName as-is, not a freshly recomputed QualifiedTableNameFor(entity.Name) —
 	// a caller may have called QualifiedTableNameIn with a different schema, and compile() must
 	// manage DDL against the *actual* table CrudService reads/writes, not a recomputed guess.
-	entitySchema := schemaOf(entity.TableName)
 	schema := EmptySchema(entity.TableName)
 
 	frameworkNames := map[string]bool{}
@@ -222,7 +228,7 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 				Column: field.Name,
 				// Assumes the referenced entity lives in this *same* schema as the entity being
 				// compiled — true for every Reference in this codebase today.
-				RefTable:  QualifiedTableNameIn(*field.RefEntity, entitySchema),
+				RefTable:  siblingTable(entity.TableName, *field.RefEntity),
 				RefColumn: "id", OnDelete: OnDeleteRestrict, Validated: true,
 			}
 		}

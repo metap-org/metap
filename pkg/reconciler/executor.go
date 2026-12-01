@@ -184,12 +184,12 @@ func buildSQL(table string, op DdlOp) []string {
 	case OpCreateIndexConcurrently:
 		return []string{buildCreateIndexSQL(table, op.IndexName, op.IndexSpec)}
 	case OpDropIndexConcurrently:
-		// The index name must be schema-qualified: table-per-entity tables live in a product
-		// schema (entities, waf, jira, ...) that is not on the search_path, and an unqualified
+		// The index of a table in a named schema must be schema-qualified: such a schema
+		// (entities, jira, ...) is not on the search_path, and an unqualified
 		// DROP ... IF EXISTS against it silently drops nothing. The CREATE ... IF NOT EXISTS that
 		// follows a same-name rebuild then also silently no-ops, so the index never changes and
 		// reconcile never converges.
-		return []string{fmt.Sprintf("DROP INDEX CONCURRENTLY IF EXISTS %s.%s", quoteIdent(schemaOf(table)), quoteIdent(op.IndexName))}
+		return []string{"DROP INDEX CONCURRENTLY IF EXISTS " + quoteInSchemaOf(table, op.IndexName)}
 	case OpAddForeignKeyNotValid:
 		return []string{buildAddFkSQL(table, op.FkName, op.FkSpec)}
 	case OpValidateForeignKey:
@@ -246,11 +246,11 @@ func buildDropSyncTriggerSQL(table, field string) []string {
 	if idx := strings.LastIndexByte(table, '.'); idx >= 0 {
 		bareTable = table[idx+1:]
 	}
-	fnName := quoteIdent(fmt.Sprintf("sync_%s_%s", bareTable, field))
+	fnName := fmt.Sprintf("sync_%s_%s", bareTable, field)
 	triggerName := quoteIdent(fmt.Sprintf("trg_sync_%s_%s", bareTable, field))
 	return []string{
 		fmt.Sprintf("DROP TRIGGER IF EXISTS %s ON %s", triggerName, quoteQualifiedIdent(table)),
-		fmt.Sprintf("DROP FUNCTION IF EXISTS %s.%s()", quoteIdent(schemaOf(table)), fnName),
+		fmt.Sprintf("DROP FUNCTION IF EXISTS %s()", quoteInSchemaOf(table, fnName)),
 	}
 }
 
@@ -262,11 +262,11 @@ func buildSyncTriggerSQL(table, field, sqlType string) []string {
 	if idx := strings.LastIndexByte(table, '.'); idx >= 0 {
 		bareTable = table[idx+1:]
 	}
-	fnName := quoteIdent(fmt.Sprintf("sync_%s_%s", bareTable, field))
+	fnName := fmt.Sprintf("sync_%s_%s", bareTable, field)
 	triggerName := quoteIdent(fmt.Sprintf("trg_sync_%s_%s", bareTable, field))
 	column := quoteIdent(field)
 	fieldLiteral := quoteLiteral(field)
-	qualifiedFn := quoteIdent(schemaOf(table)) + "." + fnName
+	qualifiedFn := quoteInSchemaOf(table, fnName)
 	return []string{
 		fmt.Sprintf(`CREATE OR REPLACE FUNCTION %s() RETURNS trigger AS $$ BEGIN NEW.%s := (NEW.data ->> %s)::%s; RETURN NEW; END; $$ LANGUAGE plpgsql`,
 			qualifiedFn, column, fieldLiteral, sqlType),

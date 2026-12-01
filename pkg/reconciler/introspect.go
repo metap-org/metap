@@ -10,21 +10,24 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
 func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table string) (*PhysicalSchema, error) {
-	// table is schema-qualified (compile.QualifiedTableNameFor, e.g. "entities.jira_issues") —
-	// split once for the pg_catalog/information_schema queries below, which key on bare table
-	// name + schema name separately, never a dotted string.
-	schema, bareTable, ok := strings.Cut(table, ".")
-	if !ok {
-		schema, bareTable = standard.SchemaPublic, table
+	// The pg_catalog/information_schema queries below key on schema and table name separately. A
+	// bare table_name means the current schema, where CREATE TABLE puts it: a table of that name
+	// further down the search_path is another schema's.
+	schema, bareTable, qualified := strings.Cut(table, ".")
+	lookup := table
+	if !qualified {
+		bareTable = table
+		if err := pool.QueryRow(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+			return nil, fmt.Errorf("current schema for %s: %w", table, err)
+		}
+		lookup = quoteIdent(schema) + "." + quoteIdent(bareTable)
 	}
 
 	var exists bool
-	if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", lookup).Scan(&exists); err != nil {
 		return nil, err
 	}
 	if !exists {
@@ -162,13 +165,13 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 		}
 		switch contype {
 		case "f":
-			// compile()'s desired FkSpec.RefTable is always schema-qualified, or Diff would see
-			// every FK's RefTable as "changed" on every pass and never converge.
+			// RefTable must be written as Compile writes it (qualified like the table itself), or
+			// Diff would see every FK's RefTable as "changed" on every pass and never converge.
 			qualifiedRefTable := ""
 			if refTable != nil {
 				qualifiedRefTable = *refTable
 			}
-			if refSchema != nil {
+			if refSchema != nil && (qualified || *refSchema != schema) {
 				qualifiedRefTable = *refSchema + "." + qualifiedRefTable
 			}
 			column, refColumn := "", ""

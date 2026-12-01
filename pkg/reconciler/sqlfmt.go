@@ -10,7 +10,16 @@ func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
-// quoteQualifiedIdent: every physical table this package manages lives in a schema-qualified name
+// quoteInSchemaOf quotes name (an index or function of table) in the schema table_name names, or
+// alone for a bare table_name, so it resolves in the current schema like the table does.
+func quoteInSchemaOf(table, name string) string {
+	if schema := schemaOf(table); schema != "" {
+		return quoteIdent(schema) + "." + quoteIdent(name)
+	}
+	return quoteIdent(name)
+}
+
+// quoteQualifiedIdent quotes a table_name that may carry a schema
 // (e.g. "entities.jira_issues") — quoteIdent alone would (correctly, but unhelpfully) quote the
 // whole string as one identifier containing a literal dot instead of "entities"."jira_issues".
 func quoteQualifiedIdent(name string) string {
