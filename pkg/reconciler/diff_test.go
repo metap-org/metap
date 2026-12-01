@@ -31,7 +31,7 @@ func TestNoActualTableCreatesTableAndEveryDesiredPiece(t *testing.T) {
 	ops := Diff(desired, nil, nil)
 	require.Equal(t, OpCreateTable, ops[0].Kind, "expected first op CreateTable, got %+v", ops[0])
 	_, ok := findOp(ops, func(o DdlOp) bool { return o.Kind == OpAddColumn && o.ColumnName == "id" })
-	require.True(t, ok, "expected AddColumn id")
+	require.False(t, ok, "CREATE TABLE already has id")
 	_, ok = findOp(ops, func(o DdlOp) bool {
 		return o.Kind == OpCreateIndexConcurrently && o.IndexName == "idx_hr_employees_dept"
 	})
@@ -211,7 +211,7 @@ func TestOrphanIndexAndFkAndUniqueAreDropped(t *testing.T) {
 
 func TestTopoOrderCreateTableBeforeColumnsBeforeIndexesBeforeFks(t *testing.T) {
 	desired := EmptySchema("t")
-	desired.Columns["id"] = diffCol("uuid")
+	desired.Columns["f"] = diffCol("uuid")
 	desired.Indexes["idx_t_f"] = diffIdx("f")
 	desired.ForeignKeys["fk_t_f"] = FkSpec{Column: "f", RefTable: "other", RefColumn: "id", OnDelete: OnDeleteRestrict, Validated: true}
 
