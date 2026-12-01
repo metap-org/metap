@@ -63,7 +63,7 @@ func enqueuedRun(t *testing.T, pool *pgxpool.Pool, url string, maxAttempts int32
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cron.DeleteJob(context.Background(), pool, tenantID, job.ID) })
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
 		runID, job.ID, string(cron.RunEnqueued))
 	require.NoError(t, err)
 	return &cron.CronJobDuePayload{RunID: runID, JobID: job.ID, TenantID: tenantID, TargetType: job.TargetType,
@@ -156,7 +156,7 @@ func TestAWorkerThatLostItsRunRecordsNothing(t *testing.T) {
 	go func() { first <- Execute(ctx, pool, config, payload) }()
 	target.waitStarted(t)
 	successor := uuid.New()
-	_, err := pool.Exec(ctx, "UPDATE cron_job_runs SET lease_token = $2, lease_expires_at = now() + interval '1 minute' WHERE id = $1",
+	_, err := pool.Exec(ctx, "UPDATE meta_cron_job_runs SET lease_token = $2, lease_expires_at = now() + interval '1 minute' WHERE id = $1",
 		payload.RunID, successor)
 	require.NoError(t, err)
 
@@ -168,7 +168,7 @@ func TestAWorkerThatLostItsRunRecordsNothing(t *testing.T) {
 	}
 	assert.Equal(t, cron.RunEnqueued, statusOf(t, pool, payload.RunID))
 	var runs int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM cron_job_runs WHERE job_id = $1", payload.JobID).Scan(&runs))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_cron_job_runs WHERE job_id = $1", payload.JobID).Scan(&runs))
 	assert.Equal(t, 1, runs, "no retry was scheduled")
 
 	recorded, err := cron.FinishClaimedRun(ctx, pool, payload, uuid.New(), cron.RunFailed, nil, nil)
@@ -182,19 +182,19 @@ func TestARunningRetryIsNotReclaimed(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	payload := enqueuedRun(t, pool, "http://127.0.0.1:1", 3)
-	_, err := pool.Exec(ctx, "UPDATE cron_job_runs SET attempt = 2 WHERE id = $1", payload.RunID)
+	_, err := pool.Exec(ctx, "UPDATE meta_cron_job_runs SET attempt = 2 WHERE id = $1", payload.RunID)
 	require.NoError(t, err)
 	_, outcome, err := cron.ClaimRun(ctx, pool, payload.RunID, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, cron.ClaimWon, outcome)
-	_, err = pool.Exec(ctx, "UPDATE cron_job_runs SET started_at = now() - interval '1 hour' WHERE id = $1", payload.RunID)
+	_, err = pool.Exec(ctx, "UPDATE meta_cron_job_runs SET started_at = now() - interval '1 hour' WHERE id = $1", payload.RunID)
 	require.NoError(t, err)
 
 	claimed, err := cron.ClaimDueRetries(ctx, pool, time.Now().UTC().Add(time.Second), 10)
 	require.NoError(t, err)
 	assert.Zero(t, claimed.Claimed)
 
-	_, err = pool.Exec(ctx, "UPDATE cron_job_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", payload.RunID)
+	_, err = pool.Exec(ctx, "UPDATE meta_cron_job_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", payload.RunID)
 	require.NoError(t, err)
 	claimed, err = cron.ClaimDueRetries(ctx, pool, time.Now().UTC().Add(time.Second), 10)
 	require.NoError(t, err)

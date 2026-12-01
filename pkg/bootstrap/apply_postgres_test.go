@@ -20,7 +20,7 @@ import (
 )
 
 func TestApplyUsersAgainstPostgres(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	tenant := uuid.New()
 	b := Bootstrap{
@@ -50,7 +50,7 @@ func TestApplyUsersAgainstPostgres(t *testing.T) {
 }
 
 func TestApplyPoliciesAgainstPostgres(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	tenant := uuid.New()
 	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secrets.EnvStore{})

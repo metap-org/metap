@@ -19,7 +19,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -36,26 +36,26 @@ func searchPath(ctx context.Context, tx pgx.Tx) string {
 
 func insertTenant(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, strategy string, schemaName *string, status string) {
 	_, err := pool.Exec(context.Background(),
-		"INSERT INTO control.tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'trial', $2, $3, $4)",
+		"INSERT INTO meta_tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'trial', $2, $3, $4)",
 		id, strategy, schemaName, status)
 	require.NoError(t, err)
 }
 
 func insertDedicatedTenant(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, dsnSecretRef string) {
 	_, err := pool.Exec(context.Background(),
-		"INSERT INTO control.tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', $2, 'active')",
+		"INSERT INTO meta_tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', $2, 'active')",
 		id, dsnSecretRef)
 	require.NoError(t, err)
 }
 
 func cleanupTenant(pool *pgxpool.Pool, id uuid.UUID) {
-	pool.Exec(context.Background(), "DELETE FROM control.tenants WHERE id = $1", id)
+	pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", id)
 }
 
 func TestUnregisteredTenantFallsBackToPublicSchema(t *testing.T) {
 	pool := testPool(t)
 	router := testRouter(pool)
-	tenantID := uuid.New() // never inserted into control.tenants
+	tenantID := uuid.New() // never inserted into meta_tenants
 
 	tx, err := router.Begin(context.Background(), tenantID)
 	require.NoError(t, err)
@@ -121,7 +121,7 @@ func TestMigratingTenantIsRejected(t *testing.T) {
 func TestMaliciousSchemaNameIsRejectedBeforeUse(t *testing.T) {
 	pool := testPool(t)
 	tenantID := uuid.New()
-	malicious := "public; DROP TABLE control.tenants;--"
+	malicious := "public; DROP TABLE meta_tenants;--"
 	insertTenant(t, pool, tenantID, "schema", &malicious, "active")
 	defer cleanupTenant(pool, tenantID)
 
@@ -185,7 +185,7 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	defer pool.Exec(context.Background(), `DROP SCHEMA "`+schema+`" CASCADE`)
-	if _, err := pool.Exec(ctx, `CREATE TABLE "`+schema+`".policies (LIKE metadata.policies INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`); err != nil {
+	if _, err := pool.Exec(ctx, `CREATE TABLE "`+schema+`".meta_policies (LIKE meta_policies INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 
@@ -194,20 +194,20 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 	tx, err := router.Begin(ctx, tenantID)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx,
-		"INSERT INTO policies (id, entity, action, effect) VALUES (gen_random_uuid(), 'audit06', 'read', 'allow')")
+		"INSERT INTO meta_policies (id, entity, action, effect) VALUES (gen_random_uuid(), 'audit06', 'read', 'allow')")
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
 	tenantPool, err := router.PoolFor(ctx, tenantID)
 	require.NoError(t, err)
 	var seen int64
-	require.NoError(t, tenantPool.QueryRow(ctx, "SELECT count(*) FROM policies WHERE entity = 'audit06'").Scan(&seen))
+	require.NoError(t, tenantPool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").Scan(&seen))
 	require.EqualValues(t, 1, seen, "PoolFor must resolve the same schema Begin wrote to — got %d, meaning it is still "+
 		"handing back the shared pool with the default search_path", seen)
 
 	var sharedSeen int64
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM policies WHERE entity = 'audit06'").Scan(&sharedSeen))
-	require.EqualValues(t, 0, sharedSeen, "the row must live in the tenant's own schema, not the shared metadata.policies")
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").Scan(&sharedSeen))
+	require.EqualValues(t, 0, sharedSeen, "the row must live in the tenant's own schema, not the shared meta_policies")
 }
 
 func TestSingleDatabaseRouterNeverReadsTheTenantRegistry(t *testing.T) {
@@ -225,7 +225,7 @@ func TestSingleDatabaseRouterNeverReadsTheTenantRegistry(t *testing.T) {
 	for _, id := range []uuid.UUID{suspended, uuid.New(), uuid.Nil} {
 		tx, err := single.Begin(ctx, id)
 		require.NoError(t, err, "tenant %s", id)
-		require.Contains(t, searchPath(ctx, tx), "metadata")
+		require.NotContains(t, searchPath(ctx, tx), "metadata")
 		require.NoError(t, tx.Rollback(ctx))
 		p, err := single.PoolFor(ctx, id)
 		require.NoError(t, err)

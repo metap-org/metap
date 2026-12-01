@@ -20,7 +20,7 @@ const (
 	OpDropSyncTrigger
 	// OpBackfillColumn is a checkpointed, resumable copy of data ->> field into a native column
 	// on a table that still has the legacy data column. OpID keys
-	// metadata.reconciler_backfill_progress.
+	// meta_reconciler_backfill_progress.
 	OpBackfillColumn
 	OpCreateIndexConcurrently
 	OpDropIndexConcurrently

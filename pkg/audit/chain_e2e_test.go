@@ -38,18 +38,18 @@ func TestChainVerifiesAndDetectsTampering(t *testing.T) {
 	assert.EqualValues(t, 5, rep.Checked)
 	assert.EqualValues(t, 5, rep.HeadSeq)
 	// Edit a value: that entry's hash no longer matches.
-	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = 'forged' WHERE seq = 3`)
+	_, err = pool.Exec(ctx, `UPDATE meta_audit_trail_entries SET reason = 'forged' WHERE seq = 3`)
 	require.NoError(t, err)
 	rep, err = s.VerifyChain(ctx, a)
 	require.NoError(t, err)
 	assert.False(t, rep.OK)
 	assert.EqualValues(t, 3, rep.BrokenSeq)
 	assert.Equal(t, "hash", rep.Reason)
-	_, err = pool.Exec(ctx, `UPDATE metadata.audit_trail_entries SET reason = NULL WHERE seq = 3`)
+	_, err = pool.Exec(ctx, `UPDATE meta_audit_trail_entries SET reason = NULL WHERE seq = 3`)
 	require.NoError(t, err)
 
 	// Delete a middle entry: a gap.
-	_, err = pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE seq = 2`)
+	_, err = pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries WHERE seq = 2`)
 	require.NoError(t, err)
 	rep, err = s.VerifyChain(ctx, a)
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestChainDetectsATruncatedTail(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		record(t, s, tenant, "waf.zones", nil, time.Now(), "name")
 	}
-	_, err := pool.Exec(ctx, `DELETE FROM metadata.audit_trail_entries WHERE seq = 3`)
+	_, err := pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries WHERE seq = 3`)
 	require.NoError(t, err)
 	rep, err := s.VerifyChain(ctx, tenant)
 	require.NoError(t, err)

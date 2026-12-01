@@ -16,7 +16,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -99,7 +99,7 @@ func TestClaimDueJobsClaimsAnEnabledDueJobAndAdvancesNextRunAt(t *testing.T) {
 
 	// Force it due now regardless of the real schedule.
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
 	require.NoError(t, err)
 
 	result, err := ClaimDueJobs(ctx, pool, time.Now().UTC(), 10)
@@ -126,7 +126,7 @@ func TestClaimDueJobsSkipsDisabledJobs(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
 	require.NoError(t, err)
 
 	runs, _ := ListJobRuns(ctx, pool, tenant, job.ID, 10)
@@ -148,7 +148,7 @@ func TestRunLifecycleStartFinishAndRetry(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
 		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 
@@ -190,7 +190,7 @@ func TestFinishRunWithRetryDoesNotRetryOnceMaxAttemptsExhausted(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5)",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5)",
 		runID, job.ID, string(RunEnqueued), time.Now().UTC(), 3)
 	require.NoError(t, err)
 
@@ -240,7 +240,7 @@ func TestDirectDispatchModeReturnsClaimedDirectJobsInsteadOfOutboxEvent(t *testi
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
 	require.NoError(t, err)
 
 	result, err := ClaimDueJobs(ctx, pool, time.Now().UTC(), 10)
@@ -263,7 +263,7 @@ func TestWorkflowRunLifecycleStartAdvanceFinish(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
 		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 
@@ -289,7 +289,7 @@ func TestWorkflowRunPauseAndResumeOnTransition(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
 		runID, job.ID, string(RunEnqueued), time.Now().UTC())
 	require.NoError(t, err)
 	workflowRunID, err := StartWorkflowRun(ctx, pool, tenant, job.ID, runID, 2)

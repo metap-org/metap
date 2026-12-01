@@ -24,7 +24,7 @@ func (s *DBStore) Get(ctx context.Context, ref string) (string, error) {
 	var ciphertext, nonce []byte
 	var keyID string
 	err := s.pool.QueryRow(ctx,
-		`SELECT ciphertext, nonce, key_id FROM metadata.tenant_secrets WHERE ref = $1`, ref).
+		`SELECT ciphertext, nonce, key_id FROM meta_tenant_secrets WHERE ref = $1`, ref).
 		Scan(&ciphertext, &nonce, &keyID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
@@ -41,7 +41,7 @@ func (s *DBStore) Put(ctx context.Context, ref, value string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO metadata.tenant_secrets (ref, ciphertext, nonce, key_id, updated_at)
+	_, err = s.pool.Exec(ctx, `INSERT INTO meta_tenant_secrets (ref, ciphertext, nonce, key_id, updated_at)
 		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (ref) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, nonce = EXCLUDED.nonce,
 			key_id = EXCLUDED.key_id, updated_at = now()`, ref, ciphertext, nonce, keyID)
@@ -49,14 +49,14 @@ func (s *DBStore) Put(ctx context.Context, ref, value string) error {
 }
 
 func (s *DBStore) Delete(ctx context.Context, ref string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM metadata.tenant_secrets WHERE ref = $1`, ref)
+	_, err := s.pool.Exec(ctx, `DELETE FROM meta_tenant_secrets WHERE ref = $1`, ref)
 	return err
 }
 
 // UpdatedAt is when the credential was last written; ErrNotFound when it is not stored here.
 func (s *DBStore) UpdatedAt(ctx context.Context, ref string) (time.Time, error) {
 	var at time.Time
-	err := s.pool.QueryRow(ctx, `SELECT updated_at FROM metadata.tenant_secrets WHERE ref = $1`, ref).Scan(&at)
+	err := s.pool.QueryRow(ctx, `SELECT updated_at FROM meta_tenant_secrets WHERE ref = $1`, ref).Scan(&at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, ErrNotFound
 	}

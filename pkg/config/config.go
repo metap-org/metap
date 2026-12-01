@@ -310,7 +310,7 @@ func (s *Store) readSnapshot(ctx context.Context) (*Snapshot, error) {
 }
 
 func (s *Store) readSnapshotFrom(ctx context.Context, e executor) (*Snapshot, error) {
-	rows, err := e.Query(ctx, "SELECT key, value FROM metadata.platform_configs")
+	rows, err := e.Query(ctx, "SELECT key, value FROM meta_platform_configs")
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +357,7 @@ func (s *Store) SetPlatformGlobalIn(ctx context.Context, e executor, key string,
 		return invalidErr(key, err.Error())
 	}
 	_, err := e.Exec(ctx,
-		`INSERT INTO metadata.platform_configs (key, value) VALUES ($1, $2)
+		`INSERT INTO meta_platform_configs (key, value) VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
 		key, value)
 	if err != nil {
@@ -388,7 +388,7 @@ func (s *Store) ResetPlatformGlobalIn(ctx context.Context, e executor, key strin
 	if def.Level == LevelOperator {
 		return notWritableErr(key, "operator-only, settable through deployment configuration only")
 	}
-	if _, err := e.Exec(ctx, "DELETE FROM metadata.platform_configs WHERE key = $1", key); err != nil {
+	if _, err := e.Exec(ctx, "DELETE FROM meta_platform_configs WHERE key = $1", key); err != nil {
 		return dbErr(err)
 	}
 	snap, err := s.readSnapshotFrom(ctx, e)
@@ -412,7 +412,7 @@ func (s *Store) CachedTenant(tenantID uuid.UUID) (*TenantSnapshot, bool) {
 // LoadTenant reads one tenant's overrides through the caller-supplied tenant-routed executor and
 // caches the result.
 func (s *Store) LoadTenant(ctx context.Context, e executor, tenantID uuid.UUID) (*TenantSnapshot, error) {
-	rows, err := e.Query(ctx, "SELECT key, value FROM metadata.tenant_configs")
+	rows, err := e.Query(ctx, "SELECT key, value FROM meta_tenant_configs")
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +477,7 @@ func (s *Store) SetTenant(ctx context.Context, e executor, tenantID uuid.UUID, k
 		return invalidErr(key, err.Error())
 	}
 	if _, err := e.Exec(ctx,
-		`INSERT INTO metadata.tenant_configs (key, value) VALUES ($1, $2)
+		`INSERT INTO meta_tenant_configs (key, value) VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
 		key, value); err != nil {
 		return dbErr(err)
@@ -495,7 +495,7 @@ func (s *Store) ResetTenant(ctx context.Context, e executor, tenantID uuid.UUID,
 	if _, err := s.tenantWritableKey(key); err != nil {
 		return err
 	}
-	if _, err := e.Exec(ctx, "DELETE FROM metadata.tenant_configs WHERE key = $1", key); err != nil {
+	if _, err := e.Exec(ctx, "DELETE FROM meta_tenant_configs WHERE key = $1", key); err != nil {
 		return dbErr(err)
 	}
 	tenancy.OnCommit(ctx, func() { s.tenants.Delete(tenantID.String()) })
@@ -532,7 +532,7 @@ func (s *Store) SetTenantSecretMarker(ctx context.Context, e executor, tenantID 
 	}
 	marker, _ := json.Marshal(map[string]string{"secretRef": secretRef})
 	if _, err := e.Exec(ctx,
-		`INSERT INTO metadata.tenant_configs (key, value) VALUES ($1, $2)
+		`INSERT INTO meta_tenant_configs (key, value) VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
 		key, marker); err != nil {
 		return dbErr(err)

@@ -61,7 +61,7 @@ const pendingColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::u
 func CreatePendingAuthorization(ctx context.Context, db DBTX, input CreatePendingAuthorizationInput) (*PendingAuthorization, error) {
 	expiresAt := time.Now().UTC().Add(PendingAuthorizationTTLSeconds * time.Second)
 	row := db.QueryRow(ctx,
-		`INSERT INTO oauth_pending_authorizations
+		`INSERT INTO meta_oauth_pending_authorizations
 			(client_id, user_id, redirect_uri, scope, code_challenge, code_challenge_method,
 			 client_state, expires_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -83,7 +83,7 @@ func CreatePendingAuthorization(ctx context.Context, db DBTX, input CreatePendin
 func GetPendingAuthorization(ctx context.Context, db DBTX, id uuid.UUID) (*PendingAuthorization, error) {
 	row := db.QueryRow(ctx,
 		`SELECT `+pendingColumns+`
-		 FROM oauth_pending_authorizations WHERE id = $1 AND expires_at > now()`,
+		 FROM meta_oauth_pending_authorizations WHERE id = $1 AND expires_at > now()`,
 		id,
 	)
 	p, err := scanPending(row)
@@ -111,7 +111,7 @@ func GetPendingAuthorization(ctx context.Context, db DBTX, id uuid.UUID) (*Pendi
 // Returns (nil, nil) when no row matches.
 func ConsumePendingAuthorization(ctx context.Context, db DBTX, id, tenantID, userID uuid.UUID) (*PendingAuthorization, error) {
 	row := db.QueryRow(ctx,
-		`DELETE FROM oauth_pending_authorizations
+		`DELETE FROM meta_oauth_pending_authorizations
 		 WHERE id = $1 AND user_id = $2 AND expires_at > now()
 		 RETURNING `+pendingColumns,
 		id, userID,
@@ -133,7 +133,7 @@ func ConsumePendingAuthorization(ctx context.Context, db DBTX, id, tenantID, use
 // by the bool return).
 func GetConsentScope(ctx context.Context, db DBTX, clientID, userID uuid.UUID) (string, bool, error) {
 	var scope string
-	err := db.QueryRow(ctx, `SELECT scope FROM oauth_consents WHERE client_id = $1 AND user_id = $2`, clientID, userID).
+	err := db.QueryRow(ctx, `SELECT scope FROM meta_oauth_consents WHERE client_id = $1 AND user_id = $2`, clientID, userID).
 		Scan(&scope)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -176,7 +176,7 @@ func RecordConsent(ctx context.Context, db DBTX, tenantID, clientID, userID uuid
 	}
 
 	_, err = db.Exec(ctx,
-		`INSERT INTO oauth_consents (client_id, user_id, scope) VALUES ($1, $2, $3)
+		`INSERT INTO meta_oauth_consents (client_id, user_id, scope) VALUES ($1, $2, $3)
 		 ON CONFLICT (client_id, user_id) DO UPDATE SET scope = $3, updated_at = now()`,
 		clientID, userID, merged,
 	)

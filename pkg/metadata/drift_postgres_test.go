@@ -15,7 +15,7 @@ import (
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	return testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	return testkit.NewPostgres(t)
 }
 
 func TestMetadataDriftRecordsFirstBootThenDetectsChange(t *testing.T) {
@@ -25,13 +25,13 @@ func TestMetadataDriftRecordsFirstBootThenDetectsChange(t *testing.T) {
 
 	CheckDrift(ctx, pool, []EntitySummary{{Name: entityName, Version: "hash-v1"}})
 	var stored string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT hash FROM metadata_versions WHERE entity_name = $1", entityName).Scan(&stored))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT hash FROM meta_metadata_versions WHERE entity_name = $1", entityName).Scan(&stored))
 	require.Equal(t, "hash-v1", stored, "expected hash-v1, got %q", stored)
 
 	// Second call with a different hash — drift is logged, row is updated either way.
 	CheckDrift(ctx, pool, []EntitySummary{{Name: entityName, Version: "hash-v2"}})
-	require.NoError(t, pool.QueryRow(ctx, "SELECT hash FROM metadata_versions WHERE entity_name = $1", entityName).Scan(&stored))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT hash FROM meta_metadata_versions WHERE entity_name = $1", entityName).Scan(&stored))
 	require.Equal(t, "hash-v2", stored, "expected hash-v2, got %q", stored)
 
-	pool.Exec(ctx, "DELETE FROM metadata_versions WHERE entity_name = $1", entityName)
+	pool.Exec(ctx, "DELETE FROM meta_metadata_versions WHERE entity_name = $1", entityName)
 }

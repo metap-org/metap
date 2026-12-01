@@ -36,14 +36,14 @@ func TestANilAuditStoreRecordsNothingAndDoesNotFail(t *testing.T) {
 func TestAnAdminChangeIsRecordedWithItsActorAndBeforeAfter(t *testing.T) {
 	store := &capturedAudit{}
 	tenant, actor, id := uuid.New(), uuid.New(), uuid.New()
-	WriteAudit(context.Background(), store, tenant, actor, "metadata.policies", id, audit.ActionCreate,
+	WriteAudit(context.Background(), store, tenant, actor, "meta_policies", id, audit.ActionCreate,
 		map[string][2]any{"entity": {nil, "waf.zones"}}, testNow)
 
 	require.Len(t, store.entries, 1)
 	e := store.entries[0]
 	require.Equal(t, tenant, e.TenantID)
 	require.Equal(t, id, e.RecordID)
-	require.Equal(t, "metadata.policies", e.Entity)
+	require.Equal(t, "meta_policies", e.Entity)
 	require.Equal(t, audit.ActionCreate, e.Action)
 	require.NotNil(t, e.ActorUserID)
 	require.Equal(t, actor, *e.ActorUserID)

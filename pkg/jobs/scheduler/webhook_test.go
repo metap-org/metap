@@ -71,7 +71,7 @@ func TestOmitsEntityAndRecordIDWhenTheFiringHasNoTriggerContext(t *testing.T) {
 	assert.False(t, ok, "recordId must not be present")
 }
 
-// The response body is what a tenant admin reads back from cron_job_runs, so a credential
+// The response body is what a tenant admin reads back from meta_cron_job_runs, so a credential
 // echoed by the upstream must not survive the trip.
 func TestRedactRemovesAnEchoedCredentialFromAResponseBody(t *testing.T) {
 	body := `{"received":{"authorization":"Bearer sk_live_abc123"}}`

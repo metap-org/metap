@@ -1,7 +1,7 @@
 // SSRF guard for webhook.go's tenant-supplied target URL.
 // Why this exists. A "webhook" cron job's target_config (url/method/headers/body) is written by
 // a tenant admin — in a SaaS deployment that's a customer, not the operator. Handing that URL
-// straight to an HTTP client, and handing the response body back into cron_job_runs (which the
+// straight to an HTTP client, and handing the response body back into meta_cron_job_runs (which the
 // same admin reads), is a *responsive* SSRF: a customer could read cloud metadata
 // (169.254.169.254 -> IAM credentials), reach any service inside the VPC, and set arbitrary
 // request headers while doing it.

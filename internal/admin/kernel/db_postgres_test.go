@@ -29,7 +29,7 @@ func serviceAccounts(t *testing.T, pool *pgxpool.Pool, tenant uuid.UUID) int {
 // takes no second connection, so a pool of one serves it (a store holding the pool would wait for the
 // connection the unit already holds).
 func TestIdentityStatementsJoinTheUnitOfWorkOnAPoolOfOne(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	cfg := pool.Config().Copy()
 	cfg.MaxConns = 1
 	small, err := pgxpool.NewWithConfig(context.Background(), cfg)
@@ -58,7 +58,7 @@ func TestIdentityStatementsJoinTheUnitOfWorkOnAPoolOfOne(t *testing.T) {
 }
 
 func TestIdentityStatementsOutsideAUnitUseThePool(t *testing.T) {
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	tenant := uuid.New()
 	_, err := identity.CreateServiceAccount(context.Background(), kernel.IdentityDB{Pool: pool}, tenant, "ci", nil)
 	require.NoError(t, err)

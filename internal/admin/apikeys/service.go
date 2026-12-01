@@ -22,7 +22,7 @@ import (
 )
 
 // AuditEntityUsers is the audit entity key changes are recorded under (the member the key acts as).
-const AuditEntityUsers = "metadata.users"
+const AuditEntityUsers = "meta_users"
 
 type Service struct {
 	store Store

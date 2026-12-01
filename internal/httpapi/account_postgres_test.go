@@ -69,7 +69,7 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	acme := uuid.New()
-	_, err := pool.Exec(ctx, `INSERT INTO metadata.tenant_configs (key, value) VALUES ('auth.passwordMinLength', '12')`)
+	_, err := pool.Exec(ctx, `INSERT INTO meta_tenant_configs (key, value) VALUES ('auth.passwordMinLength', '12')`)
 	require.NoError(t, err)
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())

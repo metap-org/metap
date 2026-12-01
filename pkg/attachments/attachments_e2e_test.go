@@ -18,7 +18,7 @@ import (
 // to include "metadata" in every tenant transaction).
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testkit.NewPostgres(t, testkit.WithSearchPath("metadata", "public"))
+	pool := testkit.NewPostgres(t)
 	return pool
 }
 
@@ -30,31 +30,31 @@ func TestCreateListGetDeleteRoundTripAgainstTheSharedTable(t *testing.T) {
 	contentType := "image/png"
 	creator := uuid.New()
 
-	created, err := CreateAttachment(ctx, pool, "attachments", tenant, "crm.customers", record,
+	created, err := CreateAttachment(ctx, pool, "meta_attachments", tenant, "crm.customers", record,
 		"logo.png", "k1", 1234, &contentType, &creator)
 	require.NoError(t, err)
 	require.Equal(t, "logo.png", created.Filename, "got %+v", created)
 	require.EqualValues(t, 1234, created.Size, "got %+v", created)
 
-	list, err := ListAttachments(ctx, pool, "attachments", tenant, "crm.customers", record)
+	list, err := ListAttachments(ctx, pool, "meta_attachments", tenant, "crm.customers", record)
 	require.NoError(t, err)
 	require.Len(t, list, 1, "got %+v", list)
 	require.Equal(t, created.ID, list[0].ID, "got %+v", list)
 
-	got, err := GetAttachment(ctx, pool, "attachments", tenant, created.ID)
+	got, err := GetAttachment(ctx, pool, "meta_attachments", tenant, created.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got, "got %+v", got)
 	require.Equal(t, "k1", got.Key, "got %+v", got)
 
-	require.NoError(t, DeleteAttachment(ctx, pool, "attachments", tenant, created.ID))
-	gone, err := GetAttachment(ctx, pool, "attachments", tenant, created.ID)
+	require.NoError(t, DeleteAttachment(ctx, pool, "meta_attachments", tenant, created.ID))
+	gone, err := GetAttachment(ctx, pool, "meta_attachments", tenant, created.ID)
 	require.NoError(t, err)
 	require.Nil(t, gone, "expected the attachment to be gone after delete")
 }
 
 func TestDeletingAMissingAttachmentIsNotAnError(t *testing.T) {
 	pool := testPool(t)
-	require.NoError(t, DeleteAttachment(context.Background(), pool, "attachments", uuid.New(), uuid.New()), "unexpected error")
+	require.NoError(t, DeleteAttachment(context.Background(), pool, "meta_attachments", uuid.New(), uuid.New()), "unexpected error")
 }
 
 func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
@@ -76,7 +76,7 @@ func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
 	require.Len(t, list, 1, "got %d rows in the dedicated table", len(list))
 
 	// The shared default table must be completely unaffected by writes to the dedicated one.
-	sharedList, err := ListAttachments(ctx, pool, "attachments", tenant, "waf.zones", record)
+	sharedList, err := ListAttachments(ctx, pool, "meta_attachments", tenant, "waf.zones", record)
 	require.NoError(t, err)
 	require.Len(t, sharedList, 0, "expected the shared table to be untouched, got %d rows", len(sharedList))
 

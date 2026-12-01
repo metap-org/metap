@@ -56,7 +56,7 @@ func CreateAuthorizationCode(ctx context.Context, db DBTX, input CreateCodeInput
 	expiresAt := time.Now().UTC().Add(AuthorizationCodeTTLSeconds * time.Second)
 
 	row := db.QueryRow(ctx,
-		`INSERT INTO oauth_authorization_codes
+		`INSERT INTO meta_oauth_authorization_codes
 			(code_hash, client_id, user_id, redirect_uri, scope, code_challenge,
 			 code_challenge_method, expires_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -90,7 +90,7 @@ func CreateAuthorizationCode(ctx context.Context, db DBTX, input CreateCodeInput
 // Returns (nil, nil) when no row matches.
 func ConsumeAuthorizationCode(ctx context.Context, db DBTX, rawCode string, clientID uuid.UUID, redirectURI string) (*AuthorizationCode, error) {
 	row := db.QueryRow(ctx,
-		`UPDATE oauth_authorization_codes SET used_at = now()
+		`UPDATE meta_oauth_authorization_codes SET used_at = now()
 		 WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3
 		   AND used_at IS NULL AND expires_at > now()
 		 RETURNING `+codeColumns,

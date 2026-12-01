@@ -27,7 +27,7 @@ const workflowRunColumns = `id, job_id, cron_job_run_id, status, current_step_in
 func StartWorkflowRun(ctx context.Context, pool *pgxpool.Pool, tenantID, jobID, cronJobRunID uuid.UUID, totalSteps int32) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pool.QueryRow(ctx,
-		"INSERT INTO workflow_runs (job_id, cron_job_run_id, status, total_steps) VALUES ($1, $2, $3, $4) RETURNING id",
+		"INSERT INTO meta_workflow_runs (job_id, cron_job_run_id, status, total_steps) VALUES ($1, $2, $3, $4) RETURNING id",
 		jobID, cronJobRunID, string(WorkflowRunning), totalSteps).Scan(&id)
 	return id, err
 }
@@ -35,14 +35,14 @@ func StartWorkflowRun(ctx context.Context, pool *pgxpool.Pool, tenantID, jobID, 
 // AdvanceWorkflowRun records step stepIndex's successful result and advances
 // current_step_index past it. result is merged into context under key "step_<index>".
 func AdvanceWorkflowRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, stepIndex int32, result json.RawMessage) error {
-	_, err := pool.Exec(ctx, "UPDATE workflow_runs SET current_step_index = $1, context = jsonb_set(context, $2, $3) WHERE id = $4",
+	_, err := pool.Exec(ctx, "UPDATE meta_workflow_runs SET current_step_index = $1, context = jsonb_set(context, $2, $3) WHERE id = $4",
 		stepIndex+1, []string{fmt.Sprintf("step_%d", stepIndex)}, result, runID)
 	return err
 }
 
 // FinishWorkflowRun marks the whole chain Success once every step has completed.
 func FinishWorkflowRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID) error {
-	_, err := pool.Exec(ctx, "UPDATE workflow_runs SET status = $1, finished_at = now() WHERE id = $2", string(WorkflowSuccess), runID)
+	_, err := pool.Exec(ctx, "UPDATE meta_workflow_runs SET status = $1, finished_at = now() WHERE id = $2", string(WorkflowSuccess), runID)
 	return err
 }
 
@@ -50,14 +50,14 @@ func FinishWorkflowRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID)
 // the step that failed, not advanced past it).
 func FailWorkflowRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, stepIndex int32, errMsg string) error {
 	_, err := pool.Exec(ctx,
-		"UPDATE workflow_runs SET status = $1, current_step_index = $2, error = $3, finished_at = now() WHERE id = $4",
+		"UPDATE meta_workflow_runs SET status = $1, current_step_index = $2, error = $3, finished_at = now() WHERE id = $4",
 		string(WorkflowFailed), stepIndex, errMsg, runID)
 	return err
 }
 
 // GetWorkflowRunByCronJobRun looks up the workflow_runs row for a given cron_job_runs.id.
 func GetWorkflowRunByCronJobRun(ctx context.Context, pool *pgxpool.Pool, tenantID, cronJobRunID uuid.UUID) (*WorkflowRun, error) {
-	row := pool.QueryRow(ctx, "SELECT "+workflowRunColumns+" FROM workflow_runs WHERE cron_job_run_id = $1",
+	row := pool.QueryRow(ctx, "SELECT "+workflowRunColumns+" FROM meta_workflow_runs WHERE cron_job_run_id = $1",
 		cronJobRunID)
 	w, err := workflowRunFromRow(row)
 	if err == pgx.ErrNoRows {
@@ -76,12 +76,12 @@ func PauseWorkflowRun(ctx context.Context, pool *pgxpool.Pool, workflowRunID, cr
 	defer tx.Rollback(ctx)
 
 	if _, err := tx.Exec(ctx,
-		`UPDATE workflow_runs SET status = $1, current_step_index = $2, wait_entity = $3, wait_action = $4,
+		`UPDATE meta_workflow_runs SET status = $1, current_step_index = $2, wait_entity = $3, wait_action = $4,
 		 wait_record_event = $5 WHERE id = $6`,
 		string(WorkflowWaiting), stepIndex, wait.Entity, wait.Action, wait.Event, workflowRunID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE cron_job_runs SET status = $1 WHERE id = $2", string(RunWaiting), cronJobRunID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE meta_cron_job_runs SET status = $1 WHERE id = $2", string(RunWaiting), cronJobRunID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -100,9 +100,9 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 	query := fmt.Sprintf(
 		`SELECT w.id AS workflow_run_id, w.cron_job_run_id, w.job_id, w.current_step_index,
 		 j.target_config, j.dispatch_mode, j.max_attempts, j.retry_backoff_seconds, r.attempt
-		 FROM workflow_runs w
-		 JOIN cron_jobs j ON j.id = w.job_id
-		 JOIN cron_job_runs r ON r.id = w.cron_job_run_id
+		 FROM meta_workflow_runs w
+		 JOIN meta_cron_jobs j ON j.id = w.job_id
+		 JOIN meta_cron_job_runs r ON r.id = w.cron_job_run_id
 		 WHERE w.status = '%s' AND w.wait_entity = $1 AND w.%s = $2
 		 FOR UPDATE OF w SKIP LOCKED`, WorkflowWaiting, waitColumn)
 	rows, err := tx.Query(ctx, query, entity, detail)
@@ -138,7 +138,7 @@ func resumeMatching(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 
 	resumed := make([]ResumedWorkflowRun, 0, len(items))
 	for _, m := range items {
-		if _, err := tx.Exec(ctx, "UPDATE workflow_runs SET status = $1 WHERE id = $2", string(WorkflowRunning), m.workflowRunID); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE meta_workflow_runs SET status = $1 WHERE id = $2", string(WorkflowRunning), m.workflowRunID); err != nil {
 			return nil, err
 		}
 		resumed = append(resumed, ResumedWorkflowRun{

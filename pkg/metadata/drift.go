@@ -21,7 +21,7 @@ func CheckDrift(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummar
 func checkInner(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummary) error {
 	for _, entity := range entities {
 		var existing *string
-		row := pool.QueryRow(ctx, "SELECT hash FROM metadata_versions WHERE entity_name = $1", entity.Name)
+		row := pool.QueryRow(ctx, "SELECT hash FROM meta_metadata_versions WHERE entity_name = $1", entity.Name)
 		if err := row.Scan(&existing); err != nil && err != pgx.ErrNoRows {
 			return err
 		}
@@ -35,7 +35,7 @@ func checkInner(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummar
 		}
 
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO metadata_versions (entity_name, hash) VALUES ($1, $2)
+			`INSERT INTO meta_metadata_versions (entity_name, hash) VALUES ($1, $2)
 			 ON CONFLICT (entity_name) DO UPDATE SET hash = $2, updated_at = now()`,
 			entity.Name, entity.Version,
 		); err != nil {

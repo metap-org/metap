@@ -333,13 +333,13 @@ func TestAUnitWorksWithoutAnEntity(t *testing.T) {
 	u, err := action.NewUnit(sink, actiontest.Caller("admin"))
 	require.NoError(t, err)
 	require.NoError(t, u.Step(context.Background(), "invite", func(context.Context) error {
-		u.AuditEntry("metadata.users", "user.invited", uuid.New(), map[string]any{"email": "a@example.com"})
-		return u.Emit(events.Event{Topic: "app.user.invited", AggregateType: "metadata.users", AggregateID: uuid.New()})
+		u.AuditEntry("meta_users", "user.invited", uuid.New(), map[string]any{"email": "a@example.com"})
+		return u.Emit(events.Event{Topic: "app.user.invited", AggregateType: "meta_users", AggregateID: uuid.New()})
 	}))
 	require.NoError(t, u.Close(context.Background()))
 	require.Len(t, sink.Events, 1)
 	require.Len(t, sink.Entries, 1)
-	require.Equal(t, "metadata.users", sink.Entries[0].Entity)
+	require.Equal(t, "meta_users", sink.Entries[0].Entity)
 }
 
 func TestAUnitWithoutACallerIsRefused(t *testing.T) {

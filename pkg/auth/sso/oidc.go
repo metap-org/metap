@@ -103,7 +103,7 @@ type VerifiedIdentity struct {
 func OidcConfigFor(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OidcConfig, error) {
 	var raw []byte
 	err := db.QueryRow(ctx,
-		"SELECT config FROM tenant_auth_configs WHERE provider_kind = 'oidc' AND enabled = true").Scan(&raw)
+		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc' AND enabled = true").Scan(&raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil

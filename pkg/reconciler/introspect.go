@@ -226,7 +226,7 @@ func legacySyncTriggerFields(ctx context.Context, pool *pgxpool.Pool, schema, ba
 func isBackfillCompleted(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) (bool, error) {
 	var completed *bool
 	err := pool.QueryRow(ctx,
-		`SELECT completed FROM metadata.reconciler_backfill_progress
+		`SELECT completed FROM meta_reconciler_backfill_progress
 		 WHERE entity_name = $1 AND op_id = $2`,
 		entityName, opID).Scan(&completed)
 	if err != nil {

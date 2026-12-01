@@ -31,7 +31,7 @@ func ConnectForMigrate(ctx context.Context, databaseURL string) (*pgxpool.Pool, 
 		return nil, err
 	}
 	cfg.MaxConns = 1
-	cfg.ConnConfig.RuntimeParams["search_path"] = "public,metadata,control"
+	cfg.ConnConfig.RuntimeParams["search_path"] = "public,metadata,control" // the old migrations (0000-0064) still name those schemas; 0065 drops them, a missing one is ignored
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 

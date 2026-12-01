@@ -26,7 +26,7 @@ type Recorder interface {
 // retried forever; a row rec fails on stays pending with attempts raised, and is retried.
 func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (int, error) {
 	rows, err := pool.Query(ctx,
-		`SELECT id, payload FROM metadata.outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
+		`SELECT id, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
 		Topic, batch)
 	if err != nil {
 		return 0, err
@@ -54,19 +54,19 @@ func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (in
 		entry, err := decodePending(r.payload)
 		if err != nil {
 			slog.Error("dropping an audit entry that cannot be decoded", "outbox_id", r.id, standard.LogError, err)
-			if _, err := pool.Exec(ctx, `UPDATE metadata.outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`, r.id, "undecodable: "+err.Error()); err != nil {
+			if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`, r.id, "undecodable: "+err.Error()); err != nil {
 				return handled, err
 			}
 			continue
 		}
 		if err := rec.RecordOnce(ctx, entry.TenantID, r.id, entry); err != nil {
 			slog.Error("failed to record audit entry, will retry", "outbox_id", r.id, "entity", entry.Entity, standard.LogError, err)
-			if _, err := pool.Exec(ctx, `UPDATE metadata.outbox_events SET attempts = attempts + 1, last_error = $2 WHERE id = $1`, r.id, err.Error()); err != nil {
+			if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $2 WHERE id = $1`, r.id, err.Error()); err != nil {
 				return handled, err
 			}
 			continue
 		}
-		if _, err := pool.Exec(ctx, `UPDATE metadata.outbox_events SET published_at = now(), last_error = NULL WHERE id = $1`, r.id); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1`, r.id); err != nil {
 			return handled, err
 		}
 		handled++

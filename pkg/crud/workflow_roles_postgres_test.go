@@ -88,10 +88,10 @@ func TestOneWorkflowShowsEachCallerOnlyTheTransitionsTheyCanTake(t *testing.T) {
 	ctx := context.Background()
 	tenantID := uuid.New()
 	t.Cleanup(func() {
-		pool.Exec(ctx, `DELETE FROM metadata.outbox_events WHERE aggregate_id IN (SELECT id FROM `+changeRequestsTable+`)`)
-		pool.Exec(ctx, `DELETE FROM metadata.workflow_events`)
+		pool.Exec(ctx, `DELETE FROM meta_outbox_events WHERE aggregate_id IN (SELECT id FROM `+changeRequestsTable+`)`)
+		pool.Exec(ctx, `DELETE FROM meta_workflow_events`)
 		pool.Exec(ctx, `DELETE FROM `+changeRequestsTable+``)
-		pool.Exec(ctx, `DELETE FROM metadata.policies`)
+		pool.Exec(ctx, `DELETE FROM meta_policies`)
 	})
 
 	perms := testPermissions(pool)

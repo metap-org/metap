@@ -52,7 +52,7 @@ func genJwksKey(dir, kid string) error {
 // jwks.MintRSAJWT — the same function POST /auth/login calls — so this CLI and a real login
 // can't mint differently-shaped tokens.
 //
-// The default tenant/user ids are not a registered control.tenants row — calling this with no
+// The default tenant/user ids are not a registered meta_tenants row — calling this with no
 // args against an app whose only real tenant is a dedicated_db one mints a token for a tenant
 // Router has never heard of, which falls back to the shared platform schema and every request
 // then fails with a confusing DB error instead of an auth error. No file I/O here to check

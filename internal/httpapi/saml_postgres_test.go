@@ -196,7 +196,7 @@ func setupSAMLTenant(t *testing.T, idp *testSAMLIdP, mutate func(*sso.SamlConfig
 	require.NoError(t, sso.SaveSamlConfig(context.Background(), p, tenant, cfg, true))
 	verifyTestDomain(t, p, tenant, "acme.io")
 	t.Cleanup(func() {
-		_, _ = p.Exec(context.Background(), `DELETE FROM metadata.tenant_auth_configs`)
+		_, _ = p.Exec(context.Background(), `DELETE FROM meta_tenant_auth_configs`)
 	})
 	return base, tenant, cfg, p
 }
@@ -307,7 +307,7 @@ func TestSAMLDomainProofAndDiscoveryAndEnforcement(t *testing.T) {
 	base, tenant, cfg, pool := setupSAMLTenant(t, idp, nil)
 	ctx := context.Background()
 
-	_, err := pool.Exec(ctx, `UPDATE metadata.sso_domains SET verified_at = NULL`)
+	_, err := pool.Exec(ctx, `UPDATE meta_sso_domains SET verified_at = NULL`)
 	require.NoError(t, err)
 	res := doRequest(t, "GET", base+"/auth/sso/discover?email=x@acme.io", "", nil)
 	assert.Equal(t, false, decodeJSON(t, res)["data"].(map[string]any)["ssoAvailable"])

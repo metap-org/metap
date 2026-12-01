@@ -47,7 +47,7 @@ func CreateSignup(ctx context.Context, db DBTX, email, tenantName, displayName, 
 	// The count and the insert are not locked together: a burst may squeeze one extra link
 	// through, which only costs one more email to the address's owner.
 	var n int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM metadata.signups WHERE lower(email) = lower($1) AND created_at > $2`,
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM meta_signups WHERE lower(email) = lower($1) AND created_at > $2`,
 		email, now.Add(-time.Hour)).Scan(&n); err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func CreateSignup(ctx context.Context, db DBTX, email, tenantName, displayName, 
 	if d := strings.TrimSpace(displayName); d != "" {
 		display = &d
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO metadata.signups (token_hash, email, tenant_name, display_name, password_hash, expires_at, created_at)
+	if _, err := db.Exec(ctx, `INSERT INTO meta_signups (token_hash, email, tenant_name, display_name, password_hash, expires_at, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`, tokenHash, email, tenantName, display, hash, now.Add(SignupTTL), now); err != nil {
 		return "", err
 	}
@@ -79,7 +79,7 @@ func ConsumeSignup(ctx context.Context, db DBTX, token string, now time.Time) (*
 	var s Signup
 	var display *string
 	s.tokenHash = hashToken(token)
-	err := db.QueryRow(ctx, `DELETE FROM metadata.signups WHERE token_hash = $1 AND expires_at > $2
+	err := db.QueryRow(ctx, `DELETE FROM meta_signups WHERE token_hash = $1 AND expires_at > $2
 		RETURNING email, tenant_name, display_name, password_hash, expires_at, created_at`, s.tokenHash, now).
 		Scan(&s.Email, &s.TenantName, &display, &s.PasswordHash, &s.expiresAt, &s.createdAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -102,7 +102,7 @@ func RestoreSignup(ctx context.Context, db DBTX, s *Signup) error {
 	if s.DisplayName != "" {
 		display = &s.DisplayName
 	}
-	_, err := db.Exec(ctx, `INSERT INTO metadata.signups (token_hash, email, tenant_name, display_name, password_hash, expires_at, created_at)
+	_, err := db.Exec(ctx, `INSERT INTO meta_signups (token_hash, email, tenant_name, display_name, password_hash, expires_at, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (token_hash) DO NOTHING`,
 		s.tokenHash, s.Email, s.TenantName, display, s.PasswordHash, s.expiresAt, s.createdAt)
 	return err
@@ -110,7 +110,7 @@ func RestoreSignup(ctx context.Context, db DBTX, s *Signup) error {
 
 // PurgeSignups drops expired pending signups.
 func PurgeSignups(ctx context.Context, db DBTX, now time.Time) error {
-	_, err := db.Exec(ctx, `DELETE FROM metadata.signups WHERE expires_at < $1`, now)
+	_, err := db.Exec(ctx, `DELETE FROM meta_signups WHERE expires_at < $1`, now)
 	return err
 }
 

@@ -1,4 +1,4 @@
-// Per-(tenant, entity) reconcile status (metadata.reconciler_entity_status) — what the executor
+// Per-(tenant, entity) reconcile status (meta_reconciler_entity_status) — what the executor
 // flips to Migrating before running a Cost::Heavy op and back to Active once done, and what the
 // watchdog scans for entities stuck past their lease.
 package reconciler
@@ -36,7 +36,7 @@ func (s EntityStatus) String() string {
 func GetStatus(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName string) (EntityStatus, error) {
 	var row *string
 	err := pool.QueryRow(ctx,
-		"SELECT status FROM metadata.reconciler_entity_status WHERE tenant_id = $1 AND entity_name = $2",
+		"SELECT status FROM meta_reconciler_entity_status WHERE tenant_id = $1 AND entity_name = $2",
 		tenantID, entityName).Scan(&row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -67,7 +67,7 @@ func SetStatus(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, enti
 		leaseExpiresAt = &t
 	}
 	_, err := pool.Exec(ctx,
-		`INSERT INTO metadata.reconciler_entity_status (tenant_id, entity_name, status, lease_owner, lease_expires_at, updated_at)
+		`INSERT INTO meta_reconciler_entity_status (tenant_id, entity_name, status, lease_owner, lease_expires_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, now())
 		 ON CONFLICT (tenant_id, entity_name) DO UPDATE
 		 SET status = EXCLUDED.status, lease_owner = EXCLUDED.lease_owner,
@@ -78,10 +78,10 @@ func SetStatus(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, enti
 
 func RecordError(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, errMsg string) error {
 	_, err := pool.Exec(ctx,
-		`INSERT INTO metadata.reconciler_entity_status (tenant_id, entity_name, status, attempts, last_error, updated_at)
+		`INSERT INTO meta_reconciler_entity_status (tenant_id, entity_name, status, attempts, last_error, updated_at)
 		 VALUES ($1, $2, `+sqlLit(entityStatusError)+`, 1, $3, now())
 		 ON CONFLICT (tenant_id, entity_name) DO UPDATE
-		 SET status = `+sqlLit(entityStatusError)+`, attempts = metadata.reconciler_entity_status.attempts + 1,
+		 SET status = `+sqlLit(entityStatusError)+`, attempts = meta_reconciler_entity_status.attempts + 1,
 		     last_error = EXCLUDED.last_error, updated_at = now()`,
 		tenantID, entityName, errMsg)
 	return err

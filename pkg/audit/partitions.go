@@ -9,14 +9,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// EnsurePartitions makes sure metadata.audit_trail_entries has a month partition for the current
+// EnsurePartitions makes sure meta_audit_trail_entries has a month partition for the current
 // month through monthsAhead months ahead (migration 0038). It only ever creates partitions and
 // moves rows out of the default partition into their month; it never deletes audit history.
 // Returns how many partitions it created. Safe to call repeatedly.
 func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, monthsAhead int) (int, error) {
 	var created int
 	err := pool.QueryRow(ctx,
-		`SELECT metadata.ensure_audit_partitions($1::date, $2)`,
+		`SELECT meta_ensure_audit_partitions($1::date, $2)`,
 		time.Now().UTC().Format("2006-01-02"), monthsAhead).Scan(&created)
 	return created, err
 }
@@ -26,7 +26,7 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, monthsAhead int) 
 func PartitioningPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	var present bool
 	err := pool.QueryRow(ctx,
-		`SELECT to_regprocedure('metadata.ensure_audit_partitions(date, integer)') IS NOT NULL`).Scan(&present)
+		`SELECT to_regprocedure('meta_ensure_audit_partitions(date, integer)') IS NOT NULL`).Scan(&present)
 	return present, err
 }
 
@@ -37,7 +37,7 @@ func PartitioningPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) 
 func BackfillParents(ctx context.Context, pool *pgxpool.Pool, entity, table, parentField, parentEntity string) (int64, error) {
 	tableIdent := pgx.Identifier(strings.Split(table, ".")).Sanitize()
 	fieldIdent := pgx.Identifier{parentField}.Sanitize()
-	tag, err := pool.Exec(ctx, `UPDATE metadata.audit_trail_entries a
+	tag, err := pool.Exec(ctx, `UPDATE meta_audit_trail_entries a
 		SET parent_entity = $1, parent_id = t.`+fieldIdent+`
 		FROM `+tableIdent+` t
 		WHERE a.entity = $2 AND a.record_id = t.id
