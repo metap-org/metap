@@ -134,7 +134,7 @@ func Generate(entities []metadata.EntityDefinition, prev Snapshot, opts Generate
 	}
 	newSchemas := map[string]bool{}
 	for _, s := range steps {
-		if s.newTable && !schemas[schemaOf(s.table)] {
+		if s.newTable && schemaOf(s.table) != "" && !schemas[schemaOf(s.table)] {
 			newSchemas[schemaOf(s.table)] = true
 		}
 	}
@@ -199,9 +199,12 @@ func (s step) downPhase() int {
 // renameSQL renames a column only while it still has its old name, so a script that stopped
 // part-way can run again.
 func renameSQL(table, from, to string) string {
-	schema, bare, _ := strings.Cut(table, ".")
+	schema, bare := "current_schema()", table
+	if named := schemaOf(table); named != "" {
+		schema, bare = quoteLiteral(named), strings.TrimPrefix(table, named+".")
+	}
 	return fmt.Sprintf("DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = %s AND table_name = %s AND column_name = %s) THEN\n    ALTER TABLE %s RENAME COLUMN %s TO %s;\n  END IF;\nEND $$",
-		quoteLiteral(schema), quoteLiteral(bare), quoteLiteral(from), quoteQualifiedIdent(table), quoteIdent(from), quoteIdent(to))
+		schema, quoteLiteral(bare), quoteLiteral(from), quoteQualifiedIdent(table), quoteIdent(from), quoteIdent(to))
 }
 
 func renamedFrom(used map[Rename]bool, table, column string) bool {
@@ -219,7 +222,7 @@ func retypeSQL(table, column, sqlType string) string {
 }
 
 func dropIndexSQL(table, name string) string {
-	return fmt.Sprintf("DROP INDEX CONCURRENTLY IF EXISTS %s.%s", quoteIdent(schemaOf(table)), quoteIdent(name))
+	return "DROP INDEX CONCURRENTLY IF EXISTS " + quoteInSchemaOf(table, name)
 }
 
 func dropConstraintSQL(table, name string) string {

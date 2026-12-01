@@ -268,6 +268,11 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   `dev-tools keep-tenant <tenantId> [--apply]` (`pkg/tenancy/split`) deletes every other tenant's rows from each table with a `tenant_id`
   (foreign-key order worked out by retrying, one transaction, no `--apply` = counted then rolled back; nil-tenant rows go too; `control.*`,
   `low_code_*`, `lowcode_*`, `reconciler_entity_*` untouched). Guide: `docs/guides/03-tach-db-nhieu-tenant.md` in `../metap-docs`.
+- **A `table_name` may carry no schema (2026-12-01).** `"waf_zones"` lives in the connection's `current_schema()`, where `CREATE TABLE`
+  puts it, so one set of definitions (and one generated migration, which then has no `CREATE SCHEMA`) serves a schema per tenant.
+  `Introspect` reads only the current schema, never a same-named table further down the `search_path`; a reference's table is qualified
+  like the referencing one; a bare name may not start with `meta_` or be `records`. Open for schema-per-tenant: a `searchable` field
+  needs pg_trgm's operator class on the `search_path`, and `tenancy.Router` sets it to the tenant's schema only.
 - **A new table's migration holds no redundant `ADD COLUMN` (2026-12-01).** `reconciler.Diff` treats the nine framework columns as present when
   the table is created (CREATE TABLE has them), so `migrate generate` emits only the entity's own fields.
 - **Login sessions (2026-11-19, roadmap 115 M4).** Every sign-in (`startSessionWith`: login, MFA step, signup, invitation, password change, switch-tenant)

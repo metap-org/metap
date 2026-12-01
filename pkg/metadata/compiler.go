@@ -71,6 +71,13 @@ func isASCIIAlnum(b byte) bool { return isASCIIAlpha(b) || (b >= '0' && b <= '9'
 func isASCIILower(b byte) bool { return b >= 'a' && b <= 'z' }
 func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
 
+// platformTablePrefix is what the platform's own tables start with; a bare entity table shares
+// their schema.
+const platformTablePrefix = "meta_"
+
+// removedSharedTable is the table_name the old generic records mode used for every entity.
+const removedSharedTable = "records"
+
 func isSafeIdentSegment(segment string) bool {
 	if segment == "" || !isASCIILower(segment[0]) {
 		return false
@@ -314,8 +321,9 @@ func Validate(entity EntityDefinition) error {
 		}
 	}
 
+	// "schema.table", or a bare "table" that lives in the connection's current schema.
 	tableNameSegments := strings.Split(entity.TableName, ".")
-	tableNameOK := strings.Contains(entity.TableName, ".")
+	tableNameOK := len(tableNameSegments) <= 2
 	for _, seg := range tableNameSegments {
 		if !isSafeIdentSegment(seg) {
 			tableNameOK = false
@@ -323,7 +331,15 @@ func Validate(entity EntityDefinition) error {
 	}
 	if !tableNameOK {
 		issues = append(issues, fmt.Sprintf(
-			"tableName %q must be a schema-qualified ^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$ name", entity.TableName))
+			"tableName %q must be ^[a-z][a-z0-9_]*$, optionally schema-qualified", entity.TableName))
+	}
+	if entity.TableName == removedSharedTable {
+		issues = append(issues, fmt.Sprintf(
+			"tableName %q was the shared table of every entity, which is gone: each entity has its own", entity.TableName))
+	}
+	if len(tableNameSegments) == 1 && strings.HasPrefix(entity.TableName, platformTablePrefix) {
+		issues = append(issues, fmt.Sprintf(
+			"tableName %q takes the %q prefix of the platform's own tables", entity.TableName, platformTablePrefix))
 	}
 
 	for _, field := range entity.Fields {
