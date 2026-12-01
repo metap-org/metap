@@ -9,3 +9,10 @@ import "embed"
 //
 //go:embed *.sql
 var FS embed.FS
+
+// Baseline is the platform tables of the latest version with no schema in any name: what a tenant's own
+// schema is created from (tenancy.ProvisionSchema). Regenerate it with `dev-tools gen-baseline` after a
+// migration; a test fails while it is behind.
+//
+//go:embed baseline/baseline.sql
+var Baseline string

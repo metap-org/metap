@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -134,4 +135,25 @@ const PlatformBaseline = 61
 
 func platformApplied(ctx context.Context, q querier) (map[int64][]byte, error) {
 	return appliedChecksums(ctx, q, "SELECT version, checksum FROM metap_go_migrations")
+}
+
+// RecordApplied writes every migration of fsys into the tracking table of the transaction's schema
+// as applied, without running any of them: for a schema built from the baseline, which already holds
+// what they do. Migrations added later run normally (RunFS on a connection whose search_path is that
+// schema).
+func RecordApplied(ctx context.Context, tx pgx.Tx, fsys fs.FS) error {
+	migrations, err := LoadMigrationsFS(fsys)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, trackingTableDDL); err != nil {
+		return err
+	}
+	for _, m := range migrations {
+		if _, err := tx.Exec(ctx, "INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+			m.Version, m.Description, m.Checksum[:]); err != nil {
+			return fmt.Errorf("recording migration %s: %w", m.Filename, err)
+		}
+	}
+	return nil
 }
