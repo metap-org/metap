@@ -273,12 +273,12 @@ this file above or below is pre-2026-11-07 history: read `go/<pkg>` as `pkg/<pkg
   `Introspect` reads only the current schema, never a same-named table further down the `search_path`; a reference's table is qualified
   like the referencing one; a bare name may not start with `meta_` or be `records`. Open for schema-per-tenant: a `searchable` field
   needs pg_trgm's operator class on the `search_path`, and `tenancy.Router` sets it to the tenant's schema only.
-- **A tenant's database holds no other layer's tables (2026-12-03, migration 0066, roadmap 128 P4).** The low-code tables (`meta_low_code_*`,
+- **A tenant's database holds no other layer's tables (2026-12-03, migrations 0066-0067, roadmap 128 P4).** Pending signups (`meta_signups`, migration 0067) are tenant-manager's own table `tm.tm_signups`; `identity.CreateSignup/ConsumeSignup/RestoreSignup/PurgeSignups` are gone (`identity.NormalizeEmail` stays). The low-code tables (`meta_low_code_*`,
   `meta_lowcode_impersonation_sessions`) and the reconciler's fleet queue (`meta_reconciler_entity_deployments`) are dropped: nothing in this repo
   reads them, they belong to `../metap-lowcode` (not in use, still on the old `metadata.*`/`control.*` names), which must ship its own tables when
   it comes back. `migrations/baseline/baseline.sql` was regenerated. **Still in every database, by design or not yet moved:** the registry
   (`meta_tenants`, `meta_tenant_hostnames`, read by `pkg/tenancy`, the owner/signin deletion flow and the scheduler's tenant purge),
-  `meta_signups` (tenant-manager's signup flow), `meta_platform_configs`/`meta_tenant_configs` (two config tiers for one tenant) and
+  `meta_platform_configs`/`meta_tenant_configs` (two config tiers for one tenant) and
   `PlatformTenantID` (the platform-admin sentinel in `access.PlatformAdmin`).
 - **A new table's migration holds no redundant `ADD COLUMN` (2026-12-01).** `reconciler.Diff` treats the nine framework columns as present when
   the table is created (CREATE TABLE has them), so `migrate generate` emits only the entity's own fields.
