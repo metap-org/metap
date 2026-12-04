@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Skipped: the registry (control.* / meta_tenants), the low-code layer and the reconciler's fleet queue keep their
+// Skipped: the registry (control.*), the low-code layer and the reconciler's fleet queue keep their
 // tenant_id after 0064 and are not part of a tenant's own data.
 const tablesQuery = `
 SELECT n.nspname, c.relname
@@ -27,7 +27,7 @@ WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
   AND c.relname NOT LIKE 'low\_code\_%' AND c.relname NOT LIKE 'lowcode\_%'
   AND c.relname NOT LIKE 'reconciler\_entity\_%'
   AND c.relname NOT LIKE 'meta\_low\_code\_%' AND c.relname NOT LIKE 'meta\_lowcode\_%'
-  AND c.relname NOT LIKE 'meta\_reconciler\_entity\_%' AND c.relname NOT IN ('meta_tenants', 'meta_tenant_hostnames')
+  AND c.relname NOT LIKE 'meta\_reconciler\_entity\_%'
 ORDER BY n.nspname, c.relname`
 
 // Table is one table that carries a tenant_id column.

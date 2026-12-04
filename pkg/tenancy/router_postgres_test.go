@@ -23,9 +23,10 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+var testRegistry = NewMemoryRegistry()
+
 func testRouter(pool *pgxpool.Pool) *Router {
-	registry := NewPostgresTenantRegistry(pool)
-	return NewRouter(pool, NewRegistryCache(registry), secrets.EnvStore{})
+	return NewRouter(pool, NewRegistryCache(testRegistry), secrets.EnvStore{})
 }
 
 func searchPath(ctx context.Context, tx pgx.Tx) string {
@@ -34,28 +35,24 @@ func searchPath(ctx context.Context, tx pgx.Tx) string {
 	return sp
 }
 
-func insertTenant(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, strategy string, schemaName *string, status string) {
-	_, err := pool.Exec(context.Background(),
-		"INSERT INTO meta_tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'trial', $2, $3, $4)",
-		id, strategy, schemaName, status)
+func insertTenant(t *testing.T, _ *pgxpool.Pool, id uuid.UUID, strategy string, schemaName *string, status string) {
+	t.Helper()
+	st, err := ParseTenantStatus(status)
 	require.NoError(t, err)
+	require.Equal(t, "schema", strategy)
+	testRegistry.Set(id, TenantRouting{Status: st, Strategy: SchemaStrategy(*schemaName)})
 }
 
-func insertDedicatedTenant(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, dsnSecretRef string) {
-	_, err := pool.Exec(context.Background(),
-		"INSERT INTO meta_tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', $2, 'active')",
-		id, dsnSecretRef)
-	require.NoError(t, err)
+func insertDedicatedTenant(_ *testing.T, _ *pgxpool.Pool, id uuid.UUID, dsnSecretRef string) {
+	testRegistry.Set(id, TenantRouting{Status: StatusActive, Strategy: DedicatedDbStrategy(dsnSecretRef)})
 }
 
-func cleanupTenant(pool *pgxpool.Pool, id uuid.UUID) {
-	pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", id)
-}
+func cleanupTenant(_ *pgxpool.Pool, id uuid.UUID) { testRegistry.Delete(id) }
 
 func TestUnregisteredTenantFallsBackToPublicSchema(t *testing.T) {
 	pool := testPool(t)
 	router := testRouter(pool)
-	tenantID := uuid.New() // never inserted into meta_tenants
+	tenantID := uuid.New() // never registered
 
 	tx, err := router.Begin(context.Background(), tenantID)
 	require.NoError(t, err)
@@ -121,7 +118,7 @@ func TestMigratingTenantIsRejected(t *testing.T) {
 func TestMaliciousSchemaNameIsRejectedBeforeUse(t *testing.T) {
 	pool := testPool(t)
 	tenantID := uuid.New()
-	malicious := "public; DROP TABLE meta_tenants;--"
+	malicious := "public; DROP TABLE meta_users;--"
 	insertTenant(t, pool, tenantID, "schema", &malicious, "active")
 	defer cleanupTenant(pool, tenantID)
 

@@ -32,6 +32,7 @@ import (
 	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
@@ -43,6 +44,8 @@ type identityHarness struct {
 	mail    *capturedMail
 	auth    testAuthConfig
 	cfg     IdentityConfig
+	// lifecycle stands in for the tenancy service (workspace deletion, names).
+	lifecycle *tenancy.MemoryLifecycle
 }
 
 // capturedMail records what the mailer sent (to + raw message).
@@ -86,7 +89,8 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 		ContextAttributesCache: authctx.NewContextAttributesCache(60 * time.Second),
 	}
 	mail := &capturedMail{}
-	cfg := IdentityConfig{Shared: pool, Router: router, Audit: audit.NewPostgresStore(pool), Sink: action.NewSink(router), PublicURL: "http://portal.test",
+	lifecycle := tenancy.NewMemoryLifecycle()
+	cfg := IdentityConfig{Shared: pool, Router: router, Lifecycle: lifecycle, Audit: audit.NewPostgresStore(pool), Sink: action.NewSink(router), PublicURL: "http://portal.test",
 		PasswordPolicy: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
 			if err := pool.QueryRow(ctx, `SELECT value::int FROM meta_tenant_configs
@@ -107,7 +111,7 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 		cfg.Mailer = accountmail.New(accountmail.Config{Host: "mail", Port: 1025, From: "no-reply@example.com",
 			PublicURL: "http://portal.test"}).WithSender(mail.send)
 	}
-	h := &identityHarness{t: t, pool: pool, privPEM: privPEM, mail: mail, auth: auth, cfg: cfg}
+	h := &identityHarness{t: t, pool: pool, privPEM: privPEM, mail: mail, auth: auth, cfg: cfg, lifecycle: lifecycle}
 	h.client = newTestClient(cfg)
 	activeAuth = auth
 	return h

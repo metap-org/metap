@@ -52,9 +52,7 @@ func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member
 }
 
 func (s *PgStore) TenantName(ctx context.Context, tenant uuid.UUID) string {
-	var name string
-	_ = s.deps.Cfg.Shared.QueryRow(ctx, `SELECT name FROM meta_tenants WHERE id = $1`, tenant).Scan(&name)
-	return name
+	return s.lifecycle().Name(ctx, tenant)
 }
 
 func (s *PgStore) PendingRecovery(ctx context.Context, t uuid.UUID) (*identity.OwnerRecovery, error) {
@@ -63,15 +61,15 @@ func (s *PgStore) PendingRecovery(ctx context.Context, t uuid.UUID) (*identity.O
 func (s *PgStore) CancelRecovery(ctx context.Context, t, by uuid.UUID, now time.Time) (*identity.OwnerRecovery, error) {
 	return identity.CancelOwnerRecovery(ctx, s.db(), t, by, now)
 }
-func (s *PgStore) registry() *tenancy.PostgresTenantRegistry {
-	return tenancy.NewPostgresTenantRegistry(s.deps.Cfg.Shared)
+func (s *PgStore) lifecycle() tenancy.WorkspaceLifecycle {
+	return tenancy.LifecycleOrNone(s.deps.Cfg.Lifecycle)
 }
 
 func (s *PgStore) ScheduleDeletion(ctx context.Context, t uuid.UUID, now time.Time, retention time.Duration) error {
-	return s.registry().RequestDeletion(ctx, t, now, retention)
+	return s.lifecycle().RequestDeletion(ctx, t, now, retention)
 }
 func (s *PgStore) CancelDeletion(ctx context.Context, t uuid.UUID, now time.Time) error {
-	return s.registry().CancelDeletion(ctx, t, now)
+	return s.lifecycle().CancelDeletion(ctx, t, now)
 }
 func (s *PgStore) CancelToken(ctx context.Context, t uuid.UUID, expiresAt time.Time) (string, error) {
 	return identity.CreateDeletionCancelToken(ctx, s.db(), t, expiresAt)

@@ -37,6 +37,8 @@ type Deps struct {
 	// MintSession signs a session token (ErrNotTokenIssuer when this service cannot).
 	MintSession    func(tenant, member uuid.UUID, ttlSeconds uint64, sessionID string) (string, error)
 	PasswordPolicy identity.PasswordPolicy
+	// Lifecycle is the tenancy service's side of the workspace; nil means none.
+	Lifecycle tenancy.WorkspaceLifecycle
 	// PublicURL is the origin people reach this service at (the SSO callback is PublicURL + /auth/sso/callback);
 	// "" turns SSO off.
 	PublicURL string
@@ -57,7 +59,7 @@ type Service struct {
 func New(d Deps) *Service {
 	store := d.Store
 	if store == nil {
-		store = NewPgStore(d.Pool, d.Router, d.PasswordPolicy)
+		store = NewPgStore(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
 	}
 	return &Service{d: d, store: store}
 }

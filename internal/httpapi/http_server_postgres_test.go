@@ -61,8 +61,7 @@ func genRSAKeyPair(t *testing.T) (privatePEM, publicPEM string, publicKey *rsa.P
 }
 
 func testRouterFor(pool *pgxpool.Pool) *tenancy.Router {
-	registry := tenancy.NewPostgresTenantRegistry(pool)
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secrets.NewMemoryStore())
+	return tenancy.NewSingleDatabaseRouter(pool, secrets.NewMemoryStore())
 }
 
 const testOrdersTable = "entities.test_orders"

@@ -59,6 +59,8 @@ type CredentialManager interface {
 type Config struct {
 	Shared *pgxpool.Pool
 	Router *tenancy.Router
+	// Lifecycle is the tenancy service's side of the workspace (deletion, name); nil means none.
+	Lifecycle tenancy.WorkspaceLifecycle
 	// Audit records every administrative change; nil records nothing.
 	Audit audit.Store
 	// Sink, when set, makes an administrative change and its audit entry one transaction on the shared
@@ -198,13 +200,10 @@ func UnknownRoles(known, roles []string) error {
 	return nil
 }
 
-// TenantErr maps the tenant registry's errors (and identity's) onto the platform envelope.
+// TenantErr maps the errors of the workspace lifecycle (and identity's) onto the platform envelope.
 func TenantErr(err error) error {
-	switch {
-	case errors.Is(err, tenancy.ErrTenantNotFound):
-		return Err(http.StatusNotFound, errcode.NotFound, "Tenant not found.")
-	case errors.Is(err, tenancy.ErrTenantState):
-		return Err(http.StatusConflict, errcode.TenantInvalidState, "The tenant is not in a state that allows this.")
+	if errors.Is(err, tenancy.ErrNoLifecycle) {
+		return Err(http.StatusNotImplemented, errcode.NotSupported, "This deployment does not manage workspaces.")
 	}
 	return IdentityErr(err)
 }

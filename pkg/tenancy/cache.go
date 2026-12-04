@@ -1,5 +1,5 @@
 // Wraps a TenantRegistry with a short-TTL cache so Router.Begin (called on every tenant-scoped
-// request) doesn't hit meta_tenants per request — meta_tenants changes rarely
+// request) doesn't hit the registry per request — the registry changes rarely
 // (provisioning, suspend/promote), so a 30s staleness window is an acceptable tradeoff against
 // DB load.
 package tenancy

@@ -90,11 +90,10 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
-	require.NoError(t, tenancy.NewPostgresTenantRegistry(h.pool).RegisterShared(context.Background(), tenant, "Acme Ltd", "trial", "active"))
+	h.lifecycle.SetName(tenant, "Acme Ltd")
 	owner := h.member(tenant, "owner@acme.io", "admin")
 	other := h.member(tenant, "admin2@acme.io", "admin")
 	asOwner, asOther := h.as(tenant, owner.ID), h.as(tenant, other.ID)
-	registry := tenancy.NewPostgresTenantRegistry(h.pool)
 	ctx := context.Background()
 
 	// Not the owner; wrong name.
@@ -128,9 +127,8 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, out.EffectiveAt)
 	assert.Empty(t, out.CancelLink, "the link is in the emails when mail works")
-	d, err := registry.Get(ctx, tenant)
-	require.NoError(t, err)
-	assert.Equal(t, tenancy.StatusSuspended, d.Status)
+	_, scheduled := h.lifecycle.DeletionAt(tenant)
+	assert.True(t, scheduled, "the tenancy service was asked to delete the workspace")
 
 	// Both admins were emailed the same working link.
 	token := cancelTokenFrom(t, h.mail.last(t, "owner@acme.io"))
@@ -146,11 +144,11 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	got, err = identity.ConsumeDeletionCancelToken(ctx, h.pool, token, time.Now())
 	require.NoError(t, err)
 	_ = got // the token no longer names a tenant: the database it is redeemed in is the tenant
-	require.NoError(t, registry.CancelDeletion(ctx, tenant, time.Now()))
+	require.NoError(t, h.lifecycle.CancelDeletion(ctx, tenant, time.Now()))
 	_, err = identity.ConsumeDeletionCancelToken(ctx, h.pool, token, time.Now())
 	assert.ErrorIs(t, err, identity.ErrCancelInvalid, "a link works once")
-	d, _ = registry.Get(ctx, tenant)
-	assert.Equal(t, tenancy.StatusActive, d.Status)
+	_, scheduled = h.lifecycle.DeletionAt(tenant)
+	assert.False(t, scheduled)
 }
 
 // A link stops working once the deletion would have taken effect.

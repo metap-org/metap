@@ -22,7 +22,7 @@ import (
 func testSink(t *testing.T) (Sink, *pgxpool.Pool) {
 	t.Helper()
 	pool := testkit.NewPostgres(t)
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secrets.EnvStore{})
+	router := tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
 	return NewSink(router), pool
 }
 

@@ -16,13 +16,16 @@ import (
 // PgStore is the Postgres adapter: everything on the shared identity database except a member's address
 // (the tenant's own, through the router) and the OIDC client secret (the secret store).
 type PgStore struct {
-	pool   *pgxpool.Pool
-	router *tenancy.Router
-	policy identity.PasswordPolicy
+	pool      *pgxpool.Pool
+	router    *tenancy.Router
+	policy    identity.PasswordPolicy
+	lifecycle tenancy.WorkspaceLifecycle
 }
 
-func NewPgStore(pool *pgxpool.Pool, router *tenancy.Router, policy identity.PasswordPolicy) *PgStore {
-	return &PgStore{pool: pool, router: router, policy: policy}
+// NewPgStore is the store over the shared database. lifecycle is the tenancy service's side of the
+// workspace (cancelling a deletion); nil means none.
+func NewPgStore(pool *pgxpool.Pool, router *tenancy.Router, policy identity.PasswordPolicy, lifecycle tenancy.WorkspaceLifecycle) *PgStore {
+	return &PgStore{pool: pool, router: router, policy: policy, lifecycle: tenancy.LifecycleOrNone(lifecycle)}
 }
 
 func (s *PgStore) Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Account, error) {
@@ -183,7 +186,7 @@ func (s *PgStore) ConsumeDeletionCancelToken(ctx context.Context, token string, 
 	return identity.ConsumeDeletionCancelToken(ctx, s.pool, token, now)
 }
 func (s *PgStore) CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error {
-	return tenancy.NewPostgresTenantRegistry(s.pool).CancelDeletion(ctx, tenant, now)
+	return s.lifecycle.CancelDeletion(ctx, tenant, now)
 }
 
 func (s *PgStore) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {

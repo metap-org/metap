@@ -222,9 +222,7 @@ func clearAttempts(ctx context.Context, db DBTX, id uuid.UUID) error {
 }
 
 // Memberships lists the tenants accountID (an account) can sign in to right now: its own, when
-// active, not removed, in an active tenant. A tenant with no meta_tenants row (the platform
-// tenant, or one Router serves through its unregistered-tenant fallback) counts as active, as it
-// does for Router.
+// active and not removed. Whether the tenant itself is active is the Router's call, not this one's.
 func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membership, error) {
 	rows, err := db.Query(ctx, `SELECT u.id FROM meta_users u
 		WHERE u.id = $1 AND u.deleted_at IS NULL AND u.status = 'active'`, accountID)

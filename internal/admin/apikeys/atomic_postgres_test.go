@@ -38,7 +38,8 @@ func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrate
 	small, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(small.Close)
-	router := tenancy.NewRouter(small, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(small)), secrets.EnvStore{})
+	registry := tenancy.NewMemoryRegistry()
+	router := tenancy.NewRouter(small, tenancy.NewRegistryCache(registry), secrets.EnvStore{})
 
 	for name, dedicated := range map[string]bool{"shared database": false, "its own database": true} {
 		t.Run(name, func(t *testing.T) {
@@ -46,10 +47,8 @@ func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrate
 			if dedicated {
 				// The shared unit never opens the tenant's own database, so a secret that points nowhere is fine:
 				// a unit on the tenant's database would fail to resolve it.
-				_, err := pool.Exec(context.Background(),
-					"INSERT INTO meta_tenants (id, tier, strategy, dsn_secret_ref, status) VALUES ($1, 'paid', 'dedicated_db', 'no-such-secret', 'active')", tenant)
-				require.NoError(t, err)
-				t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", tenant) })
+				registry.Set(tenant, tenancy.TenantRouting{Status: tenancy.StatusActive, Strategy: tenancy.DedicatedDbStrategy("no-such-secret")})
+				t.Cleanup(func() { registry.Delete(tenant) })
 			}
 			member, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
 				TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "password-1"})

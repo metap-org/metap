@@ -83,57 +83,9 @@ func createUser(args []string) error {
 	return nil
 }
 
-// provisionTenant registers a meta_tenants row and creates the tenant's first admin user —
-// the bootstrap path for a tenant, mirroring how seedAdmin/createUser above already bootstrap a
-// user/role without going through an admin-authorized HTTP call (there's no admin yet to
-// authorize one).
-func provisionTenant(args []string) error {
-	ctx := context.Background()
-	pool, err := connectShared(ctx, 1)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	registry := tenancy.NewPostgresTenantRegistry(pool)
-
-	var strategy string
-	if len(args) > 3 {
-		strategy = args[3]
-	}
-
-	switch strategy {
-	case "dedicated_db":
-		if len(args) < 8 {
-			fmt.Fprintln(os.Stderr, "Usage: dev-tools provision-tenant <tenantId> dedicated_db <dsnSecretRefName> <dedicatedDatabaseUrl> <adminEmail> <adminPassword>")
-			os.Exit(1)
-		}
-		tenantID, err := parseUUID(args[2])
-		if err != nil {
-			return err
-		}
-		dsnSecretRef, dedicatedURL, email, password := args[4], args[5], args[6], args[7]
-
-		provisioned, err := tenancy.ProvisionDedicatedDbTenant(ctx, registry, tenantID, dsnSecretRef, dedicatedURL, migrationsDir(), email, password)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Provisioned tenant %s (paid, dedicated_db), admin user %s (%s).\n",
-			tenantID, provisioned.AdminUserID, email)
-		fmt.Printf("Before this tenant can be routed to, set env var %s=%s for the owning app's process "+
-			"(Router's EnvStore looks it up by this exact name).\n", dsnSecretRef, dedicatedURL)
-		printDenyByDefaultNote()
-
-	default:
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools provision-tenant <tenantId> <schema|dedicated_db> ...")
-		os.Exit(1)
-	}
-	return nil
-}
-
 // bootstrapPlatformAdmin bootstraps the very first platform-superadmin — same con-gà-quả-trứng
 // bootstrap as seedAdmin/createUser above, CLI-only because no platform-admin exists yet to
-// authorize an HTTP call. Creates a user in tenancy.PlatformTenantID (a sentinel tenant, never a
-// real meta_tenants row) and grants it the "platform_admin" role.
+// authorize an HTTP call. Creates a user in tenancy.PlatformTenantID (a sentinel tenant) and grants it the "platform_admin" role.
 func bootstrapPlatformAdmin(args []string) error {
 	if len(args) < 4 {
 		fmt.Fprintln(os.Stderr, "Usage: dev-tools bootstrap-platform-admin <email> <password>")
@@ -159,41 +111,5 @@ func bootstrapPlatformAdmin(args []string) error {
 
 	fmt.Printf("Created platform-admin user %s (%s).\n", user.ID, email)
 	fmt.Printf("Mint a token for it with: dev-tools mint-token %s %s\n", tenantID, user.ID)
-	return nil
-}
-
-// setTenantHostname maps a hostname onto a tenant, so GET /public/config can serve that
-// tenant's branding on its login screen before anyone has logged in.
-//
-// Operator-only, and there is deliberately no HTTP equivalent — a tenant able to claim an
-// arbitrary hostname could claim another tenant's and serve its own branding there. Writes to
-// the shared DATABASE_URL pool, not a tenant-routed one: meta_tenant_hostnames has to be
-// readable *before* a tenant is known, which is the whole point of the lookup.
-func setTenantHostname(args []string) error {
-	if len(args) < 4 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools set-tenant-hostname <tenantId> <hostname>")
-		os.Exit(1)
-	}
-	ctx := context.Background()
-	pool, err := connectShared(ctx, 1)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
-	tenantID, err := parseUUID(args[2])
-	if err != nil {
-		return err
-	}
-	hostname := args[3]
-
-	stored, err := tenancy.SetTenantHostname(ctx, pool, tenantID, hostname)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("Hostname %q now resolves to tenant %s for GET /public/config.\n", stored, tenantID)
-	if stored != hostname {
-		fmt.Printf("(normalized from %q — lowercased, port and trailing dot removed)\n", hostname)
-	}
 	return nil
 }

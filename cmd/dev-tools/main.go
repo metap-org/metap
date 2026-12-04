@@ -1,6 +1,6 @@
 // dev-tools is a small CLI of dev/ops subcommands. Every subcommand delegates to the exact same
 // library functions a real HTTP path uses (peripherals.CreateUser/AssignRole,
-// tenancy.ProvisionSchemaTenant/ProvisionDedicatedDbTenant, peripherals.MintJWT, ...) so a
+// peripherals.MintJWT, ...) so a
 // CLI-seeded user/tenant/token can never diverge from what a real login/admin-provisioned one looks
 // like.
 package main
@@ -27,13 +27,10 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  dev-tools seed-admin <tenantId> <userId>")
 	fmt.Fprintln(os.Stderr, "  dev-tools create-user <tenantId> <email> <password>  (local login, argon2id)")
 	fmt.Fprintln(os.Stderr, "  dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]")
-	fmt.Fprintln(os.Stderr, "  dev-tools provision-tenant <tenantId> schema <adminEmail> <adminPassword>")
-	fmt.Fprintln(os.Stderr, "  dev-tools provision-tenant <tenantId> dedicated_db <dsnSecretRefName> <dedicatedDatabaseUrl> <adminEmail> <adminPassword>")
 	fmt.Fprintln(os.Stderr, "  dev-tools bootstrap-platform-admin <email> <password>")
 	fmt.Fprintln(os.Stderr, "  dev-tools vault-put-dsn <dsnSecretRef> <dsn>                     (reads VAULT_ADDR/VAULT_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  dev-tools aws-secrets-put-dsn <dsnSecretRef> <dsn>               (reads AWS_SECRETS_REGION/_ACCESS_KEY/_SECRET_KEY)")
 	fmt.Fprintln(os.Stderr, "  dev-tools gcp-secrets-put-dsn <dsnSecretRef> <dsn>               (reads GCP_SECRETS_PROJECT_ID)")
-	fmt.Fprintln(os.Stderr, "  dev-tools set-tenant-hostname <tenantId> <hostname>")
 	fmt.Fprintln(os.Stderr, "  dev-tools put-tenant-secret <tenantId> <configKey> <value>")
 	fmt.Fprintln(os.Stderr, "  dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]")
 	fmt.Fprintln(os.Stderr, "  dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]")
@@ -66,8 +63,6 @@ func main() {
 		err = createUser(args)
 	case "apply-bootstrap":
 		err = applyBootstrap(args)
-	case "provision-tenant":
-		err = provisionTenant(args)
 	case "bootstrap-platform-admin":
 		err = bootstrapPlatformAdmin(args)
 	case "vault-put-dsn":
@@ -76,8 +71,6 @@ func main() {
 		err = awsSecretsPutDSN(args)
 	case "gcp-secrets-put-dsn":
 		err = gcpSecretsPutDSN(args)
-	case "set-tenant-hostname":
-		err = setTenantHostname(args)
 	case "put-tenant-secret":
 		err = putTenantSecret(args)
 	case "reconcile-plan":
@@ -140,14 +133,11 @@ func connectShared(ctx context.Context, maxConns int32) (*pgxpool.Pool, error) {
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
-// routerFor builds the same kind of Router a real app's own main.go does, so seed-admin/
-// create-user/reconcile-plan can't resolve a
-// tenant's database any differently than a real request would. EnvStore only (not the AppRole/
-// Vault branching a real app's main.go has) — a Vault-backed dedicated tenant's DSN can still be
-// seeded by hand via vault-put-dsn first, same as it always could.
+// routerFor is the Router the tools use: every tenant id resolves to DATABASE_URL's database, since
+// metap keeps no tenant registry (a tenancy service owns it). To act on another tenant's database,
+// point DATABASE_URL at it.
 func routerFor(sharedPool *pgxpool.Pool) *tenancy.Router {
-	tenantRegistry := tenancy.NewPostgresTenantRegistry(sharedPool)
-	return tenancy.NewRouter(sharedPool, tenancy.NewRegistryCache(tenantRegistry), secrets.EnvStore{})
+	return tenancy.NewSingleDatabaseRouter(sharedPool, secrets.EnvStore{})
 }
 
 func parseUUID(s string) (uuid.UUID, error) {

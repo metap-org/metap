@@ -53,7 +53,7 @@ func TestApplyPoliciesAgainstPostgres(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secrets.EnvStore{})
+	router := tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 	deps := Deps{Registry: registry(t, "waf.zones", "waf.rules"), Policies: perms, Identity: PgIdentity{DB: pool}}
 	b := Bootstrap{Roles: []string{"analyst"}, Grants: []Grant{{Role: "analyst", Entities: []string{"waf.*"}, Actions: []string{"read", "update"}}}}

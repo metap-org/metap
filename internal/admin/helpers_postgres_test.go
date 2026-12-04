@@ -163,8 +163,7 @@ func genRSAKeyPair(t *testing.T) (privatePEM string, publicKey *rsa.PublicKey) {
 }
 
 func testRouterFor(pool *pgxpool.Pool) *tenancy.Router {
-	registry := tenancy.NewPostgresTenantRegistry(pool)
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secrets.NewMemoryStore())
+	return tenancy.NewSingleDatabaseRouter(pool, secrets.NewMemoryStore())
 }
 
 // asServiceError is the *crud.ServiceError err carries (nil when it is not one).
