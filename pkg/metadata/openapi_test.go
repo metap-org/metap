@@ -30,3 +30,32 @@ func TestMetadataAndGenericEntityPathsAreGenerated(t *testing.T) {
 	}
 	require.Subset(t, names, []string{"limit", "sort", "cursor", "offset", "search", "listView", "jql", "ids", "fields", "expand"})
 }
+
+// A generated client (openapi-typescript for platform-ui) cannot resolve a $ref to a schema the document
+// does not define, so every reference must point at a component that is there.
+func TestEveryReferenceInTheDocumentResolvesToAComponent(t *testing.T) {
+	doc := GenerateOpenAPIDocument()
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				if ref, ok := child.(string); ok && k == "$ref" {
+					name := ref[len("#/components/schemas/"):]
+					require.Contains(t, schemas, name, "%s is referenced but not defined", ref)
+					continue
+				}
+				walk(child)
+			}
+		case []any:
+			for _, child := range x {
+				walk(child)
+			}
+		}
+	}
+	walk(doc["paths"])
+	for _, name := range []string{"EntitySummary", "Record", "Page", "Error"} {
+		require.Contains(t, schemas, name)
+	}
+}

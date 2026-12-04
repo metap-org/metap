@@ -232,7 +232,7 @@ func GenerateOpenAPIDocument() map[string]any {
 		"info":    map[string]any{"title": "Metap API", "version": "1.0.0"},
 		"paths":   paths,
 		"components": map[string]any{
-			"schemas": map[string]any{"EntitySummary": entitySummaryJSONSchema()},
+			"schemas": schemas,
 		},
 	}
 }
