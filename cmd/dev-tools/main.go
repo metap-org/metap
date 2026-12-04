@@ -27,7 +27,6 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  dev-tools seed-admin <tenantId> <userId>")
 	fmt.Fprintln(os.Stderr, "  dev-tools create-user <tenantId> <email> <password>  (local login, argon2id)")
 	fmt.Fprintln(os.Stderr, "  dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]")
-	fmt.Fprintln(os.Stderr, "  dev-tools bootstrap-platform-admin <email> <password>")
 	fmt.Fprintln(os.Stderr, "  dev-tools vault-put-dsn <dsnSecretRef> <dsn>                     (reads VAULT_ADDR/VAULT_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  dev-tools aws-secrets-put-dsn <dsnSecretRef> <dsn>               (reads AWS_SECRETS_REGION/_ACCESS_KEY/_SECRET_KEY)")
 	fmt.Fprintln(os.Stderr, "  dev-tools gcp-secrets-put-dsn <dsnSecretRef> <dsn>               (reads GCP_SECRETS_PROJECT_ID)")
@@ -63,8 +62,6 @@ func main() {
 		err = createUser(args)
 	case "apply-bootstrap":
 		err = applyBootstrap(args)
-	case "bootstrap-platform-admin":
-		err = bootstrapPlatformAdmin(args)
 	case "vault-put-dsn":
 		err = vaultPutDSN(args)
 	case "aws-secrets-put-dsn":

@@ -12,7 +12,7 @@ import (
 type Router = router.Router
 
 // A route a service writes itself says who may call it by the gate it is registered through, the
-// same five groups metap's own routes sit in. Registering on the bare router is how an unguarded
+// same four groups metap's own routes sit in. Registering on the bare router is how an unguarded
 // handler gets added by accident: nothing resolves the caller and nothing labels the route. app.Run
 // refuses to start with such a route (RoutesWithoutOneAccessRule lists them).
 //
@@ -31,11 +31,6 @@ func Authenticated(r *Router, state *State) *Router {
 
 // Admin is for a route only a tenant admin may use.
 func Admin(r *Router, state *State) *Router { return httpapi.AccessGroups(r, state).Admin }
-
-// PlatformAdmin is for a route only the platform's own admin may use.
-func PlatformAdmin(r *Router, state *State) *Router {
-	return httpapi.AccessGroups(r, state).PlatformAdmin
-}
 
 // SelfAuth is for a route that authenticates inside its handler because its caller is not a signed-in
 // person (a callback with its own secret, another kind of bearer). The route is labelled so it is

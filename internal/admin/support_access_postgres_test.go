@@ -14,8 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // Roadmap 115 M10: support staff act in a tenant only under a time-boxed, reasoned, revocable
@@ -27,7 +25,7 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	bob := h.member(tenant, "bob@acme.io", "viewer")
 	h.policyRole(tenant, "support-readonly")
 	asAdmin := h.as(tenant, admin.ID)
-	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
+	vendor := h.member(uuid.New(), "agent@vendor.io", RolePlatformAdmin)
 
 	// Only a tenant admin grants, with a reason and an existing role.
 	_, err := h.client.Support.Grant(h.as(tenant, bob.ID), &support.GrantSupportAccessRequest{Reason: "x", Role: "viewer"})
@@ -85,7 +83,7 @@ func TestSupportSessionCannotCreateDurableAccess(t *testing.T) {
 	admin := h.member(tenant, "admin@acme.io", "admin")
 	bob := h.member(tenant, "bob@acme.io", "viewer")
 	asAdmin := h.as(tenant, admin.ID)
-	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
+	vendor := h.member(uuid.New(), "agent@vendor.io", RolePlatformAdmin)
 
 	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "outage", Role: "admin", Hours: 2})
 	require.NoError(t, err)

@@ -32,7 +32,7 @@ const (
 	// tenant. The historical, still-correct default.
 	ScopeSingleTenant BackfillScope = iota
 	// ScopeAllTenants: the table is shared across many tenants and tenantID is a sentinel
-	// identifying *this reconcile call*, not a row owner to filter by (control.PlatformTenantID
+	// identifying *this reconcile call*, not a row owner to filter by (the nil tenant
 	// at a Schema-strategy service's own boot). A backfill scoped this way touches every row in
 	// the table regardless of which real tenant it belongs to; the progress ledger still keys
 	// off tenantID as given, representing "this whole shared table's backfill", not any one

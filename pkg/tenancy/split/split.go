@@ -107,7 +107,7 @@ type Result struct {
 // Keep deletes every row whose tenant_id is not keep, from every tenant table. Foreign keys decide
 // the order: a delete a foreign key refuses is retried after the others, and Keep fails when a pass
 // makes no progress. Without apply nothing is kept: the work is rolled back after being counted.
-// Rows with the nil tenant id (the old platform-admin tenant) are deleted too unless it is keep.
+// Rows with the nil tenant id (the old platform tenant) are deleted too unless it is keep.
 func Keep(ctx context.Context, pool *pgxpool.Pool, keep uuid.UUID, apply bool) (Result, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

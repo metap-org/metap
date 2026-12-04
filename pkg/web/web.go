@@ -45,11 +45,6 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, state *State) (*permis
 	return httpapi.RequireAdmin(w, r, state)
 }
 
-// RequirePlatformAdmin is RequireAuth for the platform's own admin.
-func RequirePlatformAdmin(w http.ResponseWriter, r *http.Request, state *State) (*permission.RequestContext, bool) {
-	return httpapi.RequirePlatformAdmin(w, r, state)
-}
-
 // RC is the caller a request passed through an authenticating group resolved; nil when it did not.
 func RC(r *http.Request) *permission.RequestContext { return httpapi.RC(r) }
 

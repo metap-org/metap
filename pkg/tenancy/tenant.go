@@ -1,17 +1,9 @@
-// Package control is the SaaS multi-tenancy control plane: the the registry registry, Router
+// Package tenancy is the multi-tenancy seam: the TenantRegistry a tenancy service plugs in, Router
 // (opens every tenant-scoped transaction), SecretStore (pluggable tenant-credential resolution),
 // tenant provisioning, per-tenant schema isolation, and the PolicyStore/RequestContext glue that
 // needs Router to reach a tenant's own database. No HTTP, no business-entity knowledge — a plain
 // library, same shape as permission.
 package tenancy
-
-import "github.com/google/uuid"
-
-// PlatformTenantID is the sentinel tenant a platform-superadmin's JWT carries as tenantId — not
-// a real tenant and never routed to by Router.Begin; it exists purely so users/user_roles
-// (always public, never Router-scoped) has somewhere to hold a platform-admin's identity.
-// uuid.Nil (all-zero) — verified unused by any other reserved id in this codebase.
-var PlatformTenantID = uuid.Nil
 
 // TenantStatus mirrors the registry.status.
 type TenantStatus int

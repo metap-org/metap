@@ -310,7 +310,7 @@ func TestThereIsNoPlatformConfigTierToWriteThroughTheAPI(t *testing.T) {
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
 	require.NoError(t, state.Config.Reload(ctx))
-	platformAdminToken, err := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, platformAdminUserID, 3600)
+	platformAdminToken, err := jwks.MintRSAJWT(privPEM, uuid.Nil, platformAdminUserID, 3600)
 	require.NoError(t, err)
 	tenantAdminToken, err := jwks.MintRSAJWT(privPEM, tenantAdminTenantID, tenantAdminUserID, 3600)
 	require.NoError(t, err)
@@ -426,30 +426,26 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	require.Equal(t, false, decodeJSON(t, resetRes)["data"].(map[string]any)["overridden"], "expected overridden: false after reset")
 }
 
-func TestPlatformAdminContextGatesBySentinelTenantAndRole(t *testing.T) {
+// The platform_admin role is the tenancy service's: a route behind the tenant admin gate refuses it whatever
+// tenant the token names, the nil one included. Only the "admin" role gets through.
+func TestThePlatformRoleDoesNotOpenTheTenantAdminGate(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID := uuid.New()
-	tenantAdminUserID := uuid.New()
-	sentinelUserID := uuid.New()
-	platformAdminUserID := uuid.New()
-
-	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", sentinelUserID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
-		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", sentinelUserID)
-		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", platformAdminUserID)
-	})
+	adminUserID, platformUserID := uuid.New(), uuid.New()
+	for _, u := range []struct {
+		id   uuid.UUID
+		role string
+	}{{adminUserID, "admin"}, {platformUserID, "platform_admin"}} {
+		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", u.id, u.role)
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_user_roles") })
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
 	require.NoError(t, state.Config.Reload(ctx))
 	probe := func(r *router.Router, st *httpapi.AppState) {
-		httpapi.AccessGroups(r, st).PlatformAdmin.Get("/platform/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		httpapi.AccessGroups(r, st).Admin.Get("/admin/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -458,14 +454,11 @@ func TestPlatformAdminContextGatesBySentinelTenantAndRole(t *testing.T) {
 	t.Cleanup(func() { server.Close() })
 	base := "http://" + listener.Addr().String()
 
-	tenantAdminToken, _ := jwks.MintRSAJWT(privPEM, tenantID, tenantAdminUserID, 3600)
-	sentinelToken, _ := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, sentinelUserID, 3600)
-	platformAdminToken, _ := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, platformAdminUserID, 3600)
-
-	res := doRequest(t, "GET", base+"/platform/probe", tenantAdminToken, nil)
-	require.Equal(t, 403, res.StatusCode, "a normal tenant admin must not pass, got %d", res.StatusCode)
-	res = doRequest(t, "GET", base+"/platform/probe", sentinelToken, nil)
-	require.Equal(t, 403, res.StatusCode, "the sentinel tenant without platform_admin must not pass, got %d", res.StatusCode)
-	res = doRequest(t, "GET", base+"/platform/probe", platformAdminToken, nil)
-	require.Equal(t, 204, res.StatusCode, "the sentinel tenant with platform_admin must pass, got %d", res.StatusCode)
+	adminToken, _ := jwks.MintRSAJWT(privPEM, tenantID, adminUserID, 3600)
+	require.Equal(t, 204, doRequest(t, "GET", base+"/admin/probe", adminToken, nil).StatusCode, "the tenant admin passes")
+	for _, tenant := range []uuid.UUID{uuid.Nil, tenantID} {
+		token, _ := jwks.MintRSAJWT(privPEM, tenant, platformUserID, 3600)
+		res := doRequest(t, "GET", base+"/admin/probe", token, nil)
+		require.Equal(t, 403, res.StatusCode, "platform_admin in tenant %s must not pass the admin gate, got %d", tenant, res.StatusCode)
+	}
 }

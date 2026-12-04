@@ -23,11 +23,6 @@ func RequireAdmin(w http.ResponseWriter, r *http.Request, state *AppState) (*per
 	return requireAdmin(w, r, state)
 }
 
-// RequirePlatformAdmin is the exported form of requirePlatformAdmin.
-func RequirePlatformAdmin(w http.ResponseWriter, r *http.Request, state *AppState) (*permission.RequestContext, bool) {
-	return requirePlatformAdmin(w, r, state)
-}
-
 // WriteJSON is the exported form of writeJSON.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	writeJSON(w, status, v)
