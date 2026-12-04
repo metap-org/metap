@@ -589,3 +589,6 @@ func PickMembership(ms []Membership, tenantID, lastTenantID *uuid.UUID) (Members
 	}
 	return Membership{}, false
 }
+
+// NormalizeEmail trims and validates an address (ErrInvalidEmail).
+func NormalizeEmail(email string) (string, error) { return normalizeEmail(email) }
