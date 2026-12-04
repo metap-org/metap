@@ -41,7 +41,7 @@ func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
 	small, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(small.Close)
-	router := tenancy.NewRouter(small, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(small)), secrets.EnvStore{})
+	router := tenancy.NewSingleDatabaseRouter(small, secrets.EnvStore{})
 
 	tenant := uuid.New()
 	m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{

@@ -9,17 +9,15 @@ import (
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // PgStore keeps grants in the shared identity database and roles in each tenant's own.
 type PgStore struct {
-	deps     kernel.Deps
-	registry *tenancy.PostgresTenantRegistry
+	deps kernel.Deps
 }
 
 func NewPgStore(deps kernel.Deps) *PgStore {
-	return &PgStore{deps: deps, registry: tenancy.NewPostgresTenantRegistry(deps.Cfg.Shared)}
+	return &PgStore{deps: deps}
 }
 
 func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }

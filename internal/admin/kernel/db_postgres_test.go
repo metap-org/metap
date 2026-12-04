@@ -36,7 +36,7 @@ func TestIdentityStatementsJoinTheUnitOfWorkOnAPoolOfOne(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(small.Close)
 
-	router := tenancy.NewRouter(small, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(small)), secrets.EnvStore{})
+	router := tenancy.NewSingleDatabaseRouter(small, secrets.EnvStore{})
 	db := kernel.IdentityDB{Pool: small}
 	tenant := uuid.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

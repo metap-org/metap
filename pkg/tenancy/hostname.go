@@ -1,18 +1,10 @@
-// Which tenant answers on a given hostname (meta_tenant_hostnames). Exists for exactly one
-// caller shape: a request that has no tenant yet — a public theme endpoint served before anyone
-// has logged in, with a Host header as all it has to go on. A Host header is attacker-
-// controlled, so a caller must treat the resolved tenant as a presentation hint and never as an
-// authorization fact.
+// Hostname normalisation for WorkspaceLifecycle.TenantForHostname: a request that has no tenant yet
+// (a public theme endpoint served before anyone has logged in) has only a Host header to go on. A Host
+// header is attacker-controlled, so a caller must treat the resolved tenant as a presentation hint and
+// never as an authorization fact.
 package tenancy
 
-import (
-	"context"
-	"fmt"
-	"strings"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-)
+import "strings"
 
 // NormalizeHostname lowercases, drops a trailing dot and any :port suffix, and refuses anything
 // that isn't plausibly a hostname. Returns ("", false) rather than a sanitized best-effort: a
@@ -34,40 +26,4 @@ func NormalizeHostname(raw string) (string, bool) {
 		}
 	}
 	return host, true
-}
-
-// TenantIDForHostname returns the tenant registered for hostname, or (uuid.Nil, false) if no
-// tenant claims it. A caller must render that as "the fleet defaults", never as a 404 —
-// answering differently for a registered and an unregistered hostname turns an unauthenticated
-// endpoint into a tenant-existence oracle.
-func TenantIDForHostname(ctx context.Context, db DBTX, hostname string) (uuid.UUID, bool, error) {
-	host, ok := NormalizeHostname(hostname)
-	if !ok {
-		return uuid.Nil, false, nil
-	}
-	var tenantID uuid.UUID
-	err := db.QueryRow(ctx, "SELECT tenant_id FROM meta_tenant_hostnames WHERE hostname = $1", host).Scan(&tenantID)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			return uuid.Nil, false, nil
-		}
-		return uuid.Nil, false, err
-	}
-	return tenantID, true, nil
-}
-
-// SetTenantHostname registers (or re-points) a hostname. Operator-only by construction — nothing
-// in an HTTP surface calls this.
-func SetTenantHostname(ctx context.Context, db DBTX, tenantID uuid.UUID, hostname string) (string, error) {
-	host, ok := NormalizeHostname(hostname)
-	if !ok {
-		return "", fmt.Errorf("%q is not a usable hostname", hostname)
-	}
-	_, err := db.Exec(ctx,
-		"INSERT INTO meta_tenant_hostnames (hostname, tenant_id) VALUES ($1, $2) ON CONFLICT (hostname) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
-		host, tenantID)
-	if err != nil {
-		return "", err
-	}
-	return host, nil
 }

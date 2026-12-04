@@ -101,10 +101,21 @@ type Options struct {
 	Configure func(state *httpapi.AppState) error
 
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
-	// id resolves to it and meta_tenants is never read. TENANCY_MODE=single sets it from the
-	// environment. A product with a database per tenant leaves it false and brings the tenancy
-	// repository's registry instead.
+	// id resolves to it. TENANCY_MODE=single sets it from the environment. It is also what a service
+	// with no Registry gets: metap keeps no tenant registry of its own.
 	SingleDatabase bool
+
+	// Registry answers which database a tenant lives in (a tenancy service's registry, such as
+	// tenant-manager's, over tenancy.TenantRegistry). A product with a database per tenant sets it;
+	// when it also implements tenancy.TenantLister, the audit drain and bootstrap visit every tenant's
+	// database. Ignored when SingleDatabase.
+	Registry tenancy.TenantRegistry
+
+	// Lifecycle is what this service asks its tenancy service about the workspace it runs in:
+	// scheduling and cancelling a deletion, the workspace's name, the workspace behind a hostname. nil
+	// means none (tenancy.NoLifecycle): workspace deletion answers 501 and /public/config serves the
+	// fleet defaults.
+	Lifecycle tenancy.WorkspaceLifecycle
 
 	// DefaultTenant is the tenant id a request belongs to when its token and X-Tenant-ID header name none.
 	// A single-database service sets the one constant its tokens carry. DEFAULT_TENANT_ID sets it from
@@ -168,7 +179,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
 	}
-	router := newTenancyRouter(opts.SingleDatabase, pool, secretManager)
+	router := newTenancyRouter(opts.SingleDatabase, opts.Registry, pool, secretManager)
 	policies := policypg.NewPostgresPolicyStore(router)
 	// The entity-level checks read a tenant's policies from memory for POLICY_CACHE_TTL_SECONDS
 	// (default 45, 0 turns it off); a policy changed through this process applies at once, any
@@ -214,7 +225,7 @@ func Run(ctx context.Context, opts Options) error {
 		if err != nil {
 			return fmt.Errorf("bootstrap on boot: %w", err)
 		}
-		tenants, err := bootstrapTargets(ctx, pool, env.String("BOOTSTRAP_TENANT_IDS", ""))
+		tenants, err := bootstrapTargets(ctx, opts.Registry, env.String("BOOTSTRAP_TENANT_IDS", ""))
 		if err != nil {
 			return fmt.Errorf("bootstrap on boot: %w", err)
 		}
@@ -238,7 +249,8 @@ func Run(ctx context.Context, opts Options) error {
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
 	auditStore := audit.NewPostgresStore(state.Pool)
 	state.Audit = auditStore
-	startAuditDrain(ctx, pool, router, auditStore)
+	startAuditDrain(ctx, pool, router, opts.Registry, auditStore)
+	state.Lifecycle = opts.Lifecycle
 	state.PublicAppURL = appCfg.PublicAppURL
 	state.Crud = crud.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
 	// Before anything keeps state.Crud: the record backends below are built over it.
@@ -343,7 +355,7 @@ func identityConfig(state *httpapi.AppState, auditStore audit.Store, manager *ba
 	if !state.CanIssueTokens() {
 		return nil
 	}
-	return &admin.IdentityConfig{Shared: state.Pool, Router: state.Router, Audit: auditStore, Sink: action.NewSink(state.Router),
+	return &admin.IdentityConfig{Shared: state.Pool, Router: state.Router, Lifecycle: state.Lifecycle, Audit: auditStore, Sink: action.NewSink(state.Router),
 		Mailer: state.Mailer, PasswordPolicy: state.PasswordPolicy(), APIKeyMaxDays: state.APIKeyMaxDays, PublicURL: state.PublicAppURL,
 		Credentials: credentialAdapter{manager}, HTTPClient: metadataHTTPClient()}
 }
@@ -408,9 +420,9 @@ func (a credentialAdapter) Get(ctx context.Context, ref string) (string, error) 
 
 // newTenancyRouter is the one place a service's Router is built, so every binary (the service,
 // bootstrap) agrees on where a tenant's data lives.
-func newTenancyRouter(single bool, pool *pgxpool.Pool, secretStore secrets.Store) *tenancy.Router {
-	if single || os.Getenv("TENANCY_MODE") == "single" {
+func newTenancyRouter(single bool, registry tenancy.TenantRegistry, pool *pgxpool.Pool, secretStore secrets.Store) *tenancy.Router {
+	if single || registry == nil || os.Getenv("TENANCY_MODE") == "single" {
 		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
 	}
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secretStore)
+	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secretStore)
 }

@@ -16,13 +16,11 @@ import (
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
-func addTenant(t *testing.T, pool *pgxpool.Pool, status, name string) uuid.UUID {
+// addTenant is a tenant id: a database holds one tenant and there is no registry row to make (the
+// status and name arguments are what an older test passed).
+func addTenant(t *testing.T, _ *pgxpool.Pool, _, _ string) uuid.UUID {
 	t.Helper()
-	id := uuid.New()
-	_, err := pool.Exec(context.Background(), `INSERT INTO meta_tenants (id, tier, strategy, status, name)
-		VALUES ($1, 'trial', 'schema', $2, $3)`, id, status, name)
-	require.NoError(t, err)
-	return id
+	return uuid.New()
 }
 
 // An address is one account in a database (roadmap 128 P3: a database holds one tenant); a second

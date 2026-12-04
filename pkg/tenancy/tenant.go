@@ -1,4 +1,4 @@
-// Package control is the SaaS multi-tenancy control plane: the meta_tenants registry, Router
+// Package control is the SaaS multi-tenancy control plane: the the registry registry, Router
 // (opens every tenant-scoped transaction), SecretStore (pluggable tenant-credential resolution),
 // tenant provisioning, per-tenant schema isolation, and the PolicyStore/RequestContext glue that
 // needs Router to reach a tenant's own database. No HTTP, no business-entity knowledge — a plain
@@ -13,7 +13,7 @@ import "github.com/google/uuid"
 // uuid.Nil (all-zero) — verified unused by any other reserved id in this codebase.
 var PlatformTenantID = uuid.Nil
 
-// TenantStatus mirrors meta_tenants.status.
+// TenantStatus mirrors the registry.status.
 type TenantStatus int
 
 const (
@@ -66,7 +66,7 @@ func ParseTenantStatus(s string) (TenantStatus, error) {
 type unknownStatusError string
 
 func (e unknownStatusError) Error() string {
-	return "unknown meta_tenants.status value: " + string(e)
+	return "unknown the registry.status value: " + string(e)
 }
 
 // TenantStrategyKind discriminates TenantStrategy's two shapes.
@@ -77,7 +77,7 @@ const (
 	StrategyDedicatedDb
 )
 
-// TenantStrategy mirrors meta_tenants.strategy plus whichever of schema_name/dsn_secret_ref
+// TenantStrategy mirrors the registry.strategy plus whichever of schema_name/dsn_secret_ref
 // that strategy uses.
 type TenantStrategy struct {
 	Kind         TenantStrategyKind

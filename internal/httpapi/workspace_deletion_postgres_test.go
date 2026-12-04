@@ -20,24 +20,23 @@ func TestCancelWorkspaceDeletionByLink(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	registry := tenancy.NewPostgresTenantRegistry(pool)
-	require.NoError(t, registry.RegisterShared(ctx, tenant, "Acme", "trial", "active"))
+	lifecycle := tenancy.NewMemoryLifecycle()
 	now := time.Now()
-	require.NoError(t, registry.RequestDeletion(ctx, tenant, now, tenancy.DefaultDeletionRetention))
+	require.NoError(t, lifecycle.RequestDeletion(ctx, tenant, now, tenancy.DefaultDeletionRetention))
 	token, err := identity.CreateDeletionCancelToken(ctx, pool, tenant, now.Add(tenancy.DefaultDeletionRetention))
 	require.NoError(t, err)
 
 	state, _ := newTestAppState(t, pool, httpTestEntity())
 	state.DefaultTenant = tenant
+	state.Lifecycle = lifecycle
 	base := startTestServer(t, state, nil)
 
 	res := doRequest(t, "POST", base+"/auth/workspace-deletion/cancel", "", map[string]any{"token": "nope"})
 	assert.Equal(t, 400, res.StatusCode)
 	res = doRequest(t, "POST", base+"/auth/workspace-deletion/cancel", "", map[string]any{"token": token})
 	require.Equal(t, 200, res.StatusCode)
-	d, err := registry.Get(ctx, tenant)
-	require.NoError(t, err)
-	assert.Equal(t, tenancy.StatusActive, d.Status)
+	_, scheduled := lifecycle.DeletionAt(tenant)
+	assert.False(t, scheduled, "the link reopened the workspace")
 	res = doRequest(t, "POST", base+"/auth/workspace-deletion/cancel", "", map[string]any{"token": token})
 	assert.Equal(t, 400, res.StatusCode, "a link works once")
 }

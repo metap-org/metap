@@ -54,7 +54,7 @@ func TenantCredentialRef(tenantID, credentialID uuid.UUID) string {
 }
 
 type Store interface {
-	// DbCredentials: dsnSecretRef is meta_tenants.dsn_secret_ref — Router already resolved
+	// DbCredentials: dsnSecretRef is the registry's dsn_secret_ref — Router already resolved
 	// the tenant's routing row before calling this, so it's passed the reference directly
 	// rather than a tenant id the store would have to look up again itself.
 	DbCredentials(ctx context.Context, dsnSecretRef string) (*DbCreds, error)

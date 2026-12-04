@@ -21,7 +21,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 }
 
 func testRouter(pool *pgxpool.Pool) *tenancy.Router {
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), secrets.EnvStore{})
+	return tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
 }
 
 func TestCreateListAndDeleteRoundTripAgainstRealPostgres(t *testing.T) {

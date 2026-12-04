@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 
 	"github.com/metap-org/metap/pkg/bootstrap"
@@ -30,6 +29,9 @@ type BootstrapOptions struct {
 	Name string
 	// Extra is merged after everything the binary's packages submitted with bootstrap.Submit.
 	Extra *bootstrap.Bootstrap
+	// Registry is the tenancy service's registry, as for Options.Registry; nil means one database.
+	// BOOTSTRAP_TENANT_IDS=all needs one that lists its tenants (tenancy.TenantLister).
+	Registry tenancy.TenantRegistry
 }
 
 // BootstrapMain runs RunBootstrap and exits the process with status 1 on any error. A product
@@ -70,7 +72,7 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
 	}
-	router := newTenancyRouter(false, pool, secretManager)
+	router := newTenancyRouter(false, opts.Registry, pool, secretManager)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 
 	registry := metadata.NewMetadataRegistry()
@@ -83,7 +85,7 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 		return err
 	}
 
-	tenants, err := bootstrapTargets(ctx, pool, env.String("BOOTSTRAP_TENANT_IDS", ""))
+	tenants, err := bootstrapTargets(ctx, opts.Registry, env.String("BOOTSTRAP_TENANT_IDS", ""))
 	if err != nil {
 		return err
 	}
@@ -128,7 +130,7 @@ func ApplyBootstrap(ctx context.Context, registry *metadata.MetadataRegistry, pe
 	return nil
 }
 
-func bootstrapTargets(ctx context.Context, pool *pgxpool.Pool, raw string) ([]uuid.UUID, error) {
+func bootstrapTargets(ctx context.Context, registry tenancy.TenantRegistry, raw string) ([]uuid.UUID, error) {
 	raw = strings.TrimSpace(raw)
 	if raw != "" && raw != "all" {
 		var out []uuid.UUID
@@ -141,7 +143,11 @@ func bootstrapTargets(ctx context.Context, pool *pgxpool.Pool, raw string) ([]uu
 		}
 		return out, nil
 	}
-	summaries, err := tenancy.NewPostgresTenantRegistry(pool).List(ctx)
+	lister, ok := registry.(tenancy.TenantLister)
+	if !ok {
+		return nil, fmt.Errorf("BOOTSTRAP_TENANT_IDS: name the tenants (comma-separated ids): this service has no registry that lists them")
+	}
+	summaries, err := lister.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing tenants: %w", err)
 	}

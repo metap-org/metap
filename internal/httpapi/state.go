@@ -41,6 +41,8 @@ type AppState struct {
 	// Router is the multi-tenant seam — every tenant-scoped query goes through
 	// Router.Begin(ctx, tenantID), never Pool directly.
 	Router *tenancy.Router
+	// Lifecycle is the tenancy service's side of the workspace (deletion, name, hostname); nil means none.
+	Lifecycle tenancy.WorkspaceLifecycle
 	// MetadataBase: code-authored entities only, fixed after boot.
 	MetadataBase *metadata.MetadataRegistry
 	// Metadata is the live, request-serving registry — an atomic.Pointer.
@@ -250,7 +252,7 @@ func (s *AppState) Signin() *signin.Service {
 	return signin.New(signin.Deps{
 		Pool: s.Pool, Effective: s.EffectiveConfig, MintSession: s.MintSessionToken, PasswordPolicy: s.PasswordPolicy(),
 		Mailer:    s.Mailer,
-		PublicURL: s.PublicAppURL, Router: s.Router,
+		PublicURL: s.PublicAppURL, Router: s.Router, Lifecycle: s.Lifecycle,
 	})
 }
 

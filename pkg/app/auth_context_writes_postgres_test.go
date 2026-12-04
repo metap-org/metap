@@ -41,7 +41,7 @@ func TestSettingASystemFieldOfTheContextEntityInvalidates(t *testing.T) {
 	require.NoError(t, registry.Register(entity))
 	var md atomic.Pointer[metadata.MetadataRegistry]
 	md.Store(registry)
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), nil)
+	router := tenancy.NewSingleDatabaseRouter(pool, nil)
 	var spy forgotten
 	service := crud.NewCrudService(router, &md, permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))).
 		WithContextInvalidation(entity.Name, &spy)

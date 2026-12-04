@@ -91,8 +91,7 @@ func cleanupTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) {
 // takes the unregistered-tenant fallback (public schema) — same behavior CrudService had before
 // Router existed.
 func testRouter(pool *pgxpool.Pool) *tenancy.Router {
-	registry := tenancy.NewPostgresTenantRegistry(pool)
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secrets.EnvStore{})
+	return tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
 }
 
 func testPermissions(pool *pgxpool.Pool) *permission.PermissionService {

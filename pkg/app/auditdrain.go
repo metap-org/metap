@@ -24,26 +24,29 @@ const tenantListTTL = 30 * time.Second
 //
 // AUDIT_DRAIN_DISABLED=true turns it off in a process when another one (cmd/outbox-publisher)
 // drains instead. Running several is harmless: writing an entry is idempotent.
-func startAuditDrain(ctx context.Context, shared *pgxpool.Pool, router *tenancy.Router, store *audit.PostgresStore) {
+func startAuditDrain(ctx context.Context, shared *pgxpool.Pool, router *tenancy.Router, registry tenancy.TenantRegistry, store *audit.PostgresStore) {
 	if env.Bool("AUDIT_DRAIN_DISABLED") {
 		return
 	}
 	poll := env.Millis("AUDIT_DRAIN_POLL_MS", 500*time.Millisecond)
 	batch := env.Int("AUDIT_DRAIN_BATCH_SIZE", 100)
-	registry := tenancy.NewPostgresTenantRegistry(shared)
-	go audit.RunDrain(ctx, DrainPools(shared, router, registry), store, poll, batch)
+	lister, _ := registry.(tenancy.TenantLister)
+	go audit.RunDrain(ctx, DrainPools(shared, router, lister), store, poll, batch)
 }
 
 // DrainPools lists the databases whose outbox holds audit entries: the shared one, and the dedicated
 // database of each tenant that has one. A tenant whose database cannot be opened right now is
 // skipped (logged) and tried again on the next listing.
-func DrainPools(shared *pgxpool.Pool, router *tenancy.Router, registry *tenancy.PostgresTenantRegistry) func(context.Context) ([]*pgxpool.Pool, error) {
+func DrainPools(shared *pgxpool.Pool, router *tenancy.Router, registry tenancy.TenantLister) func(context.Context) ([]*pgxpool.Pool, error) {
 	var (
 		mu      sync.Mutex
 		fetched time.Time
 		tenants []tenancy.TenantSummary
 	)
 	return func(ctx context.Context) ([]*pgxpool.Pool, error) {
+		if registry == nil {
+			return []*pgxpool.Pool{shared}, nil
+		}
 		mu.Lock()
 		if time.Since(fetched) > tenantListTTL {
 			list, err := registry.List(ctx)

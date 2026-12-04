@@ -307,6 +307,8 @@ func TestPlatformConfigListSetAndReset(t *testing.T) {
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
+	lifecycle := tenancy.NewMemoryLifecycle()
+	state.Lifecycle = lifecycle
 	require.NoError(t, state.Config.Reload(ctx))
 	platformAdminToken, err := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, platformAdminUserID, 3600)
 	require.NoError(t, err)
@@ -379,19 +381,14 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
-	// SetTenantHostname below needs a real meta_tenants row to satisfy the hostname table's FK
-	// — a minimal schema-strategy row is enough, no real provisioning needed for this test.
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_tenants (id, tier, strategy, schema_name, status) VALUES ($1, 'free', 'schema', 'public', 'active')", tenantID); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_tenant_hostnames WHERE tenant_id = $1", tenantID)
-		pool.Exec(context.Background(), "DELETE FROM meta_tenants WHERE id = $1", tenantID)
 		pool.Exec(context.Background(), "DELETE FROM meta_tenant_configs")
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
+	lifecycle := tenancy.NewMemoryLifecycle()
+	state.Lifecycle = lifecycle
 	require.NoError(t, state.Config.Reload(ctx))
 	adminToken, err := jwks.MintRSAJWT(privPEM, tenantID, adminUserID, 3600)
 	require.NoError(t, err)
@@ -445,8 +442,7 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	}
 
 	// register this tenant's hostname, then request with that Host header
-	_, err = tenancy.SetTenantHostname(ctx, pool, tenantID, "tenant.example.test")
-	require.NoError(t, err)
+	lifecycle.SetHostname("tenant.example.test", tenantID)
 	req, err := http.NewRequest("GET", base+"/public/config", nil)
 	require.NoError(t, err)
 	req.Host = "tenant.example.test"

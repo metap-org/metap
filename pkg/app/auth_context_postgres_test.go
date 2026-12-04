@@ -115,7 +115,7 @@ func startService(t *testing.T) *running {
 		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", user, role)
 		require.NoError(t, err)
 	}
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(tenancy.NewPostgresTenantRegistry(pool)), nil)
+	router := tenancy.NewSingleDatabaseRouter(pool, nil)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 	suspended := permission.AttributeCondition("suspended", permission.OpEq, permission.LiteralValue(json.RawMessage("true")))
 	onContext := permission.SubjectContext

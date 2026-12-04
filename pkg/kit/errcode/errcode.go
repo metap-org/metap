@@ -68,6 +68,7 @@ const (
 
 	// Tenant administration (roadmap 113 P3).
 	TenantInvalidState = "tenant_invalid_state" // 409: the tenant's state does not allow this (suspend a deleted tenant, delete twice, ...)
+	NotSupported       = "not_supported"        // 501: this deployment does not offer the operation (no tenancy service to manage workspaces)
 
 	// Role catalog (roadmap 114).
 	RoleInUse  = "role_in_use" // 409: delete blocked, members hold the role or policies name it
