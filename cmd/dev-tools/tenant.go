@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // seedAdmin mirrors seed-admin.mjs, via rolestore.AssignRole (the same function the
@@ -80,36 +79,5 @@ func createUser(args []string) error {
 	}
 
 	fmt.Printf("Created user %s (%s) in tenant %s.\n", user.ID, email, tenantID)
-	return nil
-}
-
-// bootstrapPlatformAdmin bootstraps the very first platform-superadmin — same con-gà-quả-trứng
-// bootstrap as seedAdmin/createUser above, CLI-only because no platform-admin exists yet to
-// authorize an HTTP call. Creates a user in tenancy.PlatformTenantID (a sentinel tenant) and grants it the "platform_admin" role.
-func bootstrapPlatformAdmin(args []string) error {
-	if len(args) < 4 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools bootstrap-platform-admin <email> <password>")
-		os.Exit(1)
-	}
-	ctx := context.Background()
-	pool, err := connectShared(ctx, 1)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
-	email, password := args[2], args[3]
-	tenantID := tenancy.PlatformTenantID
-
-	user, err := identity.CreateUser(ctx, pool, tenantID, email, password)
-	if err != nil {
-		return err
-	}
-	if err := rolestore.AssignRole(ctx, pool, tenantID, user.ID, "platform_admin", nil); err != nil {
-		return err
-	}
-
-	fmt.Printf("Created platform-admin user %s (%s).\n", user.ID, email)
-	fmt.Printf("Mint a token for it with: dev-tools mint-token %s %s\n", tenantID, user.ID)
 	return nil
 }

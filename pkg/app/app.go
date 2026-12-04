@@ -344,7 +344,7 @@ func buildHandler(state *httpapi.AppState, corsOrigins []string, mounts []httpap
 	}
 	if bad := httpapi.RoutesWithoutOneAccessRule(r); len(bad) > 0 {
 		return nil, fmt.Errorf("routes outside the access groups (register each through one of web.Public, "+
-			"web.Authenticated, web.Admin, web.PlatformAdmin, web.SelfAuth): %s", strings.Join(bad, "; "))
+			"web.Authenticated, web.Admin, web.SelfAuth): %s", strings.Join(bad, "; "))
 	}
 	return r, nil
 }

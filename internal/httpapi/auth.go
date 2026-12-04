@@ -175,8 +175,7 @@ func authenticate(ctx context.Context, state *AppState, r *http.Request) (*permi
 
 type callerKey struct{}
 
-// RC is the authenticated caller of a request that passed through Authenticated, Admin or
-// PlatformAdmin. Handlers behind those middleware read it instead of authenticating again.
+// RC is the authenticated caller of a request that passed through Authenticated or Admin. Handlers behind those middleware read it instead of authenticating again.
 func RC(r *http.Request) *permission.RequestContext {
 	rc, _ := r.Context().Value(callerKey{}).(*permission.RequestContext)
 	return rc
@@ -188,18 +187,17 @@ func withCaller(r *http.Request, rc *permission.RequestContext) *http.Request {
 
 // Access labels of the route groups (router.Route.Labels); every registered route must sit in one.
 const (
-	LabelPublic        = "public"         // no credentials needed (health, login, discovery)
-	LabelAuthenticated = "authenticated"  // any signed-in caller
-	LabelAdmin         = "admin"          // tenant admin
-	LabelPlatformAdmin = "platform-admin" // cross-tenant admin
-	LabelSelfAuth      = "self-auth"      // authenticates inside (a bearer of another kind: SCIM, typed operations, OAuth2 client auth)
+	LabelPublic        = "public"        // no credentials needed (health, login, discovery)
+	LabelAuthenticated = "authenticated" // any signed-in caller
+	LabelAdmin         = "admin"         // tenant admin
+	LabelSelfAuth      = "self-auth"     // authenticates inside (a bearer of another kind: SCIM, typed operations, OAuth2 client auth)
 )
 
 // RoutesWithoutOneAccessRule lists the routes of r that do not sit in exactly one access group, as
 // "PATTERN [labels]". None, or a request can reach a handler that nobody said who may call.
 func RoutesWithoutOneAccessRule(r *router.Router) []string {
 	rules := map[string]bool{
-		LabelPublic: true, LabelAuthenticated: true, LabelAdmin: true, LabelPlatformAdmin: true, LabelSelfAuth: true,
+		LabelPublic: true, LabelAuthenticated: true, LabelAdmin: true, LabelSelfAuth: true,
 	}
 	var bad []string
 	for _, route := range r.Routes() {
@@ -234,10 +232,6 @@ func Authenticated(state *AppState) router.Middleware {
 // Admin is Authenticated plus the tenant admin role (and, for an OAuth2 token, the admin scope).
 func Admin(state *AppState) router.Middleware { return atLevel(state, access.Admin) }
 
-// PlatformAdmin is the cross-tenant admin gate: the token's tenant is tenancy.PlatformTenantID
-// and the resolved roles include platform_admin.
-func PlatformAdmin(state *AppState) router.Middleware { return atLevel(state, access.PlatformAdmin) }
-
 // atLevel is Authenticated plus whatever level asks of the caller (internal/access decides).
 func atLevel(state *AppState, level access.Level) router.Middleware {
 	return func(next http.Handler) http.Handler {
@@ -254,7 +248,7 @@ func atLevel(state *AppState, level access.Level) router.Middleware {
 // Access are the access groups of a router, each labelled so a test can list any route that
 // sits in none.
 type Access struct {
-	Public, Authenticated, Admin, PlatformAdmin, SelfAuth *router.Router
+	Public, Authenticated, Admin, SelfAuth *router.Router
 }
 
 // AccessGroups derives the labelled groups from r.
@@ -263,7 +257,6 @@ func AccessGroups(r *router.Router, state *AppState) Access {
 		Public:        r.Labelled(LabelPublic),
 		Authenticated: r.Labelled(LabelAuthenticated, Authenticated(state)),
 		Admin:         r.Labelled(LabelAdmin, Admin(state)),
-		PlatformAdmin: r.Labelled(LabelPlatformAdmin, PlatformAdmin(state)),
 		SelfAuth:      r.Labelled(LabelSelfAuth),
 	}
 }
@@ -284,10 +277,6 @@ func requireAuth(w http.ResponseWriter, r *http.Request, state *AppState) (*perm
 
 func requireAdmin(w http.ResponseWriter, r *http.Request, state *AppState) (*permission.RequestContext, bool) {
 	return requireAt(w, r, state, access.Admin)
-}
-
-func requirePlatformAdmin(w http.ResponseWriter, r *http.Request, state *AppState) (*permission.RequestContext, bool) {
-	return requireAt(w, r, state, access.PlatformAdmin)
 }
 
 func requireAt(w http.ResponseWriter, r *http.Request, state *AppState, level access.Level) (*permission.RequestContext, bool) {

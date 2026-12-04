@@ -86,7 +86,7 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 		require.NoError(t, err)
 		return tok
 	}
-	asAdmin, asPlain := token(tenant, adminMember.ID), token(tenant, plain.ID)
+	asPlain := token(tenant, plain.ID)
 
 	served := servedOperations(t, base)
 	table := httpapi.AdminOperationAccess()
@@ -117,16 +117,13 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, doRequest(t, op.method, url, "", body).StatusCode, "%s (%s) with no token", id, level)
 
 		switch level {
-		case "admin", "durable", "platformAdmin":
+		case "admin", "durable":
 			assert.Equal(t, http.StatusForbidden, doRequest(t, op.method, url, asPlain, body).StatusCode, "%s (%s) as an ordinary member", id, level)
 		case "authenticated":
 			if op.method == http.MethodGet {
 				code := doRequest(t, op.method, url, asPlain, nil).StatusCode
 				assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, code, "%s (authenticated) as an ordinary member", id)
 			}
-		}
-		if level == "platformAdmin" {
-			assert.Equal(t, http.StatusForbidden, doRequest(t, op.method, url, asAdmin, body).StatusCode, "%s (platform) as a tenant admin", id)
 		}
 	}
 	t.Logf("operations by level: %v", counts)

@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 func caller(tenant uuid.UUID, roles ...string) *permission.RequestContext {
@@ -41,15 +40,18 @@ func TestAScopedTokenNeedsTheAdminScopeEvenForAnAdmin(t *testing.T) {
 	require.Empty(t, Refusal(Admin, rc))
 }
 
-func TestPlatformAdminIsTheRoleOfThePlatformTenantOnly(t *testing.T) {
-	platform := tenancy.PlatformTenantID
-	require.Empty(t, Refusal(PlatformAdmin, caller(platform, RolePlatformAdmin)))
-	require.Contains(t, Refusal(PlatformAdmin, caller(platform, "admin")), "platform_admin")
-	require.Contains(t, Refusal(PlatformAdmin, caller(uuid.New(), RolePlatformAdmin)), "platform_admin",
-		"the role in an ordinary tenant is not the platform's")
+// No level lets the platform's own role stand in for a tenant admin, in the nil tenant or any other: the
+// role is checked by the tenancy service on its own actions, never by a route here.
+func TestThePlatformRoleIsNotAnAdminAnywhere(t *testing.T) {
+	for _, tenant := range []uuid.UUID{uuid.Nil, uuid.New()} {
+		for _, level := range []Level{Admin, Durable} {
+			require.Contains(t, Refusal(level, caller(tenant, RolePlatformAdmin)), "admin role", "%v in %s", level, tenant)
+		}
+		require.Empty(t, Refusal(Authenticated, caller(tenant, RolePlatformAdmin)))
+	}
 }
 
 func TestLevelsHaveNames(t *testing.T) {
 	require.Equal(t, "admin", Admin.String())
-	require.Equal(t, "platformAdmin", PlatformAdmin.String())
+	require.Equal(t, "durable", Durable.String())
 }

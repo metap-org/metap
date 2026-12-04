@@ -38,7 +38,7 @@ func TestRouteInventory(t *testing.T) {
 	require.True(t, ok)
 	access := map[string]bool{
 		httpapi.LabelPublic: true, httpapi.LabelAuthenticated: true, httpapi.LabelAdmin: true,
-		httpapi.LabelPlatformAdmin: true, httpapi.LabelSelfAuth: true,
+		httpapi.LabelSelfAuth: true,
 	}
 	var lines []string
 	for _, route := range r.Routes() {

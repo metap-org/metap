@@ -157,12 +157,6 @@ func (d Deps) WithTenantTx(ctx context.Context, tenant uuid.UUID, fn func(db rol
 	return tx.Commit(ctx)
 }
 
-// PlatformAdmin is the caller, who must be a platform_admin of the platform tenant (and hold the
-// admin OAuth2 scope when the token is scoped).
-func (d Deps) PlatformAdmin(ctx context.Context) (Caller, error) {
-	return At(ctx, access.PlatformAdmin)
-}
-
 // KnownRoles is what a member may be given: the tenant's role catalog (roadmap 114), whose built-in
 // rows are created on first use. A name outside it is a typo, not a role.
 func (d Deps) KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error) {

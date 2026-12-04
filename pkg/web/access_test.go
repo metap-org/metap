@@ -18,7 +18,6 @@ func TestARouteOnTheBareRouterIsReported(t *testing.T) {
 	web.Public(r, state).Get("/health", ok)
 	web.Authenticated(r, state).Post("/jobs/{id}", ok)
 	web.Admin(r, state).Get("/admin/x", ok)
-	web.PlatformAdmin(r, state).Get("/platform/x", ok)
 	web.SelfAuth(r, state).Post("/callback", ok)
 	assert.Empty(t, web.RoutesWithoutOneAccessRule(r))
 

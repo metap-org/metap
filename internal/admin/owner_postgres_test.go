@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // Roadmap 115 M8: the owner is protected from other admins; ownership moves by the owner's own
@@ -29,7 +28,7 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	other := h.member(tenant, "admin2@acme.io", "admin")
 	viewer := h.member(tenant, "viewer@acme.io", "viewer")
 	asOwner, asOther := h.as(tenant, owner.ID), h.as(tenant, other.ID)
-	vendor := h.member(tenancy.PlatformTenantID, "agent@vendor.io", RolePlatformAdmin)
+	vendor := h.member(uuid.New(), "agent@vendor.io", RolePlatformAdmin)
 
 	// The oldest admin is the owner, and the user list says so.
 	st, err := h.client.Owner.GetStatus(asOther, &Empty{})

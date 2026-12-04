@@ -10,10 +10,7 @@
 package access
 
 import (
-	"slices"
-
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // Level is who an operation lets in.
@@ -29,8 +26,6 @@ const (
 	// revoking or lapsing a support grant must really end it. The support-session half needs the
 	// database and is checked by admin.Require; Refusal covers the admin half.
 	Durable
-	// PlatformAdmin: the platform tenant's platform_admin role.
-	PlatformAdmin
 )
 
 func (l Level) String() string {
@@ -41,13 +36,12 @@ func (l Level) String() string {
 		return "admin"
 	case Durable:
 		return "durable"
-	case PlatformAdmin:
-		return "platformAdmin"
 	}
 	return "unknown"
 }
 
-// RolePlatformAdmin is the built-in role of the platform tenant.
+// RolePlatformAdmin is the role of the people who run a tenancy service. No route here is gated on it (a
+// tenancy service checks it on its own actions); it is named so an identity provider can never map a group to it.
 const RolePlatformAdmin = "platform_admin"
 
 // Refusal says why rc may not use an operation of level l, or "" when it may. It needs nothing but
@@ -57,13 +51,6 @@ func Refusal(l Level, rc *permission.RequestContext) string {
 	case Admin, Durable:
 		if !rc.IsAdmin() {
 			return "This action requires the admin role."
-		}
-		if !rc.ScopePermitsAdminSurface() {
-			return "This action requires the `admin` OAuth2 scope."
-		}
-	case PlatformAdmin:
-		if rc.TenantID != tenancy.PlatformTenantID.String() || !slices.Contains(rc.Roles, RolePlatformAdmin) {
-			return "This action requires the platform_admin role."
 		}
 		if !rc.ScopePermitsAdminSurface() {
 			return "This action requires the `admin` OAuth2 scope."
