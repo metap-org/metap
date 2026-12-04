@@ -4,10 +4,11 @@
 // default and a validator; an unknown key is rejected rather than stored.
 // Tiering is the security boundary, not a convenience: an Operator key is readable by nobody's
 // API and writable by nobody's API.
-// Three tiers, resolved in one direction: declared default <- platform_configs <- tenant_configs,
-// each tier overriding only the keys it actually stores a row for (EffectiveConfig).
-// Reads never touch the database: ConfigStore loads the table once at boot into an atomic
-// snapshot and swaps a fresh one in after every write.
+// Two tiers, resolved in one direction: declared default <- the process environment (Operator keys with
+// an Env name) and declared default <- tenant_configs (Tenant keys), each overriding only the keys it
+// actually sets (EffectiveConfig). A database holds one tenant, so there is no fleet-wide tier stored in
+// it: what is the same for every tenant is the operator's, set through the environment.
+// Reads never touch the database for the process tier (read once at start); the tenant tier is cached.
 package config
 
 import (
@@ -15,6 +16,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -28,7 +31,7 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
-// Snapshot is an immutable view of every stored platform-tier override. Values absent here fall
+// Snapshot is an immutable view of the process-wide overrides (the environment). Values absent here fall
 // back to the key's declared default.
 type Snapshot struct {
 	overrides map[string]json.RawMessage
@@ -92,28 +95,6 @@ func stringsOf(v json.RawMessage) []string {
 	var out []string
 	if err := json.Unmarshal(v, &out); err != nil {
 		return nil
-	}
-	return out
-}
-
-// PlatformWritableView is every key a platform admin may write, with its current fleet-wide
-// value. Operator keys are excluded on purpose.
-func (s *Snapshot) PlatformWritableView() []struct {
-	Def   *KeyDef
-	Value json.RawMessage
-} {
-	var out []struct {
-		Def   *KeyDef
-		Value json.RawMessage
-	}
-	for i := range Registry {
-		def := &Registry[i]
-		if def.Level == LevelPlatformGlobal || def.Level == LevelTenant {
-			out = append(out, struct {
-				Def   *KeyDef
-				Value json.RawMessage
-			}{def, s.Get(def.Key)})
-		}
 	}
 	return out
 }
@@ -269,26 +250,25 @@ type executor interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// Store loads and caches platform_configs, and is the only writer of it and of tenant_configs.
+// Store holds the process-wide snapshot (the environment) and is the only writer of tenant_configs.
 type Store struct {
 	pool     *pgxpool.Pool
 	snapshot atomic.Pointer[Snapshot]
 	tenants  *gocache.Cache
 }
 
-// Unloaded returns a store that has not read the table yet: every key reads back its declared
-// default. Exists because synchronous construction can't also be async; "no overrides" is
-// exactly the pre-existing behavior, so a caller that never calls Reload keeps working precisely
-// as it did.
+// Unloaded returns a store that has not read the environment yet: every key reads back its declared
+// default. Synchronous construction cannot also read; a caller that never calls Reload keeps the defaults.
 func Unloaded(pool *pgxpool.Pool) *Store {
 	s := &Store{pool: pool, tenants: gocache.New(TenantCacheTTL, TenantCacheTTL*2)}
 	s.snapshot.Store(newSnapshot(nil))
 	return s
 }
 
-// Reload re-reads the table into a fresh snapshot.
+// Reload re-reads the environment into a fresh snapshot. An invalid value is an error naming the
+// variable: a rate limit of "abc" must stop the start, not fall back silently.
 func (s *Store) Reload(ctx context.Context) error {
-	snap, err := s.readSnapshot(ctx)
+	snap, err := SnapshotFromEnv(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -296,7 +276,7 @@ func (s *Store) Reload(ctx context.Context) error {
 	return nil
 }
 
-// Load reads the whole table once and returns a populated Store.
+// Load reads the environment once and returns a populated Store.
 func Load(ctx context.Context, pool *pgxpool.Pool) (*Store, error) {
 	s := Unloaded(pool)
 	if err := s.Reload(ctx); err != nil {
@@ -305,98 +285,34 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) readSnapshot(ctx context.Context) (*Snapshot, error) {
-	return s.readSnapshotFrom(ctx, s.pool)
-}
-
-func (s *Store) readSnapshotFrom(ctx context.Context, e executor) (*Snapshot, error) {
-	rows, err := e.Query(ctx, "SELECT key, value FROM meta_platform_configs")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// SnapshotFromEnv reads every Operator key that names an environment variable (KeyDef.Env) through
+// lookup, validating each value with the key's own validator.
+func SnapshotFromEnv(lookup func(string) (string, bool)) (*Snapshot, error) {
 	overrides := map[string]json.RawMessage{}
-	for rows.Next() {
-		var key string
-		var value json.RawMessage
-		if err := rows.Scan(&key, &value); err != nil {
-			return nil, err
-		}
-		if Lookup(key) == nil {
-			slog.Warn("ignoring stored config row for a key not in the registry", "key", key)
+	for i := range Registry {
+		def := &Registry[i]
+		if def.Env == "" {
 			continue
 		}
-		overrides[key] = value
+		raw, ok := lookup(def.Env)
+		raw = strings.TrimSpace(raw)
+		if !ok || raw == "" {
+			continue
+		}
+		v := json.RawMessage(raw)
+		if !json.Valid(v) {
+			return nil, fmt.Errorf("%s: %q is not a valid value", def.Env, raw)
+		}
+		if err := def.Validate(v); err != nil {
+			return nil, fmt.Errorf("%s: %w", def.Env, err)
+		}
+		overrides[def.Key] = v
 	}
-	return newSnapshot(overrides), rows.Err()
+	return newSnapshot(overrides), nil
 }
 
 func (s *Store) Current() *Snapshot {
 	return s.snapshot.Load()
-}
-
-// SetPlatformGlobal writes one PlatformGlobal/Tenant key and swaps in a fresh snapshot. Refuses
-// Operator keys. Tier is checked before validity so an operator-only key reports why it can't be
-// written rather than leaking whether the proposed value would have been acceptable.
-func (s *Store) SetPlatformGlobal(ctx context.Context, key string, value json.RawMessage) error {
-	return s.SetPlatformGlobalIn(ctx, s.pool, key, value)
-}
-
-// SetPlatformGlobalIn is SetPlatformGlobal through e, which may be the transaction of a unit of work
-// on the shared database: the new snapshot is read through e (it sees the row just written) and
-// swapped in only when the unit commits, so a rolled-back change is never served.
-func (s *Store) SetPlatformGlobalIn(ctx context.Context, e executor, key string, value json.RawMessage) error {
-	def := Lookup(key)
-	if def == nil {
-		return unknownKeyErr(key)
-	}
-	if def.Level == LevelOperator {
-		return notWritableErr(key, "operator-only, settable through deployment configuration only")
-	}
-	if err := def.Validate(value); err != nil {
-		return invalidErr(key, err.Error())
-	}
-	_, err := e.Exec(ctx,
-		`INSERT INTO meta_platform_configs (key, value) VALUES ($1, $2)
-		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-		key, value)
-	if err != nil {
-		return dbErr(err)
-	}
-	snap, err := s.readSnapshotFrom(ctx, e)
-	if err != nil {
-		return dbErr(err)
-	}
-	tenancy.OnCommit(ctx, func() {
-		s.snapshot.Store(snap)
-		slog.Info("platform config updated", "key", key)
-	})
-	return nil
-}
-
-// ResetPlatformGlobal removes an override so the key falls back to its declared default.
-func (s *Store) ResetPlatformGlobal(ctx context.Context, key string) error {
-	return s.ResetPlatformGlobalIn(ctx, s.pool, key)
-}
-
-// ResetPlatformGlobalIn is ResetPlatformGlobal through e; see SetPlatformGlobalIn.
-func (s *Store) ResetPlatformGlobalIn(ctx context.Context, e executor, key string) error {
-	def := Lookup(key)
-	if def == nil {
-		return unknownKeyErr(key)
-	}
-	if def.Level == LevelOperator {
-		return notWritableErr(key, "operator-only, settable through deployment configuration only")
-	}
-	if _, err := e.Exec(ctx, "DELETE FROM meta_platform_configs WHERE key = $1", key); err != nil {
-		return dbErr(err)
-	}
-	snap, err := s.readSnapshotFrom(ctx, e)
-	if err != nil {
-		return dbErr(err)
-	}
-	tenancy.OnCommit(ctx, func() { s.snapshot.Store(snap) })
-	return nil
 }
 
 // CachedTenant returns the cached snapshot for a tenant, or (nil, false) if it isn't cached — a
@@ -442,8 +358,8 @@ func (s *Store) LoadTenant(ctx context.Context, e executor, tenantID uuid.UUID) 
 	return snap, nil
 }
 
-// Effective pairs a tenant's overrides with the fleet snapshot. tenant == nil reads back the
-// fleet-wide values.
+// Effective pairs a tenant's overrides with the process snapshot. tenant == nil reads back the
+// defaults.
 func (s *Store) Effective(tenant *TenantSnapshot) *EffectiveConfig {
 	return NewEffectiveConfig(s.Current(), tenant)
 }
@@ -458,9 +374,8 @@ func (s *Store) tenantWritableKey(key string) (*KeyDef, error) {
 		return def, nil
 	case LevelOperator:
 		return nil, notWritableErr(key, "operator-only, settable through deployment configuration only")
-	default:
-		return nil, notWritableErr(key, "fleet-wide, settable only by a platform administrator")
 	}
+	return nil, notWritableErr(key, "not a tenant setting")
 }
 
 // SetTenant writes one tenant's override for a Tenant-tier key. tenantID must come from the

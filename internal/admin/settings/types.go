@@ -14,27 +14,6 @@ type ConfigKeyRequest struct {
 	Key string
 }
 
-type PlatformConfigItem struct {
-	Key               string          `json:"key"`
-	Value             json.RawMessage `json:"value"`
-	Level             string          `json:"level"`
-	TenantOverridable bool            `json:"tenantOverridable"`
-}
-
-type PlatformConfigList struct {
-	Data []*PlatformConfigItem `json:"data"`
-}
-
-type PlatformConfigSet struct {
-	Key                string          `json:"key"`
-	Value              json.RawMessage `json:"value"`
-	AppliesImmediately bool            `json:"appliesImmediately"`
-}
-
-type PlatformConfigResult struct {
-	Data *PlatformConfigSet `json:"data"`
-}
-
 type TenantConfigItem struct {
 	Key        string          `json:"key"`
 	Value      json.RawMessage `json:"value"`

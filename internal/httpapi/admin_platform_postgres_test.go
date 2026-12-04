@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/jwks"
+	"net"
 	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/internal/httpapi"
+	"github.com/metap-org/metap/pkg/kit/httpx/router"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
@@ -287,28 +290,25 @@ func TestPreferencesGetAndPut(t *testing.T) {
 	}
 }
 
-func TestPlatformConfigListSetAndReset(t *testing.T) {
+// A database holds one tenant, so there is no fleet-wide tier to write through the API: the routes are
+// gone, and the values every tenant shares (the rate limits, the session cap) are the operator's, so a
+// tenant admin cannot write them either.
+func TestThereIsNoPlatformConfigTierToWriteThroughTheAPI(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	platformAdminUserID := uuid.New()
 	tenantAdminTenantID := uuid.New()
 	tenantAdminUserID := uuid.New()
-
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'platform_admin')", platformAdminUserID); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
+	for _, u := range []struct {
+		id   uuid.UUID
+		role string
+	}{{platformAdminUserID, "platform_admin"}, {tenantAdminUserID, "admin"}} {
+		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", u.id, u.role)
+		require.NoError(t, err)
 	}
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", tenantAdminUserID); err != nil {
-		require.FailNow(t, fmt.Sprint(err))
-	}
-	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_platform_configs WHERE key = 'auth.sessionTtlSeconds'")
-		pool.Exec(context.Background(), "DELETE FROM meta_user_roles WHERE user_id = $1", platformAdminUserID)
-		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
-	})
+	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_user_roles") })
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
-	lifecycle := tenancy.NewMemoryLifecycle()
-	state.Lifecycle = lifecycle
 	require.NoError(t, state.Config.Reload(ctx))
 	platformAdminToken, err := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, platformAdminUserID, 3600)
 	require.NoError(t, err)
@@ -316,60 +316,19 @@ func TestPlatformConfigListSetAndReset(t *testing.T) {
 	require.NoError(t, err)
 	base := startTestServer(t, state, nil)
 
-	// a normal tenant admin — even with the "admin" role — is not a platform admin
-	deniedRes := doRequest(t, "GET", base+"/platform/config", tenantAdminToken, nil)
-	require.Equal(t, 403, deniedRes.StatusCode, "got %d", deniedRes.StatusCode)
-
-	listRes := doRequest(t, "GET", base+"/platform/config", platformAdminToken, nil)
-	require.Equal(t, 200, listRes.StatusCode, "got %d", listRes.StatusCode)
-	items := decodeJSON(t, listRes)["data"].([]any)
-	foundRateLimit := false
-	for _, item := range items {
-		m := item.(map[string]any)
-		if m["key"] == "http.rateLimitPerMillisecond" {
-			foundRateLimit = true
-		}
-		require.NotEqual(t, "cron.webhookAllowPrivateTargets", m["key"], "an operator-tier key must never be listed here")
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/platform/config"}, {"PUT", "/platform/config/auth.sessionTtlSeconds"}, {"DELETE", "/platform/config/auth.sessionTtlSeconds"}} {
+		res := doRequest(t, c.method, base+c.path, platformAdminToken, map[string]any{"value": 7200})
+		require.Equal(t, 404, res.StatusCode, "%s %s: even a platform admin finds nothing here", c.method, c.path)
 	}
-	require.True(t, foundRateLimit, "expected http.rateLimitPerMillisecond in the platform-writable view")
 
-	// setting the rate limit reports appliesImmediately: false (restart needed)
-	setRateLimitRes := doRequest(t, "PUT", base+"/platform/config/http.rateLimitPerMillisecond", platformAdminToken,
-		map[string]any{"value": 500})
-	require.Equal(t, 200, setRateLimitRes.StatusCode, "got %d", setRateLimitRes.StatusCode)
-	require.Equal(t, false, decodeJSON(t, setRateLimitRes)["data"].(map[string]any)["appliesImmediately"], "the rate limit keys must report appliesImmediately: false")
-	// put it back to avoid perturbing the shared dev DB's effective rate limit for other tests
-	doRequest(t, "DELETE", base+"/platform/config/http.rateLimitPerMillisecond", platformAdminToken, nil)
-
-	// set the fleet default for a tenant-tier key
-	setRes := doRequest(t, "PUT", base+"/platform/config/auth.sessionTtlSeconds", platformAdminToken,
-		map[string]any{"value": 7200})
-	require.Equal(t, 200, setRes.StatusCode, "got %d", setRes.StatusCode)
-	setData := decodeJSON(t, setRes)["data"].(map[string]any)
-	require.Equal(t, true, setData["appliesImmediately"], "got %v", setData)
-	require.EqualValues(t, float64(7200), setData["value"], "got %v", setData)
-
-	// an out-of-range value is rejected
-	invalidRes := doRequest(t, "PUT", base+"/platform/config/auth.sessionTtlSeconds", platformAdminToken,
-		map[string]any{"value": -1})
-	require.Equal(t, 422, invalidRes.StatusCode, "got %d", invalidRes.StatusCode)
-
-	// an operator-tier key is refused with 403
-	operatorRes := doRequest(t, "PUT", base+"/platform/config/cron.webhookAllowPrivateTargets", platformAdminToken,
-		map[string]any{"value": true})
-	require.Equal(t, 403, operatorRes.StatusCode, "got %d", operatorRes.StatusCode)
-
-	// an unknown key is a 404
-	unknownRes := doRequest(t, "PUT", base+"/platform/config/not.a.real.key", platformAdminToken,
-		map[string]any{"value": 1})
-	require.Equal(t, 404, unknownRes.StatusCode, "got %d", unknownRes.StatusCode)
-
-	// reset falls back to the declared default
-	resetRes := doRequest(t, "DELETE", base+"/platform/config/auth.sessionTtlSeconds", platformAdminToken, nil)
-	require.Equal(t, 200, resetRes.StatusCode, "got %d", resetRes.StatusCode)
-	if decodeJSON(t, resetRes)["data"].(map[string]any)["value"] != float64(3600) {
-		require.FailNow(t, fmt.Sprintf("got %v", decodeJSON(t, resetRes)))
+	// The process-wide keys are not tenant settings either: refused by name, not silently stored.
+	for _, key := range []string{"http.rateLimitPerMillisecond", "auth.sessionAbsoluteMaxSeconds", "cron.webhookAllowPrivateTargets"} {
+		res := doRequest(t, "PUT", base+"/admin/config/"+key, tenantAdminToken, map[string]any{"value": 500})
+		require.Equal(t, 403, res.StatusCode, "%s must not be writable by a tenant admin", key)
 	}
+	res := doRequest(t, "PUT", base+"/admin/config/auth.sessionTtlSeconds", tenantAdminToken, map[string]any{"value": 7200})
+	require.Equal(t, 200, res.StatusCode, "a tenant's own setting still is")
 }
 
 func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
@@ -489,16 +448,24 @@ func TestPlatformAdminContextGatesBySentinelTenantAndRole(t *testing.T) {
 
 	state, privPEM := newTestAppState(t, pool, httpTestEntity())
 	require.NoError(t, state.Config.Reload(ctx))
-	base := startTestServer(t, state, nil)
+	probe := func(r *router.Router, st *httpapi.AppState) {
+		httpapi.AccessGroups(r, st).PlatformAdmin.Get("/platform/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server := &http.Server{Handler: httpapi.BuildRouter(state, nil, probe)}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { server.Close() })
+	base := "http://" + listener.Addr().String()
 
 	tenantAdminToken, _ := jwks.MintRSAJWT(privPEM, tenantID, tenantAdminUserID, 3600)
 	sentinelToken, _ := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, sentinelUserID, 3600)
 	platformAdminToken, _ := jwks.MintRSAJWT(privPEM, tenancy.PlatformTenantID, platformAdminUserID, 3600)
 
-	res := doRequest(t, "GET", base+"/platform/config", tenantAdminToken, nil)
+	res := doRequest(t, "GET", base+"/platform/probe", tenantAdminToken, nil)
 	require.Equal(t, 403, res.StatusCode, "a normal tenant admin must not pass, got %d", res.StatusCode)
-	res = doRequest(t, "GET", base+"/platform/config", sentinelToken, nil)
+	res = doRequest(t, "GET", base+"/platform/probe", sentinelToken, nil)
 	require.Equal(t, 403, res.StatusCode, "the sentinel tenant without platform_admin must not pass, got %d", res.StatusCode)
-	res = doRequest(t, "GET", base+"/platform/config", platformAdminToken, nil)
-	require.Equal(t, 200, res.StatusCode, "the sentinel tenant with platform_admin must pass, got %d", res.StatusCode)
+	res = doRequest(t, "GET", base+"/platform/probe", platformAdminToken, nil)
+	require.Equal(t, 204, res.StatusCode, "the sentinel tenant with platform_admin must pass, got %d", res.StatusCode)
 }

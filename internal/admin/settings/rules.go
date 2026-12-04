@@ -9,12 +9,8 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// Audit entities configuration changes record under: a tenant's own overrides, and the platform's
-// fleet-wide values.
-const (
-	AuditEntityTenant   = kernel.AuditEntityConfig
-	AuditEntityPlatform = kernel.AuditEntityPlatformConfig
-)
+// AuditEntityTenant is what a tenant's own overrides are recorded under.
+const AuditEntityTenant = kernel.AuditEntityConfig
 
 // diff is what is audited for one key: before and after, a credential's value never. Pure.
 func diff(key string, before, after json.RawMessage) map[string][2]any {
@@ -35,8 +31,6 @@ func levelName(level config.Level) string {
 	switch level {
 	case config.LevelOperator:
 		return "operator"
-	case config.LevelPlatformGlobal:
-		return "platformGlobal"
 	default:
 		return "tenant"
 	}
@@ -60,27 +54,6 @@ func mapErr(err error) error {
 		return kernel.Err(kernel.StatusUnprocessableEntity, errcode.InvalidConfigValue, "Invalid value for \""+ce.Key+"\": "+ce.Reason)
 	}
 	return ce.Cause
-}
-
-// appliesImmediately reports whether a change takes effect without a restart (false for the
-// rate-limit keys, which are baked into a middleware layer at router-build time).
-func appliesImmediately(key string) bool {
-	switch key {
-	case config.HTTPRateLimitPerMs, config.HTTPRateLimitBurst, config.HTTPAuthRateLimitPerMs, config.HTTPAuthRateLimitBurst:
-		return false
-	}
-	return true
-}
-
-func platformItems(view []PlatformEntry) []*PlatformConfigItem {
-	items := make([]*PlatformConfigItem, len(view))
-	for i, e := range view {
-		items[i] = &PlatformConfigItem{Key: e.Def.Key, Value: json.RawMessage(e.Value), Level: levelName(e.Def.Level),
-			// A platform admin setting a Tenant-tier key sets a default, not a decision: the value a
-			// tenant sees may be its own.
-			TenantOverridable: e.Def.Level == config.LevelTenant}
-	}
-	return items
 }
 
 func tenantItems(view []TenantEntry) []*TenantConfigItem {

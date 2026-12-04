@@ -17,7 +17,6 @@ import (
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/policypg"
-	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 // Who may do what, and how the tenant is configured, are the changes an admin makes that matter
@@ -113,13 +112,11 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 }
 
 // With a Sink a configuration change and its audit entry are one transaction, and the cached value
-// moves only when the change commits: a tenant's override on the tenant's database, a platform key on
-// the shared one.
+// moves only when the change commits: a tenant's override on the tenant's database.
 func TestConfigChangesAreAtomicWithTheirAuditEntry(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
 	boss := h.member(tenant, "boss@example.com", "admin")
-	platform := h.member(tenancy.PlatformTenantID, "root@example.com", RolePlatformAdmin)
 	ctx := context.Background()
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(h.cfg.Router))
 
@@ -157,17 +154,4 @@ func TestConfigChangesAreAtomicWithTheirAuditEntry(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, trail(settings.AuditEntityTenant), 2)
 	require.NotEqual(t, `12`, string(effective(ctx, tenant).Get(key)), "the override is gone")
-
-	// A platform key: the snapshot moves when the change commits, with its entry.
-	asRoot := h.as(tenancy.PlatformTenantID, platform.ID)
-	_, err = svc.SetPlatform(asRoot, &settings.SetConfigRequest{Key: config.HTTPRateLimitBurst, Value: []byte(`321`)})
-	require.NoError(t, err)
-	require.JSONEq(t, `321`, string(store.Current().Get(config.HTTPRateLimitBurst)))
-	h.drainAudit()
-	rows, err := h.cfg.Audit.Search(ctx, tenancy.PlatformTenantID, audit.SearchQuery{Entity: settings.AuditEntityPlatform, Limit: audit.MaxPageSize})
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	_, err = svc.ResetPlatform(asRoot, &settings.ConfigKeyRequest{Key: config.HTTPRateLimitBurst})
-	require.NoError(t, err)
-	require.NotEqual(t, `321`, string(store.Current().Get(config.HTTPRateLimitBurst)))
 }
