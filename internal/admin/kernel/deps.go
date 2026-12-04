@@ -27,14 +27,13 @@ import (
 // Audit entities: the names administrative changes are recorded under, so a trail reads the same
 // whichever slice made the change.
 const (
-	AuditEntityUsers          = "meta_users"
-	AuditEntityRoles          = "meta_roles"
-	AuditEntityPolicies       = "meta_policies"
-	AuditEntityOwner          = "metadata.tenant_owner"
-	AuditEntitySSO            = "metadata.sso_config"
-	AuditEntityCredentials    = "meta_tenant_credentials"
-	AuditEntityConfig         = "metadata.tenant_config"
-	AuditEntityPlatformConfig = "metadata.platform_config"
+	AuditEntityUsers       = "meta_users"
+	AuditEntityRoles       = "meta_roles"
+	AuditEntityPolicies    = "meta_policies"
+	AuditEntityOwner       = "metadata.tenant_owner"
+	AuditEntitySSO         = "metadata.sso_config"
+	AuditEntityCredentials = "meta_tenant_credentials"
+	AuditEntityConfig      = "metadata.tenant_config"
 )
 
 // CredentialCapabilities is where this deployment can keep a credential's value.

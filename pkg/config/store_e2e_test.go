@@ -20,62 +20,30 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func TestSetPlatformGlobalThenReloadIsVisibleImmediately(t *testing.T) {
+func TestTheOperatorKeysAreReadFromTheEnvironmentWhenTheStoreLoads(t *testing.T) {
 	pool := testPool(t)
-	ctx := context.Background()
-	store, err := Load(ctx, pool)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.ResetPlatformGlobal(context.Background(), HTTPRateLimitBurst) })
-
-	require.NoError(t, store.SetPlatformGlobal(ctx, HTTPRateLimitBurst, num(33)))
-	// SetPlatformGlobal already re-swaps the snapshot — no separate Reload needed.
-	got := store.Current().GetU64(HTTPRateLimitBurst)
-	require.EqualValues(t, 33, got, "got %d, want 33", got)
-}
-
-func TestResetPlatformGlobalFallsBackToTheDeclaredDefault(t *testing.T) {
-	pool := testPool(t)
-	ctx := context.Background()
-	store, err := Load(ctx, pool)
-	require.NoError(t, err)
-	require.NoError(t, store.SetPlatformGlobal(ctx, HTTPRateLimitPerMs, num(5000)))
-	require.NoError(t, store.ResetPlatformGlobal(ctx, HTTPRateLimitPerMs))
-	got := store.Current().GetU64(HTTPRateLimitPerMs)
-	require.EqualValues(t, 200, got, "got %d, want the declared default 200", got)
-}
-
-func TestSetPlatformGlobalRejectsAnOperatorKey(t *testing.T) {
-	pool := testPool(t)
+	t.Setenv("RATE_LIMIT_BURST", "33")
 	store, err := Load(context.Background(), pool)
 	require.NoError(t, err)
-	err = store.SetPlatformGlobal(context.Background(), CORSOrigins, json.RawMessage(`["https://example.com"]`))
-	var cfgErr *Error
-	require.Error(t, err, "expected an error")
-	ok := asConfigError(err, &cfgErr)
-	require.True(t, ok, "got %v, want NotWritable", err)
-	require.Equal(t, ErrNotWritable, cfgErr.Kind, "got %v, want NotWritable", err)
+	require.EqualValues(t, 33, store.Current().GetU64(HTTPRateLimitBurst))
+	require.EqualValues(t, 200, store.Current().GetU64(HTTPRateLimitPerMs), "a variable that is not set leaves the declared default")
 }
 
-func TestSetPlatformGlobalRejectsAnUnknownKey(t *testing.T) {
+func TestAnInvalidEnvironmentValueStopsTheLoadAndNamesTheVariable(t *testing.T) {
 	pool := testPool(t)
-	store, err := Load(context.Background(), pool)
-	require.NoError(t, err)
-	err = store.SetPlatformGlobal(context.Background(), "not.a.real.key", num(1))
-	var cfgErr *Error
-	ok := asConfigError(err, &cfgErr)
-	require.True(t, ok, "got %v, want UnknownKey", err)
-	require.Equal(t, ErrUnknownKey, cfgErr.Kind, "got %v, want UnknownKey", err)
+	for _, bad := range []string{"0", "abc", "-5", `"7"`} {
+		t.Setenv("RATE_LIMIT_BURST", bad)
+		_, err := Load(context.Background(), pool)
+		require.Error(t, err, bad)
+		require.Contains(t, err.Error(), "RATE_LIMIT_BURST", bad)
+	}
 }
 
-func TestSetPlatformGlobalRejectsAnInvalidValue(t *testing.T) {
+func TestNothingIsStoredForTheProcessTier(t *testing.T) {
 	pool := testPool(t)
-	store, err := Load(context.Background(), pool)
-	require.NoError(t, err)
-	err = store.SetPlatformGlobal(context.Background(), HTTPRateLimitBurst, num(0))
-	var cfgErr *Error
-	ok := asConfigError(err, &cfgErr)
-	require.True(t, ok, "got %v, want Invalid", err)
-	require.Equal(t, ErrInvalid, cfgErr.Kind, "got %v, want Invalid", err)
+	var n int
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_tables WHERE tablename = 'meta_platform_configs'`).Scan(&n))
+	require.Zero(t, n, "a database holds one tenant: the fleet-wide values are the operator's environment, not a table")
 }
 
 func TestTenantTierRoundTripsThroughLoadTenantAndEffective(t *testing.T) {
@@ -106,15 +74,21 @@ func TestTenantTierRoundTripsThroughLoadTenantAndEffective(t *testing.T) {
 	require.Equal(t, "", name2, "got %q, want the declared default (empty) after reset", name2)
 }
 
-func TestSetTenantRejectsAPlatformGlobalKey(t *testing.T) {
+func TestSetTenantRejectsAnOperatorKeyAndAnUnknownOne(t *testing.T) {
 	pool := testPool(t)
 	store, err := Load(context.Background(), pool)
 	require.NoError(t, err)
 	err = store.SetTenant(context.Background(), pool, uuid.New(), HTTPRateLimitBurst, num(5))
 	var cfgErr *Error
 	ok := asConfigError(err, &cfgErr)
-	require.True(t, ok, "got %v, want NotWritable (a tenant admin reaching a fleet-wide key)", err)
-	require.Equal(t, ErrNotWritable, cfgErr.Kind, "got %v, want NotWritable (a tenant admin reaching a fleet-wide key)", err)
+	require.True(t, ok, "got %v, want NotWritable (a tenant admin reaching an operator key)", err)
+	require.Equal(t, ErrNotWritable, cfgErr.Kind, "got %v, want NotWritable (a tenant admin reaching an operator key)", err)
+	err = store.SetTenant(context.Background(), pool, uuid.New(), CORSOrigins, json.RawMessage(`["https://example.com"]`))
+	require.True(t, asConfigError(err, &cfgErr))
+	require.Equal(t, ErrNotWritable, cfgErr.Kind)
+	err = store.SetTenant(context.Background(), pool, uuid.New(), "not.a.real.key", num(1))
+	require.True(t, asConfigError(err, &cfgErr))
+	require.Equal(t, ErrUnknownKey, cfgErr.Kind)
 }
 
 func TestSetTenantRejectsASecretKeyDirectly(t *testing.T) {

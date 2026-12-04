@@ -13,12 +13,11 @@ type Level int
 
 const (
 	// LevelOperator is deployment-level, env-var only — no API writes it. Keys at this level are
-	// still listed in Registry so the write surface can reject them by name.
+	// still listed in Registry so the write surface can reject them by name. One with an Env name is
+	// read from that environment variable at start (the process-wide tier, see SnapshotFromEnv).
 	LevelOperator Level = iota
-	// LevelPlatformGlobal is fleet-wide, written by a platform admin.
-	LevelPlatformGlobal
-	// LevelTenant is per-tenant, written by that tenant's own admin. Also settable at the
-	// platform tier as the fleet default every tenant inherits until it sets its own value.
+	// LevelTenant is per-tenant, written by that tenant's own admin. A database holds one tenant, so
+	// its value is stored in that database; the default is the one declared here.
 	LevelTenant
 )
 
@@ -28,8 +27,11 @@ const (
 // marker ({}, meaning no credential), while Validate checks the plaintext a caller sends before
 // it goes to a secret store.
 type KeyDef struct {
-	Key      string
-	Level    Level
+	Key   string
+	Level Level
+	// Env, for an Operator key, is the environment variable that sets it (validated by Validate at
+	// start; unset means Default). A key with no Env is read elsewhere by its own name.
+	Env      string
 	Default  func() json.RawMessage
 	Validate func(json.RawMessage) error
 	// Public: whether the unauthenticated public-config surface may return this key.
@@ -234,18 +236,18 @@ const (
 
 // Registry is every key the platform knows. Adding one here is the only way to make it settable.
 var Registry = []KeyDef{
-	// --- PlatformGlobal: the values that were hard-coded in code until this feature ---
-	{Key: HTTPRateLimitPerMs, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(200) },
+	// --- Process-wide, set by the operator through the environment (formerly platform-admin writable) ---
+	{Key: HTTPRateLimitPerMs, Level: LevelOperator, Env: "RATE_LIMIT_PER_MS", Default: func() json.RawMessage { return num(200) },
 		Validate: positiveIntIn(1, 60_000)},
-	{Key: HTTPRateLimitBurst, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(300) },
+	{Key: HTTPRateLimitBurst, Level: LevelOperator, Env: "RATE_LIMIT_BURST", Default: func() json.RawMessage { return num(300) },
 		Validate: positiveIntIn(1, 100_000)},
 	// The stricter per-IP bucket for the public routes a guesser would hammer (login, MFA code,
 	// signup, invitation, password reset): one token every 3s, burst 20, shared by all of them.
-	{Key: HTTPAuthRateLimitPerMs, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(3000) },
+	{Key: HTTPAuthRateLimitPerMs, Level: LevelOperator, Env: "AUTH_RATE_LIMIT_PER_MS", Default: func() json.RawMessage { return num(3000) },
 		Validate: positiveIntIn(1, 3_600_000)},
-	{Key: HTTPAuthRateLimitBurst, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(20) },
+	{Key: HTTPAuthRateLimitBurst, Level: LevelOperator, Env: "AUTH_RATE_LIMIT_BURST", Default: func() json.RawMessage { return num(20) },
 		Validate: positiveIntIn(1, 10_000)},
-	// --- Tenant: a fleet default a platform admin sets, that each tenant may override ---
+	// --- Tenant: written by the tenant's own admin ---
 	{Key: AuthSessionTTLSeconds, Level: LevelTenant, Default: func() json.RawMessage { return num(3600) },
 		Validate: positiveIntIn(60, 2_592_000)},
 	// The shortest password a member of the tenant may choose (roadmap 113 P2). A person in several
@@ -261,7 +263,7 @@ var Registry = []KeyDef{
 	// it may not exceed the cap.
 	{Key: AuthAPIKeyMaxLifetimeDays, Level: LevelTenant, Default: func() json.RawMessage { return num(0) },
 		Validate: positiveIntIn(0, 3650)},
-	{Key: AuthSessionAbsoluteMaxSeconds, Level: LevelPlatformGlobal, Default: func() json.RawMessage { return num(86_400) },
+	{Key: AuthSessionAbsoluteMaxSeconds, Level: LevelOperator, Env: "AUTH_SESSION_ABSOLUTE_MAX_SECONDS", Default: func() json.RawMessage { return num(86_400) },
 		Validate: positiveIntIn(3600, 2_592_000)},
 	// --- Tenant + secret ---
 	{Key: CronWebhookAuthorization, Level: LevelTenant, Default: emptyObjectMarker, Validate: headerCredential, Secret: true},

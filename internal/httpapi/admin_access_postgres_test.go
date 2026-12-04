@@ -132,6 +132,5 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 	t.Logf("operations by level: %v", counts)
 	assert.Positive(t, counts["admin"])
 	assert.Positive(t, counts["durable"])
-	assert.Positive(t, counts["platformAdmin"])
 	assert.Positive(t, counts["authenticated"])
 }

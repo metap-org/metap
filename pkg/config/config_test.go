@@ -40,23 +40,28 @@ func TestANonNumericStoredValueFallsBackInsteadOfZeroingALimit(t *testing.T) {
 	require.EqualValues(t, 300, got, "got %d, want 300", got)
 }
 
-func TestThePlatformWritableViewNeverIncludesOperatorKeys(t *testing.T) {
-	view := snapshotWith(nil).PlatformWritableView()
-	shown := map[string]bool{}
-	for _, item := range view {
-		shown[item.Def.Key] = true
+func TestOnlyOperatorKeysThatNameAVariableAreReadFromTheEnvironment(t *testing.T) {
+	env := map[string]string{"RATE_LIMIT_BURST": " 40 ", "CORS_ORIGINS": `["https://evil.example"]`, "AUTH_SESSION_TTL_SECONDS": "60"}
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	snap, err := SnapshotFromEnv(lookup)
+	require.NoError(t, err)
+	require.EqualValues(t, 40, snap.GetU64(HTTPRateLimitBurst))
+	require.Empty(t, snap.GetStrings(CORSOrigins), "an operator key with no Env name is read elsewhere, never from here")
+	require.EqualValues(t, 3600, snap.GetU64(AuthSessionTTLSeconds), "a tenant key is not an environment setting")
+}
+
+func TestEveryProcessWideKeyNamesItsVariableAndIsNotTenantWritable(t *testing.T) {
+	for _, def := range Registry {
+		if def.Env != "" {
+			require.Equal(t, LevelOperator, def.Level, def.Key)
+		}
 	}
-	require.True(t, shown[HTTPRateLimitBurst], "expected HTTPRateLimitBurst to be shown")
-	for _, operatorKey := range []string{CronWebhookAllowPrivateTargets, CronWebhookAllowedHosts, CORSOrigins} {
-		require.False(t, shown[operatorKey], "%s must not be exposed by the platform-admin surface", operatorKey)
-	}
-	require.True(t, shown[ThemePrimaryColor], "a tenant-tier key is listed here: the platform row is that key's fleet default")
 }
 
 func TestEachTierOverridesOnlyTheKeysItStores(t *testing.T) {
 	platform := snapshotWith(map[string]json.RawMessage{
-		AuthSessionTTLSeconds: num(7200),
-		ThemePrimaryColor:     str("#0af"),
+		HTTPRateLimitBurst: num(7200),
+		ThemePrimaryColor:  str("#0af"),
 	})
 	tenant := tenantWith(map[string]json.RawMessage{ThemePrimaryColor: str("#123456")})
 	effective := NewEffectiveConfig(platform, tenant)
@@ -64,10 +69,10 @@ func TestEachTierOverridesOnlyTheKeysItStores(t *testing.T) {
 	var primaryColor string
 	_ = json.Unmarshal(effective.Get(ThemePrimaryColor), &primaryColor)
 	require.Equal(t, "#123456", primaryColor, "got %q, want tenant override to win", primaryColor)
-	got := effective.GetU64(AuthSessionTTLSeconds)
-	require.EqualValues(t, 7200, got, "got %d, want the fleet default", got)
-	got = effective.GetU64(HTTPRateLimitBurst)
-	require.EqualValues(t, 300, got, "got %d, want the value declared in Go", got)
+	got := effective.GetU64(HTTPRateLimitBurst)
+	require.EqualValues(t, 7200, got, "got %d, want the process value", got)
+	got = effective.GetU64(AuthSessionTTLSeconds)
+	require.EqualValues(t, 3600, got, "got %d, want the value declared in Go", got)
 }
 
 func TestATenantThatSetNothingReadsTheFleetDefaults(t *testing.T) {

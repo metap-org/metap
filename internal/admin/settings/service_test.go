@@ -39,44 +39,16 @@ func (a *auditSpy) VerifyChain(context.Context, uuid.UUID) (audit.ChainReport, e
 	return audit.ChainReport{OK: true}, nil
 }
 
-// fakeStore is an in-memory Store: a fleet tier and per-tenant overrides over the real registry's keys.
+// fakeStore is an in-memory Store: per-tenant overrides over the real registry's keys.
 type fakeStore struct {
-	platform map[string]json.RawMessage
 	tenant   map[[2]string]json.RawMessage // (tenant, key)
 	failWith error
 }
 
 func newFake() *fakeStore {
-	return &fakeStore{platform: map[string]json.RawMessage{}, tenant: map[[2]string]json.RawMessage{}}
+	return &fakeStore{tenant: map[[2]string]json.RawMessage{}}
 }
 
-func (f *fakeStore) PlatformView() []PlatformEntry {
-	var out []PlatformEntry
-	for i := range config.Registry {
-		d := &config.Registry[i]
-		if d.Level == config.LevelPlatformGlobal || d.Level == config.LevelTenant {
-			out = append(out, PlatformEntry{Def: d, Value: f.platform[d.Key]})
-		}
-	}
-	return out
-}
-func (f *fakeStore) PlatformValue(key string) json.RawMessage {
-	if config.Lookup(key) == nil {
-		return nil
-	}
-	return f.platform[key]
-}
-func (f *fakeStore) SetPlatform(_ context.Context, key string, v json.RawMessage) error {
-	if f.failWith != nil {
-		return f.failWith
-	}
-	f.platform[key] = v
-	return nil
-}
-func (f *fakeStore) ResetPlatform(_ context.Context, key string) error {
-	delete(f.platform, key)
-	return nil
-}
 func (f *fakeStore) TenantView(_ context.Context, tenant uuid.UUID) []TenantEntry {
 	var out []TenantEntry
 	for i := range config.Registry {
@@ -158,11 +130,6 @@ func TestADiffHasBeforeAndAfterAndNullWhereThereWasNothing(t *testing.T) {
 	require.Nil(t, d["auth.passwordMinLength"][0])
 }
 
-func TestAKeyThatAppliesOnlyAfterARestartSaysSo(t *testing.T) {
-	require.False(t, appliesImmediately(config.HTTPRateLimitBurst))
-	require.True(t, appliesImmediately("auth.passwordMinLength"))
-}
-
 func TestConfigErrorsAreMappedToTheirStatuses(t *testing.T) {
 	for kind, want := range map[config.ErrorKind]int{
 		config.ErrUnknownKey: http.StatusNotFound, config.ErrNotWritable: http.StatusForbidden, config.ErrInvalid: http.StatusUnprocessableEntity} {
@@ -172,60 +139,29 @@ func TestConfigErrorsAreMappedToTheirStatuses(t *testing.T) {
 	require.Equal(t, boom, mapErr(boom), "not a config error: unchanged")
 }
 
-func TestOnlyAPlatformAdminReadsAndWritesThePlatformTier(t *testing.T) {
-	w := newWorld()
-	for _, ctx := range []context.Context{w.as(w.tenant, "admin"), w.as(w.tenant)} {
-		_, err := w.svc.ListPlatform(ctx)
-		require.Equal(t, http.StatusForbidden, status(err))
-		_, err = w.svc.SetPlatform(ctx, &SetConfigRequest{Key: "auth.passwordMinLength", Value: []byte(`12`)})
-		require.Equal(t, http.StatusForbidden, status(err))
-	}
-	list, err := w.svc.ListPlatform(w.root())
-	require.NoError(t, err)
-	require.NotEmpty(t, list.Data)
-	for _, item := range list.Data {
-		require.NotEqual(t, "operator", item.Level, "operator keys are not writable by anyone here")
-	}
-}
-
-func TestAPlatformChangeIsMadeAndAuditedWithBeforeAndAfter(t *testing.T) {
-	w := newWorld()
-	w.store.platform["auth.passwordMinLength"] = json.RawMessage(`8`)
-	res, err := w.svc.SetPlatform(w.root(), &SetConfigRequest{Key: "auth.passwordMinLength", Value: []byte(`12`)})
-	require.NoError(t, err)
-	require.JSONEq(t, `12`, string(res.Data.Value))
-	require.True(t, res.Data.AppliesImmediately)
-
-	require.Len(t, w.audit.entries, 1)
-	e := w.audit.entries[0]
-	require.Equal(t, AuditEntityPlatform, e.Entity)
-	require.Equal(t, kernel.NamedID("config", "auth.passwordMinLength"), e.RecordID)
-	require.JSONEq(t, `{"before":8,"after":12}`, string(e.Diff["auth.passwordMinLength"]))
-}
-
 func TestARefusedChangeIsNotAudited(t *testing.T) {
 	w := newWorld()
 	w.store.failWith = &config.Error{Kind: config.ErrInvalid, Key: "auth.passwordMinLength", Reason: "too small"}
-	_, err := w.svc.SetPlatform(w.root(), &SetConfigRequest{Key: "auth.passwordMinLength", Value: []byte(`1`)})
+	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{Key: "auth.passwordMinLength", Value: []byte(`1`)})
 	require.Equal(t, http.StatusUnprocessableEntity, status(err))
 	require.Empty(t, w.audit.entries)
 }
 
 func TestAnUnknownKeyHasNoValueToAuditAndIsReportedByTheStore(t *testing.T) {
 	w := newWorld()
-	require.Nil(t, w.store.PlatformValue("not.a.real.key"))
+	require.Nil(t, w.store.TenantValue(context.Background(), w.tenant, "not.a.real.key"))
 	w.store.failWith = &config.Error{Kind: config.ErrUnknownKey, Key: "not.a.real.key"}
 	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{Key: "not.a.real.key", Value: []byte(`1`)})
 	require.Equal(t, http.StatusNotFound, status(err))
 }
 
-func TestResetFallsBackToTheDeclaredDefault(t *testing.T) {
+func TestResetFallsBackToTheDeclaredDefaultAndIsAudited(t *testing.T) {
 	w := newWorld()
-	w.store.platform["auth.passwordMinLength"] = json.RawMessage(`12`)
-	res, err := w.svc.ResetPlatform(w.root(), &ConfigKeyRequest{Key: "auth.passwordMinLength"})
+	w.store.tenant[[2]string{w.tenant.String(), "auth.passwordMinLength"}] = json.RawMessage(`12`)
+	res, err := w.svc.ResetTenant(w.as(w.tenant, "admin"), &ConfigKeyRequest{Key: "auth.passwordMinLength"})
 	require.NoError(t, err)
 	require.NotNil(t, res.Data)
-	require.NotContains(t, w.store.platform, "auth.passwordMinLength")
+	require.NotContains(t, w.store.tenant, [2]string{w.tenant.String(), "auth.passwordMinLength"})
 	require.Len(t, w.audit.entries, 1)
 }
 

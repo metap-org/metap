@@ -103,9 +103,6 @@ var operationAccess = map[string]access.Level{
 	"explainPolicy":            access.Admin,         // POST "/admin/policies/explain"
 	"deletePolicy":             access.Admin,         // DELETE "/admin/policies/{id}"
 	"invalidateUserContext":    access.Admin,         // POST "/admin/users/{userId}/context/invalidate"
-	"listPlatformConfig":       access.PlatformAdmin, // GET "/platform/config"
-	"setPlatformConfig":        access.PlatformAdmin, // PUT "/platform/config/{key}"
-	"resetPlatformConfig":      access.PlatformAdmin, // DELETE "/platform/config/{key}"
 	"listTenantConfig":         access.Authenticated, // GET "/admin/config"
 	"setTenantConfig":          access.Admin,         // PUT "/admin/config/{key}"
 	"resetTenantConfig":        access.Admin,         // DELETE "/admin/config/{key}"
@@ -316,25 +313,13 @@ type configKeyBodyIn struct {
 	}
 }
 
-// registerConfigOperations: the tiered configuration (platform admin, tenant admin) and the
+// registerConfigOperations: the tenant's configuration (tenant admin) and the
 // caller's own preferences. None needs the identity database.
 func registerConfigOperations(api huma.API, state *AppState) {
 	const tag = "Configuration"
 	cfgDeps := kernel.Deps{Cfg: kernel.Config{Audit: state.Audit, Sink: action.NewSink(state.Router)}}
 	s := settings.New(settings.NewPgStore(state.Config, state.Router, settings.EffectiveConfigFunc(state.EffectiveConfig)), state.Permissions, cfgDeps)
 
-	adminOp(api, state, opOf("listPlatformConfig", http.MethodGet, "/platform/config", "The platform-writable configuration keys", tag),
-		func(ctx context.Context, _ *struct{}) (*settings.PlatformConfigList, error) {
-			return s.ListPlatform(ctx)
-		})
-	adminOp(api, state, opOf("setPlatformConfig", http.MethodPut, "/platform/config/{key}", "Set a platform-wide value", tag),
-		func(ctx context.Context, in *configKeyBodyIn) (*settings.PlatformConfigResult, error) {
-			return s.SetPlatform(ctx, &settings.SetConfigRequest{Key: in.Key, Value: in.Body.Value})
-		})
-	adminOp(api, state, opOf("resetPlatformConfig", http.MethodDelete, "/platform/config/{key}", "Fall back to the declared default", tag),
-		func(ctx context.Context, in *configKeyPath) (*settings.PlatformConfigResult, error) {
-			return s.ResetPlatform(ctx, &settings.ConfigKeyRequest{Key: in.Key})
-		})
 	adminOp(api, state, opOf("listTenantConfig", http.MethodGet, "/admin/config", "The tenant's effective configuration", tag),
 		func(ctx context.Context, _ *struct{}) (*settings.TenantConfigList, error) {
 			return s.ListTenant(ctx)
