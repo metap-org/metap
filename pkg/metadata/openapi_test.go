@@ -59,3 +59,27 @@ func TestEveryReferenceInTheDocumentResolvesToAComponent(t *testing.T) {
 		require.Contains(t, schemas, name)
 	}
 }
+
+func TestWidgetSchemaCarriesADescription(t *testing.T) {
+	props := entitySummaryJSONSchema()["properties"].(map[string]any)
+	// Walk to the field schema's "widget" property wherever it nests.
+	var find func(v any) map[string]any
+	find = func(v any) map[string]any {
+		switch m := v.(type) {
+		case map[string]any:
+			if w, ok := m["widget"].(map[string]any); ok {
+				return w
+			}
+			for _, c := range m {
+				if r := find(c); r != nil {
+					return r
+				}
+			}
+		}
+		return nil
+	}
+	w := find(props)
+	require.NotNil(t, w, "widget schema not found")
+	d, _ := w["description"].(string)
+	require.NotEmpty(t, d, "widget schema has no description")
+}
