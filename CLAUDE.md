@@ -81,8 +81,9 @@ metap's backend was TypeScript (Fastify + Zod + Drizzle), then Rust (axum + sqlx
 `go/...`, `metap-*` crate, GraphQL or gRPC mention in `../metap-docs` is history; read a crate name through the package map below. The full
 account, with the reasons, is `../metap-docs/docs/history/claude-md-metap-2026-12.md` (the previous version of this file, unedited).
 Commands, from the repo root: `go build ./...`, `go vet ./...`, `go test ./...` (unit), `go test -tags integration ./...` (needs
-Postgres/Redis, see "Go conventions"), `gofmt -l .`, `golangci-lint run ./...`. The sibling demo repos that still depend on the Rust crates
-(`../metap-demo-crm`, `../metap-demo-jira`, `../metap-lowcode`) have not been moved onto the Go module; `../metap-demo-crm` is not developed.
+Postgres/Redis, see "Go conventions"), `gofmt -l .`, `golangci-lint run ./...`. Sibling repos that were built on the Rust crates (decided 2026-12-05, `../metap-docs/docs/roadmap/128-tenancy-out-of-core.md`, section 10):
+`../metap-lowcode` is archived (its Go code imports packages that no longer exist and is built around tenants; not ported), `../metap-demo-crm`
+is dropped, and `../metap-demo-jira` is undecided. Use `../waap` as the one real downstream app.
 
 **Go conventions added the same pass (2026-11-07) — follow these for new code:**
 - **Tests: unit vs. integration.** Anything needing real Postgres/Redis carries
