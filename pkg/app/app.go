@@ -291,19 +291,13 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		state.Records = crud.RouteBackends(state.RecordBackend(), external)
 	}
+	var actions *crud.ActionRegistry
 	if opts.Actions != nil {
 		reg := crud.NewActionRegistry()
 		if err := opts.Actions(state, reg); err != nil {
 			return fmt.Errorf("registering actions: %w", err)
 		}
-		for _, def := range registry.Definitions() {
-			for _, a := range def.Actions {
-				if !reg.Has(def.Name, a.Name) {
-					return fmt.Errorf("entity %s declares action %s but no handler is registered", def.Name, a.Name)
-				}
-			}
-		}
-		state.Actions = reg
+		actions, state.Actions = reg, reg
 	}
 
 	modules := opts.Modules
@@ -325,6 +319,17 @@ func Run(ctx context.Context, opts Options) error {
 	handler, err := buildHandler(state, appCfg.CORSOrigins, append(modules, opts.Routes))
 	if err != nil {
 		return err
+	}
+	// Checked after the routes are mounted: an action is served by a registered handler or by a route
+	// of the service's own.
+	if actions != nil {
+		for _, def := range registry.Definitions() {
+			for _, a := range def.Actions {
+				if !actions.Has(def.Name, a.Name) && !state.ActionRouted(def.Name, a.Name) {
+					return fmt.Errorf("entity %s declares action %s but no handler is registered", def.Name, a.Name)
+				}
+			}
+		}
 	}
 	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
 	slog.Info(opts.Name+" listening", "addr", addr)
