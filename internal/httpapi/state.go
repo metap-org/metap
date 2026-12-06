@@ -53,6 +53,8 @@ type AppState struct {
 	// service's decorated one (app.Options.WrapBackend, e.g. create/update/delete guards). nil
 	// means Crud.
 	Records crud.RecordBackend
+	// routedActions are the declared actions a service handles in routes of its own (GateAction).
+	routedActions map[string]bool
 	// Actions runs the actions the service's entities declare (EntityDefinition.Actions), served at
 	// POST /api/{entity}[/{id}]/actions/{action}; nil when the service declares none.
 	Actions crud.ActionInvoker

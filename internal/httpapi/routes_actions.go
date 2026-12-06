@@ -34,32 +34,14 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *AppStat
 		notFound()
 		return
 	}
-	def, ok := state.Metadata.Load().GetEntity(entity)
-	if !ok {
-		notFound()
-		return
-	}
-	var declared *metadata.EntityAction
-	for i, a := range def.Actions {
-		if a.Name == action && a.Scope == scope {
-			declared = &def.Actions[i]
-			break
-		}
-	}
+	declared := declaredAction(state, entity, action, scope)
 	if declared == nil {
 		notFound()
 		return
 	}
 	// Who may run it is decided before anything about the request is read: the tenant's policies on
 	// the action, else the roles the action declares.
-	if d, err := state.Permissions.CanRunAction(r.Context(), rc, entity, action, declared.Roles); err != nil {
-		writeInternalError(w, err)
-		return
-	} else if !d.Allowed {
-		writeServiceError(w, http.StatusForbidden, errcode.Forbidden, "You may not run this action.", nil)
-		return
-	}
-	if !actionRequirementMet(w, r, state, rc, entity, declared.Requires) {
+	if !mayRunAction(w, r, state, rc, entity, declared) {
 		return
 	}
 	call := crud.ActionCall{Entity: entity, Name: action, Input: crud.JsonObject{}, RC: rc}

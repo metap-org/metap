@@ -397,6 +397,9 @@ func Record[Rec, In, Out any](entity, name string, fn func(ctx context.Context, 
 	})
 }
 
+// DecodeInput is Ctx.Decode for a handler written without a Ctx: strict, and a 400 when it fails.
+func DecodeInput(in crud.JsonObject, out any) error { return decodeInto(in, out, true) }
+
 // decodeInto reads a JSON object into out. Strict refuses a field out does not have.
 func decodeInto(in crud.JsonObject, out any, strict bool) error {
 	if len(in) == 0 {
