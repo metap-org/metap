@@ -1,9 +1,7 @@
 package action
 
 import (
-	"bytes"
 	"context"
-	"io"
 
 	"github.com/google/uuid"
 
@@ -11,8 +9,6 @@ import (
 	"github.com/metap-org/metap/pkg/messaging/events"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
-
-func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
 // dbSink runs units of work through the tenant router.
 type dbSink struct {

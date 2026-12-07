@@ -20,7 +20,7 @@ build against this repo again.
 
 This repo is a single Go module at the repo root (module `github.com/metap-org/metap`; it lived
 under `go/` as `github.com/metap-org/metap-go` until 2026-11-07). Layout: `pkg/*` — the reusable
-library packages (import as `github.com/metap-org/metap/pkg/crud` etc.); `cmd/*` — the
+library packages (import as `github.com/metap-org/metap/pkg/action` etc.); `cmd/*` — the
 `outbox-publisher`/`db-migrate`/`dev-tools`/`cron-scheduler`/`notification-worker` ops binaries;
 `migrations/` — the SQL migrations, also embedded into binaries as `migrations.FS`
 (`cmd/db-migrate` applies the embedded set unless `MIGRATIONS_DIR` is set). No example app, no
@@ -45,7 +45,7 @@ REDIS_URL=redis://127.0.0.1:6379 go test -tags integration ./...
 # (localhost:5433; override with METAP_TEST_DATABASE_URL) and FAILS — never skips — when it
 # can't reach it.
 
-go generate ./pkg/crud/...                # regenerate mockery mocks (.mockery.yml)
+go generate ./pkg/action/...                # regenerate mockery mocks (.mockery.yml)
 ```
 
 To actually run something end to end (mint a token, migrate a DB, serve HTTP), go to

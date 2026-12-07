@@ -17,7 +17,6 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/auth/sso"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
@@ -186,7 +185,7 @@ func (d Deps) CheckRoles(ctx context.Context, tenant uuid.UUID, roles []string) 
 func UnknownRoles(known, roles []string) error {
 	for _, r := range roles {
 		if !slices.Contains(known, r) {
-			return &crud.ServiceError{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
+			return &action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
 				Message: "Unknown role " + r + ".", FieldErrors: map[string][]string{"roles": {"unknown role " + r}}}
 		}
 	}

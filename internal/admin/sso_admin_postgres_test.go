@@ -11,14 +11,15 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	"github.com/metap-org/metap/internal/admin/ssoconfig"
-	"github.com/metap-org/metap/internal/admin/trail"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/metap-org/metap/internal/admin/ssoconfig"
+	"github.com/metap-org/metap/internal/admin/trail"
 
 	"github.com/crewjam/saml"
 	"github.com/google/uuid"

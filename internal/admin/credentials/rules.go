@@ -5,7 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/secrets"
 )
@@ -34,7 +34,7 @@ const (
 )
 
 func fieldInvalid(field, message string) error {
-	return &crud.ServiceError{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
+	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
 		Message: message, FieldErrors: map[string][]string{field: {message}}}
 }
 
@@ -138,7 +138,7 @@ func inUseError(uses []*CredentialUse) error {
 	for i, u := range uses {
 		names[i] = u.Name
 	}
-	return &crud.ServiceError{Status: kernel.StatusConflict, Code: errcode.RecordReferenced,
+	return &action.Error{Status: kernel.StatusConflict, Code: errcode.RecordReferenced,
 		Message:     "This credential is still used by " + strings.Join(names, ", ") + ". Point those at another credential first.",
 		FieldErrors: map[string][]string{"usedBy": names}}
 }

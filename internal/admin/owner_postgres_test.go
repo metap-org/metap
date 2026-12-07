@@ -4,13 +4,14 @@ package admin
 
 import (
 	"context"
-	ownerslice "github.com/metap-org/metap/internal/admin/owner"
-	"github.com/metap-org/metap/internal/admin/users"
 	"net/http"
 	"net/url"
 	"regexp"
 	"testing"
 	"time"
+
+	ownerslice "github.com/metap-org/metap/internal/admin/owner"
+	"github.com/metap-org/metap/internal/admin/users"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

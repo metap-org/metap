@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
-	"github.com/metap-org/metap/pkg/kit/httpx"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 

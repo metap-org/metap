@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/scope"
 	"github.com/metap-org/metap/pkg/metadata"
@@ -22,30 +22,30 @@ type ScopeResolver interface {
 	CanUpdateEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
 	CanDeleteEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
 	LoadSnapshot(ctx context.Context, tenantID uuid.UUID, entity string) (*permission.PermissionSnapshot, error)
-	ScopeFor(ctx context.Context, rc *permission.RequestContext, resource, action string) (scope.Scope, permission.PermissionDecision, error)
+	ScopeFor(ctx context.Context, rc *permission.RequestContext, resource, verb string) (scope.Scope, permission.PermissionDecision, error)
 	ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error)
 }
 
 // Access decides who may read an entity and which scope they read it through. There is no
 // default: an entity without one does not declare.
 type Access interface {
-	authorize(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error)
+	authorize(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error)
 	// writable reports whether the option can gate a write; AccessByResource only reads.
 	writable() bool
 }
 
 type accessFunc struct {
-	fn    func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error)
+	fn    func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error)
 	write bool
 }
 
-func (f accessFunc) authorize(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
-	return f.fn(ctx, p, def, rc, action)
+func (f accessFunc) authorize(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error) {
+	return f.fn(ctx, p, def, rc, verb)
 }
 
 func (f accessFunc) writable() bool { return f.write }
 
-func forbidden() error { return crud.NewServiceError(http.StatusForbidden, errcode.Forbidden) }
+func forbidden() error { return action.NewError(http.StatusForbidden, errcode.Forbidden, "") }
 
 // AccessByRoles lets a caller in when they hold one of roles tenant-wide (an admin always may).
 // The scope is the caller's tenant: roles scoped to a resource set do not count here.
@@ -71,9 +71,9 @@ func AccessByRoles(roles ...string) Access {
 // AccessByResource gates on a declared permission resource (permission.DeclareResource): the
 // caller reads what the policies for resource:<name> grant them, tenant-wide or only on the
 // scopes a scoped role covers. The returned scope is what the Repository must honour.
-func AccessByResource(name, action string) Access {
+func AccessByResource(name, verb string) Access {
 	return accessFunc{fn: func(ctx context.Context, p ScopeResolver, _ *metadata.EntityDefinition, rc *permission.RequestContext, _ permission.EntityAction) (scope.Scope, error) {
-		s, decision, err := p.ScopeFor(ctx, rc, name, action)
+		s, decision, err := p.ScopeFor(ctx, rc, name, verb)
 		if err != nil {
 			return scope.Scope{}, err
 		}
@@ -89,13 +89,13 @@ func AccessByResource(name, action string) Access {
 // read only through roles scoped to a resource set reads those sets, provided the entity declares
 // Scopes for them. Record- and field-level policies do not apply to a virtual entity.
 func AccessByEntity() Access {
-	return accessFunc{write: true, fn: func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
+	return accessFunc{write: true, fn: func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error) {
 		tenant, err := p.ScopedTenant(rc)
 		if err != nil {
 			return scope.Scope{}, err
 		}
 		if len(rc.ScopedRoles) == 0 {
-			d, err := canDo(ctx, p, rc, def.Name, action)
+			d, err := canDo(ctx, p, rc, def.Name, verb)
 			if err != nil {
 				return scope.Scope{}, err
 			}
@@ -108,7 +108,7 @@ func AccessByEntity() Access {
 		if err != nil {
 			return scope.Scope{}, err
 		}
-		plan, _ := snap.PlanAccess(rc, def.Name, action)
+		plan, _ := snap.PlanAccess(rc, def.Name, verb)
 		s, err := ScopeFromPlan(plan, def.Scopes)
 		if err != nil {
 			slog.Warn("virtual entity access refused", "entity", def.Name, "reason", err)
@@ -152,8 +152,8 @@ func ScopeFromPlan(plan permission.AccessPlan, bindings []permission.ScopeBindin
 	return scope.Scope{}, fmt.Errorf("the caller's roles are scoped over several scope types, which one scope cannot express")
 }
 
-func canDo(ctx context.Context, p ScopeResolver, rc *permission.RequestContext, entity string, action permission.EntityAction) (permission.PermissionDecision, error) {
-	switch action {
+func canDo(ctx context.Context, p ScopeResolver, rc *permission.RequestContext, entity string, verb permission.EntityAction) (permission.PermissionDecision, error) {
+	switch verb {
 	case permission.ActionCreate:
 		return p.CanCreateEntity(ctx, rc, entity)
 	case permission.ActionUpdate:
@@ -172,14 +172,14 @@ func AccessAny(options ...Access) Access {
 	for _, o := range options {
 		write = write && o.writable()
 	}
-	return accessFunc{write: write, fn: func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
+	return accessFunc{write: write, fn: func(ctx context.Context, p ScopeResolver, def *metadata.EntityDefinition, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error) {
 		var last error = forbidden()
 		for _, o := range options {
-			s, err := o.authorize(ctx, p, def, rc, action)
+			s, err := o.authorize(ctx, p, def, rc, verb)
 			if err == nil {
 				return s, nil
 			}
-			if se, ok := crud.AsServiceError(err); !ok || se.Status != http.StatusForbidden {
+			if se, ok := action.AsError(err); !ok || se.Status != http.StatusForbidden {
 				return scope.Scope{}, err
 			}
 			last = err

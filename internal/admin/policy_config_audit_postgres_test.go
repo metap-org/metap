@@ -4,10 +4,11 @@ package admin
 
 import (
 	"context"
+	"testing"
+
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/internal/admin/policies"
 	"github.com/metap-org/metap/internal/admin/settings"
-	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

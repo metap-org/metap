@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -106,7 +106,7 @@ func (w *world) root(roles ...string) context.Context {
 }
 
 func status(err error) int {
-	if se, ok := crud.AsServiceError(err); ok {
+	if se, ok := action.AsError(err); ok {
 		return int(se.Status)
 	}
 	return 0

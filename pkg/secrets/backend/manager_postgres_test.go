@@ -5,9 +5,10 @@ package backend
 import (
 	"context"
 	"errors"
-	"github.com/metap-org/metap/pkg/secrets"
 	"sync"
 	"testing"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

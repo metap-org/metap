@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metap-org/metap/pkg/kit/standard"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -91,7 +93,7 @@ func ListRoleRows(ctx context.Context, db DBTX, tenant uuid.UUID, search string)
 	var args []any
 	if s := strings.TrimSpace(search); s != "" {
 		q += ` AND (name ILIKE $1 OR label ILIKE $1 OR description ILIKE $1)`
-		args = append(args, "%"+escapeLike(s)+"%")
+		args = append(args, "%"+standard.EscapeLike(s)+"%")
 	}
 	rows, err := db.Query(ctx, q+` ORDER BY name`, args...)
 	if err != nil {
@@ -210,11 +212,6 @@ func PolicyCountsByRole(ctx context.Context, db DBTX, tenant uuid.UUID) (map[str
 		out[name] = n
 	}
 	return out, rows.Err()
-}
-
-// escapeLike escapes LIKE's wildcards in a user-typed search.
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // RoleGrant is one basic permission: the role may do action on entity. action is a policy action

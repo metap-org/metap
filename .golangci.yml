@@ -35,7 +35,7 @@ linters:
           deny:
             - pkg: github.com/go-chi
               desc: use pkg/kit/httpx/router (standard-library ServeMux), not chi
-        # Layers (roadmap 118): transport (internal/httpapi and its public face pkg/web, huma, the router) calls application
+        # Layers (roadmap 118): transport (pkg/web and the optional internal/*routes groups, huma, the router) calls application
         # services (admin, signin, crud, identity, ...); never the other way round.
         application-below-transport:
           files:
@@ -43,17 +43,15 @@ linters:
             - "**/internal/signin/**"
             - "**/pkg/auth/identity/**"
             - "**/pkg/permission/**"
-            - "**/pkg/crud/**"
+            - "**/pkg/action/**"
             - "!$test"
           deny:
-            - pkg: github.com/metap-org/metap/internal/httpapi
-              desc: an application service must not import the HTTP transport
             - pkg: github.com/metap-org/metap/pkg/web
               desc: an application service must not import the HTTP transport
             - pkg: github.com/metap-org/metap/pkg/kit/httpx/router
-              desc: routing belongs to the transport (internal/httpapi)
+              desc: routing belongs to the transport (pkg/web)
             - pkg: github.com/danielgtaylor/huma
-              desc: typed-operation wiring belongs to the transport (internal/httpapi)
+              desc: typed-operation wiring belongs to the transport (pkg/web)
         # Slices (roadmap 122): internal/admin/<slice> keeps decisions apart from I/O. rules.go has no
         # database driver and no HTTP; service.go reaches the database only through its Store port, so
         # only pgstore.go imports the driver. This is what lets a slice's rules and service be unit tested.
@@ -71,13 +69,14 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx
               desc: a slice's service reaches the database through its Store (store.go), implemented in pgstore.go
-        # Handlers write no SQL (roadmap 118): internal/httpapi holds the pgx pool as a handle
-        # (AppState.Pool) and passes it, or a transaction some route modules open, to a package that
+        # Handlers write no SQL (roadmap 118): pkg/web holds the pgx pool as a handle
+        # (State.Pool) and passes it, or a transaction some route modules open, to a package that
         # runs the query. This rule cannot see a query (it only keeps pgconn and pgtype out), so that
         # part is for review.
         transport-no-driver:
           files:
-            - "**/internal/httpapi/**"
+            - "**/pkg/web/**"
+            - "**/internal/*routes/**"
             - "!$test"
           deny:
             - pkg: github.com/jackc/pgx/v5/pgconn

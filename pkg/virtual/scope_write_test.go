@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/scope"
 	"github.com/metap-org/metap/pkg/metadata"
@@ -31,9 +31,9 @@ func zoneLimited(zone string) Access {
 	}}
 }
 
-func obj(t *testing.T, kv map[string]any) crud.JsonObject {
+func obj(t *testing.T, kv map[string]any) action.Object {
 	t.Helper()
-	out := crud.JsonObject{}
+	out := action.Object{}
 	for k, v := range kv {
 		raw, err := json.Marshal(v)
 		require.NoError(t, err)
@@ -44,7 +44,7 @@ func obj(t *testing.T, kv map[string]any) crud.JsonObject {
 
 func status(t *testing.T, err error) (uint16, string) {
 	t.Helper()
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return se.Status, se.Code
 }

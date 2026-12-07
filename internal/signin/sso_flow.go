@@ -2,11 +2,12 @@ package signin
 
 import (
 	"context"
-	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/google/uuid"
 	saml2 "github.com/russellhaering/gosaml2"

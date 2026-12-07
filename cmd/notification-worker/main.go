@@ -3,9 +3,10 @@ package main
 
 import (
 	"context"
-	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"log/slog"
 	"os"
+
+	"github.com/metap-org/metap/pkg/kit/shutdown"
 
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/standard"

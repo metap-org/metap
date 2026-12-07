@@ -8,8 +8,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"os"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

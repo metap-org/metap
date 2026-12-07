@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
@@ -38,7 +38,7 @@ func TestCheckGrants(t *testing.T) {
 	_, err = checkGrants("admin", nil)
 	assert.Error(t, err, "admin has no permissions to set")
 	_, err = checkGrants("analyst", []*RoleGrant{{Entity: "", Action: "read"}})
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	assert.EqualValues(t, http.StatusBadRequest, se.Status)
 	_, err = checkGrants("analyst", []*RoleGrant{{Entity: "waf.zones", Action: "fly"}})
@@ -60,7 +60,7 @@ func TestInUseError(t *testing.T) {
 		policies[i] = rolestore.PolicyRef{Entity: "e", Action: "read"}
 	}
 	err := inUseError("analyst", 8, []string{"a@x.io", "b@x.io"}, policies)
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
 	assert.Equal(t, []string{"a@x.io", "b@x.io", "+6"}, se.FieldErrors["members"])

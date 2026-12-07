@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/internal/httpapi"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 	"github.com/metap-org/metap/pkg/web"
 )
@@ -16,7 +15,7 @@ func answer(http.ResponseWriter, *http.Request) {}
 
 func TestAServiceWithARouteOutsideTheAccessGroupsDoesNotStart(t *testing.T) {
 	state := web.NewState(nil, nil, nil, nil, "", nil, nil)
-	handlerWith := func(routes httpapi.Mount) error {
+	handlerWith := func(routes web.Mount) error {
 		_, err := buildHandler(state, nil, append(DefaultModules(), routes))
 		return err
 	}

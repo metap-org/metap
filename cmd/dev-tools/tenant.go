@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
-	"os"
 
 	"github.com/metap-org/metap/pkg/permission"
 )

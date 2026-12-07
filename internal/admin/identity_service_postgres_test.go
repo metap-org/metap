@@ -4,13 +4,6 @@ package admin
 
 import (
 	"context"
-	"github.com/metap-org/metap/internal/admin/account"
-	"github.com/metap-org/metap/internal/admin/roles"
-	"github.com/metap-org/metap/internal/admin/trail"
-	"github.com/metap-org/metap/internal/admin/users"
-	"github.com/metap-org/metap/internal/authctx"
-	"github.com/metap-org/metap/pkg/permission/policypg"
-	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,6 +11,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/metap-org/metap/internal/admin/account"
+	"github.com/metap-org/metap/internal/admin/roles"
+	"github.com/metap-org/metap/internal/admin/trail"
+	"github.com/metap-org/metap/internal/admin/users"
+	"github.com/metap-org/metap/internal/authctx"
+	"github.com/metap-org/metap/pkg/permission/policypg"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,7 +30,6 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	accountmail "github.com/metap-org/metap/pkg/auth/mail"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/tenancy"
@@ -148,7 +148,7 @@ func errCode(t *testing.T, fn func() error) string {
 	if err == nil {
 		return ""
 	}
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return se.Code
 }

@@ -4,10 +4,11 @@ package admin
 
 import (
 	"context"
-	"github.com/metap-org/metap/internal/admin/users"
-	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"net/http"
 	"testing"
+
+	"github.com/metap-org/metap/internal/admin/users"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

@@ -1,51 +1,42 @@
 package web
 
 import (
-	"context"
+	"net/http"
 
-	"github.com/metap-org/metap/internal/httpapi"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
-	"github.com/metap-org/metap/pkg/permission"
 )
 
-// Router is the router a service's routes are registered on (the one in a Mount).
+// Router is the router a Mount registers on.
 type Router = router.Router
 
-// A route a service writes itself says who may call it by the gate it is registered through, the
-// same four groups metap's own routes sit in. Registering on the bare router is how an unguarded
-// handler gets added by accident: nothing resolves the caller and nothing labels the route. app.Run
-// refuses to start with such a route (RoutesWithoutOneAccessRule lists them).
-//
-//	web.Authenticated(r, state).Post("/internal/jobs/{id}/results", h)
-//
-// The gate resolves the caller before the handler runs (read it with RC). A handler that needs
-// more than "signed in" (a role on this very zone, say) still checks it itself, with CheckResourceIn.
+// Mount adds a group of routes to the router BuildRouter builds. Optional route groups (OAuth2 server,
+// cron jobs, dashboards, attachments) and a service's own routes are Mounts.
+type Mount func(r *Router, state *State)
 
-// Public is for a route that needs no credentials (health, discovery).
-func Public(r *Router, state *State) *Router { return httpapi.AccessGroups(r, state).Public }
+// A service registers every route of its own through one of these, so who may call it is said once,
+// where the route is: middleware resolves the caller and refuses it before the handler runs, and the
+// handler reads it with RC. A route added to the bare router has no check at all.
 
-// Authenticated is for a route any signed-in caller may use.
-func Authenticated(r *Router, state *State) *Router {
-	return httpapi.AccessGroups(r, state).Authenticated
+// Public takes no credential: health checks, metadata a browser needs before signing in.
+func Public(r *Router, state *State) *Router { return AccessGroups(r, state).Public }
+
+// Authenticated requires a valid session, token or API key.
+func Authenticated(r *Router, state *State) *Router { return AccessGroups(r, state).Authenticated }
+
+// Admin additionally requires the tenant admin role.
+func Admin(r *Router, state *State) *Router { return AccessGroups(r, state).Admin }
+
+// SelfAuth is for a handler that authenticates the request itself (a shared secret, a signed
+// callback). The label records that this is on purpose.
+func SelfAuth(r *Router, state *State) *Router { return AccessGroups(r, state).SelfAuth }
+
+// HandleRecordPost registers h as the handler of POST /api/{entity}/{recordId}/{sub} (the record's id
+// is available as r.PathValue("recordId")). A route module uses this instead of registering the
+// pattern itself: it overlaps POST /api/{entity}/actions/{action}, and one ServeMux cannot hold both,
+// so the core serves the shared shape and hands the sub-resource to its module.
+func (s *State) HandleRecordPost(sub string, h http.HandlerFunc) {
+	if s.recordPosts == nil {
+		s.recordPosts = map[string]http.HandlerFunc{}
+	}
+	s.recordPosts[sub] = h
 }
-
-// Admin is for a route only a tenant admin may use.
-func Admin(r *Router, state *State) *Router { return httpapi.AccessGroups(r, state).Admin }
-
-// SelfAuth is for a route that authenticates inside its handler because its caller is not a signed-in
-// person (a callback with its own secret, another kind of bearer). The route is labelled so it is
-// listed as deliberate, and the handler is responsible for refusing the wrong caller.
-func SelfAuth(r *Router, state *State) *Router { return httpapi.AccessGroups(r, state).SelfAuth }
-
-// CheckResourceIn is the decision about an action on a declared permission resource (see
-// permission.DeclareResource) for one scope, e.g. "view request data of zone Z": it accepts a role
-// held tenant-wide or only on exactly that scope. A role held on another scope never counts. An
-// undeclared resource or action is an error, not a quiet deny.
-func CheckResourceIn(ctx context.Context, state *State, rc *permission.RequestContext, resource, action string, scope permission.ScopeRef) (permission.PermissionDecision, error) {
-	return state.Permissions.CheckResourceIn(ctx, rc, resource, action, scope)
-}
-
-// RoutesWithoutOneAccessRule lists the routes of r that do not sit in exactly one access group, as
-// "PATTERN [labels]". app.Run refuses to start while there is one; a service's own route test can
-// assert this is empty after mounting its routes, to learn that before the service is deployed.
-func RoutesWithoutOneAccessRule(r *Router) []string { return httpapi.RoutesWithoutOneAccessRule(r) }

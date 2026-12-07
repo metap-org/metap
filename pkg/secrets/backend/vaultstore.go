@@ -25,9 +25,10 @@ package backend
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"sync"
 	"time"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	vaultapi "github.com/openbao/openbao/api/v2"
 )

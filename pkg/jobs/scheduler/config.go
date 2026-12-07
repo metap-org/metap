@@ -11,11 +11,12 @@
 package scheduler
 
 import (
-	"github.com/google/uuid"
 	"sync"
 	"time"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/google/uuid"
+
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/secrets"
 )
@@ -32,7 +33,7 @@ type ExecutorConfig struct {
 	// recordclient.Client on the owning app's REST API. nil when CRON_TARGET_URL is unset — only
 	// these two job types then fail, the same degrade-gracefully shape as ServiceToken/Secrets
 	// below, not a boot failure.
-	TargetBackend crud.RecordBackend
+	TargetBackend action.Backend
 
 	// ServiceToken is a service-account token this process logged into the owning app's own
 	// POST /auth/login with, kept fresh in the background. Its tenantId claim fixes which

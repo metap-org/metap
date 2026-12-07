@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metap-org/metap/pkg/kit/standard"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -97,7 +99,8 @@ type Membership struct {
 	TenantName string
 }
 
-func normalizeEmail(email string) (string, error) {
+// NormalizeEmail trims and validates an address (ErrInvalidEmail).
+func NormalizeEmail(email string) (string, error) {
 	email = strings.TrimSpace(email)
 	at := strings.LastIndex(email, "@")
 	if at <= 0 || at == len(email)-1 || len(email) > 320 || strings.ContainsAny(email, " \t\r\n") {
@@ -279,7 +282,7 @@ type NewMember struct {
 // is already hashed, becomes the account's password; neither means none (invited, or an
 // external IdP member).
 func AddMember(ctx context.Context, db DBTX, in NewMember) (m *Member, createdIdentity bool, err error) {
-	email, err := normalizeEmail(in.Email)
+	email, err := NormalizeEmail(in.Email)
 	if err != nil {
 		return nil, false, err
 	}
@@ -392,7 +395,7 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 	where := `u.deleted_at IS NULL AND u.auth_provider NOT IN ('` + ServicePrincipalProvider + `', '` + ServiceAccountProvider + `')`
 	args := []any{}
 	if s := strings.TrimSpace(q.Search); s != "" {
-		args = append(args, "%"+escapeLike(s)+"%")
+		args = append(args, "%"+standard.EscapeLike(s)+"%")
 		where += ` AND (u.email ILIKE $` + strconv.Itoa(len(args)) + ` OR u.display_name ILIKE $` + strconv.Itoa(len(args)) + `)`
 	}
 	if q.Status != "" {
@@ -553,10 +556,6 @@ func expectOne(tag pgconn.CommandTag, err error) error {
 	return nil
 }
 
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 // PickMembership chooses which membership a sign-in lands in: the one in tenantID when given,
 // else the only one, else the last used one (lastTenantID). ok is false when none fits — no
 // membership, tenantID not among them, or several with none remembered.
@@ -587,6 +586,3 @@ func PickMembership(ms []Membership, tenantID, lastTenantID *uuid.UUID) (Members
 	}
 	return Membership{}, false
 }
-
-// NormalizeEmail trims and validates an address (ErrInvalidEmail).
-func NormalizeEmail(email string) (string, error) { return normalizeEmail(email) }

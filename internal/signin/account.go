@@ -3,11 +3,12 @@ package signin
 import (
 	"context"
 	"errors"
-	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/google/uuid"
 

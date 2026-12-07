@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 )
 
 func fieldOf(t *testing.T, err error) string {
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	assert.EqualValues(t, http.StatusBadRequest, se.Status)
 	for k := range se.FieldErrors {
@@ -57,7 +57,7 @@ func TestCheckHome(t *testing.T) {
 	assert.NoError(t, checkHome(both, SourceDatabase))
 	assert.NoError(t, checkHome(both, SourceExternal))
 	assert.Equal(t, "source", fieldOf(t, checkHome(both, "cloud")))
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, checkHome(kernel.CredentialCapabilities{External: true}, SourceDatabase), &se)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
 	require.ErrorAs(t, checkHome(kernel.CredentialCapabilities{Database: true}, SourceExternal), &se)
@@ -68,7 +68,7 @@ func TestKindsAndInUse(t *testing.T) {
 	assert.True(t, validKind(KindUserPass))
 	assert.False(t, validKind("weird"))
 	err := inUseError([]*CredentialUse{{Name: "nightly"}, {Name: "weekly"}})
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
 	assert.Equal(t, []string{"nightly", "weekly"}, se.FieldErrors["usedBy"])

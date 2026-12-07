@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -31,10 +31,10 @@ type spyEntry struct {
 	diff   map[string][2]any
 }
 
-func (s *spyAudit) Record(_ context.Context, c kernel.Caller, entity string, id uuid.UUID, action audit.AuditAction, diff map[string][2]any) {
+func (s *spyAudit) Record(_ context.Context, c kernel.Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries = append(s.entries, spyEntry{c, entity, id, action, diff})
+	s.entries = append(s.entries, spyEntry{c, entity, id, verb, diff})
 }
 
 type world struct {
@@ -58,7 +58,7 @@ func (w *world) as(member uuid.UUID, sid string) context.Context {
 }
 
 func statusOf(err error) int {
-	if se, ok := crud.AsServiceError(err); ok {
+	if se, ok := action.AsError(err); ok {
 		return int(se.Status)
 	}
 	return 0

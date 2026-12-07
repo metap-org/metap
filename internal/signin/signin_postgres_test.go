@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/signin"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/testkit"
@@ -37,9 +37,9 @@ func newService(t *testing.T) (*signin.Service, context.Context) {
 	}), ctx
 }
 
-func serviceErr(t *testing.T, err error) *crud.ServiceError {
+func serviceErr(t *testing.T, err error) *action.Error {
 	t.Helper()
-	se, ok := crud.AsServiceError(err)
+	se, ok := action.AsError(err)
 	require.True(t, ok, "expected a *crud.ServiceError, got %v", err)
 	return se
 }

@@ -9,10 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/metap-org/metap/pkg/kit/httpx"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/metap-org/metap/pkg/kit/httpx"
 )
 
 // DefaultMinRefreshInterval bounds how often a lookup of an unknown kid may trigger a fetch:

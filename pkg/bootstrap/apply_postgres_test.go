@@ -4,11 +4,12 @@ package bootstrap
 
 import (
 	"context"
+	"testing"
+
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/permission/policypg"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/secrets"
-	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

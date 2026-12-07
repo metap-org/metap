@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -227,7 +227,7 @@ func (w *world) caller() *permission.RequestContext {
 var browser = Client{IP: "203.0.113.7", UserAgent: "test-agent"}
 
 func statusOf(err error) int {
-	if se, ok := crud.AsServiceError(err); ok {
+	if se, ok := action.AsError(err); ok {
 		return int(se.Status)
 	}
 	return 0

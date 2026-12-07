@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -39,7 +39,7 @@ func as(tenant uuid.UUID, roles ...string) context.Context {
 }
 
 func status(err error) int {
-	if se, ok := crud.AsServiceError(err); ok {
+	if se, ok := action.AsError(err); ok {
 		return int(se.Status)
 	}
 	return 0
@@ -145,10 +145,10 @@ func TestABadFilterIsA400AndABadCursorHasItsOwnCode(t *testing.T) {
 	ctx := as(uuid.New(), "admin")
 	_, err := svc.Search(ctx, &SearchAuditRequest{From: "yesterday"})
 	require.Equal(t, http.StatusBadRequest, status(err))
-	se, _ := crud.AsServiceError(err)
+	se, _ := action.AsError(err)
 	require.Equal(t, "validation_failed", se.Code)
 	_, err = svc.Search(ctx, &SearchAuditRequest{Cursor: "junk"})
-	se, _ = crud.AsServiceError(err)
+	se, _ = action.AsError(err)
 	require.Equal(t, "invalid_cursor", se.Code)
 }
 

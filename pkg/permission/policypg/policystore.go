@@ -7,6 +7,7 @@ package policypg
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
 

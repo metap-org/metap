@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"os"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/joho/godotenv"
 

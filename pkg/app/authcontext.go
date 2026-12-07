@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/metap-org/metap/internal/authctx"
-	"github.com/metap-org/metap/internal/httpapi"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/metadata"
+	"github.com/metap-org/metap/pkg/web"
 )
 
 // maxAuthContextTTLSeconds also catches a negative setting, which wraps to a huge number.
@@ -38,7 +38,7 @@ func authContextEntity(name string, stored []metadata.EntityDefinition) (string,
 // useAuthContext turns the setting on: authentication loads the attributes, and a write through the
 // service drops what it cached about the member the record describes. A change made by another
 // process shows within the cache's TTL (AUTH_CONTEXT_CACHE_TTL_SECONDS, 0 reads on every request).
-func useAuthContext(state *httpapi.AppState, cfg *config.App, entity string) error {
+func useAuthContext(state *web.State, cfg *config.App, entity string) error {
 	if entity == "" {
 		return nil
 	}

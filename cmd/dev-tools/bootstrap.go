@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/permission/policypg"
 	"os"
+
+	"github.com/metap-org/metap/pkg/permission/policypg"
 
 	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/app"

@@ -16,7 +16,6 @@ import (
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/tenancy"
@@ -62,12 +61,12 @@ func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		_, err := svc.RegenerateRecoveryCodes(ctx, &MfaCodeRequest{Code: "000000"})
-		se, ok := crud.AsServiceError(err)
+		se, ok := action.AsError(err)
 		require.True(t, ok)
 		require.EqualValues(t, http.StatusUnauthorized, se.Status)
 	}
 	_, err = svc.RegenerateRecoveryCodes(ctx, &MfaCodeRequest{Code: "000000"})
-	se, ok := crud.AsServiceError(err)
+	se, ok := action.AsError(err)
 	require.True(t, ok)
 	require.EqualValues(t, http.StatusTooManyRequests, se.Status, "the wrong attempts were kept, so the account is locked")
 	require.Equal(t, 1, outboxAudits(t, pool, m.ID), "a refused code writes no entry")

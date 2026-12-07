@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"testing"
+
 	"github.com/metap-org/metap/internal/admin/credentials"
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/secrets"
-	"net/http"
-	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
