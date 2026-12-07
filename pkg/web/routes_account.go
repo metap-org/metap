@@ -24,7 +24,7 @@ func lookupInvitation(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	v, err := state.Signin().LookupInvitation(r.Context(), body.Token)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
@@ -52,7 +52,7 @@ func acceptInvitation(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	g, err := state.Signin().AcceptInvitation(r.Context(), body.Token, body.Password, body.DisplayName, clientOf(r, state))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	writeGrant(w, state, g)
@@ -92,7 +92,7 @@ func resetPassword(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	if err := state.Signin().ResetPassword(r.Context(), body.Token, body.Password); err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -111,7 +111,7 @@ func cancelWorkspaceDeletion(w http.ResponseWriter, r *http.Request, state *Stat
 		return
 	}
 	if err := state.Signin().CancelWorkspaceDeletion(r.Context(), body.Token); err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"cancelled": true}})

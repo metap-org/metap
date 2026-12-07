@@ -5,11 +5,12 @@ package policypg
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/testkit"
-	"testing"
 
 	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/permission"

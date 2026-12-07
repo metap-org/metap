@@ -12,7 +12,6 @@ import (
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/action/actiontest"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/messaging/events"
 )
 
@@ -35,7 +34,7 @@ type verifyOut struct {
 
 func checkHost(host, method string) bool { return host != "" && method == "txt" }
 
-var verifyDNS = action.Record("waf.zones", "verifyDns",
+var verifyDNS = action.OnRecord("waf.zones", "verifyDns",
 	func(ctx context.Context, a *action.Ctx, z zone, in verifyIn) (verifyOut, error) {
 		out := verifyOut{Verified: checkHost(z.Hostname, in.Method), Host: z.Hostname}
 		if !out.Verified {
@@ -43,7 +42,7 @@ var verifyDNS = action.Record("waf.zones", "verifyDns",
 			return out, nil
 		}
 		err := a.Step(ctx, "mark verified", func(ctx context.Context) error {
-			if _, err := a.Records.Update(ctx, a.Entity, a.ID, 1, crud.JsonObject{"status": []byte(`"active"`)}, a.RC, nil); err != nil {
+			if _, err := a.Records.Update(ctx, a.Entity, a.ID, 1, action.Object{"status": []byte(`"active"`)}, a.RC, nil); err != nil {
 				return err
 			}
 			a.Audit("zone.dns_checked", a.ID, out)
@@ -92,7 +91,7 @@ func TestWhatTheHandlerWritesAuditsAndEmitsIsReported(t *testing.T) {
 
 func TestAnActionThatDoesNotAuditOrEmitWritesNeither(t *testing.T) {
 	id := uuid.New()
-	quiet := action.Record("waf.zones", "peek", func(_ context.Context, _ *action.Ctx, z zone, _ action.None) (zone, error) {
+	quiet := action.OnRecord("waf.zones", "peek", func(_ context.Context, _ *action.Ctx, z zone, _ action.None) (zone, error) {
 		return z, nil
 	})
 	res := actiontest.Run(quiet, actiontest.Call("waf.zones", "peek", id, nil, actiontest.Caller()), seeded(id))
@@ -104,12 +103,12 @@ func TestAnActionThatDoesNotAuditOrEmitWritesNeither(t *testing.T) {
 
 func TestARecordTheCallerCannotGetNeverReachesTheHandler(t *testing.T) {
 	reached := false
-	a := action.Record("waf.zones", "peek", func(_ context.Context, _ *action.Ctx, z zone, _ action.None) (zone, error) {
+	a := action.OnRecord("waf.zones", "peek", func(_ context.Context, _ *action.Ctx, z zone, _ action.None) (zone, error) {
 		reached = true
 		return z, nil
 	})
 	res := actiontest.Run(a, actiontest.Call("waf.zones", "peek", uuid.New(), nil, actiontest.Caller()), nil)
-	se, ok := crud.AsServiceError(res.Err)
+	se, ok := action.AsError(res.Err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusNotFound, int(se.Status))
 	require.False(t, reached)
@@ -118,7 +117,7 @@ func TestARecordTheCallerCannotGetNeverReachesTheHandler(t *testing.T) {
 func TestAnInputFieldTheActionDoesNotHaveIsRefused(t *testing.T) {
 	id := uuid.New()
 	res := actiontest.Run(verifyDNS, actiontest.Call("waf.zones", "verifyDns", id, map[string]any{"methd": "txt"}, actiontest.Caller()), seeded(id))
-	se, ok := crud.AsServiceError(res.Err)
+	se, ok := action.AsError(res.Err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusBadRequest, int(se.Status))
 	require.Equal(t, "validation_failed", se.Code)
@@ -127,7 +126,7 @@ func TestAnInputFieldTheActionDoesNotHaveIsRefused(t *testing.T) {
 
 func TestAHandlerThatFailsLeavesNothingQueuedBehind(t *testing.T) {
 	boom := errors.New("boom")
-	a := action.Entity("waf.zones", "explode", func(_ context.Context, a *action.Ctx, _ action.None) (action.None, error) {
+	a := action.OnEntity("waf.zones", "explode", func(_ context.Context, a *action.Ctx, _ action.None) (action.None, error) {
 		a.Audit("zone.exploded", uuid.New(), nil)
 		return action.None{}, boom
 	})
@@ -139,7 +138,7 @@ func TestAHandlerThatFailsLeavesNothingQueuedBehind(t *testing.T) {
 
 func TestEachStepWritesWhatItQueuedAndAFailedStepDropsOnlyItsOwn(t *testing.T) {
 	boom := errors.New("second step failed")
-	a := action.Entity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
+	a := action.OnEntity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
 		if err := a.Step(ctx, "first", func(context.Context) error {
 			a.Audit("step.first", uuid.New(), nil)
 			require.NoError(t, a.Emit(events.Event{Topic: "waf.step.first", AggregateType: "waf.zones", AggregateID: uuid.New()}))
@@ -165,19 +164,19 @@ func TestEachStepWritesWhatItQueuedAndAFailedStepDropsOnlyItsOwn(t *testing.T) {
 }
 
 func TestAStepErrorKeepsTheServiceErrorStatus(t *testing.T) {
-	a := action.Entity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
+	a := action.OnEntity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
 		return action.None{}, a.Step(ctx, "write", func(context.Context) error {
-			return crud.NewServiceError(http.StatusConflict, "version_conflict")
+			return action.NewError(http.StatusConflict, "version_conflict", "")
 		})
 	})
 	res := actiontest.Run(a, actiontest.Call("waf.zones", "apply", uuid.Nil, nil, actiontest.Caller()), nil)
-	se, ok := crud.AsServiceError(res.Err)
+	se, ok := action.AsError(res.Err)
 	require.True(t, ok, "wrapping the step name must not hide the status")
 	require.Equal(t, http.StatusConflict, int(se.Status))
 }
 
 func TestWhatIsQueuedAfterTheLastStepIsWrittenWhenTheHandlerReturns(t *testing.T) {
-	a := action.Entity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
+	a := action.OnEntity("waf.zones", "apply", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
 		if err := a.Step(ctx, "only", func(context.Context) error { a.Audit("in.step", uuid.New(), nil); return nil }); err != nil {
 			return action.None{}, err
 		}
@@ -193,7 +192,7 @@ func TestWhatIsQueuedAfterTheLastStepIsWrittenWhenTheHandlerReturns(t *testing.T
 
 func TestAnOutboxFailureIsTheActionsFailure(t *testing.T) {
 	boom := errors.New("outbox down")
-	a := action.Entity("waf.zones", "announce", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
+	a := action.OnEntity("waf.zones", "announce", func(ctx context.Context, a *action.Ctx, _ action.None) (action.None, error) {
 		return action.None{}, a.Step(ctx, "announce", func(context.Context) error {
 			return a.Emit(events.Event{Topic: "waf.zone.announced", AggregateType: "waf.zones", AggregateID: uuid.New()})
 		})
@@ -208,7 +207,7 @@ func TestARegisteredActionRunsThroughTheRegistry(t *testing.T) {
 	records, sink := &actiontest.Records{}, &actiontest.Sink{}
 	seeded(id)(records)
 
-	reg := crud.NewActionRegistry()
+	reg := action.NewRegistry()
 	require.NoError(t, verifyDNS.Register(reg, action.Deps{Records: records, Sink: sink}))
 	require.True(t, reg.Has("waf.zones", "verifyDns"))
 
@@ -219,7 +218,7 @@ func TestARegisteredActionRunsThroughTheRegistry(t *testing.T) {
 }
 
 func TestAnActionRegisteredTwiceIsAnError(t *testing.T) {
-	reg := crud.NewActionRegistry()
+	reg := action.NewRegistry()
 	require.NoError(t, verifyDNS.Register(reg, action.Deps{}))
 	require.Error(t, verifyDNS.Register(reg, action.Deps{}))
 }
@@ -229,7 +228,7 @@ func TestARecordWithFieldsTheActionDoesNotDeclareStillReachesIt(t *testing.T) {
 	type onlyHost struct {
 		Hostname string `json:"hostname"`
 	}
-	a := action.Record("waf.zones", "host", func(_ context.Context, _ *action.Ctx, z onlyHost, _ action.None) (onlyHost, error) {
+	a := action.OnRecord("waf.zones", "host", func(_ context.Context, _ *action.Ctx, z onlyHost, _ action.None) (onlyHost, error) {
 		return z, nil
 	})
 	// The stored record also has "status"; the action asks for hostname only.
@@ -240,8 +239,8 @@ func TestARecordWithFieldsTheActionDoesNotDeclareStillReachesIt(t *testing.T) {
 
 func TestARecordActionSeesTheRecordItWasCalledFor(t *testing.T) {
 	id := uuid.New()
-	var seen crud.RecordDto
-	a := action.Record("waf.zones", "peek", func(_ context.Context, a *action.Ctx, _ zone, _ action.None) (action.None, error) {
+	var seen action.Record
+	a := action.OnRecord("waf.zones", "peek", func(_ context.Context, a *action.Ctx, _ zone, _ action.None) (action.None, error) {
 		seen = a.Current
 		return action.None{}, nil
 	})
@@ -294,7 +293,7 @@ func TestDecodeIsStrictAndLoadRecordIsLenient(t *testing.T) {
 		return nil, nil
 	})
 	res := actiontest.Run(custom, actiontest.Call("waf.zones", "inspect", id, map[string]any{"mehtod": "txt"}, actiontest.Caller()), seeded(id))
-	se, ok := crud.AsServiceError(res.Err)
+	se, ok := action.AsError(res.Err)
 	require.True(t, ok)
 	require.Equal(t, "validation_failed", se.Code)
 }

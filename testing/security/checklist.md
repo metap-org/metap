@@ -52,9 +52,9 @@ tính chất đó có test chặn hồi quy, không phải là đã được aud
 | Thao tác quản trị từ chối đúng người | `pkg/web/admin_access_postgres_test.go`: `TestEveryAdministrativeOperationRefusesWhoItShould` |
 | Deny thắng allow | `pkg/permission/condition_test.go`: `TestDenyOverridesAllowEvenWhenAnAllowPolicyAlsoMatches` |
 | Dòng deny thu hẹp câu `WHERE`, không nới ra | `pkg/query/condition_to_sql_test.go`: `TestDenyRowNarrowsTheWhereClauseWithAndNotInsteadOfWideningItViaOr` |
-| Role theo phạm vi không thấy ngoài phạm vi; admin theo phạm vi không phải admin tenant | `pkg/crud/scoped_roles_postgres_test.go`: `TestScopedRoleDoesNotLeakAcrossScopes`; `pkg/permission/scope_test.go`: `TestScopedAdminIsNotATenantAdmin` |
+| Role theo phạm vi không thấy ngoài phạm vi; admin theo phạm vi không phải admin tenant | `pkg/action/scoped_roles_postgres_test.go`: `TestScopedRoleDoesNotLeakAcrossScopes`; `pkg/permission/scope_test.go`: `TestScopedAdminIsNotATenantAdmin` |
 | Phạm vi rỗng từ chối mọi thứ | `pkg/permission/permissionservice_test.go`: `TestAnEmptyScopeDeniesEverythingEvenForAnAdminUser` |
-| Backend có gác quyền từ chối trước khi tới dữ liệu; lỗi đọc policy không thành allow | `pkg/crud/gated_test.go`: `TestGatedRefusesEveryOperationBeforeTheBackendWhenNothingIsAllowed`, `TestGatedAPolicyFailureIsAnErrorNotAnAllow` |
+| Backend có gác quyền từ chối trước khi tới dữ liệu; lỗi đọc policy không thành allow | `pkg/action/gated_test.go`: `TestGatedRefusesEveryOperationBeforeTheBackendWhenNothingIsAllowed`, `TestGatedAPolicyFailureIsAnErrorNotAnAllow` |
 | Action khai báo đòi quyền entity | `pkg/web/routes_actions_postgres_test.go`: `TestDeclaredActionRequiresEntityPermission` |
 | Lọc chỉ theo field list view khai | `pkg/query/query_planner_test.go`: `TestPlanListRefusesAFilterNotInTheListViewsFilters` |
 | `AUTH_CONTEXT_ENTITY`: deny theo thuộc tính có hiệu lực; không đánh giá được thì từ chối; bản ghi không giả được danh tính | `pkg/app/auth_context_postgres_test.go`: `TestADenyOnAContextAttributeHoldsAndFollowsTheRecord`, `TestARequestIsRefusedWhenTheContextAttributesCannotBeRead`, `TestAContextRecordCannotSpeakForTheCaller` |

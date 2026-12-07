@@ -46,7 +46,6 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/db"
 	"github.com/metap-org/metap/pkg/jobs/scheduler"
 	"github.com/metap-org/metap/pkg/kit/env"
@@ -82,7 +81,7 @@ type Options struct {
 
 	// WrapBackend, if set, decorates the CRUD backend the REST API serves (/api/{entity}) — e.g.
 	// to add service-specific create/update/delete guards. Defaults to state.Crud as-is.
-	WrapBackend func(state *web.State) (crud.RecordBackend, error)
+	WrapBackend func(state *web.State) (action.Backend, error)
 
 	// ExternalEntities are entities this service serves whose records live outside its database
 	// (a read model over another system): registered and served like the rest (metadata, REST),
@@ -93,7 +92,7 @@ type Options struct {
 	// (EntityDefinition.Actions); they are served over REST (POST /api/{entity}[/{id}]/actions/{action}).
 	// Handlers read and write through state.Crud (or the wrapped backend) with the caller's own
 	// RequestContext, so permissions bound them exactly like plain CRUD.
-	Actions func(state *web.State, registry *crud.ActionRegistry) error
+	Actions func(state *web.State, registry *action.Registry) error
 
 	// Routes mounts the service's own custom HTTP routes next to metap's generic ones.
 	Routes web.Mount
@@ -160,7 +159,7 @@ func Main(opts Options) {
 // ExternalEntity is one Options.ExternalEntities entry.
 type ExternalEntity struct {
 	Definition metadata.EntityDefinition
-	Backend    func(state *web.State) (crud.RecordBackend, error)
+	Backend    func(state *web.State) (action.Backend, error)
 }
 
 // Run boots the service and serves until ctx is cancelled, SIGINT/SIGTERM, or a listener failure.
@@ -254,7 +253,7 @@ func Run(ctx context.Context, opts Options) error {
 	startAuditDrain(ctx, pool, router, opts.Registry, auditStore)
 	state.Lifecycle = opts.Lifecycle
 	state.PublicAppURL = appCfg.PublicAppURL
-	state.Crud = crud.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
+	state.Crud = action.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
 	// Before anything keeps state.Crud: the record backends below are built over it.
 	if err := useAuthContext(state, appCfg, authContext); err != nil {
 		return err
@@ -285,17 +284,17 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 	if len(opts.ExternalEntities) > 0 {
-		external := make(map[string]crud.RecordBackend, len(opts.ExternalEntities))
+		external := make(map[string]action.Backend, len(opts.ExternalEntities))
 		for _, ext := range opts.ExternalEntities {
 			if external[ext.Definition.Name], err = ext.Backend(state); err != nil {
 				return fmt.Errorf("building backend for %s: %w", ext.Definition.Name, err)
 			}
 		}
-		state.Records = crud.RouteBackends(state.RecordBackend(), external)
+		state.Records = action.RouteBackends(state.RecordBackend(), external)
 	}
-	var actions *crud.ActionRegistry
+	var actions *action.Registry
 	if opts.Actions != nil {
-		reg := crud.NewActionRegistry()
+		reg := action.NewRegistry()
 		if err := opts.Actions(state, reg); err != nil {
 			return fmt.Errorf("registering actions: %w", err)
 		}

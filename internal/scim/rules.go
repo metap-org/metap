@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/metap-org/metap/internal/admin/users"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
@@ -54,7 +54,7 @@ func FromError(err error) *Problem {
 	if errors.As(err, &p) {
 		return p
 	}
-	var se *crud.ServiceError
+	var se *action.Error
 	if !errors.As(err, &se) {
 		return &Problem{Status: http.StatusInternalServerError, Detail: "internal error"}
 	}

@@ -32,9 +32,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/jwks"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -78,7 +78,7 @@ type testAuthConfig struct {
 var activeAuth testAuthConfig
 
 func unauthenticated(msg string) error {
-	return crud.NewServiceErrorMsg(http.StatusUnauthorized, errcode.Unauthorized, msg)
+	return action.NewError(http.StatusUnauthorized, errcode.Unauthorized, msg)
 }
 
 // authenticateToken resolves a bearer token the way the HTTP layer does: an API key, or a JWT
@@ -89,9 +89,9 @@ func authenticateToken(ctx context.Context, config testAuthConfig, token string)
 			config.AuthContextEntity, config.Metadata, config.ContextAttributesCache, nil)
 		switch {
 		case errors.Is(err, identity.ErrSessionRevoked):
-			return nil, crud.NewServiceErrorMsg(401, errcode.SessionRevoked, "This API key was revoked.")
+			return nil, action.NewError(401, errcode.SessionRevoked, "This API key was revoked.")
 		case errors.Is(err, identity.ErrDisabled):
-			return nil, crud.NewServiceErrorMsg(401, errcode.AccountDisabled, "This account is disabled.")
+			return nil, action.NewError(401, errcode.AccountDisabled, "This account is disabled.")
 		case err != nil:
 			return nil, unauthenticated("invalid or expired API key")
 		}
@@ -115,14 +115,14 @@ func authenticateToken(ctx context.Context, config testAuthConfig, token string)
 		config.AuthContextEntity, config.Metadata, config.ContextAttributesCache, nil)
 	switch {
 	case errors.Is(err, identity.ErrSessionRevoked):
-		return nil, crud.NewServiceErrorMsg(401, errcode.SessionRevoked, "Your session was revoked, sign in again.")
+		return nil, action.NewError(401, errcode.SessionRevoked, "Your session was revoked, sign in again.")
 	case errors.Is(err, identity.ErrDisabled):
-		return nil, crud.NewServiceErrorMsg(401, errcode.AccountDisabled, "This account is disabled.")
+		return nil, action.NewError(401, errcode.AccountDisabled, "This account is disabled.")
 	case err != nil:
 		return nil, unauthenticated("failed to resolve roles")
 	}
 	if err := authctx.ApplySessionClaim(ctx, config.Router, rc, claims.SessionID, time.Now()); err != nil {
-		return nil, crud.NewServiceErrorMsg(401, errcode.SessionRevoked, "Your session was ended, sign in again.")
+		return nil, action.NewError(401, errcode.SessionRevoked, "Your session was ended, sign in again.")
 	}
 	if claims.Scope != nil {
 		clientID := ""
@@ -149,7 +149,7 @@ func statusOf(err error) int {
 	if err == nil {
 		return 0
 	}
-	var se *crud.ServiceError
+	var se *action.Error
 	if errors.As(err, &se) {
 		return int(se.Status)
 	}
@@ -168,8 +168,8 @@ func testRouterFor(pool *pgxpool.Pool) *tenancy.Router {
 }
 
 // asServiceError is the *crud.ServiceError err carries (nil when it is not one).
-func asServiceError(err error) *crud.ServiceError {
-	var se *crud.ServiceError
+func asServiceError(err error) *action.Error {
+	var se *action.Error
 	if errors.As(err, &se) {
 		return se
 	}

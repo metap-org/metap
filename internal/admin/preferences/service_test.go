@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -59,7 +59,7 @@ func TestAnUnsupportedLocaleIsRefusedAndNothingIsSaved(t *testing.T) {
 	svc, store := newService(tenant)
 
 	_, err := svc.Update(asMember(tenant, user), &Preferences{Locale: "fr"})
-	se, ok := crud.AsServiceError(err)
+	se, ok := action.AsError(err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusBadRequest, int(se.Status))
 	require.Equal(t, "validation_failed", se.Code)
@@ -71,11 +71,11 @@ func TestAnUnsupportedLocaleIsRefusedAndNothingIsSaved(t *testing.T) {
 func TestNoCallerIsUnauthorized(t *testing.T) {
 	svc, _ := newService(uuid.New())
 	_, err := svc.Get(context.Background())
-	se, ok := crud.AsServiceError(err)
+	se, ok := action.AsError(err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusUnauthorized, int(se.Status))
 	_, err = svc.Update(context.Background(), &Preferences{Locale: "en"})
-	se, ok = crud.AsServiceError(err)
+	se, ok = action.AsError(err)
 	require.True(t, ok)
 	require.Equal(t, http.StatusUnauthorized, int(se.Status))
 }

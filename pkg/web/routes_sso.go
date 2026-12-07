@@ -19,10 +19,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/internal/signin"
-	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
 // SSOSecretKey is the config key a tenant's OIDC client secret is stored under (control.TenantSecretRef).
@@ -40,7 +40,7 @@ func redirectTo(w http.ResponseWriter, target string) {
 func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
 	d, err := state.Signin().SSODiscover(r.Context(), r.URL.Query().Get("email"))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	if !d.Available {
@@ -57,12 +57,12 @@ func ssoStart(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	tenant, err := uuid.Parse(r.URL.Query().Get("tenant"))
 	if err != nil {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`tenant` must be a tenant id.", nil)
+		Error(w, action.BadRequest("`tenant` must be a tenant id."))
 		return
 	}
 	start, err := state.Signin().OIDCStart(r.Context(), tenant)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	http.SetCookie(w, ssoBindCookie(start.State, state.CookieSecure))
@@ -85,7 +85,7 @@ func ssoCallback(w http.ResponseWriter, r *http.Request, state *State) {
 // finishSSO sets the session cookies and redirects into the app, or answers the failure.
 func finishSSO(w http.ResponseWriter, state *State, res *signin.SSOResult, err error) {
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	setSessionCookies(w, state, res.Grant)
@@ -113,7 +113,7 @@ func samlTenant(w http.ResponseWriter, r *http.Request, state *State) (uuid.UUID
 	}
 	tenant, err := uuid.Parse(r.PathValue("tenant"))
 	if err != nil {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "The tenant in the path is not a tenant id.", nil)
+		Error(w, action.BadRequest("The tenant in the path is not a tenant id."))
 		return uuid.Nil, false
 	}
 	return tenant, true
@@ -127,7 +127,7 @@ func samlMetadata(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	out, err := state.Signin().SAMLMetadata(r.Context(), tenant)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")
@@ -141,7 +141,7 @@ func samlStart(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	start, err := state.Signin().SAMLStart(r.Context(), tenant)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	http.SetCookie(w, samlBindCookie(start.State))
@@ -156,7 +156,7 @@ func samlACS(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "The response is not a form post.", nil)
+		Error(w, action.BadRequest("The response is not a form post."))
 		return
 	}
 	relay := r.PostForm.Get("RelayState")

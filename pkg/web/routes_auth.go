@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
@@ -38,7 +39,7 @@ func requireIssuer(w http.ResponseWriter, state *State) bool {
 	if state.CanIssueTokens() {
 		return true
 	}
-	WriteServiceError(w, http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error(), nil)
+	Error(w, action.NewError(http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error()))
 	return false
 }
 
@@ -63,7 +64,7 @@ func login(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	out, err := state.Signin().Login(r.Context(), signin.LoginRequest{Email: body.Email, Password: body.Password, TenantID: body.TenantID}, clientOf(r, state))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	writeOutcome(w, state, out)
@@ -131,7 +132,7 @@ func changePassword(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	g, err := state.Signin().ChangePassword(r.Context(), RC(r), body.CurrentPassword, body.NewPassword, clientOf(r, state))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	writeGrant(w, state, g)
@@ -217,17 +218,17 @@ func tryRefreshSession(w http.ResponseWriter, r *http.Request, state *State, rc 
 // despite being a GET, since it mints a credential.
 func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
 	if !state.CanIssueTokens() {
-		WriteServiceError(w, http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error(), nil)
+		Error(w, action.NewError(http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error()))
 		return
 	}
 	rc := RC(r)
 	if !credentialIssuingRequestAllowed(r) {
-		WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "Missing or invalid CSRF token.", nil)
+		Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, "Missing or invalid CSRF token."))
 		return
 	}
 	token, err := state.Signin().IssueToken(r.Context(), rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"token": token}})

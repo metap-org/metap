@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -53,9 +53,9 @@ func writable(t *testing.T) (*virtual.Backend, *virtual.Memory, *journalSpy, str
 	return b.WithJournal(spy), repo, spy, uuid.NewString()
 }
 
-func obj(t *testing.T, kv map[string]any) crud.JsonObject {
+func obj(t *testing.T, kv map[string]any) action.Object {
 	t.Helper()
-	out := crud.JsonObject{}
+	out := action.Object{}
 	for k, v := range kv {
 		raw, err := json.Marshal(v)
 		require.NoError(t, err)

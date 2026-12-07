@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/users"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
@@ -154,16 +154,16 @@ func TestFromError(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, boom.Status)
 	assert.Equal(t, "internal error", boom.Detail, "nothing about the inside")
 
-	bad := FromError(&crud.ServiceError{Status: http.StatusBadRequest, Code: errcode.ValidationFailed, Message: "bad"})
+	bad := FromError(&action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed, Message: "bad"})
 	assert.Equal(t, "invalidValue", bad.Type)
 	assert.Equal(t, "bad", bad.Detail)
 
-	dup := FromError(&crud.ServiceError{Status: http.StatusConflict, Code: errcode.AlreadyMember, Message: "exists"})
+	dup := FromError(&action.Error{Status: http.StatusConflict, Code: errcode.AlreadyMember, Message: "exists"})
 	assert.Equal(t, "uniqueness", dup.Type)
-	other := FromError(&crud.ServiceError{Status: http.StatusConflict, Code: errcode.LastAdmin, Message: "last"})
+	other := FromError(&action.Error{Status: http.StatusConflict, Code: errcode.LastAdmin, Message: "last"})
 	assert.Empty(t, other.Type)
 
-	server := FromError(&crud.ServiceError{Status: http.StatusBadGateway, Code: "x", Message: "secret detail"})
+	server := FromError(&action.Error{Status: http.StatusBadGateway, Code: "x", Message: "secret detail"})
 	assert.Equal(t, "internal error", server.Detail, "a 5xx hides its message")
 
 	body := dup.Body()

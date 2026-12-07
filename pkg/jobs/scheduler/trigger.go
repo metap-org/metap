@@ -7,9 +7,10 @@ package scheduler
 
 import (
 	"context"
-	"github.com/metap-org/metap/pkg/messaging/events"
 	"log/slog"
 	"time"
+
+	"github.com/metap-org/metap/pkg/messaging/events"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

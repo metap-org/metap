@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"github.com/metap-org/metap/pkg/secrets"
 
 	awsv2config "github.com/aws/aws-sdk-go-v2/config"

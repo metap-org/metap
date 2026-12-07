@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/sso"
-	"github.com/metap-org/metap/pkg/crud"
 )
 
 func TestSameOrigin(t *testing.T) {
@@ -35,7 +35,7 @@ func TestCallbackURL(t *testing.T) {
 }
 
 func status(t *testing.T, err error) int {
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return int(se.Status)
 }

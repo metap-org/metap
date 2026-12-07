@@ -4,8 +4,8 @@ import (
 	"errors"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
@@ -30,37 +30,35 @@ func recoveryView(r *identity.OwnerRecovery) *OwnerRecovery {
 		CompletedAt: kernel.FormatTime(r.CompletedAt)}
 }
 
-func fail(status uint16, code, msg string) error { return kernel.Err(status, code, msg) }
-
 // storeErr maps identity's recovery errors onto the API's; anything else is internal.
 func storeErr(err error) error {
 	switch {
 	case errors.Is(err, identity.ErrRecoveryPending):
-		return fail(kernel.StatusConflict, errcode.ValidationFailed, err.Error())
+		return kernel.Err(kernel.StatusConflict, errcode.ValidationFailed, err.Error())
 	case errors.Is(err, identity.ErrRecoveryNotReady):
-		return fail(kernel.StatusConflict, errcode.Forbidden, err.Error())
+		return kernel.Err(kernel.StatusConflict, errcode.Forbidden, err.Error())
 	case errors.Is(err, identity.ErrNoRecovery), errors.Is(err, identity.ErrNotFound):
-		return fail(kernel.StatusNotFound, errcode.NotFound, err.Error())
+		return kernel.Err(kernel.StatusNotFound, errcode.NotFound, err.Error())
 	case errors.Is(err, identity.ErrSupportReason):
-		return fail(kernel.StatusBadRequest, errcode.ValidationFailed, "A reason of 1-500 characters is required.")
+		return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, "A reason of 1-500 characters is required.")
 	}
 	return err
 }
 
 func tenantIDErr() error {
-	return fail(kernel.StatusBadRequest, errcode.ValidationFailed, "`tenantId` must be a tenant id.")
+	return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, "`tenantId` must be a tenant id.")
 }
 
 // fieldRequired is the 400 for a missing confirmation field. Pure.
 func fieldRequired(field, msg string) error {
-	return &crud.ServiceError{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg,
+	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg,
 		FieldErrors: map[string][]string{field: {"required"}}}
 }
 
 // stepUpErr maps a failed re-authentication onto the API's. Pure.
 func stepUpErr(err error) error {
 	if errors.Is(err, identity.ErrInvalidCredentials) {
-		return fail(kernel.StatusBadRequest, errcode.WrongPassword, "The password is wrong.")
+		return kernel.Err(kernel.StatusBadRequest, errcode.WrongPassword, "The password is wrong.")
 	}
 	return kernel.IdentityErr(err)
 }

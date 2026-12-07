@@ -6,22 +6,23 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
 	"github.com/metap-org/metap/migrations"
 	dbmigrate "github.com/metap-org/metap/pkg/db/migrate"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"github.com/metap-org/metap/pkg/recordclient"
 	"github.com/metap-org/metap/pkg/secrets"
-	"log/slog"
-	"os"
-	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/jobs/scheduler"
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/kit/standard"
@@ -77,7 +78,7 @@ func main() {
 
 	// workflow_transition/bulk_query_action jobs' entity CRUD backend: the owning app's REST API
 	// (roadmap 116). A missing CRON_TARGET_URL only fails these two job types; everything else runs.
-	var targetBackend crud.RecordBackend
+	var targetBackend action.Backend
 	if targetURL, ok := env.Lookup("CRON_TARGET_URL"); ok && targetURL != "" {
 		targetBackend = recordclient.New(targetURL, serviceToken)
 	} else {

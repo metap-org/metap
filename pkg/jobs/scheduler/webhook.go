@@ -16,12 +16,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/metap-org/metap/pkg/kit/httpx"
-	"github.com/metap-org/metap/pkg/secrets"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/metap-org/metap/pkg/kit/httpx"
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/kit/standard"

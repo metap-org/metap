@@ -4,10 +4,11 @@ package admin
 
 import (
 	"context"
-	"github.com/metap-org/metap/internal/admin/users"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/metap-org/metap/internal/admin/users"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

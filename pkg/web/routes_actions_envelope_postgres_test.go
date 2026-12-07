@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/jwks"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/metadata"
 )
 
@@ -31,11 +31,11 @@ func TestAnActionBodyWithAnythingButInputIsRefused(t *testing.T) {
 	entity := httpTestEntity()
 	entity.Actions = []metadata.EntityAction{{Name: "sweep", Scope: metadata.ActionScopeEntity, AnyMember: true}}
 	state, privPEM := newTestState(t, pool, entity)
-	var ran []crud.JsonObject
-	reg := crud.NewActionRegistry()
-	require.NoError(t, reg.Register("test.orders", "sweep", func(_ context.Context, call crud.ActionCall) (crud.JsonObject, error) {
+	var ran []action.Object
+	reg := action.NewRegistry()
+	require.NoError(t, reg.Register("test.orders", "sweep", func(_ context.Context, call action.Call) (action.Object, error) {
 		ran = append(ran, call.Input)
-		return crud.JsonObject{}, nil
+		return action.Object{}, nil
 	}))
 	state.Actions = reg
 	token, err := jwks.MintRSAJWT(privPEM, tenantID, userID, 3600)

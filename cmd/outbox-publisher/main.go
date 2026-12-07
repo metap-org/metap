@@ -3,12 +3,13 @@ package main
 
 import (
 	"context"
-	"github.com/metap-org/metap/migrations"
-	dbmigrate "github.com/metap-org/metap/pkg/db/migrate"
-	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"log/slog"
 	"os"
 	"time"
+
+	"github.com/metap-org/metap/migrations"
+	dbmigrate "github.com/metap-org/metap/pkg/db/migrate"
+	"github.com/metap-org/metap/pkg/kit/shutdown"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/audit"

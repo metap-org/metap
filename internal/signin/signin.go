@@ -8,9 +8,10 @@ package signin
 import (
 	"context"
 	"errors"
-	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"net/http"
 	"time"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"

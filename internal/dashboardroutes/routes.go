@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/web"
 
 	"github.com/google/uuid"
@@ -43,23 +44,23 @@ func getMyDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
 	rc := web.RC(r)
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	userID, err := uuid.Parse(rc.UserID)
 	if err != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
 		return
 	}
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	config, err := dashboards.GetEffectiveDashboard(r.Context(), tx, tenantID, userID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
@@ -74,27 +75,27 @@ func saveMyDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	userID, err := uuid.Parse(rc.UserID)
 	if err != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
 		return
 	}
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	config, err := dashboards.UpsertPersonal(r.Context(), tx, tenantID, userID, body.Layout)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
@@ -104,18 +105,18 @@ func getTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *we
 	rc := web.RC(r)
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	config, err := dashboards.GetTenantDefault(r.Context(), tx, tenantID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
@@ -130,27 +131,27 @@ func saveTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *w
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	userID, err := uuid.Parse(rc.UserID)
 	if err != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
 		return
 	}
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	config, err := dashboards.UpsertTenantDefault(r.Context(), tx, tenantID, body.Layout, userID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})

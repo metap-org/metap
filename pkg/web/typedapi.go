@@ -21,7 +21,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/internal/admin"
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
@@ -119,7 +119,7 @@ func apiErr(err error) error {
 			return newAPIError(http.StatusNotFound, "tenant_not_found", "", nil)
 		}
 	}
-	if se, ok := crud.AsServiceError(err); ok {
+	if se, ok := action.AsError(err); ok {
 		body := httpx.BuildServiceError(int(se.Status), se.Code, se.Message, se.FieldErrors)
 		body.Details = se.Details
 		return &apiError{body: body}

@@ -6,16 +6,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
 // AuditEntity is the audit-trail entity user administration records under (the record is the member).
 const AuditEntity = kernel.AuditEntityUsers
-
-func fail(status uint16, code, msg string) error { return kernel.Err(status, code, msg) }
 
 // view is a member as the API shows them. invitation is when their pending invitation ends (nil: none).
 // Pure.
@@ -74,19 +72,19 @@ func otherAdmins(admins []uuid.UUID, id uuid.UUID) (others []uuid.UUID, wasAdmin
 
 // passwordRequired is the 400 for a new account made without a password. Pure.
 func passwordRequired() error {
-	return &crud.ServiceError{Status: kernel.StatusBadRequest, Code: errcode.WeakPassword,
+	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.WeakPassword,
 		Message: "A password is required for a new account, or invite the person instead.", FieldErrors: map[string][]string{"password": {"required for a new account"}}}
 }
 
 func selfModification(what string) error {
-	return fail(kernel.StatusConflict, errcode.SelfModification, "You cannot "+what+" yourself.")
+	return kernel.Err(kernel.StatusConflict, errcode.SelfModification, "You cannot "+what+" yourself.")
 }
 
 func lastAdmin() error {
-	return fail(kernel.StatusConflict, errcode.LastAdmin, "The tenant must keep at least one active admin.")
+	return kernel.Err(kernel.StatusConflict, errcode.LastAdmin, "The tenant must keep at least one active admin.")
 }
 
 func scopeInvalid(err error) error {
-	return &crud.ServiceError{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
+	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
 		Message: err.Error(), FieldErrors: map[string][]string{"scope": {err.Error()}}}
 }

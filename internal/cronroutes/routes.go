@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/web"
 
 	"github.com/google/uuid"
@@ -19,15 +20,14 @@ import (
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/jobs/cron"
-	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
 func cronNotFound(w http.ResponseWriter) {
-	web.WriteServiceError(w, http.StatusNotFound, "cron_job_not_found", "Cron job not found.", nil)
+	web.Error(w, action.NewError(http.StatusNotFound, "cron_job_not_found", "Cron job not found."))
 }
 
 func cronValidationError(w http.ResponseWriter, message string) {
-	web.WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, message, nil)
+	web.Error(w, action.BadRequest(message))
 }
 
 type createCronJobBody struct {
@@ -198,7 +198,7 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	body.applyDefaults()
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if _, ok := cron.ParseTargetType(body.TargetType); !ok {
@@ -210,7 +210,7 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	if missing, bad, err := cron.MissingCredential(r.Context(), state.Pool, tenantID, cron.ReferencedCredentials(body.TargetType, body.TargetConfig)); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	} else if bad {
 		cronValidationError(w, "`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.")
@@ -242,7 +242,7 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	job, err := cron.CreateJob(r.Context(), state.Pool, tenantID, input, createdBy)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusCreated, map[string]any{"data": job})
@@ -252,12 +252,12 @@ func listCronJobs(w http.ResponseWriter, r *http.Request, state *web.State) {
 	rc := web.RC(r)
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	jobs, err := cron.ListJobs(r.Context(), state.Pool, tenantID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": jobs})
@@ -272,12 +272,12 @@ func getCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	job, err := cron.GetJob(r.Context(), state.Pool, tenantID, id)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if job == nil {
@@ -314,7 +314,7 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if body.TargetType != nil {
@@ -334,13 +334,13 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		if body.TargetType != nil {
 			targetType = *body.TargetType
 		} else if existing, gerr := cron.GetJob(r.Context(), state.Pool, tenantID, id); gerr != nil {
-			web.WriteInternalError(w, gerr)
+			web.Error(w, gerr)
 			return
 		} else if existing != nil {
 			targetType = existing.TargetType
 		}
 		if missing, bad, err := cron.MissingCredential(r.Context(), state.Pool, tenantID, cron.ReferencedCredentials(targetType, body.TargetConfig)); err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		} else if bad {
 			cronValidationError(w, "`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.")
@@ -362,7 +362,7 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if body.TriggerType != nil || body.TriggerConfig != nil || body.CronExpr != nil || body.Timezone != nil {
 		existing, err := cron.GetJob(r.Context(), state.Pool, tenantID, id)
 		if err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
 		if existing == nil {
@@ -394,7 +394,7 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if body.TargetType != nil || body.TargetConfig != nil {
 		existing, err := cron.GetJob(r.Context(), state.Pool, tenantID, id)
 		if err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
 		if existing == nil {
@@ -423,7 +423,7 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	job, err := cron.UpdateJob(r.Context(), state.Pool, tenantID, id, update)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if job == nil {
@@ -442,11 +442,11 @@ func deleteCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := cron.DeleteJob(r.Context(), state.Pool, tenantID, id); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -461,7 +461,7 @@ func listCronJobRuns(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	limit := int64(50)
@@ -472,7 +472,7 @@ func listCronJobRuns(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	runs, err := cron.ListJobRuns(r.Context(), state.Pool, tenantID, id, limit)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": runs})
@@ -485,26 +485,26 @@ func getWorkflowRun(w http.ResponseWriter, r *http.Request, state *web.State) {
 	rc := web.RC(r)
 	jobID, err := uuid.Parse(r.PathValue("jobId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, "workflow_run_not_found", "Workflow run not found.", nil)
+		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
 		return
 	}
 	runID, err := uuid.Parse(r.PathValue("runId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, "workflow_run_not_found", "Workflow run not found.", nil)
+		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
 		return
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	run, err := cron.GetWorkflowRunByCronJobRun(r.Context(), state.Pool, tenantID, runID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if run == nil || run.JobID != jobID {
-		web.WriteServiceError(w, http.StatusNotFound, "workflow_run_not_found", "Workflow run not found.", nil)
+		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": run})

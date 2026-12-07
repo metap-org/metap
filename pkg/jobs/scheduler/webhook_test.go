@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

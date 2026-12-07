@@ -61,7 +61,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/messaging/events"
 	"github.com/metap-org/metap/pkg/permission"
@@ -102,7 +101,7 @@ type SharedSink interface {
 type Deps struct {
 	// Records is what handlers read and write through. It should already enforce the caller's
 	// permissions (a CrudService, or a backend wrapped with crud.Gated).
-	Records crud.RecordBackend
+	Records Backend
 	Sink    Sink
 }
 
@@ -129,11 +128,11 @@ type Unit struct {
 // (Step then just runs fn, and nothing is written).
 func NewUnit(sink Sink, rc *permission.RequestContext) (*Unit, error) {
 	if rc == nil {
-		return nil, crud.NewServiceError(http.StatusUnauthorized, errcode.Unauthorized)
+		return nil, NewError(http.StatusUnauthorized, errcode.Unauthorized, "")
 	}
 	tenant, err := uuid.Parse(rc.TenantID)
 	if err != nil {
-		return nil, crud.NewServiceError(http.StatusUnauthorized, errcode.Unauthorized)
+		return nil, NewError(http.StatusUnauthorized, errcode.Unauthorized, "")
 	}
 	return &Unit{RC: rc, Tenant: tenant, sink: sink}, nil
 }
@@ -281,12 +280,12 @@ type Ctx struct {
 	// ID is the record an action on one record acts on; uuid.Nil for an action on the entity.
 	ID uuid.UUID
 	// Input is what the client sent, as the JSON object it was; Decode reads it into a type.
-	Input crud.JsonObject
+	Input Object
 	// Records reads and writes entity records as the caller.
-	Records crud.RecordBackend
+	Records Backend
 	// Current is the record an action on one record was called for, as LoadRecord read it (its
 	// Version is what an update of it expects). Zero until LoadRecord has run.
-	Current crud.RecordDto
+	Current Record
 }
 
 // Audit queues an audit entry for this action's entity: see Unit.AuditEntry.
@@ -307,7 +306,7 @@ func (a *Ctx) Decode(out any) error {
 // lenient: a record has fields the action has no use for.
 func (a *Ctx) LoadRecord(ctx context.Context, out any) error {
 	if a.ID == uuid.Nil {
-		return crud.NewServiceErrorMsg(http.StatusInternalServerError, errcode.InternalError, "LoadRecord called by an action on the entity, which has no record")
+		return NewError(http.StatusInternalServerError, errcode.InternalError, "LoadRecord called by an action on the entity, which has no record")
 	}
 	got, err := a.Records.Get(ctx, a.Entity, a.ID, a.RC)
 	if err != nil {
@@ -318,7 +317,7 @@ func (a *Ctx) LoadRecord(ctx context.Context, out any) error {
 		return nil
 	}
 	if err := decodeInto(got.Record.Data, out, false); err != nil {
-		return crud.NewServiceErrorMsg(http.StatusInternalServerError, errcode.InternalError, "the record does not fit the action's type: "+err.Error())
+		return NewError(http.StatusInternalServerError, errcode.InternalError, "the record does not fit the action's type: "+err.Error())
 	}
 	return nil
 }
@@ -331,25 +330,25 @@ type Handler func(ctx context.Context, a *Ctx) (any, error)
 type Action struct {
 	Entity string
 	Name   string
-	run    func(ctx context.Context, deps Deps, call crud.ActionCall) (crud.JsonObject, error)
+	run    func(ctx context.Context, deps Deps, call Call) (Object, error)
 }
 
 // Register adds the action to reg, so POST /api/{entity}/.../actions/{name} reaches it.
-func (x Action) Register(reg *crud.ActionRegistry, deps Deps) error {
-	return reg.Register(x.Entity, x.Name, func(ctx context.Context, call crud.ActionCall) (crud.JsonObject, error) {
+func (x Action) Register(reg *Registry, deps Deps) error {
+	return reg.Register(x.Entity, x.Name, func(ctx context.Context, call Call) (Object, error) {
 		return x.run(ctx, deps, call)
 	})
 }
 
 // Run runs the action for call; Register's handler and actiontest both go through it.
-func (x Action) Run(ctx context.Context, deps Deps, call crud.ActionCall) (crud.JsonObject, error) {
+func (x Action) Run(ctx context.Context, deps Deps, call Call) (Object, error) {
 	return x.run(ctx, deps, call)
 }
 
 // Custom declares an action whose handler does each step itself (see the package comment). Nothing
 // is read, decoded or opened for it: the handler calls Decode, LoadRecord and Step as it needs.
 func Custom(entity, name string, fn Handler) Action {
-	return Action{Entity: entity, Name: name, run: func(ctx context.Context, deps Deps, call crud.ActionCall) (crud.JsonObject, error) {
+	return Action{Entity: entity, Name: name, run: func(ctx context.Context, deps Deps, call Call) (Object, error) {
 		u, err := NewUnit(deps.Sink, call.RC)
 		if err != nil {
 			return nil, err
@@ -363,15 +362,15 @@ func Custom(entity, name string, fn Handler) Action {
 			return nil, err
 		}
 		if out == nil {
-			return crud.JsonObject{}, nil
+			return Object{}, nil
 		}
-		return crud.ToObject(out, nil)
+		return ToObject(out, nil)
 	}}
 }
 
 // Entity declares an action on the entity as a whole: typed input in, typed output out. It is
 // Custom with the input decoded first.
-func Entity[In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, in In) (Out, error)) Action {
+func OnEntity[In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, in In) (Out, error)) Action {
 	return Custom(entity, name, func(ctx context.Context, a *Ctx) (any, error) {
 		var in In
 		if err := a.Decode(&in); err != nil {
@@ -384,7 +383,7 @@ func Entity[In, Out any](entity, name string, fn func(ctx context.Context, a *Ct
 // Record declares an action on one record: the input is decoded, then the record is read as the
 // caller and decoded into Rec, so a record the caller may not read, or that does not exist, never
 // reaches the handler. It is Custom with those two steps done first.
-func Record[Rec, In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, rec Rec, in In) (Out, error)) Action {
+func OnRecord[Rec, In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, rec Rec, in In) (Out, error)) Action {
 	return Custom(entity, name, func(ctx context.Context, a *Ctx) (any, error) {
 		var in In
 		if err := a.Decode(&in); err != nil {
@@ -399,10 +398,10 @@ func Record[Rec, In, Out any](entity, name string, fn func(ctx context.Context, 
 }
 
 // DecodeInput is Ctx.Decode for a handler written without a Ctx: strict, and a 400 when it fails.
-func DecodeInput(in crud.JsonObject, out any) error { return decodeInto(in, out, true) }
+func DecodeInput(in Object, out any) error { return decodeInto(in, out, true) }
 
 // decodeInto reads a JSON object into out. Strict refuses a field out does not have.
-func decodeInto(in crud.JsonObject, out any, strict bool) error {
+func decodeInto(in Object, out any, strict bool) error {
 	if len(in) == 0 {
 		return nil
 	}
@@ -415,7 +414,7 @@ func decodeInto(in crud.JsonObject, out any, strict bool) error {
 		dec.DisallowUnknownFields()
 	}
 	if err := dec.Decode(out); err != nil {
-		return crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.ValidationFailed, "invalid input: "+err.Error())
+		return BadRequest("invalid input: " + err.Error())
 	}
 	return nil
 }

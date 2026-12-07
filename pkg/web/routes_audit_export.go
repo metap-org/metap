@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/internal/admin/trail"
@@ -26,12 +27,12 @@ var auditExportCSVHeader = []string{"seq", "occurredAt", "entity", "recordId", "
 func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 	rc := RC(r)
 	if state.Audit == nil {
-		WriteServiceError(w, http.StatusServiceUnavailable, "audit_unavailable", "The audit trail is not configured.", nil)
+		Error(w, action.NewError(http.StatusServiceUnavailable, "audit_unavailable", "The audit trail is not configured."))
 		return
 	}
 	tenant, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "", nil)
+		Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
 		return
 	}
 	values := r.URL.Query()
@@ -44,7 +45,7 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	q, bad := trail.SearchFromRequest(req)
 	if bad != "" {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, bad, nil)
+		Error(w, action.BadRequest(bad))
 		return
 	}
 	format := values.Get("format")
@@ -52,7 +53,7 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 		format = "csv"
 	}
 	if format != "csv" && format != "json" {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`format` must be csv or json.", nil)
+		Error(w, action.BadRequest("`format` must be csv or json."))
 		return
 	}
 

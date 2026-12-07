@@ -26,7 +26,6 @@ import (
 	"github.com/metap-org/metap/internal/admin/trail"
 	"github.com/metap-org/metap/internal/admin/users"
 	"github.com/metap-org/metap/pkg/action"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 )
@@ -198,7 +197,7 @@ func gateAccess(state *State, level access.Level) func(huma.Context, func(huma.C
 		if level == access.Durable && state.Identity != nil {
 			why, err := kernel.SupportSessionRefusal(ctx.Context(), *state.Identity, rc)
 			if err != nil {
-				WriteInternalError(w, err)
+				Error(w, err)
 				return
 			}
 			if why != "" {
@@ -689,7 +688,7 @@ func scimAuthenticate(state *State) SCIMAuthenticator {
 					code = errcode.Forbidden
 				}
 			}
-			return nil, crud.NewServiceErrorMsg(uint16(authErr.status), code, authErr.message)
+			return nil, action.NewError(uint16(authErr.status), code, authErr.message)
 		}
 		return rc, nil
 	}

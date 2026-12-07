@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
@@ -33,7 +33,7 @@ const maxGrants = 5000
 var workflowActionPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,100}$`)
 
 func validationErr(msg string, fe map[string][]string) error {
-	return &crud.ServiceError{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg, FieldErrors: fe}
+	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg, FieldErrors: fe}
 }
 
 // checkName is the 400 for a name a new role may not have, else nil. Pure.
@@ -51,7 +51,7 @@ func storeErr(err error, name string) error {
 	case errors.Is(err, rolestore.ErrRoleNotFound):
 		return kernel.Err(kernel.StatusNotFound, errcode.NotFound, "Role "+name+" not found.")
 	case errors.Is(err, rolestore.ErrRoleExists):
-		return &crud.ServiceError{Status: kernel.StatusConflict, Code: errcode.RoleExists,
+		return &action.Error{Status: kernel.StatusConflict, Code: errcode.RoleExists,
 			Message: "A role named " + name + " already exists.", FieldErrors: map[string][]string{"name": {"already exists"}}}
 	}
 	return err
@@ -67,14 +67,14 @@ func view(r rolestore.Role, users, policies int) *Role {
 }
 
 // validGrantAction is a base policy action, transition:<workflow action>, or action:<declared action>.
-func validGrantAction(action string) bool {
+func validGrantAction(verb string) bool {
 	for _, a := range permission.AllEntityActions {
-		if action == a.String() {
+		if verb == a.String() {
 			return true
 		}
 	}
 	for _, prefix := range []string{permission.TransitionActionPolicy(""), permission.ActionPolicy("")} {
-		if strings.HasPrefix(action, prefix) && workflowActionPattern.MatchString(strings.TrimPrefix(action, prefix)) {
+		if strings.HasPrefix(verb, prefix) && workflowActionPattern.MatchString(strings.TrimPrefix(verb, prefix)) {
 			return true
 		}
 	}
@@ -96,15 +96,15 @@ func checkGrants(role string, in []*RoleGrant) ([]rolestore.RoleGrant, error) {
 		if g == nil {
 			return nil, validationErr("Invalid permission: a grant is empty.", map[string][]string{"grants": {"a grant is empty"}})
 		}
-		entity, action := strings.TrimSpace(g.Entity), strings.TrimSpace(g.Action)
-		valid := validGrantAction(action)
+		entity, verb := strings.TrimSpace(g.Entity), strings.TrimSpace(g.Action)
+		valid := validGrantAction(verb)
 		if strings.HasPrefix(entity, permission.ResourcePrefix) {
-			valid = permission.ValidResourceGrant(entity, action)
+			valid = permission.ValidResourceGrant(entity, verb)
 		}
 		if entity == "" || len(entity) > 120 || !valid {
-			return nil, validationErr("Invalid permission "+entity+" "+action+".", map[string][]string{"grants": {entity + " " + action}})
+			return nil, validationErr("Invalid permission "+entity+" "+verb+".", map[string][]string{"grants": {entity + " " + verb}})
 		}
-		out = append(out, rolestore.RoleGrant{Entity: entity, Action: action})
+		out = append(out, rolestore.RoleGrant{Entity: entity, Action: verb})
 	}
 	return out, nil
 }
@@ -165,7 +165,7 @@ func inUseError(name string, holders int, emails []string, policies []rolestore.
 		}
 		fields["policies"] = append(fields["policies"], p.Entity+" "+p.Action)
 	}
-	return &crud.ServiceError{Status: kernel.StatusConflict, Code: errcode.RoleInUse,
+	return &action.Error{Status: kernel.StatusConflict, Code: errcode.RoleInUse,
 		Message: fmt.Sprintf("Role %s is still in use: %d member(s) hold it and %d polic(ies) name it.",
 			name, holders, len(policies)),
 		FieldErrors: fields}

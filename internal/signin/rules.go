@@ -10,13 +10,13 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
 func serviceErr(status uint16, code, message string, fieldErrors map[string][]string) error {
-	return &crud.ServiceError{Status: status, Code: code, Message: message, FieldErrors: fieldErrors}
+	return &action.Error{Status: status, Code: code, Message: message, FieldErrors: fieldErrors}
 }
 
 // IdentityError maps pkg/identity's sign-in and password errors onto the platform error envelope;

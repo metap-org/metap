@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/scope"
 	"github.com/metap-org/metap/pkg/metadata"
@@ -27,7 +27,7 @@ type Backend struct {
 	journal  Journal
 }
 
-var _ crud.RecordBackend = (*Backend)(nil)
+var _ action.Backend = (*Backend)(nil)
 
 // New builds a Backend over entities (each from Declare). Names must be unique.
 func New(perms ScopeResolver, entities ...*Entity) (*Backend, error) {
@@ -51,13 +51,13 @@ func (b *Backend) Handles(name string) bool { _, ok := b.entities[name]; return 
 func (b *Backend) entity(name string) (*Entity, error) {
 	e, ok := b.entities[name]
 	if !ok {
-		return nil, crud.NewServiceError(http.StatusNotFound, errcode.EntityNotFound)
+		return nil, action.NewError(http.StatusNotFound, errcode.EntityNotFound, "")
 	}
 	return e, nil
 }
 
-func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext, action permission.EntityAction) (scope.Scope, error) {
-	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc, action)
+func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error) {
+	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc, verb)
 	if err != nil {
 		return scope.Scope{}, err
 	}
@@ -68,31 +68,31 @@ func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.Reque
 }
 
 func unsupported(what string) error {
-	return crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.UnsupportedQuery, what+" is not supported by this entity's store")
+	return action.NewError(http.StatusBadRequest, errcode.UnsupportedQuery, what+" is not supported by this entity's store")
 }
 
-func (b *Backend) List(ctx context.Context, name string, in query.ListInput, rc *permission.RequestContext) (crud.ListResult, error) {
+func (b *Backend) List(ctx context.Context, name string, in query.ListInput, rc *permission.RequestContext) (action.ListResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
-		return crud.ListResult{}, err
+		return action.ListResult{}, err
 	}
 	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
-		return crud.ListResult{}, err
+		return action.ListResult{}, err
 	}
 	q, err := planList(e, s, in)
 	if err != nil {
-		return crud.ListResult{}, err
+		return action.ListResult{}, err
 	}
 	page, err := e.Repo.Find(ctx, q)
 	if err != nil {
-		return crud.ListResult{}, err
+		return action.ListResult{}, err
 	}
-	out := crud.ListResult{Data: make([]crud.RecordDto, 0, len(page.Records))}
+	out := action.ListResult{Data: make([]action.Record, 0, len(page.Records))}
 	for _, r := range page.Records {
 		out.Data = append(out.Data, toDto(e, r))
 	}
-	out.Page = crud.PageInfo{Limit: q.Limit, NextCursor: page.NextCursor, Offset: q.Offset, Total: page.Total}
+	out.Page = action.PageInfo{Limit: q.Limit, NextCursor: page.NextCursor, Offset: q.Offset, Total: page.Total}
 	return out, nil
 }
 
@@ -109,8 +109,7 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 			}
 		}
 		if view == nil {
-			return Query{}, crud.NewServiceErrorFields(http.StatusBadRequest, errcode.ValidationFailed,
-				map[string][]string{"listView": {"unknown list view"}})
+			return Query{}, action.BadRequest("").WithFields(map[string][]string{"listView": {"unknown list view"}})
 		}
 	} else if len(e.Def.ListViews) > 0 {
 		view = &e.Def.ListViews[0]
@@ -124,11 +123,10 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 		limit = maxLimit
 	}
 	if in.Offset < 0 || in.Offset > query.MaxListOffset {
-		return Query{}, crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.InvalidOffset,
-			fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset))
+		return Query{}, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset))
 	}
 	if in.Offset > 0 && in.Cursor != nil {
-		return Query{}, crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.InvalidOffset, "`offset` and `cursor` cannot be combined.")
+		return Query{}, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, "`offset` and `cursor` cannot be combined.")
 	}
 	allowed := map[string]bool{}
 	if view != nil {
@@ -138,8 +136,7 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 	}
 	for _, kv := range in.Filters {
 		if !allowed[kv[0]] {
-			return Query{}, crud.NewServiceErrorFields(http.StatusBadRequest, errcode.ValidationFailed,
-				map[string][]string{kv[0]: {"not a filter of this list"}})
+			return Query{}, action.BadRequest("").WithFields(map[string][]string{kv[0]: {"not a filter of this list"}})
 		}
 	}
 	switch {
@@ -169,23 +166,23 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 		Offset: in.Offset, Search: in.Search, WithTotal: in.WithTotal}, nil
 }
 
-func (b *Backend) Get(ctx context.Context, name string, id uuid.UUID, rc *permission.RequestContext) (crud.GetResult, error) {
+func (b *Backend) Get(ctx context.Context, name string, id uuid.UUID, rc *permission.RequestContext) (action.GetResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
-		return crud.GetResult{}, err
+		return action.GetResult{}, err
 	}
 	s, err := b.authorize(ctx, e, rc, permission.ActionRead)
 	if err != nil {
-		return crud.GetResult{}, err
+		return action.GetResult{}, err
 	}
 	r, err := e.Repo.FindOne(ctx, s, id)
 	if err != nil {
-		return crud.GetResult{}, mapStoreError(err)
+		return action.GetResult{}, mapStoreError(err)
 	}
-	return crud.GetResult{Record: toDto(e, r), Capabilities: crud.RecordCapabilities{WritableFields: []string{}, Transitions: []crud.TransitionAvailability{}}}, nil
+	return action.GetResult{Record: toDto(e, r), Capabilities: action.RecordCapabilities{WritableFields: []string{}, Transitions: []action.TransitionAvailability{}}}, nil
 }
 
-func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc *permission.RequestContext) ([]crud.GetManyResult, error) {
+func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc *permission.RequestContext) ([]action.GetManyResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return nil, err
@@ -194,7 +191,7 @@ func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]crud.GetManyResult, 0, len(ids))
+	out := make([]action.GetManyResult, 0, len(ids))
 	for _, id := range ids {
 		r, err := e.Repo.FindOne(ctx, s, id)
 		if errors.Is(err, ErrNotFound) {
@@ -203,8 +200,8 @@ func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc 
 		if err != nil {
 			return nil, mapStoreError(err)
 		}
-		out = append(out, crud.GetManyResult{ID: id, Record: toDto(e, r),
-			Capabilities: crud.RecordCapabilities{WritableFields: []string{}, Transitions: []crud.TransitionAvailability{}}})
+		out = append(out, action.GetManyResult{ID: id, Record: toDto(e, r),
+			Capabilities: action.RecordCapabilities{WritableFields: []string{}, Transitions: []action.TransitionAvailability{}}})
 	}
 	return out, nil
 }
@@ -223,7 +220,7 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 	}
 	input, err := spec.IntoInput()
 	if err != nil {
-		return nil, crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.InvalidAggregate, err.Error())
+		return nil, action.NewError(http.StatusBadRequest, errcode.InvalidAggregate, err.Error())
 	}
 	// Like PlanAggregate, the filters allowed are the union of every list view's.
 	allowed := map[string]bool{}
@@ -234,8 +231,7 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 	}
 	for _, kv := range input.Filters {
 		if !allowed[kv[0]] {
-			return nil, crud.NewServiceErrorFields(http.StatusBadRequest, errcode.ValidationFailed,
-				map[string][]string{kv[0]: {"not a filter of this entity"}})
+			return nil, action.BadRequest("").WithFields(map[string][]string{kv[0]: {"not a filter of this entity"}})
 		}
 	}
 	return e.Repo.Aggregate(ctx, AggQuery{Scope: s, Spec: spec, Input: input})
@@ -244,15 +240,15 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 func mapStoreError(err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return crud.NewServiceError(http.StatusNotFound, errcode.RecordNotFound)
+		return action.NotFound("")
 	case errors.Is(err, ErrVersionConflict):
-		return crud.NewServiceError(http.StatusConflict, errcode.VersionConflict)
+		return action.NewError(http.StatusConflict, errcode.VersionConflict, "")
 	}
 	return err
 }
 
-func toDto(e *Entity, r Record) crud.RecordDto {
-	data := make(crud.JsonObject, len(r.Data))
+func toDto(e *Entity, r Record) action.Record {
+	data := make(action.Object, len(r.Data))
 	for k, v := range r.Data {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -260,6 +256,6 @@ func toDto(e *Entity, r Record) crud.RecordDto {
 		}
 		data[k] = raw
 	}
-	return crud.RecordDto{ID: r.ID, Entity: e.Def.Name, Data: data,
+	return action.Record{ID: r.ID, Entity: e.Def.Name, Data: data,
 		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }

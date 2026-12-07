@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
@@ -179,17 +180,17 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *web.State) {
 	rc := web.RC(r)
 	q := r.URL.Query()
 	if q.Get("response_type") != "code" {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnsupportedResponseType, "Only response_type=code is supported.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthUnsupportedResponseType, "Only response_type=code is supported."))
 		return
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	userID, err := uuid.Parse(rc.UserID)
 	if err != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "A user session is required to authorize a client.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, "A user session is required to authorize a client."))
 		return
 	}
 	clientID := q.Get("client_id")
@@ -201,20 +202,20 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *web.State) {
 
 	withSecret, err := oauthserver.GetClientByClientID(r.Context(), state.Pool, clientID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if withSecret == nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidClient, "Unknown client_id.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidClient, "Unknown client_id."))
 		return
 	}
 	client := withSecret.Client
 	if client.RevokedAt != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidClient, "This client has been revoked.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidClient, "This client has been revoked."))
 		return
 	}
 	if client.TenantID != uuid.Nil && client.TenantID != tenantID {
-		web.WriteServiceError(w, http.StatusForbidden, errcode.OAuthInvalidClient, "This client does not belong to your tenant.", nil)
+		web.Error(w, action.NewError(http.StatusForbidden, errcode.OAuthInvalidClient, "This client does not belong to your tenant."))
 		return
 	}
 	registered := false
@@ -232,25 +233,25 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *web.State) {
 		}
 	}
 	if !registered {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "redirect_uri is not registered for this client.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "redirect_uri is not registered for this client."))
 		return
 	}
 	if codeChallengeMethod != nil && *codeChallengeMethod != "S256" {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "Only code_challenge_method=S256 is supported.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "Only code_challenge_method=S256 is supported."))
 		return
 	}
 	if !client.IsConfidential && codeChallenge == nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "code_challenge (PKCE) is required for a public client.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "code_challenge (PKCE) is required for a public client."))
 		return
 	}
 	if !oauthserver.ScopeIsSubset(scope, strings.Join(client.AllowedScopes, " ")) {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds what this client is allowed to request.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds what this client is allowed to request."))
 		return
 	}
 
 	consentedScope, hasConsent, err := oauthserver.GetConsentScope(r.Context(), state.Pool, client.ID, userID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	alreadyConsented := hasConsent && oauthserver.ScopeIsSubset(scope, consentedScope)
@@ -259,7 +260,7 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *web.State) {
 		redirectTo, err := issueAuthorizationCode(r.Context(), state, client.ID, tenantID, userID, redirectURI, scope,
 			codeChallenge, codeChallengeMethod, clientState)
 		if err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
 		// False positive below: redirectURI (what issueAuthorizationCode builds redirectTo
@@ -276,7 +277,7 @@ func authorizeOAuth2(w http.ResponseWriter, r *http.Request, state *web.State) {
 		CodeChallenge: codeChallenge, CodeChallengeMethod: codeChallengeMethod, ClientState: clientState,
 	})
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	w.Header().Set(standard.HeaderContentType, "text/html; charset=utf-8")
@@ -301,12 +302,12 @@ func authorizeDecision(w http.ResponseWriter, r *http.Request, state *web.State)
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	userID, err := uuid.Parse(rc.UserID)
 	if err != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.Unauthorized, "A user session is required.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, "A user session is required."))
 		return
 	}
 
@@ -315,12 +316,11 @@ func authorizeDecision(w http.ResponseWriter, r *http.Request, state *web.State)
 	// id, rather than a distinguishable error.
 	pending, err := oauthserver.ConsumePendingAuthorization(r.Context(), state.Pool, body.RequestID, tenantID, userID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if pending == nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest,
-			"This authorization request has expired or was already decided. Please start over.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "This authorization request has expired or was already decided. Please start over."))
 		return
 	}
 
@@ -330,13 +330,13 @@ func authorizeDecision(w http.ResponseWriter, r *http.Request, state *web.State)
 	}
 
 	if err := oauthserver.RecordConsent(r.Context(), state.Pool, tenantID, pending.ClientID, userID, pending.Scope); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	redirectTo, err := issueAuthorizationCode(r.Context(), state, pending.ClientID, tenantID, userID,
 		pending.RedirectURI, pending.Scope, pending.CodeChallenge, pending.CodeChallengeMethod, pending.ClientState)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"redirectTo": redirectTo})
@@ -364,15 +364,15 @@ func extractClientAuth(r *http.Request) (string, string, bool) {
 func authenticateOAuthClient(w http.ResponseWriter, r *http.Request, state *web.State, clientID, clientSecret string) (*oauthserver.ClientWithSecret, bool) {
 	client, err := oauthserver.GetClientByClientID(r.Context(), state.Pool, clientID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return nil, false
 	}
 	if client == nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.OAuthInvalidClient, "Unknown client.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.OAuthInvalidClient, "Unknown client."))
 		return nil, false
 	}
 	if !oauthserver.VerifyClientSecret(client, clientSecret) {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.OAuthInvalidClient, "Invalid client credentials.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.OAuthInvalidClient, "Invalid client credentials."))
 		return nil, false
 	}
 	return client, true
@@ -391,12 +391,12 @@ type oauthTokenResponse struct {
 
 func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if err := r.ParseForm(); err != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "Invalid request body.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "Invalid request body."))
 		return
 	}
 	clientIDStr, clientSecret, ok := extractClientAuth(r)
 	if !ok {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.OAuthInvalidClient, "Client authentication is required.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.OAuthInvalidClient, "Client authentication is required."))
 		return
 	}
 	client, ok := authenticateOAuthClient(w, r, state, clientIDStr, clientSecret)
@@ -404,7 +404,7 @@ func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	if client.Client.RevokedAt != nil {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.OAuthInvalidClient, "This client has been revoked.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.OAuthInvalidClient, "This client has been revoked."))
 		return
 	}
 
@@ -416,8 +416,7 @@ func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 	case "client_credentials":
 		clientCredentialsGrant(w, r, state, client)
 	default:
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnsupportedGrantType,
-			"Only authorization_code, refresh_token, and client_credentials are supported.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthUnsupportedGrantType, "Only authorization_code, refresh_token, and client_credentials are supported."))
 	}
 }
 
@@ -429,24 +428,23 @@ func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 // at any time.
 func clientCredentialsGrant(w http.ResponseWriter, r *http.Request, state *web.State, client *oauthserver.ClientWithSecret) {
 	if !client.Client.IsConfidential {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnauthorizedClient, "client_credentials requires a confidential client.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthUnauthorizedClient, "client_credentials requires a confidential client."))
 		return
 	}
 	if client.Client.ServiceUserID == nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthUnauthorizedClient,
-			"This client has no service account provisioned; re-register it to use client_credentials.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthUnauthorizedClient, "This client has no service account provisioned; re-register it to use client_credentials."))
 		return
 	}
 	requestedScope := ""
 	allowedScope := strings.Join(client.Client.AllowedScopes, " ")
 	if !oauthserver.ScopeIsSubset(requestedScope, allowedScope) {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds what this client is allowed to request.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds what this client is allowed to request."))
 		return
 	}
 	accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), client.Client.TenantID), *client.Client.ServiceUserID,
 		oauthAccessTokenTTLSeconds, requestedScope, client.Client.ClientID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, oauthTokenResponse{
@@ -457,17 +455,17 @@ func clientCredentialsGrant(w http.ResponseWriter, r *http.Request, state *web.S
 func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *web.State, client *oauthserver.ClientWithSecret) {
 	code, redirectURI := r.FormValue("code"), r.FormValue("redirect_uri")
 	if code == "" || redirectURI == "" {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "code and redirect_uri are required.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "code and redirect_uri are required."))
 		return
 	}
 
 	record, err := oauthserver.ConsumeAuthorizationCode(r.Context(), state.Pool, code, client.Client.ID, redirectURI)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if record == nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidGrant, "Invalid, expired, or already-used authorization code.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidGrant, "Invalid, expired, or already-used authorization code."))
 		return
 	}
 
@@ -477,24 +475,24 @@ func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *web.S
 	if record.CodeChallenge != nil {
 		verifier := r.FormValue("code_verifier")
 		if verifier == "" {
-			web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidGrant, "code_verifier is required for this authorization code.", nil)
+			web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidGrant, "code_verifier is required for this authorization code."))
 			return
 		}
 		if !oauthserver.VerifyPKCE(verifier, *record.CodeChallenge) {
-			web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidGrant, "code_verifier does not match code_challenge.", nil)
+			web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidGrant, "code_verifier does not match code_challenge."))
 			return
 		}
 	}
 
 	accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), record.TenantID), record.UserID, oauthAccessTokenTTLSeconds, record.Scope, client.Client.ClientID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
 	tx, err := state.Pool.Begin(r.Context())
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	_, rawRefresh, err := oauthserver.CreateRefreshToken(r.Context(), tx, oauthserver.CreateRefreshInput{
@@ -502,11 +500,11 @@ func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *web.S
 	})
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
@@ -519,35 +517,34 @@ func authorizationCodeGrant(w http.ResponseWriter, r *http.Request, state *web.S
 func refreshTokenGrant(w http.ResponseWriter, r *http.Request, state *web.State, client *oauthserver.ClientWithSecret) {
 	rawRefresh := r.FormValue("refresh_token")
 	if rawRefresh == "" {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "refresh_token is required.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "refresh_token is required."))
 		return
 	}
 
 	tx, err := state.Pool.Begin(r.Context())
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	outcome, err := oauthserver.ConsumeRefreshToken(r.Context(), tx, rawRefresh, client.Client.ID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
 	switch outcome.Kind {
 	case oauthserver.RefreshInvalid:
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidGrant, "Invalid, expired, or revoked refresh token.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidGrant, "Invalid, expired, or revoked refresh token."))
 	case oauthserver.RefreshReused:
 		// The chain revocation already happened inside ConsumeRefreshToken — commit so it
 		// sticks, then report the failure.
 		if err := tx.Commit(r.Context()); err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidGrant,
-			"Refresh token reuse detected; this client's token chain has been revoked. The user must re-authorize.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidGrant, "Refresh token reuse detected; this client's token chain has been revoked. The user must re-authorize."))
 	default: // RefreshRotated
 		requestedScope := r.FormValue("scope")
 		if requestedScope == "" {
@@ -555,18 +552,18 @@ func refreshTokenGrant(w http.ResponseWriter, r *http.Request, state *web.State,
 		}
 		if !oauthserver.ScopeIsSubset(requestedScope, outcome.Record.Scope) {
 			tx.Rollback(r.Context()) //nolint:errcheck
-			web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds the originally granted scope.", nil)
+			web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidScope, "Requested scope exceeds the originally granted scope."))
 			return
 		}
 		accessToken, err := state.MintOAuthToken(tenantctx.Or(r.Context(), outcome.Record.TenantID), outcome.Record.UserID, oauthAccessTokenTTLSeconds,
 			requestedScope, client.Client.ClientID)
 		if err != nil {
 			tx.Rollback(r.Context()) //nolint:errcheck
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
 		if err := tx.Commit(r.Context()); err != nil {
-			web.WriteInternalError(w, err)
+			web.Error(w, err)
 			return
 		}
 		web.WriteJSON(w, http.StatusOK, oauthTokenResponse{
@@ -578,12 +575,12 @@ func refreshTokenGrant(w http.ResponseWriter, r *http.Request, state *web.State,
 
 func revokeEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if err := r.ParseForm(); err != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.OAuthInvalidRequest, "Invalid request body.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.OAuthInvalidRequest, "Invalid request body."))
 		return
 	}
 	clientIDStr, clientSecret, ok := extractClientAuth(r)
 	if !ok {
-		web.WriteServiceError(w, http.StatusUnauthorized, errcode.OAuthInvalidClient, "Client authentication is required.", nil)
+		web.Error(w, action.NewError(http.StatusUnauthorized, errcode.OAuthInvalidClient, "Client authentication is required."))
 		return
 	}
 	client, ok := authenticateOAuthClient(w, r, state, clientIDStr, clientSecret)
@@ -594,7 +591,7 @@ func revokeEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
 	// Errors here still degrade to success per RFC 7009 §2.2 — this only turns a genuine
 	// infrastructure failure into a 500 the caller can retry, not "token not found" into one.
 	if err := oauthserver.RevokeRefreshToken(r.Context(), state.Pool, token, client.Client.ID); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -659,7 +656,7 @@ func createOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.S
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	isConfidential := body.IsConfidential == nil || *body.IsConfidential
@@ -668,7 +665,7 @@ func createOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.S
 	serviceUser, err := sso.JitProvisionExternalUser(r.Context(), state.Pool, tenantID, "oauth2_client_credentials",
 		externalSubject+"@service.internal", externalSubject)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
@@ -677,7 +674,7 @@ func createOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.S
 		IsConfidential: isConfidential, ServiceUserID: serviceUser.ID,
 	})
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	dto := oauthClientToJSON(client)
@@ -689,12 +686,12 @@ func listOAuthClientsAdmin(w http.ResponseWriter, r *http.Request, state *web.St
 	rc := web.RC(r)
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	clients, err := oauthserver.ListClients(r.Context(), state.Pool, tenantID)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	data := make([]map[string]any, len(clients))
@@ -708,21 +705,21 @@ func revokeOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.S
 	rc := web.RC(r)
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.NotFound, "No such client in your tenant.", nil)
+		web.Error(w, action.NewError(http.StatusNotFound, errcode.NotFound, "No such client in your tenant."))
 		return
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	revoked, err := oauthserver.RevokeClient(r.Context(), state.Pool, tenantID, id)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if !revoked {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.NotFound, "No such client in your tenant.", nil)
+		web.Error(w, action.NewError(http.StatusNotFound, errcode.NotFound, "No such client in your tenant."))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

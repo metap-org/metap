@@ -3,7 +3,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 	"github.com/metap-org/metap/pkg/permission"
@@ -63,7 +63,7 @@ func gate(state *State, decide func(*http.Request, *permission.RequestContext, s
 			}
 			d, err := decide(r, rc, entity)
 			if err != nil {
-				WriteInternalError(w, err)
+				Error(w, err)
 				return
 			}
 			if !d.Allowed {
@@ -71,7 +71,7 @@ func gate(state *State, decide func(*http.Request, *permission.RequestContext, s
 				if reason == "" {
 					reason = errcode.Forbidden
 				}
-				WriteCrudError(w, crud.NewServiceError(http.StatusForbidden, reason))
+				Error(w, action.NewError(http.StatusForbidden, reason, ""))
 				return
 			}
 			next.ServeHTTP(w, r)

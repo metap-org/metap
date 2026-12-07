@@ -16,9 +16,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/internal/access"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 )
@@ -60,7 +60,7 @@ func Resolve(ctx context.Context) (*permission.RequestContext, error) {
 
 // Err is a business failure with the platform's error envelope.
 func Err(status uint16, code, message string) error {
-	return crud.NewServiceErrorMsg(status, code, message)
+	return action.NewError(status, code, message)
 }
 
 // Principal is the caller in ctx when there is one: any signed-in subject will do, with no claim
@@ -168,7 +168,7 @@ func IdentityErr(err error) error {
 	case errors.Is(err, identity.ErrAlreadyMember):
 		return Err(http.StatusConflict, errcode.AlreadyMember, "This person is already a member of the tenant.")
 	case errors.Is(err, identity.ErrWeakPassword):
-		return &crud.ServiceError{Status: http.StatusBadRequest, Code: errcode.WeakPassword,
+		return &action.Error{Status: http.StatusBadRequest, Code: errcode.WeakPassword,
 			Message: err.Error(), FieldErrors: map[string][]string{"password": {err.Error()}}}
 	case errors.Is(err, identity.ErrMFAInvalidCode):
 		return Err(http.StatusUnauthorized, errcode.MFAInvalidCode, err.Error())
@@ -179,7 +179,7 @@ func IdentityErr(err error) error {
 	case errors.Is(err, identity.ErrMFANotEnrolled), errors.Is(err, identity.ErrMFAEnrollNotRun):
 		return Err(http.StatusConflict, errcode.MFANotEnrolled, err.Error())
 	case errors.Is(err, identity.ErrInvalidEmail):
-		return &crud.ServiceError{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
+		return &action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
 			Message: err.Error(), FieldErrors: map[string][]string{"email": {err.Error()}}}
 	}
 	return err
@@ -190,7 +190,7 @@ type Auditor interface {
 	// Record notes that c changed (action) the administered thing (entity, id): a before/after pair
 	// per field. Best-effort: the change has already happened, and a failure to note it must not turn
 	// a successful change into a failed response.
-	Record(ctx context.Context, c Caller, entity string, id uuid.UUID, action audit.AuditAction, diff map[string][2]any)
+	Record(ctx context.Context, c Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any)
 }
 
 // StoreAuditor is the Auditor that writes to an audit.Store (nil records nothing).
@@ -199,29 +199,29 @@ type StoreAuditor struct {
 	Now   func() time.Time
 }
 
-func (a StoreAuditor) Record(ctx context.Context, c Caller, entity string, id uuid.UUID, action audit.AuditAction, diff map[string][2]any) {
+func (a StoreAuditor) Record(ctx context.Context, c Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
 	now := time.Now()
 	if a.Now != nil {
 		now = a.Now()
 	}
-	WriteAudit(ctx, a.Store, c.Tenant, c.Self, entity, id, action, diff, now)
+	WriteAudit(ctx, a.Store, c.Tenant, c.Self, entity, id, verb, diff, now)
 }
 
 // WriteAudit records one audit entry for an administrative change: who (actor, uuid.Nil for none),
 // on which administered thing (entity, id), what kind of change, and a before/after pair per field.
 // A nil store records nothing.
 func WriteAudit(ctx context.Context, store audit.Store, tenant, actor uuid.UUID, entity string, id uuid.UUID,
-	action audit.AuditAction, diff map[string][2]any, now time.Time) {
+	verb audit.AuditAction, diff map[string][2]any, now time.Time) {
 	if store == nil {
 		return
 	}
-	_ = store.Record(ctx, tenant, AuditEntryOf(tenant, actor, entity, id, action, diff, now))
+	_ = store.Record(ctx, tenant, AuditEntryOf(tenant, actor, entity, id, verb, diff, now))
 }
 
 // AuditEntryOf is the audit entry of an administrative change, in the form WriteAudit records it:
 // a slice that writes the entry atomically (action.Unit.AuditPrepared) builds the same one.
 func AuditEntryOf(tenant, actor uuid.UUID, entity string, id uuid.UUID,
-	action audit.AuditAction, diff map[string][2]any, now time.Time) audit.Entry {
+	verb audit.AuditAction, diff map[string][2]any, now time.Time) audit.Entry {
 	obj := audit.JsonObject{}
 	for field, ba := range diff {
 		raw, err := json.Marshal(map[string]any{"before": ba[0], "after": ba[1]})
@@ -229,7 +229,7 @@ func AuditEntryOf(tenant, actor uuid.UUID, entity string, id uuid.UUID,
 			obj[field] = raw
 		}
 	}
-	entry := audit.Entry{TenantID: tenant, Entity: entity, RecordID: id, Action: action, Diff: obj, OccurredAt: now}
+	entry := audit.Entry{TenantID: tenant, Entity: entity, RecordID: id, Action: verb, Diff: obj, OccurredAt: now}
 	if actor != uuid.Nil {
 		entry.ActorUserID = &actor
 	}

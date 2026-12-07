@@ -14,7 +14,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/metadata"
@@ -22,20 +22,20 @@ import (
 )
 
 type actionBody struct {
-	Input crud.JsonObject `json:"input"`
+	Input action.Object `json:"input"`
 }
 
 func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, scope string) {
 	rc := RC(r)
-	entity, action := r.PathValue("entity"), r.PathValue("action")
+	entity, verb := r.PathValue("entity"), r.PathValue("action")
 	notFound := func() {
-		WriteServiceError(w, http.StatusNotFound, errcode.ActionNotFound, "No action "+action+" on entity "+entity+".", nil)
+		Error(w, action.NewError(http.StatusNotFound, errcode.ActionNotFound, "No action "+verb+" on entity "+entity+"."))
 	}
 	if state.Actions == nil {
 		notFound()
 		return
 	}
-	declared := declaredAction(state, entity, action, scope)
+	declared := declaredAction(state, entity, verb, scope)
 	if declared == nil {
 		notFound()
 		return
@@ -45,11 +45,11 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, 
 	if !mayRunAction(w, r, state, rc, entity, declared) {
 		return
 	}
-	call := crud.ActionCall{Entity: entity, Name: action, Input: crud.JsonObject{}, RC: rc}
+	call := action.Call{Entity: entity, Name: verb, Input: action.Object{}, RC: rc}
 	if scope == metadata.ActionScopeRecord {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
-			WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+			Error(w, action.NotFound(""))
 			return
 		}
 		call.ID = id
@@ -65,11 +65,11 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, 
 	}
 	result, err := state.Actions.Invoke(r.Context(), call)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	if result == nil {
-		result = crud.JsonObject{}
+		result = action.Object{}
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
@@ -86,10 +86,9 @@ func decodeActionBody(w http.ResponseWriter, r *http.Request, dst *actionBody) b
 	case err == nil:
 		return true
 	case errors.As(err, &tooLarge):
-		WriteServiceError(w, http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large.", nil)
+		Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large."))
 	default:
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed,
-			`Invalid request body: an action takes {"input": {...}} and no other key.`, nil)
+		Error(w, action.BadRequest(`Invalid request body: an action takes {"input": {...}} and no other key.`))
 	}
 	return false
 }
@@ -112,7 +111,7 @@ func mountActions(r *router.Router, state *State) {
 			h(w, req)
 			return
 		}
-		WriteServiceError(w, http.StatusNotFound, errcode.NotFound, "No such route.", nil)
+		Error(w, action.NewError(http.StatusNotFound, errcode.NotFound, "No such route."))
 	})
 	acc.Authenticated.Post("/api/{entity}/{id}/actions/{action}", func(w http.ResponseWriter, r *http.Request) {
 		invokeDeclaredAction(w, r, state, metadata.ActionScopeRecord)
@@ -142,11 +141,11 @@ func actionRequirementMet(w http.ResponseWriter, r *http.Request, state *State, 
 		err = fmt.Errorf("action requires unknown permission %q", requires)
 	}
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return false
 	}
 	if !d.Allowed {
-		WriteServiceError(w, http.StatusForbidden, errcode.Forbidden, "You may not run this action.", nil)
+		Error(w, action.Forbidden("You may not run this action."))
 		return false
 	}
 	return true

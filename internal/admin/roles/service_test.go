@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
@@ -166,7 +166,7 @@ func (w *world) admin() context.Context {
 }
 
 func statusOf(err error) int {
-	var se *crud.ServiceError
+	var se *action.Error
 	if errors.As(err, &se) {
 		return int(se.Status)
 	}
@@ -214,7 +214,7 @@ func TestDeleteRefusedWhileInUse(t *testing.T) {
 	w.store.holders["analyst"] = []uuid.UUID{uuid.New(), uuid.New()}
 	w.store.policies["analyst"] = []rolestore.PolicyRef{{Entity: "waf.zones", Action: "read"}}
 	_, err = w.svc.Delete(ctx, &RoleNameRequest{Name: "analyst"})
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
 	assert.Len(t, se.FieldErrors["members"], 2)

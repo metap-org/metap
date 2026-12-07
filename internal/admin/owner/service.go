@@ -61,7 +61,7 @@ func Guard(ctx context.Context, s Store, c kernel.Caller, target uuid.UUID, what
 		return err
 	}
 	if owner != uuid.Nil && target == owner && c.Self != owner {
-		return fail(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can "+what+" the owner.")
+		return kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can "+what+" the owner.")
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (
 		return nil, err
 	}
 	if owner == uuid.Nil || c.Self != owner {
-		return nil, fail(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can transfer ownership.")
+		return nil, kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can transfer ownership.")
 	}
 	target, err := kernel.ParseID(req.MemberId)
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (
 		return nil, err
 	}
 	if !slices.ContainsFunc(admins, func(m identity.Member) bool { return m.ID == target }) {
-		return nil, fail(http.StatusBadRequest, errcode.ValidationFailed, "The new owner must be an active admin of this tenant.")
+		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "The new owner must be an active admin of this tenant.")
 	}
 	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
 		return map[string][2]any{"owner": {owner.String(), target.String()}}, s.store.SetOwner(ctx, c.Tenant, target)
@@ -177,11 +177,11 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 		return nil, err
 	}
 	if owner == uuid.Nil || c.Self != owner {
-		return nil, fail(http.StatusForbidden, errcode.OwnerProtected, "Only the workspace owner can delete it.")
+		return nil, kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the workspace owner can delete it.")
 	}
 	name := s.store.TenantName(ctx, c.Tenant)
 	if strings.TrimSpace(req.ConfirmName) != name || name == "" {
-		return nil, fail(http.StatusBadRequest, errcode.ValidationFailed, "Type the workspace's name to confirm.")
+		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "Type the workspace's name to confirm.")
 	}
 	// Typing the name stops a stray click; it does not stop somebody who holds the owner's session.
 	// Deleting the workspace needs the owner's password (and a second-factor code, when they have one).
@@ -190,7 +190,7 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 	}
 	now := s.deps.Now()
 	if err := s.store.ScheduleDeletion(ctx, c.Tenant, now, tenancy.DefaultDeletionRetention); err != nil {
-		return nil, fail(http.StatusConflict, errcode.ValidationFailed, "A deletion is already scheduled for this workspace.")
+		return nil, kernel.Err(http.StatusConflict, errcode.ValidationFailed, "A deletion is already scheduled for this workspace.")
 	}
 	effective := now.Add(tenancy.DefaultDeletionRetention)
 	var token string

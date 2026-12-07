@@ -43,7 +43,7 @@ linters:
             - "**/internal/signin/**"
             - "**/pkg/auth/identity/**"
             - "**/pkg/permission/**"
-            - "**/pkg/crud/**"
+            - "**/pkg/action/**"
             - "!$test"
           deny:
             - pkg: github.com/metap-org/metap/pkg/web

@@ -18,7 +18,7 @@ func loginMFA(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	g, err := state.Signin().LoginMFA(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	writeGrant(w, state, g)
@@ -32,7 +32,7 @@ func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	secret, uri, err := state.Signin().MFASetupStart(r.Context(), body.MFAToken)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"secret": secret, "otpauthUri": uri}})
@@ -50,7 +50,7 @@ func mfaSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	g, err := state.Signin().MFASetupConfirm(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	writeGrant(w, state, g)

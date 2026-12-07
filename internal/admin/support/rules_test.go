@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 )
 
 func TestASessionEndsWithTheGrantButNeverAfterTheLongestSession(t *testing.T) {
@@ -53,7 +53,7 @@ func TestGrantErrorsAreMappedAndOthersPassThrough(t *testing.T) {
 		identity.ErrSupportReason:        http.StatusBadRequest,
 	}
 	for in, want := range cases {
-		se, ok := crud.AsServiceError(mapErr(in))
+		se, ok := action.AsError(mapErr(in))
 		require.True(t, ok, in.Error())
 		require.Equal(t, want, int(se.Status), in.Error())
 	}

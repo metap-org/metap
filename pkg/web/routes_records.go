@@ -17,7 +17,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/query"
 )
@@ -35,7 +35,7 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 	if raw := firstValue(values, "limit"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n <= 0 || n > 200 {
-			WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`limit` must be a positive integer no greater than 200.", nil)
+			Error(w, action.BadRequest("`limit` must be a positive integer no greater than 200."))
 			return query.ListInput{}, false
 		}
 		limit = n
@@ -68,7 +68,7 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 	if raw := firstValue(values, "offset"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			WriteServiceError(w, http.StatusBadRequest, errcode.InvalidOffset, "`offset` must be a non-negative integer.", nil)
+			Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, "`offset` must be a non-negative integer."))
 			return query.ListInput{}, false
 		}
 		input.Offset = n
@@ -87,26 +87,24 @@ func listRecordsByID(w http.ResponseWriter, r *http.Request, state *State, rc *p
 	}
 	parts := strings.Split(raw, ",")
 	if len(parts) > maxIDsPerRequest {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed,
-			"`ids` may list at most "+strconv.Itoa(maxIDsPerRequest)+" ids.", nil)
+		Error(w, action.BadRequest("`ids` may list at most "+strconv.Itoa(maxIDsPerRequest)+" ids."))
 		return
 	}
 	ids := make([]uuid.UUID, 0, len(parts))
 	for _, p := range parts {
 		id, err := uuid.Parse(strings.TrimSpace(p))
 		if err != nil {
-			WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`ids` must be comma-separated record ids.",
-				map[string][]string{"ids": {"not a record id: " + p}})
+			Error(w, action.BadRequest("`ids` must be comma-separated record ids.").WithFields(map[string][]string{"ids": {"not a record id: " + p}}))
 			return
 		}
 		ids = append(ids, id)
 	}
 	results, err := state.RecordBackend().GetMany(r.Context(), entity, ids, rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
-	records := make([]crud.RecordDto, 0, len(results))
+	records := make([]action.Record, 0, len(results))
 	for _, res := range results {
 		records = append(records, res.Record)
 	}
@@ -139,7 +137,7 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 
 	result, err := state.RecordBackend().List(r.Context(), entity, input, rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	projectRecords(result.Data, fields)
@@ -155,7 +153,7 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		Error(w, action.NotFound(""))
 		return
 	}
 
@@ -165,19 +163,19 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	result, err := state.RecordBackend().Get(r.Context(), entity, id, rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	result.Record.Data = projectData(result.Record.Data, fields) // get carries no RelatedDisplay
 	// The record plus a "capabilities" key merged in at the top level.
 	recordJSON, err := json.Marshal(result.Record)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return
 	}
 	var data map[string]json.RawMessage
 	if err := json.Unmarshal(recordJSON, &data); err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return
 	}
 	capsJSON, _ := json.Marshal(result.Capabilities)
@@ -186,8 +184,8 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 }
 
 type recordBody struct {
-	Data   crud.JsonObject `json:"data"`
-	Reason *string         `json:"reason,omitempty"`
+	Data   action.Object `json:"data"`
+	Reason *string       `json:"reason,omitempty"`
 }
 
 func createRecord(w http.ResponseWriter, r *http.Request, state *State) {
@@ -200,16 +198,16 @@ func createRecord(w http.ResponseWriter, r *http.Request, state *State) {
 
 	result, err := state.RecordBackend().Create(r.Context(), entity, body.Data, rc, body.Reason)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": result})
 }
 
 type updateBody struct {
-	Version int32           `json:"version"`
-	Data    crud.JsonObject `json:"data"`
-	Reason  *string         `json:"reason,omitempty"`
+	Version int32         `json:"version"`
+	Data    action.Object `json:"data"`
+	Reason  *string       `json:"reason,omitempty"`
 }
 
 func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
@@ -217,7 +215,7 @@ func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		Error(w, action.NotFound(""))
 		return
 	}
 	var body updateBody
@@ -227,7 +225,7 @@ func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
 
 	result, err := state.RecordBackend().Update(r.Context(), entity, id, body.Version, body.Data, rc, body.Reason)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
@@ -243,7 +241,7 @@ func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		Error(w, action.NotFound(""))
 		return
 	}
 	var body deleteBody
@@ -253,16 +251,16 @@ func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
 
 	result, err := state.RecordBackend().Delete(r.Context(), entity, id, body.Version, rc, body.Reason)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 type transitionBody struct {
-	Version int32           `json:"version"`
-	Data    crud.JsonObject `json:"data,omitempty"`
-	Reason  *string         `json:"reason,omitempty"`
+	Version int32         `json:"version"`
+	Data    action.Object `json:"data,omitempty"`
+	Reason  *string       `json:"reason,omitempty"`
 }
 
 func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
@@ -270,18 +268,18 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
-		WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		Error(w, action.NotFound(""))
 		return
 	}
-	action := r.PathValue("action")
+	verb := r.PathValue("action")
 	var body transitionBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
 
-	result, err := state.RecordBackend().Transition(r.Context(), entity, id, action, body.Version, body.Data, rc, body.Reason)
+	result, err := state.RecordBackend().Transition(r.Context(), entity, id, verb, body.Version, body.Data, rc, body.Reason)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
@@ -296,16 +294,16 @@ func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	var spec query.AggregateSpec
 	if err := httpx.DecodeJSON(w, r, &spec, 0); err != nil {
 		if errors.Is(err, httpx.ErrBodyTooLarge) {
-			WriteServiceError(w, http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large.", nil)
+			Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large."))
 			return
 		}
-		WriteServiceError(w, http.StatusBadRequest, errcode.InvalidAggregate, "Invalid request body.", nil)
+		Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidAggregate, "Invalid request body."))
 		return
 	}
 
 	result, err := state.RecordBackend().Aggregate(r.Context(), entity, spec, rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": result})

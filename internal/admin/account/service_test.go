@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -91,7 +91,7 @@ func TestAnyoneSignedInMaySeeAndRenameThemselves(t *testing.T) {
 	assert.Equal(t, "Mia", me.DisplayName)
 
 	_, err = w.svc.Get(context.Background(), &kernel.Empty{})
-	var se *crud.ServiceError
+	var se *action.Error
 	require.True(t, errors.As(err, &se))
 	assert.EqualValues(t, http.StatusUnauthorized, se.Status, "no caller")
 }

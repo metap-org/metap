@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/kit/errcode"
@@ -35,7 +36,7 @@ func mountMetadata(r *router.Router, state *State) {
 		}
 		summary, found := registry.GetEntityMetadata(r.PathValue("entity"))
 		if !found {
-			WriteServiceError(w, http.StatusNotFound, errcode.EntityNotFound, "Entity not found.", nil)
+			Error(w, action.NewError(http.StatusNotFound, errcode.EntityNotFound, "Entity not found."))
 			return
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"data": summary})
@@ -71,19 +72,19 @@ func entityAccess(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return
 	}
 	registry, err := state.MetadataFor(r.Context(), tenantID)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return
 	}
 	out := map[string]entityAccessDto{}
 	for _, entity := range registry.Definitions() {
 		snapshot, err := state.Permissions.LoadSnapshot(r.Context(), tenantID, entity.Name)
 		if err != nil {
-			WriteInternalError(w, err)
+			Error(w, err)
 			return
 		}
 		can := func(action permission.EntityAction) bool {
@@ -108,12 +109,12 @@ func tenantMetadata(w http.ResponseWriter, r *http.Request, state *State) (*meta
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return nil, false
 	}
 	registry, err := state.MetadataFor(r.Context(), tenantID)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return nil, false
 	}
 	return registry, true

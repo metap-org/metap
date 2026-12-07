@@ -8,13 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-func asServiceError(t *testing.T, err error) *crud.ServiceError {
-	var se *crud.ServiceError
+func asServiceError(t *testing.T, err error) *action.Error {
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return se
 }

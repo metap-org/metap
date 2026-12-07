@@ -24,7 +24,6 @@ import (
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/httpmw"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -49,16 +48,16 @@ type State struct {
 	// Metadata is the live, request-serving registry — an atomic.Pointer.
 	Metadata    *atomic.Pointer[metadata.MetadataRegistry]
 	Permissions *permission.PermissionService
-	Crud        *crud.CrudService
+	Crud        *action.Service
 	// Records is the record backend the REST entity routes serve (roadmap 116): state.Crud, or a
 	// service's decorated one (app.Options.WrapBackend, e.g. create/update/delete guards). nil
 	// means Crud.
-	Records crud.RecordBackend
+	Records action.Backend
 	// routedActions are the declared actions a service handles in routes of its own (CanRunAction).
 	routedActions map[string]bool
 	// Actions runs the actions the service's entities declare (EntityDefinition.Actions), served at
 	// POST /api/{entity}[/{id}]/actions/{action}; nil when the service declares none.
-	Actions crud.ActionInvoker
+	Actions action.Invoker
 	// Identity serves user, role, tenant and account administration (pkg/adminapi); set on the
 	// token issuer only, nil on a verify-only service.
 	Identity *admin.IdentityConfig
@@ -120,7 +119,7 @@ type State struct {
 
 func NewState(pool *pgxpool.Pool, metadataBase *metadata.MetadataRegistry, md *atomic.Pointer[metadata.MetadataRegistry],
 	permissions *permission.PermissionService, jwtPrivateKeyPEM string, jwtPublicKey any, router *tenancy.Router) *State {
-	crudService := crud.NewCrudService(router, md, permissions)
+	crudService := action.NewService(router, md, permissions)
 	return &State{
 		Pool: pool, Router: router, MetadataBase: metadataBase, Metadata: md, Permissions: permissions,
 		Crud: crudService, JWTPrivateKeyPEM: jwtPrivateKeyPEM, JWTPublicKey: jwtPublicKey,
@@ -236,7 +235,7 @@ func (s *State) EffectiveConfig(ctx context.Context, tenantID uuid.UUID) *config
 const contextAttributesCacheTTL = 30 * time.Second
 
 // RecordBackend is the backend entity routes read and write through: Records when set, else Crud.
-func (s *State) RecordBackend() crud.RecordBackend {
+func (s *State) RecordBackend() action.Backend {
 	if s.Records != nil {
 		return s.Records
 	}

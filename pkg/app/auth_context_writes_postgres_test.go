@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/policypg"
@@ -43,19 +43,19 @@ func TestSettingASystemFieldOfTheContextEntityInvalidates(t *testing.T) {
 	md.Store(registry)
 	router := tenancy.NewSingleDatabaseRouter(pool, nil)
 	var spy forgotten
-	service := crud.NewCrudService(router, &md, permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))).
+	service := action.NewService(router, &md, permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))).
 		WithContextInvalidation(entity.Name, &spy)
 
 	tenant, member := uuid.New(), uuid.New()
 	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: []string{"admin"}, HasRoles: true}
 	raw, err := json.Marshal(member.String())
 	require.NoError(t, err)
-	record, err := service.Create(ctx, entity.Name, crud.JsonObject{"userId": raw}, rc, nil)
+	record, err := service.Create(ctx, entity.Name, action.Object{"userId": raw}, rc, nil)
 	require.NoError(t, err)
 	assert.Equal(t, forgotten{member}, spy, "create")
 
 	spy = nil
-	found, err := service.SetSystemFields(ctx, tenant, entity.Name, record.ID, crud.JsonObject{"level": json.RawMessage(`"gold"`)})
+	found, err := service.SetSystemFields(ctx, tenant, entity.Name, record.ID, action.Object{"level": json.RawMessage(`"gold"`)})
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, forgotten{member}, spy)

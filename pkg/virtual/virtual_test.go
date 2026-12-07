@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/scope"
 	"github.com/metap-org/metap/pkg/metadata"
@@ -93,7 +93,7 @@ func rc(tenant string, roles ...string) *permission.RequestContext {
 
 func code(t *testing.T, err error) (uint16, string) {
 	t.Helper()
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return se.Status, se.Code
 }
@@ -215,7 +215,7 @@ func TestWritesAreRefusedAsReadOnly(t *testing.T) {
 	tenant := uuid.NewString()
 	ctx, caller := context.Background(), rc(tenant, "analyst")
 
-	_, err = b.Create(ctx, "ext.events", crud.JsonObject{}, caller, nil)
+	_, err = b.Create(ctx, "ext.events", action.Object{}, caller, nil)
 	status, c := code(t, err)
 	assert.Equal(t, uint16(http.StatusMethodNotAllowed), status)
 	assert.Equal(t, errcode.ReadOnly, c)
@@ -224,7 +224,7 @@ func TestWritesAreRefusedAsReadOnly(t *testing.T) {
 	status, _ = code(t, err)
 	assert.Equal(t, uint16(http.StatusMethodNotAllowed), status)
 
-	_, err = b.Create(ctx, "nope", crud.JsonObject{}, caller, nil)
+	_, err = b.Create(ctx, "nope", action.Object{}, caller, nil)
 	_, c = code(t, err)
 	assert.Equal(t, errcode.EntityNotFound, c)
 }

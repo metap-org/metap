@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"time"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -1,13 +1,14 @@
 package httpmw
 
 import (
-	"github.com/metap-org/metap/pkg/kit/httpx"
 	"math"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/metap-org/metap/pkg/kit/httpx"
 
 	"golang.org/x/time/rate"
 )

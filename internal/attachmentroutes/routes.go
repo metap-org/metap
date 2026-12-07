@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/web"
 
@@ -43,7 +44,7 @@ func attachmentsTableFor(state *web.State, entity string) string {
 func ensureRecordPermission(w http.ResponseWriter, r *http.Request, state *web.State, entity string, recordID uuid.UUID,
 	action permission.EntityAction, rc *permission.RequestContext) bool {
 	if err := state.Crud.CheckRecordPermission(r.Context(), entity, recordID, action, rc); err != nil {
-		web.WriteCrudError(w, err)
+		web.Error(w, err)
 		return false
 	}
 	return true
@@ -63,14 +64,14 @@ func attachmentToJSON(record *attachments.Record) map[string]any {
 
 func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.WriteServiceError(w, http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured.", nil)
+		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
 		return
 	}
 	rc := web.RC(r)
 	entity := r.PathValue("entity")
 	recordID, err := uuid.Parse(r.PathValue("recordId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	if !ensureRecordPermission(w, r, state, entity, recordID, permission.ActionUpdate, rc) {
@@ -78,7 +79,7 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
@@ -89,16 +90,16 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 
 	mr, err := r.MultipartReader()
 	if err != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.InvalidMultipart, err.Error(), nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
 		return
 	}
 	part, err := mr.NextPart()
 	if err == io.EOF {
-		web.WriteServiceError(w, http.StatusBadRequest, "missing_file", "No file field found in the upload.", nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, "missing_file", "No file field found in the upload."))
 		return
 	}
 	if err != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.InvalidMultipart, err.Error(), nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
 		return
 	}
 	filename := part.FileName()
@@ -109,25 +110,24 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	data, err := io.ReadAll(io.LimitReader(part, maxBytes+1))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) || int64(len(data)) > maxBytes {
-		web.WriteServiceError(w, http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge,
-			fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes), nil)
+		web.Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes)))
 		return
 	}
 	if err != nil {
-		web.WriteServiceError(w, http.StatusBadRequest, errcode.InvalidMultipart, err.Error(), nil)
+		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
 		return
 	}
 
 	key := fmt.Sprintf("%s/%s/%s/%s", entity, recordID, uuid.New(), filename)
 	if err := state.ObjectStore.Put(r.Context(), tenantID, key, data, contentType); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
 		state.ObjectStore.Delete(r.Context(), tenantID, key) //nolint:errcheck
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	table := attachmentsTableFor(state, entity)
@@ -141,12 +141,12 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	if err != nil {
 		tx.Rollback(r.Context())                             //nolint:errcheck
 		state.ObjectStore.Delete(r.Context(), tenantID, key) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		state.ObjectStore.Delete(r.Context(), tenantID, key) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	web.WriteJSON(w, http.StatusCreated, map[string]any{"data": attachmentToJSON(record)})
@@ -157,7 +157,7 @@ func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
 	entity := r.PathValue("entity")
 	recordID, err := uuid.Parse(r.PathValue("recordId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	if !ensureRecordPermission(w, r, state, entity, recordID, permission.ActionRead, rc) {
@@ -165,19 +165,19 @@ func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	table := attachmentsTableFor(state, entity)
 	records, err := attachments.ListAttachments(r.Context(), tx, table, tenantID, entity, recordID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
@@ -197,18 +197,18 @@ func loadOwnedAttachment(w http.ResponseWriter, r *http.Request, state *web.Stat
 	attachmentID, tenantID uuid.UUID, table string) (*attachments.Record, bool) {
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return nil, false
 	}
 	record, err := attachments.GetAttachment(r.Context(), tx, table, tenantID, attachmentID)
 	if err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return nil, false
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
 	if record == nil || record.EntityName != entity || record.RecordID != recordID {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return nil, false
 	}
 	return record, true
@@ -216,19 +216,19 @@ func loadOwnedAttachment(w http.ResponseWriter, r *http.Request, state *web.Stat
 
 func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.WriteServiceError(w, http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured.", nil)
+		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
 		return
 	}
 	rc := web.RC(r)
 	entity := r.PathValue("entity")
 	recordID, err := uuid.Parse(r.PathValue("recordId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	attachmentID, err := uuid.Parse(r.PathValue("attachmentId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	if !ensureRecordPermission(w, r, state, entity, recordID, permission.ActionRead, rc) {
@@ -236,7 +236,7 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	table := attachmentsTableFor(state, entity)
@@ -247,11 +247,11 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 
 	data, found, err := state.ObjectStore.Get(r.Context(), tenantID, record.Key)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if !found {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "The file is missing from object storage.", nil)
+		web.Error(w, action.NotFound("The file is missing from object storage."))
 		return
 	}
 
@@ -269,19 +269,19 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 
 func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.WriteServiceError(w, http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured.", nil)
+		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
 		return
 	}
 	rc := web.RC(r)
 	entity := r.PathValue("entity")
 	recordID, err := uuid.Parse(r.PathValue("recordId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	attachmentID, err := uuid.Parse(r.PathValue("attachmentId"))
 	if err != nil {
-		web.WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		web.Error(w, action.NotFound(""))
 		return
 	}
 	if !ensureRecordPermission(w, r, state, entity, recordID, permission.ActionDelete, rc) {
@@ -289,7 +289,7 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
 	if err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	table := attachmentsTableFor(state, entity)
@@ -300,16 +300,16 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
-		web.WriteRouterUnavailable(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := attachments.DeleteAttachment(r.Context(), tx, table, tenantID, attachmentID); err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		web.WriteInternalError(w, err)
+		web.Error(w, err)
 		return
 	}
 

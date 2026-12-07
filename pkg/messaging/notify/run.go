@@ -6,8 +6,9 @@ package notify
 
 import (
 	"context"
-	"github.com/metap-org/metap/pkg/messaging/events"
 	"log/slog"
+
+	"github.com/metap-org/metap/pkg/messaging/events"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/eventbus"

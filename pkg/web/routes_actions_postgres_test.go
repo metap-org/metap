@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"testing"
 
 	"github.com/metap-org/metap/pkg/auth/jwks"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/messaging/events"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -41,16 +39,16 @@ func TestDeclaredActionsOverREST(t *testing.T) {
 		{Name: "sweep", Scope: metadata.ActionScopeEntity, AnyMember: true},
 	}
 	state, privPEM := newTestState(t, pool, entity)
-	reg := crud.NewActionRegistry()
-	require.NoError(t, reg.Register("test.orders", "ping", func(_ context.Context, call crud.ActionCall) (crud.JsonObject, error) {
+	reg := action.NewRegistry()
+	require.NoError(t, reg.Register("test.orders", "ping", func(_ context.Context, call action.Call) (action.Object, error) {
 		if string(call.Input["fail"]) == "true" {
-			return nil, crud.NewServiceErrorMsg(http.StatusConflict, "not_ready", "Not ready yet.")
+			return nil, action.Conflict("not_ready", "Not ready yet.")
 		}
 		id, _ := json.Marshal(call.ID.String())
-		return crud.JsonObject{"pinged": id}, nil
+		return action.Object{"pinged": id}, nil
 	}))
-	require.NoError(t, reg.Register("test.orders", "sweep", func(_ context.Context, call crud.ActionCall) (crud.JsonObject, error) {
-		return crud.JsonObject{"swept": json.RawMessage("3")}, nil
+	require.NoError(t, reg.Register("test.orders", "sweep", func(_ context.Context, call action.Call) (action.Object, error) {
+		return action.Object{"swept": json.RawMessage("3")}, nil
 	}))
 	state.Actions = reg
 	token, err := jwks.MintRSAJWT(privPEM, tenantID, userID, 3600)
@@ -96,10 +94,10 @@ func TestDeclaredActionRequiresEntityPermission(t *testing.T) {
 	entity.Actions = []metadata.EntityAction{{Name: "probe", Scope: metadata.ActionScopeEntity, Requires: "create"}}
 	state, privPEM := newTestState(t, pool, entity)
 	calls := 0
-	reg := crud.NewActionRegistry()
-	require.NoError(t, reg.Register("test.orders", "probe", func(context.Context, crud.ActionCall) (crud.JsonObject, error) {
+	reg := action.NewRegistry()
+	require.NoError(t, reg.Register("test.orders", "probe", func(context.Context, action.Call) (action.Object, error) {
 		calls++
-		return crud.JsonObject{"ok": json.RawMessage("true")}, nil
+		return action.Object{"ok": json.RawMessage("true")}, nil
 	}))
 	state.Actions = reg
 	base := startTestServer(t, state, nil)
@@ -147,12 +145,12 @@ func TestTypedActionOverRESTWritesRecordAuditAndOutboxEvent(t *testing.T) {
 		Was string `json:"was"`
 		Now string `json:"now"`
 	}
-	rename := action.Record("test.orders", "rename",
+	rename := action.OnRecord("test.orders", "rename",
 		func(ctx context.Context, a *action.Ctx, o order, in renameIn) (renameOut, error) {
 			name, _ := json.Marshal(in.Name)
 			out := renameOut{Was: o.Name, Now: in.Name}
 			err := a.Step(ctx, "rename", func(ctx context.Context) error {
-				if _, err := a.Records.Update(ctx, a.Entity, a.ID, 1, crud.JsonObject{"name": name}, a.RC, nil); err != nil {
+				if _, err := a.Records.Update(ctx, a.Entity, a.ID, 1, action.Object{"name": name}, a.RC, nil); err != nil {
 					return err
 				}
 				a.Audit("order.renamed", a.ID, out)
@@ -160,7 +158,7 @@ func TestTypedActionOverRESTWritesRecordAuditAndOutboxEvent(t *testing.T) {
 			})
 			return out, err
 		})
-	reg := crud.NewActionRegistry()
+	reg := action.NewRegistry()
 	require.NoError(t, rename.Register(reg, state.ActionDeps()))
 	state.Actions = reg
 
@@ -227,16 +225,16 @@ func TestAStepThatFailsUndoesItsRecordWriteAndLeavesNoEventOrAudit(t *testing.T)
 	state, privPEM := newTestState(t, pool, entity)
 	auditStore := audit.NewPostgresStore(pool)
 	state.Audit = auditStore
-	state.Crud = crud.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
+	state.Crud = action.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
 
 	type none = action.None
 	rename := func(ctx context.Context, a *action.Ctx, name string) error {
 		raw, _ := json.Marshal(name)
-		_, err := a.Records.Update(ctx, a.Entity, a.ID, 1, crud.JsonObject{"name": raw}, a.RC, nil)
+		_, err := a.Records.Update(ctx, a.Entity, a.ID, 1, action.Object{"name": raw}, a.RC, nil)
 		return err
 	}
 	// Writes the record, queues a good event, then queues an event the outbox refuses.
-	renameTwice := action.Record("test.orders", "renameTwice",
+	renameTwice := action.OnRecord("test.orders", "renameTwice",
 		func(ctx context.Context, a *action.Ctx, _ struct{}, _ none) (none, error) {
 			return none{}, a.Step(ctx, "rename", func(ctx context.Context) error {
 				if err := rename(ctx, a, "changed"); err != nil {
@@ -250,7 +248,7 @@ func TestAStepThatFailsUndoesItsRecordWriteAndLeavesNoEventOrAudit(t *testing.T)
 			})
 		})
 	var heldInStep int32
-	renameOnce := action.Record("test.orders", "renameOnce",
+	renameOnce := action.OnRecord("test.orders", "renameOnce",
 		func(ctx context.Context, a *action.Ctx, _ struct{}, _ none) (none, error) {
 			return none{}, a.Step(ctx, "rename", func(ctx context.Context) error {
 				if err := rename(ctx, a, "kept"); err != nil {
@@ -263,7 +261,7 @@ func TestAStepThatFailsUndoesItsRecordWriteAndLeavesNoEventOrAudit(t *testing.T)
 				return a.Emit(events.Event{Topic: "test.order.renamed", AggregateType: a.Entity, AggregateID: a.ID})
 			})
 		})
-	reg := crud.NewActionRegistry()
+	reg := action.NewRegistry()
 	deps := state.ActionDeps()
 	require.NoError(t, renameTwice.Register(reg, deps))
 	require.NoError(t, renameOnce.Register(reg, deps))
@@ -334,10 +332,10 @@ func TestDeclaredActionRolesAndTenantPolicyOverride(t *testing.T) {
 	entity.Actions = []metadata.EntityAction{{Name: "probe", Scope: metadata.ActionScopeEntity, Roles: []string{"analyst"}}}
 	state, privPEM := newTestState(t, pool, entity)
 	calls := 0
-	reg := crud.NewActionRegistry()
-	require.NoError(t, reg.Register("test.orders", "probe", func(context.Context, crud.ActionCall) (crud.JsonObject, error) {
+	reg := action.NewRegistry()
+	require.NoError(t, reg.Register("test.orders", "probe", func(context.Context, action.Call) (action.Object, error) {
 		calls++
-		return crud.JsonObject{"ok": json.RawMessage("true")}, nil
+		return action.Object{"ok": json.RawMessage("true")}, nil
 	}))
 	state.Actions = reg
 	base := startTestServer(t, state, nil)

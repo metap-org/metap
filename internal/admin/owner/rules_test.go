@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/identity"
-	"github.com/metap-org/metap/pkg/crud"
 )
 
 func TestOldest(t *testing.T) {
@@ -24,7 +24,7 @@ func TestOldest(t *testing.T) {
 }
 
 func status(t *testing.T, err error) int {
-	var se *crud.ServiceError
+	var se *action.Error
 	require.ErrorAs(t, err, &se)
 	return int(se.Status)
 }

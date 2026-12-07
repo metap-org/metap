@@ -461,7 +461,7 @@ func (s *Service) ListScopeMembers(ctx context.Context, req *ScopeRequest) (*Lis
 		return nil, err
 	}
 	if err := rolestore.ValidateScope(req.ScopeType, req.ScopeId); err != nil {
-		return nil, fail(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
+		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
 	}
 	members, err := s.store.ScopeMembers(ctx, c.Tenant, req.ScopeType, req.ScopeId)
 	if err != nil {
@@ -595,7 +595,7 @@ func (s *Service) invitee(ctx context.Context, c kernel.Caller, id uuid.UUID) (*
 		return nil, kernel.IdentityErr(err)
 	}
 	if m.Status != identity.StatusInvited {
-		return nil, fail(http.StatusConflict, errcode.AlreadyMember, "This person has already joined the tenant.")
+		return nil, kernel.Err(http.StatusConflict, errcode.AlreadyMember, "This person has already joined the tenant.")
 	}
 	return m, nil
 }
@@ -654,7 +654,7 @@ func (s *Service) CreateServiceAccount(ctx context.Context, req *CreateServiceAc
 	err = s.deps.ChangeNew(ctx, c, AuditEntity, audit.ActionCreate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 		var err error
 		if m, err = s.store.CreateServiceAccount(ctx, c.Tenant, req.Name, createdBy); err != nil {
-			return uuid.Nil, nil, fail(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
+			return uuid.Nil, nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
 		}
 		return m.ID, map[string][2]any{"serviceAccount": {nil, m.DisplayName}, "roles": {nil, roles}}, nil
 	})

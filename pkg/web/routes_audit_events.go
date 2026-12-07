@@ -15,8 +15,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
-	"github.com/metap-org/metap/pkg/crud"
-	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/action"
 )
 
 func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State) {
@@ -24,7 +23,7 @@ func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State)
 	entity := r.PathValue("entity")
 	recordID, err := uuid.Parse(r.PathValue("recordId"))
 	if err != nil {
-		WriteServiceError(w, http.StatusNotFound, errcode.RecordNotFound, "", nil)
+		Error(w, action.NotFound(""))
 		return
 	}
 
@@ -34,7 +33,7 @@ func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State)
 	}
 	result, err := state.Crud.ListAuditEvents(r.Context(), entity, recordID, q, rc)
 	if err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{
@@ -51,9 +50,9 @@ func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State)
 //	actor=<uuid>           only this actor
 //	from=, to=             RFC 3339 instants, occurredAt >= from and < to
 //	cursor=, limit=        keyset paging (the previous page's page.nextCursor)
-func auditQueryFrom(w http.ResponseWriter, r *http.Request) (crud.AuditQuery, bool) {
+func auditQueryFrom(w http.ResponseWriter, r *http.Request) (action.AuditQuery, bool) {
 	values := r.URL.Query()
-	q := crud.AuditQuery{IncludeChildren: values.Get("includeChildren") == "true"}
+	q := action.AuditQuery{IncludeChildren: values.Get("includeChildren") == "true"}
 	split := func(raw string) []string {
 		var out []string
 		for _, part := range strings.Split(raw, ",") {
@@ -68,7 +67,7 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (crud.AuditQuery, bo
 	if raw := values.Get("actor"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`actor` must be a user id.", nil)
+			Error(w, action.BadRequest("`actor` must be a user id."))
 			return q, false
 		}
 		q.ActorUserID = &id
@@ -80,7 +79,7 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (crud.AuditQuery, bo
 		if raw := values.Get(bound.name); raw != "" {
 			at, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`"+bound.name+"` must be an RFC 3339 time.", nil)
+				Error(w, action.BadRequest("`"+bound.name+"` must be an RFC 3339 time."))
 				return q, false
 			}
 			*bound.dst = &at
@@ -92,7 +91,7 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (crud.AuditQuery, bo
 	if raw := values.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
-			WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`limit` must be a positive integer.", nil)
+			Error(w, action.BadRequest("`limit` must be a positive integer."))
 			return q, false
 		}
 		q.Limit = n

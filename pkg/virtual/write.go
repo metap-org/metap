@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/crud"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/scope"
 	"github.com/metap-org/metap/pkg/messaging/events"
@@ -39,7 +39,7 @@ type Written struct {
 }
 
 // TxBeginner opens a Postgres transaction for a tenant; *tenancy.Router satisfies it.
-type TxBeginner = crud.TxBeginner
+type TxBeginner = action.TxBeginner
 
 // PgJournal writes audit entries and events to the tenant's outbox in one separate transaction.
 type PgJournal struct{ Tx TxBeginner }
@@ -71,11 +71,11 @@ func (j PgJournal) Record(ctx context.Context, w Written) error {
 	return tx.Commit(ctx)
 }
 
-func toObject(m map[string]any) crud.JsonObject {
+func toObject(m map[string]any) action.Object {
 	if m == nil {
 		return nil
 	}
-	out := make(crud.JsonObject, len(m))
+	out := make(action.Object, len(m))
 	for k, v := range m {
 		if raw, err := json.Marshal(v); err == nil {
 			out[k] = raw
@@ -84,7 +84,7 @@ func toObject(m map[string]any) crud.JsonObject {
 	return out
 }
 
-func fromObject(o crud.JsonObject) map[string]any {
+func fromObject(o action.Object) map[string]any {
 	out := make(map[string]any, len(o))
 	for k, raw := range o {
 		var v any
@@ -98,14 +98,14 @@ func fromObject(o crud.JsonObject) map[string]any {
 func (b *Backend) writer(e *Entity) (Writer, error) {
 	w, ok := e.Repo.(Writer)
 	if !ok {
-		return nil, crud.NewServiceErrorMsg(http.StatusMethodNotAllowed, errcode.ReadOnly, e.Def.Name+" is read-only")
+		return nil, action.NewError(http.StatusMethodNotAllowed, errcode.ReadOnly, e.Def.Name+" is read-only")
 	}
 	return w, nil
 }
 
 // prepare finds the entity, its writer and the caller's scope for action, in that order, so a
 // read-only entity answers 405 to everyone and a caller without the right answers 403.
-func (b *Backend) prepare(ctx context.Context, name string, rc *permission.RequestContext, action permission.EntityAction) (*Entity, Writer, scope.Scope, error) {
+func (b *Backend) prepare(ctx context.Context, name string, rc *permission.RequestContext, verb permission.EntityAction) (*Entity, Writer, scope.Scope, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return nil, nil, scope.Scope{}, err
@@ -114,7 +114,7 @@ func (b *Backend) prepare(ctx context.Context, name string, rc *permission.Reque
 	if err != nil {
 		return nil, nil, scope.Scope{}, err
 	}
-	s, err := b.authorize(ctx, e, rc, action)
+	s, err := b.authorize(ctx, e, rc, verb)
 	return e, w, s, err
 }
 
@@ -146,14 +146,14 @@ func checkInScope(e *Entity, s scope.Scope, data map[string]any, required bool) 
 }
 
 func validate(e *Entity, data map[string]any) (map[string]any, error) {
-	checked, errs := crud.ValidatePayload(e.Def, toObject(data))
+	checked, errs := action.ValidatePayload(e.Def, toObject(data))
 	if len(errs) > 0 {
-		return nil, crud.NewServiceErrorFields(http.StatusBadRequest, errcode.ValidationFailed, errs)
+		return nil, action.BadRequest("").WithFields(errs)
 	}
 	return fromObject(checked), nil
 }
 
-func (b *Backend) log(ctx context.Context, rc *permission.RequestContext, e *Entity, action audit.AuditAction, ev events.RecordAction, before, after map[string]any, rec Record, reason *string) {
+func (b *Backend) log(ctx context.Context, rc *permission.RequestContext, e *Entity, verb audit.AuditAction, ev events.RecordAction, before, after map[string]any, rec Record, reason *string) {
 	if b.journal == nil {
 		return
 	}
@@ -166,42 +166,42 @@ func (b *Backend) log(ctx context.Context, rc *permission.RequestContext, e *Ent
 		actor = &id
 	}
 	err = b.journal.Record(ctx, Written{Tenant: tenant, Entity: e.Def.Name, Actor: actor, Reason: reason,
-		Action: action, Event: ev, Before: before, After: after, Record: rec, Version: rec.Version})
+		Action: verb, Event: ev, Before: before, After: after, Record: rec, Version: rec.Version})
 	if err != nil {
 		// The store has already changed; undoing it is not possible, so say what was lost.
 		slog.Error("virtual entity write left no audit entry or event", "entity", e.Def.Name, "record", rec.ID, "error", err)
 	}
 }
 
-func (b *Backend) Create(ctx context.Context, name string, data crud.JsonObject, rc *permission.RequestContext, reason *string) (crud.RecordDto, error) {
+func (b *Backend) Create(ctx context.Context, name string, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionCreate)
 	if err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	fields, err := validate(e, fromObject(data))
 	if err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	if err := checkInScope(e, s, fields, true); err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	now := time.Now().UTC()
 	rec, err := w.Insert(ctx, s, Record{ID: uuid.New(), Data: fields, Version: 1, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
-		return crud.RecordDto{}, mapStoreError(err)
+		return action.Record{}, mapStoreError(err)
 	}
 	b.log(ctx, rc, e, audit.ActionCreate, events.RecordCreated, nil, rec.Data, rec, reason)
 	return toDto(e, rec), nil
 }
 
-func (b *Backend) Update(ctx context.Context, name string, id uuid.UUID, expected int32, data crud.JsonObject, rc *permission.RequestContext, reason *string) (crud.RecordDto, error) {
+func (b *Backend) Update(ctx context.Context, name string, id uuid.UUID, expected int32, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionUpdate)
 	if err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	before, err := e.Repo.FindOne(ctx, s, id)
 	if err != nil {
-		return crud.RecordDto{}, mapStoreError(err)
+		return action.Record{}, mapStoreError(err)
 	}
 	patch := fromObject(data)
 	merged := map[string]any{}
@@ -218,37 +218,37 @@ func (b *Backend) Update(ctx context.Context, name string, id uuid.UUID, expecte
 		merged[k] = v
 	}
 	if _, err := validate(e, merged); err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	// A record may not be moved out of the caller's scope, nor changed by someone it was never in.
 	if err := checkInScope(e, s, patch, false); err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	rec, err := w.Update(ctx, s, id, expected, patch)
 	if err != nil {
-		return crud.RecordDto{}, mapStoreError(err)
+		return action.Record{}, mapStoreError(err)
 	}
 	b.log(ctx, rc, e, audit.ActionUpdate, events.RecordUpdated, before.Data, rec.Data, rec, reason)
 	return toDto(e, rec), nil
 }
 
-func (b *Backend) Delete(ctx context.Context, name string, id uuid.UUID, expected int32, rc *permission.RequestContext, reason *string) (crud.RecordDto, error) {
+func (b *Backend) Delete(ctx context.Context, name string, id uuid.UUID, expected int32, rc *permission.RequestContext, reason *string) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionDelete)
 	if err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
 	rec, err := w.Delete(ctx, s, id, expected)
 	if err != nil {
-		return crud.RecordDto{}, mapStoreError(err)
+		return action.Record{}, mapStoreError(err)
 	}
 	b.log(ctx, rc, e, audit.ActionDelete, events.RecordDeleted, rec.Data, nil, rec, reason)
 	return toDto(e, rec), nil
 }
 
 // Transition: a virtual entity has no workflow (Declare refuses one).
-func (b *Backend) Transition(_ context.Context, name string, _ uuid.UUID, _ string, _ int32, _ crud.JsonObject, _ *permission.RequestContext, _ *string) (crud.RecordDto, error) {
+func (b *Backend) Transition(_ context.Context, name string, _ uuid.UUID, _ string, _ int32, _ action.Object, _ *permission.RequestContext, _ *string) (action.Record, error) {
 	if _, err := b.entity(name); err != nil {
-		return crud.RecordDto{}, err
+		return action.Record{}, err
 	}
-	return crud.RecordDto{}, crud.NewServiceErrorMsg(http.StatusBadRequest, errcode.InvalidTransition, name+" has no workflow")
+	return action.Record{}, action.NewError(http.StatusBadRequest, errcode.InvalidTransition, name+" has no workflow")
 }

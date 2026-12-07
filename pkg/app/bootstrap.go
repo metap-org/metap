@@ -3,11 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/permission/policypg"
-	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"log/slog"
 	"os"
 	"strings"
+
+	"github.com/metap-org/metap/pkg/permission/policypg"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"

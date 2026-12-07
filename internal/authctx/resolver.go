@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 	"log/slog"
 	"slices"
 	"sync/atomic"
 	"time"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/google/uuid"
 

@@ -5,9 +5,10 @@ package tenancy
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"strings"
 	"testing"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/metap-org/metap/pkg/testkit"
 	"github.com/stretchr/testify/require"

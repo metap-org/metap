@@ -47,7 +47,7 @@ func CanRunAction(state *State, entity, name string) router.Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			declared := declaredAction(state, entity, name, "")
 			if declared == nil {
-				WriteServiceError(w, http.StatusNotFound, errcode.ActionNotFound, "No action "+name+" on entity "+entity+".", nil)
+				Error(w, action.NewError(http.StatusNotFound, errcode.ActionNotFound, "No action "+name+" on entity "+entity+"."))
 				return
 			}
 			if !mayRunAction(w, r, state, RC(r), entity, declared) {
@@ -141,7 +141,7 @@ func DecodeActionInput(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return true
 	}
 	if err := action.DecodeInput(body.Input, dst); err != nil {
-		WriteCrudError(w, err)
+		Error(w, err)
 		return false
 	}
 	return true
@@ -169,11 +169,11 @@ func declaredAction(state *State, entity, name, scope string) *metadata.EntityAc
 func mayRunAction(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext, entity string, declared *metadata.EntityAction) bool {
 	d, err := state.Permissions.CanRunAction(r.Context(), rc, entity, declared.Name, declared.Roles)
 	if err != nil {
-		WriteInternalError(w, err)
+		Error(w, err)
 		return false
 	}
 	if !d.Allowed {
-		WriteServiceError(w, http.StatusForbidden, errcode.Forbidden, "You may not run this action.", nil)
+		Error(w, action.Forbidden("You may not run this action."))
 		return false
 	}
 	return actionRequirementMet(w, r, state, rc, entity, declared.Requires)

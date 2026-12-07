@@ -3,9 +3,10 @@ package tenancy
 import (
 	"context"
 	"fmt"
-	"github.com/metap-org/metap/pkg/secrets"
 	"strings"
 	"time"
+
+	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

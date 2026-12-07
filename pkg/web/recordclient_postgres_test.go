@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/metap-org/metap/pkg/crud"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -41,9 +41,9 @@ func TestRecordClientOverREST(t *testing.T) {
 	entity.ListViews[0].Filters = []string{"name"}
 	entity.Actions = []metadata.EntityAction{{Name: "ping", Scope: metadata.ActionScopeRecord, AnyMember: true}}
 	state, privPEM := newTestState(t, pool, entity)
-	reg := crud.NewActionRegistry()
-	require.NoError(t, reg.Register("test.orders", "ping", func(_ context.Context, call crud.ActionCall) (crud.JsonObject, error) {
-		return crud.JsonObject{"ok": json.RawMessage("true")}, nil
+	reg := action.NewRegistry()
+	require.NoError(t, reg.Register("test.orders", "ping", func(_ context.Context, call action.Call) (action.Object, error) {
+		return action.Object{"ok": json.RawMessage("true")}, nil
 	}))
 	state.Actions = reg
 	base := startTestServer(t, state, nil)
@@ -53,7 +53,7 @@ func TestRecordClientOverREST(t *testing.T) {
 	rc := &permission.RequestContext{TenantID: tenantID.String(), UserID: userID.String(), ForwardedBearerToken: token}
 	client := recordclient.New(base, httpx.NewStaticServiceTokenSource(""))
 
-	created, err := client.Create(ctx, "test.orders", crud.JsonObject{"name": json.RawMessage(`"First"`)}, rc, nil)
+	created, err := client.Create(ctx, "test.orders", action.Object{"name": json.RawMessage(`"First"`)}, rc, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, created.ID)
 
@@ -68,7 +68,7 @@ func TestRecordClientOverREST(t *testing.T) {
 
 	// A filter the list does not declare is refused over REST too, instead of listing everything.
 	_, err = client.List(ctx, "test.orders", query.ListInput{Limit: 10, Filters: [][2]string{{"nmae", "First"}}}, rc)
-	bad, isService := crud.AsServiceError(err)
+	bad, isService := action.AsError(err)
 	require.True(t, isService, "%v", err)
 	assert.Equal(t, uint16(400), bad.Status)
 	assert.Contains(t, bad.FieldErrors, "nmae")
@@ -78,11 +78,11 @@ func TestRecordClientOverREST(t *testing.T) {
 	assert.Len(t, list.Data, 1)
 	assert.True(t, list.Capabilities.CanCreate)
 
-	updated, err := client.Update(ctx, "test.orders", created.ID, created.Version, crud.JsonObject{"name": json.RawMessage(`"Renamed"`)}, rc, nil)
+	updated, err := client.Update(ctx, "test.orders", created.ID, created.Version, action.Object{"name": json.RawMessage(`"Renamed"`)}, rc, nil)
 	require.NoError(t, err)
 
-	_, err = client.Update(ctx, "test.orders", created.ID, 999, crud.JsonObject{"name": json.RawMessage(`"X"`)}, rc, nil)
-	se, ok := crud.AsServiceError(err)
+	_, err = client.Update(ctx, "test.orders", created.ID, 999, action.Object{"name": json.RawMessage(`"X"`)}, rc, nil)
+	se, ok := action.AsError(err)
 	require.True(t, ok, "a refusal comes back as a ServiceError")
 	assert.Equal(t, uint16(409), se.Status)
 
@@ -94,7 +94,7 @@ func TestRecordClientOverREST(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, rows)
 
-	out, err := client.Invoke(ctx, crud.ActionCall{Entity: "test.orders", Name: "ping", ID: created.ID, RC: rc})
+	out, err := client.Invoke(ctx, action.Call{Entity: "test.orders", Name: "ping", ID: created.ID, RC: rc})
 	require.NoError(t, err)
 	assert.JSONEq(t, `true`, string(out["ok"]))
 
@@ -103,7 +103,7 @@ func TestRecordClientOverREST(t *testing.T) {
 
 	anonymous := &permission.RequestContext{TenantID: tenantID.String()}
 	_, err = client.List(ctx, "test.orders", query.ListInput{Limit: 1}, anonymous)
-	se, ok = crud.AsServiceError(err)
+	se, ok = action.AsError(err)
 	require.True(t, ok)
 	assert.Equal(t, uint16(401), se.Status, "no caller and no service token: the service refuses")
 }

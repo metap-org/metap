@@ -10,8 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/metap-org/metap/pkg/crud"
-	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -28,7 +27,7 @@ func parseFields(w http.ResponseWriter, r *http.Request, state *State, rc *permi
 	}
 	names := strings.Split(raw, ",")
 	if len(names) > maxFieldsPerRequest {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`fields` lists too many fields.", nil)
+		Error(w, action.BadRequest("`fields` lists too many fields."))
 		return nil, false
 	}
 	known := map[string]bool{}
@@ -57,19 +56,18 @@ func parseFields(w http.ResponseWriter, r *http.Request, state *State, rc *permi
 		set[n] = true
 	}
 	if len(unknown) > 0 {
-		WriteServiceError(w, http.StatusBadRequest, errcode.ValidationFailed, "`fields` names a field the entity does not have.",
-			map[string][]string{"fields": unknown})
+		Error(w, action.BadRequest("`fields` names a field the entity does not have.").WithFields(map[string][]string{"fields": unknown}))
 		return nil, false
 	}
 	return set, true
 }
 
 // projectData keeps only the named keys of a record's data (nil set: untouched).
-func projectData(data crud.JsonObject, set map[string]bool) crud.JsonObject {
+func projectData(data action.Object, set map[string]bool) action.Object {
 	if set == nil || data == nil {
 		return data
 	}
-	out := make(crud.JsonObject, len(set))
+	out := make(action.Object, len(set))
 	for k, v := range data {
 		if set[k] {
 			out[k] = v
@@ -80,7 +78,7 @@ func projectData(data crud.JsonObject, set map[string]bool) crud.JsonObject {
 
 // projectRecords trims every record in place; RelatedDisplay entries for dropped reference
 // fields go too, so a trimmed record never carries display text for a field it no longer has.
-func projectRecords(records []crud.RecordDto, set map[string]bool) {
+func projectRecords(records []action.Record, set map[string]bool) {
 	if set == nil {
 		return
 	}

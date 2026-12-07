@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"github.com/metap-org/metap/pkg/secrets"
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
