@@ -51,6 +51,7 @@
 package action
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -409,7 +410,7 @@ func decodeInto(in crud.JsonObject, out any, strict bool) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytesReader(raw))
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	if strict {
 		dec.DisallowUnknownFields()
 	}

@@ -19,9 +19,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/metap-org/metap/pkg/permission/policypg"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -32,15 +29,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/metap-org/metap/pkg/permission/policypg"
+
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/metap-org/metap/internal/admin"
+	"github.com/metap-org/metap/internal/attachmentroutes"
 	"github.com/metap-org/metap/internal/authctx"
-	"github.com/metap-org/metap/internal/httpapi"
-	"github.com/metap-org/metap/internal/httpapi/attachmentroutes"
-	"github.com/metap-org/metap/internal/httpapi/cronroutes"
-	"github.com/metap-org/metap/internal/httpapi/dashboardroutes"
-	"github.com/metap-org/metap/internal/httpapi/oauth2routes"
+	"github.com/metap-org/metap/internal/cronroutes"
+	"github.com/metap-org/metap/internal/dashboardroutes"
+	"github.com/metap-org/metap/internal/oauth2routes"
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/mail"
@@ -58,6 +59,7 @@ import (
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/secrets/backend"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/web"
 )
 
 // Options describes one service.
@@ -80,7 +82,7 @@ type Options struct {
 
 	// WrapBackend, if set, decorates the CRUD backend the REST API serves (/api/{entity}) — e.g.
 	// to add service-specific create/update/delete guards. Defaults to state.Crud as-is.
-	WrapBackend func(state *httpapi.AppState) (crud.RecordBackend, error)
+	WrapBackend func(state *web.State) (crud.RecordBackend, error)
 
 	// ExternalEntities are entities this service serves whose records live outside its database
 	// (a read model over another system): registered and served like the rest (metadata, REST),
@@ -91,14 +93,14 @@ type Options struct {
 	// (EntityDefinition.Actions); they are served over REST (POST /api/{entity}[/{id}]/actions/{action}).
 	// Handlers read and write through state.Crud (or the wrapped backend) with the caller's own
 	// RequestContext, so permissions bound them exactly like plain CRUD.
-	Actions func(state *httpapi.AppState, registry *crud.ActionRegistry) error
+	Actions func(state *web.State, registry *crud.ActionRegistry) error
 
 	// Routes mounts the service's own custom HTTP routes next to metap's generic ones.
-	Routes httpapi.Mount
+	Routes web.Mount
 
-	// Configure, if set, runs after AppState is built and before anything is served — the
-	// escape hatch for per-service AppState tweaks.
-	Configure func(state *httpapi.AppState) error
+	// Configure, if set, runs after the State is built and before anything is served — the
+	// escape hatch for per-service State tweaks.
+	Configure func(state *web.State) error
 
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
 	// id resolves to it. TENANCY_MODE=single sets it from the environment. It is also what a service
@@ -125,13 +127,13 @@ type Options struct {
 	// Modules are the optional route groups to serve next to the core ones. nil means
 	// DefaultModules (everything — the behavior before route groups were split out); pass an
 	// empty, non-nil slice to serve none.
-	Modules []httpapi.Mount
+	Modules []web.Mount
 }
 
 // DefaultModules is every optional route group: the OAuth2 authorization server, cron job
 // admin, dashboards, and record attachments (which answers 503 until state.ObjectStore is set).
-func DefaultModules() []httpapi.Mount {
-	return []httpapi.Mount{oauth2routes.Mount, cronroutes.Mount, dashboardroutes.Mount, attachmentroutes.Mount}
+func DefaultModules() []web.Mount {
+	return []web.Mount{oauth2routes.Mount, cronroutes.Mount, dashboardroutes.Mount, attachmentroutes.Mount}
 }
 
 // Main runs the service and exits the process with status 1 on any error.
@@ -158,7 +160,7 @@ func Main(opts Options) {
 // ExternalEntity is one Options.ExternalEntities entry.
 type ExternalEntity struct {
 	Definition metadata.EntityDefinition
-	Backend    func(state *httpapi.AppState) (crud.RecordBackend, error)
+	Backend    func(state *web.State) (crud.RecordBackend, error)
 }
 
 // Run boots the service and serves until ctx is cancelled, SIGINT/SIGTERM, or a listener failure.
@@ -241,7 +243,7 @@ func Run(ctx context.Context, opts Options) error {
 	if tokens.PublicKey != nil {
 		publicKey = tokens.PublicKey
 	}
-	state := httpapi.NewAppState(pool, registry, &mdPtr, permissions, tokens.PrivateKeyPEM, publicKey, router)
+	state := web.NewState(pool, registry, &mdPtr, permissions, tokens.PrivateKeyPEM, publicKey, router)
 	state.TokenSigner, state.TokenVerifier, state.JwksKeys = tokens.Signer, tokens.Verifier, tokens.Keys
 	// A role change or revocation applies within this TTL (roadmap 120); a session revocation is
 	// checked on every request regardless. 0 turns the cache off.
@@ -341,13 +343,13 @@ func Run(ctx context.Context, opts Options) error {
 // buildHandler is the router the service serves. It refuses one with a route outside the access
 // groups: such a route answers anyone, and a service that has no test of its own for it would
 // otherwise ship it.
-func buildHandler(state *httpapi.AppState, corsOrigins []string, mounts []httpapi.Mount) (http.Handler, error) {
-	handler := httpapi.BuildRouter(state, corsOrigins, mounts...)
+func buildHandler(state *web.State, corsOrigins []string, mounts []web.Mount) (http.Handler, error) {
+	handler := web.BuildRouter(state, corsOrigins, mounts...)
 	r, ok := handler.(*router.Router)
 	if !ok {
 		return nil, fmt.Errorf("checking route access: BuildRouter returned %T, not a router", handler)
 	}
-	if bad := httpapi.RoutesWithoutOneAccessRule(r); len(bad) > 0 {
+	if bad := web.RoutesWithoutOneAccessRule(r); len(bad) > 0 {
 		return nil, fmt.Errorf("routes outside the access groups (register each through one of web.Public, "+
 			"web.Authenticated, web.Admin, web.SelfAuth): %s", strings.Join(bad, "; "))
 	}
@@ -356,7 +358,7 @@ func buildHandler(state *httpapi.AppState, corsOrigins []string, mounts []httpap
 
 // identityConfig serves user administration on the token issuer only (it owns identities); a
 // verify-only service returns nil.
-func identityConfig(state *httpapi.AppState, auditStore audit.Store, manager *backend.Manager) *admin.IdentityConfig {
+func identityConfig(state *web.State, auditStore audit.Store, manager *backend.Manager) *admin.IdentityConfig {
 	if !state.CanIssueTokens() {
 		return nil
 	}

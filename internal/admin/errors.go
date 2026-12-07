@@ -9,25 +9,8 @@
 package admin
 
 import (
-	"context"
-
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/pkg/permission"
 )
-
-// WithCaller is ctx carrying the authenticated caller the services act as.
-func WithCaller(ctx context.Context, rc *permission.RequestContext) context.Context {
-	return kernel.WithCaller(ctx, rc)
-}
 
 // Authenticator resolves the caller when a service call needs it.
 type Authenticator = kernel.Authenticator
-
-// WithAuthenticator is ctx whose caller is resolved by auth at call time rather than up front: a token
-// revoked between two calls made with the same ctx fails the second one.
-func WithAuthenticator(ctx context.Context, auth Authenticator) context.Context {
-	return kernel.WithAuthenticator(ctx, auth)
-}
-
-// CallerFrom is the caller WithCaller put in ctx; nil when none.
-func CallerFrom(ctx context.Context) *permission.RequestContext { return kernel.CallerFrom(ctx) }

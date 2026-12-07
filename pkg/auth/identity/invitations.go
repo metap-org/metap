@@ -165,7 +165,7 @@ func AcceptInvitation(ctx context.Context, db DBTX, inv *Invitation, now time.Ti
 
 // FindAccountByEmail returns the active identity for email, or ErrNotFound.
 func FindAccountByEmail(ctx context.Context, db DBTX, email string) (*Account, error) {
-	email, err := normalizeEmail(email)
+	email, err := NormalizeEmail(email)
 	if err != nil {
 		return nil, ErrNotFound
 	}

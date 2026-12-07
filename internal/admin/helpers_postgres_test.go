@@ -9,6 +9,11 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/metap-org/metap/internal/admin/account"
 	"github.com/metap-org/metap/internal/admin/apikeys"
 	"github.com/metap-org/metap/internal/admin/kernel"
@@ -22,10 +27,6 @@ import (
 	"github.com/metap-org/metap/internal/authctx"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/secrets"
-	"net/http"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -138,7 +139,7 @@ func authenticateToken(ctx context.Context, config testAuthConfig, token string)
 // CallContext is ctx calling as the bearer of token, authenticated at each call.
 func CallContext(ctx context.Context, token string) context.Context {
 	auth := activeAuth
-	return WithAuthenticator(ctx, func(ctx context.Context) (*permission.RequestContext, error) {
+	return kernel.WithAuthenticator(ctx, func(ctx context.Context) (*permission.RequestContext, error) {
 		return authenticateToken(ctx, auth, token)
 	})
 }

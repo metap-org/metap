@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
@@ -65,7 +66,7 @@ func (s *CrudService) ListAuditEvents(ctx context.Context, entityName string, re
 		query.Limit = audit.MaxPageSize
 	}
 	if q.Cursor != nil && *q.Cursor != "" {
-		after, ok := decodeAuditCursor(*q.Cursor)
+		after, ok := audit.DecodeCursor(*q.Cursor)
 		if !ok {
 			return AuditPage{}, NewServiceErrorMsg(http.StatusBadRequest, errcode.InvalidCursor, "`cursor` is not a cursor this endpoint issued.")
 		}
@@ -87,7 +88,7 @@ func (s *CrudService) ListAuditEvents(ctx context.Context, entityName string, re
 	if len(events) > query.Limit {
 		page.Data = events[:query.Limit]
 		last := page.Data[len(page.Data)-1]
-		next := encodeAuditCursor(audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID})
+		next := audit.EncodeCursor(audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID})
 		page.NextCursor = &next
 	}
 
@@ -131,10 +132,6 @@ func (s *CrudService) readableAuditChildren(ctx context.Context, tenantID uuid.U
 	}
 	return out, nil
 }
-
-func encodeAuditCursor(c audit.Cursor) string { return audit.EncodeCursor(c) }
-
-func decodeAuditCursor(raw string) (audit.Cursor, bool) { return audit.DecodeCursor(raw) }
 
 // diffVisibility is how much of this record's audit diffs the caller may see. nil fields means
 // "nothing" (record-level access itself is state-dependent); non-nil names the readable field
