@@ -62,7 +62,11 @@ func (e *Error) Error() string {
 // NewError builds an Error with a status, a code and an optional human message. Prefer the shortcuts
 // below where one fits.
 func NewError(status uint16, code, message string) *Error {
-	return &Error{Status: status, Code: code, Message: message}
+	return &Error{
+		Status:  status,
+		Code:    code,
+		Message: message,
+	}
 }
 
 // WithFields adds per-field errors (for a client that places them next to the fields).
@@ -78,7 +82,11 @@ func Invalid(field, message string) *Error {
 
 // InvalidFields refuses several fields at once: 422 validation_failed.
 func InvalidFields(fieldErrors map[string][]string) *Error {
-	return NewError(http.StatusUnprocessableEntity, errcode.ValidationFailed, "").WithFields(fieldErrors)
+	return NewError(
+		http.StatusUnprocessableEntity,
+		errcode.ValidationFailed,
+		"",
+	).WithFields(fieldErrors)
 }
 
 // BadRequest refuses a request that cannot be read or makes no sense: 400 validation_failed.

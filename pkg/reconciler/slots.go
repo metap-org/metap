@@ -17,7 +17,10 @@ var reconcileSlots sync.Map // *pgxpool.Pool -> chan struct{}
 func acquireReconcileSlot(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
 	max := int(pool.Config().MaxConns)
 	if max < 2 {
-		return nil, fmt.Errorf("reconcile needs a connection pool of at least 2 (one holds the lock, one runs the steps), this one has %d", max)
+		return nil, fmt.Errorf(
+			"reconcile needs a connection pool of at least 2 (one holds the lock, one runs the steps), this one has %d",
+			max,
+		)
 	}
 	v, _ := reconcileSlots.LoadOrStore(pool, make(chan struct{}, max/2))
 	slots := v.(chan struct{})

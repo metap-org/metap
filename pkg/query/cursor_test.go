@@ -10,7 +10,12 @@ import (
 func strPtr(s string) *string { return &s }
 
 func TestCursorRoundTrips(t *testing.T) {
-	c := Cursor{Field: "createdAt", Value: strPtr("2026-08-01T00:00:00Z"), ID: "123e4567-e89b-12d3-a456-426614174000", Dir: SortDesc}
+	c := Cursor{
+		Field: "createdAt",
+		Value: strPtr("2026-08-01T00:00:00Z"),
+		ID:    "123e4567-e89b-12d3-a456-426614174000",
+		Dir:   SortDesc,
+	}
 	encoded := EncodeCursor(c)
 	decoded, ok := DecodeCursor(encoded)
 	require.True(t, ok, "expected %+v, got %+v ok=%v", c, decoded, ok)
@@ -22,7 +27,12 @@ func TestCursorRoundTrips(t *testing.T) {
 }
 
 func TestCursorRoundTripsANullSortValue(t *testing.T) {
-	c := Cursor{Field: "dueDate", Value: nil, ID: "123e4567-e89b-12d3-a456-426614174000", Dir: SortAsc}
+	c := Cursor{
+		Field: "dueDate",
+		Value: nil,
+		ID:    "123e4567-e89b-12d3-a456-426614174000",
+		Dir:   SortAsc,
+	}
 	encoded := EncodeCursor(c)
 	decoded, ok := DecodeCursor(encoded)
 	require.True(t, ok, "expected %+v, got %+v ok=%v", c, decoded, ok)

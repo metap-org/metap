@@ -10,8 +10,13 @@ import (
 )
 
 func ctxWithRoles(roles ...string) *RequestContext {
-	return &RequestContext{TenantID: uuid.NewString(), UserID: "u1", Roles: roles, HasRoles: true,
-		ContextAttributes: map[string]json.RawMessage{"approvalRequired": json.RawMessage("true")}}
+	return &RequestContext{
+		TenantID:          uuid.NewString(),
+		UserID:            "u1",
+		Roles:             roles,
+		HasRoles:          true,
+		ContextAttributes: map[string]json.RawMessage{"approvalRequired": json.RawMessage("true")},
+	}
 }
 
 func lit(v any) PolicyValue {
@@ -22,11 +27,27 @@ func lit(v any) PolicyValue {
 func TestContextAttributeReadsTheCallerNotTheSubject(t *testing.T) {
 	record := json.RawMessage(`{"roles":["approver"],"approvalRequired":false}`)
 	isApprover := AttributeCondition("$ctx.roles", OpContains, lit("approver"))
-	require.False(t, EvaluateCondition(isApprover, record, ctxWithRoles("author")).IsPassed(), "$ctx.roles must read the caller's roles, not a record field named roles")
-	require.True(t, EvaluateCondition(isApprover, record, ctxWithRoles("author", "approver")).IsPassed(), "an approver caller should pass")
+	require.False(
+		t,
+		EvaluateCondition(isApprover, record, ctxWithRoles("author")).IsPassed(),
+		"$ctx.roles must read the caller's roles, not a record field named roles",
+	)
+	require.True(
+		t,
+		EvaluateCondition(isApprover, record, ctxWithRoles("author", "approver")).IsPassed(),
+		"an approver caller should pass",
+	)
 	needsApproval := AttributeCondition("$ctx.approvalRequired", OpEq, lit(true))
-	require.True(t, EvaluateCondition(needsApproval, record, ctxWithRoles()).IsPassed(), "$ctx.approvalRequired should read the context attribute")
-	require.False(t, EvaluateCondition(needsApproval, record, nil).IsPassed(), "without a context, a $ctx attribute is null")
+	require.True(
+		t,
+		EvaluateCondition(needsApproval, record, ctxWithRoles()).IsPassed(),
+		"$ctx.approvalRequired should read the context attribute",
+	)
+	require.False(
+		t,
+		EvaluateCondition(needsApproval, record, nil).IsPassed(),
+		"without a context, a $ctx attribute is null",
+	)
 }
 
 func TestPrefixedAttributesAreNotRelationFields(t *testing.T) {
@@ -43,7 +64,15 @@ func TestPrefixedAttributesAreNotRelationFields(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 func transitionPolicy(action string, effect PolicyEffect, roles ...string) PolicyRow {
-	return PolicyRow{ID: uuid.New(), Entity: "e", Action: action, Subject: "context", Roles: roles, HasRoles: true, Effect: effect}
+	return PolicyRow{
+		ID:       uuid.New(),
+		Entity:   "e",
+		Action:   action,
+		Subject:  "context",
+		Roles:    roles,
+		HasRoles: true,
+		Effect:   effect,
+	}
 }
 
 func TestPerActionTransitionPolicies(t *testing.T) {
@@ -66,8 +95,25 @@ func TestPerActionTransitionPolicies(t *testing.T) {
 	}
 	for _, c := range cases {
 		got := snapshot.CanTransitionAction(ctxWithRoles(c.roles...), "e", c.action).Allowed
-		assert.Equal(t, c.allowed, got, "roles=%v action=%s: got %v, want %v", c.roles, c.action, got, c.allowed)
+		assert.Equal(
+			t,
+			c.allowed,
+			got,
+			"roles=%v action=%s: got %v, want %v",
+			c.roles,
+			c.action,
+			got,
+			c.allowed,
+		)
 	}
-	assert.True(t, snapshot.CanPerformEntityAction(ctxWithRoles("lead"), "e", ActionTransition).Allowed, "CanPerformEntityAction should read the snapshot's context policies")
-	assert.False(t, snapshot.CanPerformEntityAction(ctxWithRoles("lead"), "e", ActionUpdate).Allowed, "no update policy means no update")
+	assert.True(
+		t,
+		snapshot.CanPerformEntityAction(ctxWithRoles("lead"), "e", ActionTransition).Allowed,
+		"CanPerformEntityAction should read the snapshot's context policies",
+	)
+	assert.False(
+		t,
+		snapshot.CanPerformEntityAction(ctxWithRoles("lead"), "e", ActionUpdate).Allowed,
+		"no update policy means no update",
+	)
 }

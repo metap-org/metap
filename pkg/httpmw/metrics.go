@@ -35,13 +35,16 @@ func NewMetricsRegistry() *MetricsRegistry {
 	m := &MetricsRegistry{
 		Registry: reg,
 		requestsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "http_requests_total", Help: "Total HTTP requests handled.",
+			Name: "http_requests_total",
+			Help: "Total HTTP requests handled.",
 		}, []string{"method", "route", "status"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "http_request_duration_seconds", Help: "HTTP request latency in seconds.",
+			Name: "http_request_duration_seconds",
+			Help: "HTTP request latency in seconds.",
 		}, []string{"method", "route", "status"}),
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "http_requests_in_flight", Help: "HTTP requests currently being handled.",
+			Name: "http_requests_in_flight",
+			Help: "HTTP requests currently being handled.",
 		}),
 	}
 	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight)
@@ -56,7 +59,10 @@ func NewMetricsRegistry() *MetricsRegistry {
 func (m *MetricsRegistry) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		sw := &statusCapturingWriter{ResponseWriter: w, status: http.StatusOK}
+		sw := &statusCapturingWriter{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+		}
 
 		m.inFlight.Inc()
 		defer m.inFlight.Dec()

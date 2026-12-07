@@ -29,7 +29,11 @@ func testSink(t *testing.T) (Sink, *pgxpool.Pool) {
 func countOutbox(t *testing.T, pool *pgxpool.Pool, aggregate uuid.UUID) int {
 	t.Helper()
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1", aggregate).Scan(&n))
+	require.NoError(
+		t,
+		pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1", aggregate).
+			Scan(&n),
+	)
 	return n
 }
 
@@ -37,7 +41,12 @@ func TestTheSinkEnqueuesEveryEventInOneTransaction(t *testing.T) {
 	sink, pool := testSink(t)
 	aggregate := uuid.New()
 	evs := []events.Event{
-		{Topic: "waf.zone.verified", AggregateType: "waf.zones", AggregateID: aggregate, Payload: map[string]any{"ok": true}},
+		{
+			Topic:         "waf.zone.verified",
+			AggregateType: "waf.zones",
+			AggregateID:   aggregate,
+			Payload:       map[string]any{"ok": true},
+		},
 		{Topic: "waf.zone.activated", AggregateType: "waf.zones", AggregateID: aggregate},
 	}
 	err := sink.Atomic(context.Background(), uuid.New(), func(_ context.Context, w Writer) error {
@@ -57,7 +66,12 @@ func TestOneBadEventInABatchLeavesNoneOfThemInTheOutbox(t *testing.T) {
 		})
 	})
 	require.Error(t, err)
-	require.Equal(t, 0, countOutbox(t, pool, aggregate), "the first event rolled back with the second")
+	require.Equal(
+		t,
+		0,
+		countOutbox(t, pool, aggregate),
+		"the first event rolled back with the second",
+	)
 }
 
 func TestAnErrorFromTheWorkRollsBackTheEventsAlreadyEnqueued(t *testing.T) {
@@ -65,7 +79,11 @@ func TestAnErrorFromTheWorkRollsBackTheEventsAlreadyEnqueued(t *testing.T) {
 	aggregate := uuid.New()
 	boom := errors.New("the work failed after enqueuing")
 	err := sink.Atomic(context.Background(), uuid.New(), func(_ context.Context, w Writer) error {
-		if err := w.Events([]events.Event{{Topic: "waf.zone.verified", AggregateType: "waf.zones", AggregateID: aggregate}}); err != nil {
+		if err := w.Events(
+			[]events.Event{
+				{Topic: "waf.zone.verified", AggregateType: "waf.zones", AggregateID: aggregate},
+			},
+		); err != nil {
 			return err
 		}
 		return boom
@@ -77,21 +95,35 @@ func TestAnErrorFromTheWorkRollsBackTheEventsAlreadyEnqueued(t *testing.T) {
 func countAudit(t *testing.T, pool *pgxpool.Pool, record uuid.UUID) int {
 	t.Helper()
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, record).Scan(&n))
+	require.NoError(
+		t,
+		pool.QueryRow(context.Background(), "SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, record).
+			Scan(&n),
+	)
 	return n
 }
 
 func TestTheSinkWritesAuditEntriesInTheSameTransactionAsTheEvents(t *testing.T) {
 	sink, pool := testSink(t)
 	tenant, record := uuid.New(), uuid.New()
-	entry := audit.Entry{TenantID: tenant, Entity: "waf.zones", RecordID: record, Action: audit.ActionCustom, OccurredAt: time.Now().UTC()}
+	entry := audit.Entry{
+		TenantID:   tenant,
+		Entity:     "waf.zones",
+		RecordID:   record,
+		Action:     audit.ActionCustom,
+		OccurredAt: time.Now().UTC(),
+	}
 
 	boom := errors.New("fails after both were written")
 	err := sink.Atomic(context.Background(), tenant, func(_ context.Context, w Writer) error {
 		if err := w.Audit([]audit.Entry{entry}); err != nil {
 			return err
 		}
-		if err := w.Events([]events.Event{{Topic: "waf.zone.verified", AggregateType: "waf.zones", AggregateID: record}}); err != nil {
+		if err := w.Events(
+			[]events.Event{
+				{Topic: "waf.zone.verified", AggregateType: "waf.zones", AggregateID: record},
+			},
+		); err != nil {
 			return err
 		}
 		return boom
@@ -100,9 +132,12 @@ func TestTheSinkWritesAuditEntriesInTheSameTransactionAsTheEvents(t *testing.T) 
 	require.Equal(t, 0, countAudit(t, pool, record), "a rolled-back unit leaves no audit entry")
 	require.Equal(t, 0, countOutbox(t, pool, record))
 
-	require.NoError(t, sink.Atomic(context.Background(), tenant, func(_ context.Context, w Writer) error {
-		return w.Audit([]audit.Entry{entry})
-	}))
+	require.NoError(
+		t,
+		sink.Atomic(context.Background(), tenant, func(_ context.Context, w Writer) error {
+			return w.Audit([]audit.Entry{entry})
+		}),
+	)
 	require.Equal(t, 1, countAudit(t, pool, record), "a committed unit has its audit entry")
 }
 
@@ -120,7 +155,13 @@ func TestAPanickingStepReleasesItsConnection(t *testing.T) {
 		},
 	} {
 		require.Panics(t, run, name)
-		require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 }, 2*time.Second, 20*time.Millisecond,
-			"%s: the panicking unit still holds a connection", name)
+		require.Eventually(
+			t,
+			func() bool { return pool.Stat().AcquiredConns() == 0 },
+			2*time.Second,
+			20*time.Millisecond,
+			"%s: the panicking unit still holds a connection",
+			name,
+		)
 	}
 }

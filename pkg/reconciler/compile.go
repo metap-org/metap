@@ -91,7 +91,10 @@ func CheckTableNameLength(entityName string) error {
 	if len(mangled) > 63 {
 		return fmt.Errorf(
 			"entity name '%s' mangles to a %d-byte table name ('%s'), over Postgres's 63-byte identifier limit — choose a shorter entity name",
-			entityName, len(mangled), mangled)
+			entityName,
+			len(mangled),
+			mangled,
+		)
 	}
 	return nil
 }
@@ -166,15 +169,24 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 	frameworkNames := map[string]bool{}
 	for _, c := range frameworkColumns {
 		frameworkNames[c.name] = true
-		schema.Columns[c.name] = ColumnSpec{SQLType: c.sqlType, Nullable: c.nullable, Origin: ColumnOrigin{Kind: OriginFramework}}
+		schema.Columns[c.name] = ColumnSpec{
+			SQLType:  c.sqlType,
+			Nullable: c.nullable,
+			Origin:   ColumnOrigin{Kind: OriginFramework},
+		}
 	}
 
 	for _, field := range entity.Fields {
 		// "code"/"status" are the two framework columns an EntityField is *expected* to
 		// name-collide with — CrudService already mirrors a code-holding or workflow-state
 		// field's value into these directly, independent of this compiler's own machinery.
-		if field.Name != "code" && field.Name != "status" && (frameworkNames[field.Name] || field.Name == legacyDataColumn) {
-			return PhysicalSchema{}, fmt.Errorf("entity '%s' field '%s' collides with a framework column name", entity.Name, field.Name)
+		if field.Name != "code" && field.Name != "status" &&
+			(frameworkNames[field.Name] || field.Name == legacyDataColumn) {
+			return PhysicalSchema{}, fmt.Errorf(
+				"entity '%s' field '%s' collides with a framework column name",
+				entity.Name,
+				field.Name,
+			)
 		}
 		if field.Name == "code" || field.Name == "status" {
 			continue
@@ -185,7 +197,14 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		// Every field has its own typed, nullable column (Phase 106). Nullable on purpose: a
 		// NOT NULL column cannot be added to a table that already has rows without a default,
 		// and CrudService's payload validation is the required-field gate.
-		schema.Columns[field.Name] = ColumnSpec{SQLType: sqlType, Nullable: true, Origin: ColumnOrigin{Kind: OriginNative, Backfilled: true}}
+		schema.Columns[field.Name] = ColumnSpec{
+			SQLType:  sqlType,
+			Nullable: true,
+			Origin: ColumnOrigin{
+				Kind:       OriginNative,
+				Backfilled: true,
+			},
+		}
 
 		unique := boolVal(field.Unique)
 		isFkReference := field.Kind == metadata.KindReference && field.RefEntity != nil
@@ -195,7 +214,11 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		// (waf.zones.hostname), so this does not skip the rest of the loop body.
 		if boolVal(field.Searchable) {
 			if field.Kind != metadata.KindString && field.Kind != metadata.KindEnum {
-				return PhysicalSchema{}, fmt.Errorf("entity '%s' field '%s' is searchable but its kind is not string or enum", entity.Name, field.Name)
+				return PhysicalSchema{}, fmt.Errorf(
+					"entity '%s' field '%s' is searchable but its kind is not string or enum",
+					entity.Name,
+					field.Name,
+				)
 			}
 			fts := field.SearchMode != nil && *field.SearchMode == "fts"
 			var kind, expr string
@@ -204,7 +227,11 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 			} else {
 				kind, expr = "trgm", fmt.Sprintf("%s gin_trgm_ops", col)
 			}
-			schema.Indexes[indexName(entity.Name, field.Name, kind)] = IndexSpec{Expression: expr, Using: "gin", Valid: true}
+			schema.Indexes[indexName(entity.Name, field.Name, kind)] = IndexSpec{
+				Expression: expr,
+				Using:      "gin",
+				Valid:      true,
+			}
 		}
 
 		indexed := unique || boolVal(field.Indexed) || boolVal(field.Sortable) || isFkReference
@@ -215,7 +242,11 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 			}
 			// An index covers the column alone: a database holds one tenant's data (roadmap 128), so
 			// no index leads with tenant_id and "unique" means unique in the database.
-			idx := IndexSpec{Expression: col, Unique: unique, Valid: true}
+			idx := IndexSpec{
+				Expression: col,
+				Unique:     unique,
+				Valid:      true,
+			}
 			// A Unique field gets a *partial* unique index (WHERE deleted = false), never a
 			// blanket table UNIQUE constraint.
 			if unique {
@@ -229,7 +260,9 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 				// Assumes the referenced entity lives in this *same* schema as the entity being
 				// compiled — true for every Reference in this codebase today.
 				RefTable:  siblingTable(entity.TableName, *field.RefEntity),
-				RefColumn: "id", OnDelete: OnDeleteRestrict, Validated: true,
+				RefColumn: "id",
+				OnDelete:  OnDeleteRestrict,
+				Validated: true,
 			}
 		}
 	}
@@ -247,7 +280,10 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 				exprs[i] = fieldIndexExpression(fieldByName[name])
 			}
 			schema.Indexes[compositeUniqueIndexName(entity.Name, constraint.Fields)] = IndexSpec{
-				Expression: strings.Join(exprs, ", "), Unique: true, Valid: true, WhereClause: "deleted = false",
+				Expression:  strings.Join(exprs, ", "),
+				Unique:      true,
+				Valid:       true,
+				WhereClause: "deleted = false",
 			}
 		}
 	}

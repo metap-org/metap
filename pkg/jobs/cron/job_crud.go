@@ -13,9 +13,25 @@ import (
 
 func jobFromRow(row pgx.Row) (*CronJob, error) {
 	var j CronJob
-	if err := row.Scan(&j.ID, &j.Name, &j.Enabled, &j.TriggerType, &j.TriggerConfig, &j.CronExpr,
-		&j.Timezone, &j.TargetType, &j.TargetConfig, &j.DispatchMode, &j.MaxAttempts, &j.RetryBackoffSeconds,
-		&j.NextRunAt, &j.LastRunAt, &j.CreatedAt, &j.UpdatedAt, &j.CreatedBy); err != nil {
+	if err := row.Scan(
+		&j.ID,
+		&j.Name,
+		&j.Enabled,
+		&j.TriggerType,
+		&j.TriggerConfig,
+		&j.CronExpr,
+		&j.Timezone,
+		&j.TargetType,
+		&j.TargetConfig,
+		&j.DispatchMode,
+		&j.MaxAttempts,
+		&j.RetryBackoffSeconds,
+		&j.NextRunAt,
+		&j.LastRunAt,
+		&j.CreatedAt,
+		&j.UpdatedAt,
+		&j.CreatedBy,
+	); err != nil {
 		return nil, err
 	}
 	return &j, nil
@@ -81,7 +97,12 @@ type NewCronJob struct {
 	Enabled             bool
 }
 
-func computeNextRun(triggerType string, cronExpr *string, timezone string, now time.Time) (*time.Time, error) {
+func computeNextRun(
+	triggerType string,
+	cronExpr *string,
+	timezone string,
+	now time.Time,
+) (*time.Time, error) {
 	tt, _ := ParseTriggerType(triggerType)
 	if tt != TriggerSchedule {
 		return nil, nil
@@ -97,19 +118,42 @@ func computeNextRun(triggerType string, cronExpr *string, timezone string, now t
 }
 
 // CreateJob inserts a new cron job.
-func CreateJob(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, input NewCronJob, createdBy *uuid.UUID) (*CronJob, error) {
-	nextRun, err := computeNextRun(input.TriggerType, input.CronExpr, input.Timezone, time.Now().UTC())
+func CreateJob(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	input NewCronJob,
+	createdBy *uuid.UUID,
+) (*CronJob, error) {
+	nextRun, err := computeNextRun(
+		input.TriggerType,
+		input.CronExpr,
+		input.Timezone,
+		time.Now().UTC(),
+	)
 	if err != nil {
 		return nil, err
 	}
-	row := pool.QueryRow(ctx,
+	row := pool.QueryRow(
+		ctx,
 		`INSERT INTO meta_cron_jobs
 		 (name, enabled, trigger_type, trigger_config, cron_expr, timezone, target_type,
 		  target_config, dispatch_mode, max_attempts, retry_backoff_seconds, next_run_at, created_by)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+jobColumns,
-		input.Name, input.Enabled, input.TriggerType, input.TriggerConfig, input.CronExpr, input.Timezone,
-		input.TargetType, input.TargetConfig, input.DispatchMode, input.MaxAttempts, input.RetryBackoffSeconds,
-		nextRun, createdBy)
+		input.Name,
+		input.Enabled,
+		input.TriggerType,
+		input.TriggerConfig,
+		input.CronExpr,
+		input.Timezone,
+		input.TargetType,
+		input.TargetConfig,
+		input.DispatchMode,
+		input.MaxAttempts,
+		input.RetryBackoffSeconds,
+		nextRun,
+		createdBy,
+	)
 	return jobFromRow(row)
 }
 
@@ -153,7 +197,12 @@ func rawOr(override json.RawMessage, existing json.RawMessage) json.RawMessage {
 }
 
 // UpdateJob returns (nil, nil) if no job with id exists for tenantID (not found, not an error).
-func UpdateJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID, update JobUpdate) (*CronJob, error) {
+func UpdateJob(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID, id uuid.UUID,
+	update JobUpdate,
+) (*CronJob, error) {
 	existing, err := GetJob(ctx, pool, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -184,13 +233,26 @@ func UpdateJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID, 
 		return nil, err
 	}
 
-	row := pool.QueryRow(ctx,
+	row := pool.QueryRow(
+		ctx,
 		`UPDATE meta_cron_jobs SET name = $1, trigger_type = $2, trigger_config = $3, cron_expr = $4,
 		 timezone = $5, target_type = $6, target_config = $7, dispatch_mode = $8, max_attempts = $9,
 		 retry_backoff_seconds = $10, enabled = $11, next_run_at = $12, updated_at = now()
 		 WHERE id = $13 RETURNING `+jobColumns,
-		name, triggerType, triggerConfig, cronExpr, timezone, targetType, targetConfig, dispatchMode,
-		maxAttempts, retryBackoffSeconds, enabled, nextRun, id)
+		name,
+		triggerType,
+		triggerConfig,
+		cronExpr,
+		timezone,
+		targetType,
+		targetConfig,
+		dispatchMode,
+		maxAttempts,
+		retryBackoffSeconds,
+		enabled,
+		nextRun,
+		id,
+	)
 	j, err := jobFromRow(row)
 	if err != nil {
 		return nil, err
@@ -205,10 +267,18 @@ func DeleteJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID) 
 }
 
 // ListJobRuns returns up to limit run-history rows for a job, newest first.
-func ListJobRuns(ctx context.Context, pool *pgxpool.Pool, tenantID, jobID uuid.UUID, limit int64) ([]*CronJobRun, error) {
-	rows, err := pool.Query(ctx,
+func ListJobRuns(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID, jobID uuid.UUID,
+	limit int64,
+) ([]*CronJobRun, error) {
+	rows, err := pool.Query(
+		ctx,
 		"SELECT "+runColumns+" FROM meta_cron_job_runs WHERE job_id = $1 ORDER BY created_at DESC LIMIT $2",
-		jobID, limit)
+		jobID,
+		limit,
+	)
 	if err != nil {
 		return nil, err
 	}

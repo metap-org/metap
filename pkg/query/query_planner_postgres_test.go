@@ -37,7 +37,14 @@ func qpE2ETable(t *testing.T, pool *pgxpool.Pool) string {
 
 func qpReconcile(t *testing.T, pool *pgxpool.Pool, entity metadata.EntityDefinition) {
 	t.Helper()
-	_, err := reconciler.ReconcileWithScope(context.Background(), pool, uuid.Nil, entity, nil, reconciler.ScopeAllTenants)
+	_, err := reconciler.ReconcileWithScope(
+		context.Background(),
+		pool,
+		uuid.Nil,
+		entity,
+		nil,
+		reconciler.ScopeAllTenants,
+	)
 	require.NoError(t, err)
 }
 
@@ -56,7 +63,13 @@ func qpE2EEntity(table string) metadata.EntityDefinition {
 	}
 }
 
-func qpInsertRow(t *testing.T, pool *pgxpool.Pool, table string, tenantID uuid.UUID, priority *int) uuid.UUID {
+func qpInsertRow(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	table string,
+	tenantID uuid.UUID,
+	priority *int,
+) uuid.UUID {
 	var id uuid.UUID
 	err := pool.QueryRow(context.Background(),
 		"INSERT INTO "+table+" (priority) VALUES ($1) RETURNING id", priority).Scan(&id)
@@ -65,7 +78,10 @@ func qpInsertRow(t *testing.T, pool *pgxpool.Pool, table string, tenantID uuid.U
 }
 
 func qpRunList(t *testing.T, pool *pgxpool.Pool, q *PlannedListQuery, table string) []uuid.UUID {
-	sql := "SELECT id FROM " + table + " WHERE " + q.WhereSQL + " ORDER BY " + q.OrderBySQL + " LIMIT " + strconv.FormatInt(q.Limit, 10)
+	sql := "SELECT id FROM " + table + " WHERE " + q.WhereSQL + " ORDER BY " + q.OrderBySQL + " LIMIT " + strconv.FormatInt(
+		q.Limit,
+		10,
+	)
 	rows, err := pool.Query(context.Background(), sql, ArgsOf(q.Params)...)
 	require.NoError(t, err)
 	defer rows.Close()
@@ -103,7 +119,11 @@ func TestKeysetPaginationAcrossANullContainingSortColumnNeverDropsOrDuplicatesRo
 	seen := map[uuid.UUID]bool{}
 	var cursor *string
 	for {
-		input := ListInput{Limit: 2, Sort: strPtr("-priority"), Cursor: cursor}
+		input := ListInput{
+			Limit:  2,
+			Sort:   strPtr("-priority"),
+			Cursor: cursor,
+		}
 		q, err := PlanList(reg, perms, entity.Name, input, ctx, nil)
 		require.NoError(t, err)
 		ids := qpRunList(t, pool, q, table)
@@ -111,23 +131,44 @@ func TestKeysetPaginationAcrossANullContainingSortColumnNeverDropsOrDuplicatesRo
 			break
 		}
 		for _, id := range ids {
-			require.False(t, seen[id], "row %s returned twice across pages — keyset pagination duplicated a row", id)
+			require.False(
+				t,
+				seen[id],
+				"row %s returned twice across pages — keyset pagination duplicated a row",
+				id,
+			)
 			seen[id] = true
 		}
 		// Build the next cursor from the last row of this page, same shape the real HTTP layer would —
 		// read back its own sort value/id directly.
 		lastID := ids[len(ids)-1]
 		var lastPriority *string
-		row := pool.QueryRow(context.Background(), "SELECT priority::text FROM "+table+" WHERE id = $1", lastID)
+		row := pool.QueryRow(
+			context.Background(),
+			"SELECT priority::text FROM "+table+" WHERE id = $1",
+			lastID,
+		)
 		require.NoError(t, row.Scan(&lastPriority))
-		next := EncodeCursor(Cursor{Field: "priority", Value: lastPriority, ID: lastID.String(), Dir: SortDesc})
+		next := EncodeCursor(Cursor{
+			Field: "priority",
+			Value: lastPriority,
+			ID:    lastID.String(),
+			Dir:   SortDesc,
+		})
 		cursor = &next
 		if len(ids) < 2 {
 			break
 		}
 	}
 
-	require.Len(t, seen, len(expected), "expected %d rows across all pages, got %d — some rows were dropped", len(expected), len(seen))
+	require.Len(
+		t,
+		seen,
+		len(expected),
+		"expected %d rows across all pages, got %d — some rows were dropped",
+		len(expected),
+		len(seen),
+	)
 	for id := range expected {
 		require.True(t, seen[id], "row %s was never returned on any page", id)
 	}
@@ -151,13 +192,21 @@ func TestPlanAggregateGroupByActuallyCountsEachGroupCorrectly(t *testing.T) {
 	tenantID := uuid.New()
 
 	for _, country := range []string{"US", "US", "US", "VN", "VN"} {
-		_, err := pool.Exec(context.Background(), "INSERT INTO "+table+" (country) VALUES ($1)", country)
+		_, err := pool.Exec(
+			context.Background(),
+			"INSERT INTO "+table+" (country) VALUES ($1)",
+			country,
+		)
 		require.NoError(t, err)
 	}
 
 	groupBy := "country"
 	q, err := PlanAggregate(reg, perms, entity.Name,
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, GroupBy: &groupBy, Limit: DefaultGroups},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggCount}},
+			GroupBy: &groupBy,
+			Limit:   DefaultGroups,
+		},
 		qpTestContext(tenantID), nil)
 	require.NoError(t, err)
 

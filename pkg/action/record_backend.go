@@ -17,17 +17,67 @@ import (
 )
 
 type Backend interface {
-	List(ctx context.Context, entity string, input query.ListInput, rc *permission.RequestContext) (ListResult, error)
-	Get(ctx context.Context, entity string, id uuid.UUID, rc *permission.RequestContext) (GetResult, error)
-	GetMany(ctx context.Context, entity string, ids []uuid.UUID, rc *permission.RequestContext) ([]GetManyResult, error)
-	Create(ctx context.Context, entity string, data Object, rc *permission.RequestContext, reason *string) (Record, error)
-	Update(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, data Object, rc *permission.RequestContext, reason *string) (Record, error)
-	Transition(ctx context.Context, entity string, id uuid.UUID, action string, expectedVersion int32, data Object, rc *permission.RequestContext, reason *string) (Record, error)
-	Delete(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, rc *permission.RequestContext, reason *string) (Record, error)
+	List(
+		ctx context.Context,
+		entity string,
+		input query.ListInput,
+		rc *permission.RequestContext,
+	) (ListResult, error)
+	Get(
+		ctx context.Context,
+		entity string,
+		id uuid.UUID,
+		rc *permission.RequestContext,
+	) (GetResult, error)
+	GetMany(
+		ctx context.Context,
+		entity string,
+		ids []uuid.UUID,
+		rc *permission.RequestContext,
+	) ([]GetManyResult, error)
+	Create(
+		ctx context.Context,
+		entity string,
+		data Object,
+		rc *permission.RequestContext,
+		reason *string,
+	) (Record, error)
+	Update(
+		ctx context.Context,
+		entity string,
+		id uuid.UUID,
+		expectedVersion int32,
+		data Object,
+		rc *permission.RequestContext,
+		reason *string,
+	) (Record, error)
+	Transition(
+		ctx context.Context,
+		entity string,
+		id uuid.UUID,
+		action string,
+		expectedVersion int32,
+		data Object,
+		rc *permission.RequestContext,
+		reason *string,
+	) (Record, error)
+	Delete(
+		ctx context.Context,
+		entity string,
+		id uuid.UUID,
+		expectedVersion int32,
+		rc *permission.RequestContext,
+		reason *string,
+	) (Record, error)
 	// Aggregate is the GROUP BY/COUNT/SUM counterpart to List — see CrudService.Aggregate's own
 	// doc comment for the permission/masking rules this must preserve regardless of which
 	// backend actually runs it (in-process CrudService, or a remote service through pkg/recordclient).
-	Aggregate(ctx context.Context, entity string, spec query.AggregateSpec, rc *permission.RequestContext) ([]json.RawMessage, error)
+	Aggregate(
+		ctx context.Context,
+		entity string,
+		spec query.AggregateSpec,
+		rc *permission.RequestContext,
+	) ([]json.RawMessage, error)
 }
 
 // Ensure CrudService satisfies RecordBackend — a thin, logic-free delegation, since every other
@@ -40,7 +90,12 @@ var _ Backend = (*Service)(nil)
 // parsed AggregateInput that List/Get/etc.'s own callers use directly. A malformed spec (bad
 // metric/bucket string) surfaces as a 400 *ServiceError — matching every
 // other method's own input-parsing convention.
-func (s *Service) Aggregate(ctx context.Context, entityName string, spec query.AggregateSpec, rc *permission.RequestContext) ([]json.RawMessage, error) {
+func (s *Service) Aggregate(
+	ctx context.Context,
+	entityName string,
+	spec query.AggregateSpec,
+	rc *permission.RequestContext,
+) ([]json.RawMessage, error) {
 	input, err := spec.IntoInput()
 	if err != nil {
 		return nil, NewError(http.StatusBadRequest, errcode.InvalidAggregate, err.Error())

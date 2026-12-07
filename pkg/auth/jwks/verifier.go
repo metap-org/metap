@@ -44,7 +44,12 @@ type TokenVerifier struct {
 
 // DecodeWithVerifier verifies token against whichever trust root verifier names — the one place
 // this dispatch happens.
-func DecodeWithVerifier(ctx context.Context, token string, verifier *TokenVerifier, leewayOverride *time.Duration) (*AccessClaims, error) {
+func DecodeWithVerifier(
+	ctx context.Context,
+	token string,
+	verifier *TokenVerifier,
+	leewayOverride *time.Duration,
+) (*AccessClaims, error) {
 	leeway := verifier.Leeway
 	if leewayOverride != nil {
 		leeway = *leewayOverride
@@ -62,7 +67,9 @@ func DecodeWithVerifier(ctx context.Context, token string, verifier *TokenVerifi
 			return claims, nil
 		}
 		if verifier.PublicKey == nil {
-			return nil, fmt.Errorf("invalid or expired token: token has no kid and static RSA verification is disabled")
+			return nil, fmt.Errorf(
+				"invalid or expired token: token has no kid and static RSA verification is disabled",
+			)
 		}
 		claims, err := DecodeAccessToken(token, verifier.PublicKey, leeway)
 		if err != nil {

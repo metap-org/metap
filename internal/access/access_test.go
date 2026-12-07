@@ -10,7 +10,12 @@ import (
 )
 
 func caller(tenant uuid.UUID, roles ...string) *permission.RequestContext {
-	return &permission.RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: roles, HasRoles: true}
+	return &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    roles,
+		HasRoles: true,
+	}
 }
 
 func TestEverySignedInCallerMayUseAnAuthenticatedOperation(t *testing.T) {
@@ -29,7 +34,11 @@ func TestAnAdminOperationNeedsTheAdminRole(t *testing.T) {
 func TestADurableOperationNeedsAnAdminToo(t *testing.T) {
 	tenant := uuid.New()
 	require.NotEmpty(t, Refusal(Durable, caller(tenant, "viewer")))
-	require.Empty(t, Refusal(Durable, caller(tenant, "admin")), "the support-session half is the database's to check")
+	require.Empty(
+		t,
+		Refusal(Durable, caller(tenant, "admin")),
+		"the support-session half is the database's to check",
+	)
 }
 
 func TestAScopedTokenNeedsTheAdminScopeEvenForAnAdmin(t *testing.T) {
@@ -45,7 +54,14 @@ func TestAScopedTokenNeedsTheAdminScopeEvenForAnAdmin(t *testing.T) {
 func TestThePlatformRoleIsNotAnAdminAnywhere(t *testing.T) {
 	for _, tenant := range []uuid.UUID{uuid.Nil, uuid.New()} {
 		for _, level := range []Level{Admin, Durable} {
-			require.Contains(t, Refusal(level, caller(tenant, RolePlatformAdmin)), "admin role", "%v in %s", level, tenant)
+			require.Contains(
+				t,
+				Refusal(level, caller(tenant, RolePlatformAdmin)),
+				"admin role",
+				"%v in %s",
+				level,
+				tenant,
+			)
 		}
 		require.Empty(t, Refusal(Authenticated, caller(tenant, RolePlatformAdmin)))
 	}

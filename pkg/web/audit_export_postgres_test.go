@@ -29,7 +29,12 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 		user uuid.UUID
 		role string
 	}{{adminID, "admin"}, {analystID, "analyst"}} {
-		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", r.user, r.role)
+		_, err := pool.Exec(
+			ctx,
+			"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)",
+			r.user,
+			r.role,
+		)
 		require.NoError(t, err)
 	}
 	state, privPEM := newTestState(t, pool, httpTestEntity())
@@ -44,9 +49,17 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 	now := time.Now()
 	for i, who := range []uuid.UUID{adminID, adminID, analystID} {
 		who := who
-		require.NoError(t, store.Record(ctx, tenant, audit.Entry{TenantID: tenant, Entity: "waf.zones", RecordID: uuid.New(),
-			Action: audit.ActionUpdate, ActorUserID: &who, OccurredAt: now.Add(time.Duration(i) * time.Second),
-			Diff: audit.JsonObject{"name": json.RawMessage(`{"before":"a, \"b\"","after":"c"}`)}}))
+		require.NoError(t, store.Record(ctx, tenant, audit.Entry{
+			TenantID:    tenant,
+			Entity:      "waf.zones",
+			RecordID:    uuid.New(),
+			Action:      audit.ActionUpdate,
+			ActorUserID: &who,
+			OccurredAt:  now.Add(time.Duration(i) * time.Second),
+			Diff: audit.JsonObject{
+				"name": json.RawMessage(`{"before":"a, \"b\"","after":"c"}`),
+			},
+		}))
 	}
 
 	denied := doRequest(t, "GET", base+"/admin/audit/export", analystToken, nil)
@@ -64,7 +77,13 @@ func TestAuditExportCSVAndJSON(t *testing.T) {
 	assert.Equal(t, "seq", rows[0][0])
 	assert.Contains(t, rows[1][8], `a, \"b\"`)
 
-	res = doRequest(t, "GET", base+"/admin/audit/export?format=json&actor="+analystID.String(), adminToken, nil)
+	res = doRequest(
+		t,
+		"GET",
+		base+"/admin/audit/export?format=json&actor="+analystID.String(),
+		adminToken,
+		nil,
+	)
 	require.Equal(t, 200, res.StatusCode)
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()

@@ -40,13 +40,28 @@ func ensureSchemaExists(ctx context.Context, pool *pgxpool.Pool, schema string) 
 // ScopeSingleTenant, correct for a genuinely per-tenant reconcile (DedicatedDb, or any call
 // already scoped to one real tenant). A caller reconciling a Schema-strategy shared table with a
 // sentinel tenantID needs ExecuteWithScope instead.
-func Execute(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName string, desired PhysicalSchema, ops []DdlOp) error {
+func Execute(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName string,
+	desired PhysicalSchema,
+	ops []DdlOp,
+) error {
 	return ExecuteWithScope(ctx, pool, tenantID, entityName, desired, ops, ScopeSingleTenant)
 }
 
 // ExecuteWithScope: see BackfillScope's own doc comment for what scope changes and why it
 // exists — everything else about this function is identical to Execute.
-func ExecuteWithScope(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName string, desired PhysicalSchema, ops []DdlOp, scope BackfillScope) error {
+func ExecuteWithScope(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName string,
+	desired PhysicalSchema,
+	ops []DdlOp,
+	scope BackfillScope,
+) error {
 	if len(ops) == 0 {
 		return nil
 	}
@@ -90,7 +105,16 @@ func ExecuteWithScope(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUI
 	return result
 }
 
-func executeLocked(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName string, desired PhysicalSchema, ops []DdlOp, lockOwner uuid.UUID, scope BackfillScope) error {
+func executeLocked(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName string,
+	desired PhysicalSchema,
+	ops []DdlOp,
+	lockOwner uuid.UUID,
+	scope BackfillScope,
+) error {
 	hasHeavy := false
 	for _, op := range ops {
 		if op.Cost() == CostHeavy {
@@ -99,14 +123,28 @@ func executeLocked(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, 
 		}
 	}
 	if hasHeavy {
-		if err := SetStatus(ctx, pool, tenantID, entityName, StatusMigrating, lockOwner, migrationLeaseTTL); err != nil {
+		if err := SetStatus(
+			ctx,
+			pool,
+			tenantID,
+			entityName,
+			StatusMigrating,
+			lockOwner,
+			migrationLeaseTTL,
+		); err != nil {
 			return err
 		}
 	}
 
 	for _, op := range ops {
 		if err := runOne(ctx, pool, tenantID, entityName, desired, op, scope); err != nil {
-			if recErr := RecordError(ctx, pool, tenantID, entityName, fmt.Sprintf("%v", err)); recErr != nil {
+			if recErr := RecordError(
+				ctx,
+				pool,
+				tenantID,
+				entityName,
+				fmt.Sprintf("%v", err),
+			); recErr != nil {
 				return recErr
 			}
 			return err
@@ -114,14 +152,30 @@ func executeLocked(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, 
 	}
 
 	if hasHeavy {
-		if err := SetStatus(ctx, pool, tenantID, entityName, StatusActive, lockOwner, 0); err != nil {
+		if err := SetStatus(
+			ctx,
+			pool,
+			tenantID,
+			entityName,
+			StatusActive,
+			lockOwner,
+			0,
+		); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runOne(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName string, desired PhysicalSchema, op DdlOp, scope BackfillScope) error {
+func runOne(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName string,
+	desired PhysicalSchema,
+	op DdlOp,
+	scope BackfillScope,
+) error {
 	switch op.ExecutionMode() {
 	case ModeTransactional:
 		tx, err := pool.Begin(ctx)
@@ -148,7 +202,18 @@ func runOne(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityN
 		if op.Kind != OpBackfillColumn {
 			panic("reconciler: only BackfillColumn is Batched")
 		}
-		return RunHeavyBackfill(ctx, pool, tenantID, entityName, desired.Table, op.BackfillOpID, op.BackfillColumn, op.BackfillSourceField, op.BackfillSQLType, scope)
+		return RunHeavyBackfill(
+			ctx,
+			pool,
+			tenantID,
+			entityName,
+			desired.Table,
+			op.BackfillOpID,
+			op.BackfillColumn,
+			op.BackfillSourceField,
+			op.BackfillSQLType,
+			scope,
+		)
 	}
 }
 
@@ -174,9 +239,23 @@ func buildSQL(table string, op DdlOp) []string {
 			 created_by uuid,
 			 updated_by uuid)`, t)}
 	case OpAddColumn:
-		return []string{fmt.Sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s", t, quoteIdent(op.ColumnName), op.ColumnSpec.SQLType)}
+		return []string{
+			fmt.Sprintf(
+				"ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s",
+				t,
+				quoteIdent(op.ColumnName),
+				op.ColumnSpec.SQLType,
+			),
+		}
 	case OpRenameColumn:
-		return []string{fmt.Sprintf("ALTER TABLE %s RENAME COLUMN %s TO %s", t, quoteIdent(op.RenameFrom), quoteIdent(op.RenameTo))}
+		return []string{
+			fmt.Sprintf(
+				"ALTER TABLE %s RENAME COLUMN %s TO %s",
+				t,
+				quoteIdent(op.RenameFrom),
+				quoteIdent(op.RenameTo),
+			),
+		}
 	case OpDropSyncTrigger:
 		return buildDropSyncTriggerSQL(table, op.SyncField)
 	case OpBackfillColumn:
@@ -193,13 +272,23 @@ func buildSQL(table string, op DdlOp) []string {
 	case OpAddForeignKeyNotValid:
 		return []string{buildAddFkSQL(table, op.FkName, op.FkSpec)}
 	case OpValidateForeignKey:
-		return []string{fmt.Sprintf("ALTER TABLE %s VALIDATE CONSTRAINT %s", t, quoteIdent(op.FkName))}
+		return []string{
+			fmt.Sprintf("ALTER TABLE %s VALIDATE CONSTRAINT %s", t, quoteIdent(op.FkName)),
+		}
 	case OpDropForeignKey:
-		return []string{fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s", t, quoteIdent(op.FkName))}
+		return []string{
+			fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s", t, quoteIdent(op.FkName)),
+		}
 	case OpAddUnique:
 		return []string{buildAddUniqueSQL(table, op.UniqueName, op.UniqueSpec)}
 	case OpDropUnique:
-		return []string{fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s", t, quoteIdent(op.UniqueName))}
+		return []string{
+			fmt.Sprintf(
+				"ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s",
+				t,
+				quoteIdent(op.UniqueName),
+			),
+		}
 	default:
 		return nil
 	}
@@ -225,8 +314,17 @@ func buildCreateIndexSQL(table, name string, spec IndexSpec) string {
 }
 
 func buildAddFkSQL(table, name string, spec FkSpec) string {
-	return fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s (%s) ON DELETE %s NOT VALID",
-		quoteQualifiedIdent(table), quoteIdent(name), quoteIdent(spec.Column), quoteQualifiedIdent(spec.RefTable), quoteIdent(spec.RefColumn), spec.OnDelete.SQL())
+	return fmt.Sprintf(
+		"ALTER TABLE %s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s (%s) ON DELETE %s NOT VALID",
+		quoteQualifiedIdent(
+			table,
+		),
+		quoteIdent(name),
+		quoteIdent(spec.Column),
+		quoteQualifiedIdent(spec.RefTable),
+		quoteIdent(spec.RefColumn),
+		spec.OnDelete.SQL(),
+	)
 }
 
 func buildAddUniqueSQL(table, name string, spec UniqueSpec) string {
@@ -234,7 +332,12 @@ func buildAddUniqueSQL(table, name string, spec UniqueSpec) string {
 	for i, c := range spec.Columns {
 		cols[i] = quoteIdent(c)
 	}
-	return fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s UNIQUE (%s)", quoteQualifiedIdent(table), quoteIdent(name), strings.Join(cols, ", "))
+	return fmt.Sprintf(
+		"ALTER TABLE %s ADD CONSTRAINT %s UNIQUE (%s)",
+		quoteQualifiedIdent(table),
+		quoteIdent(name),
+		strings.Join(cols, ", "),
+	)
 }
 
 // buildDropSyncTriggerSQL drops the pre-Phase-106 sync trigger and its function for one field.
@@ -268,10 +371,19 @@ func buildSyncTriggerSQL(table, field, sqlType string) []string {
 	fieldLiteral := quoteLiteral(field)
 	qualifiedFn := quoteInSchemaOf(table, fnName)
 	return []string{
-		fmt.Sprintf(`CREATE OR REPLACE FUNCTION %s() RETURNS trigger AS $$ BEGIN NEW.%s := (NEW.data ->> %s)::%s; RETURN NEW; END; $$ LANGUAGE plpgsql`,
-			qualifiedFn, column, fieldLiteral, sqlType),
-		fmt.Sprintf(`CREATE OR REPLACE TRIGGER %s BEFORE INSERT OR UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION %s()`,
-			triggerName, quoteQualifiedIdent(table), qualifiedFn),
+		fmt.Sprintf(
+			`CREATE OR REPLACE FUNCTION %s() RETURNS trigger AS $$ BEGIN NEW.%s := (NEW.data ->> %s)::%s; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+			qualifiedFn,
+			column,
+			fieldLiteral,
+			sqlType,
+		),
+		fmt.Sprintf(
+			`CREATE OR REPLACE TRIGGER %s BEFORE INSERT OR UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION %s()`,
+			triggerName,
+			quoteQualifiedIdent(table),
+			qualifiedFn,
+		),
 	}
 }
 

@@ -17,7 +17,10 @@ func RouteBackends(fallback Backend, byEntity map[string]Backend) Backend {
 	if len(byEntity) == 0 {
 		return fallback
 	}
-	return &routedBackend{fallback: fallback, byEntity: byEntity}
+	return &routedBackend{
+		fallback: fallback,
+		byEntity: byEntity,
+	}
 }
 
 type routedBackend struct {
@@ -32,34 +35,85 @@ func (b *routedBackend) forEntity(entity string) Backend {
 	return b.fallback
 }
 
-func (b *routedBackend) List(ctx context.Context, entity string, input query.ListInput, rc *permission.RequestContext) (ListResult, error) {
+func (b *routedBackend) List(
+	ctx context.Context,
+	entity string,
+	input query.ListInput,
+	rc *permission.RequestContext,
+) (ListResult, error) {
 	return b.forEntity(entity).List(ctx, entity, input, rc)
 }
 
-func (b *routedBackend) Get(ctx context.Context, entity string, id uuid.UUID, rc *permission.RequestContext) (GetResult, error) {
+func (b *routedBackend) Get(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	rc *permission.RequestContext,
+) (GetResult, error) {
 	return b.forEntity(entity).Get(ctx, entity, id, rc)
 }
 
-func (b *routedBackend) GetMany(ctx context.Context, entity string, ids []uuid.UUID, rc *permission.RequestContext) ([]GetManyResult, error) {
+func (b *routedBackend) GetMany(
+	ctx context.Context,
+	entity string,
+	ids []uuid.UUID,
+	rc *permission.RequestContext,
+) ([]GetManyResult, error) {
 	return b.forEntity(entity).GetMany(ctx, entity, ids, rc)
 }
 
-func (b *routedBackend) Create(ctx context.Context, entity string, data Object, rc *permission.RequestContext, reason *string) (Record, error) {
+func (b *routedBackend) Create(
+	ctx context.Context,
+	entity string,
+	data Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	return b.forEntity(entity).Create(ctx, entity, data, rc, reason)
 }
 
-func (b *routedBackend) Update(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, data Object, rc *permission.RequestContext, reason *string) (Record, error) {
+func (b *routedBackend) Update(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	expectedVersion int32,
+	data Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	return b.forEntity(entity).Update(ctx, entity, id, expectedVersion, data, rc, reason)
 }
 
-func (b *routedBackend) Transition(ctx context.Context, entity string, id uuid.UUID, action string, expectedVersion int32, data Object, rc *permission.RequestContext, reason *string) (Record, error) {
-	return b.forEntity(entity).Transition(ctx, entity, id, action, expectedVersion, data, rc, reason)
+func (b *routedBackend) Transition(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	action string,
+	expectedVersion int32,
+	data Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
+	return b.forEntity(entity).
+		Transition(ctx, entity, id, action, expectedVersion, data, rc, reason)
 }
 
-func (b *routedBackend) Delete(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, rc *permission.RequestContext, reason *string) (Record, error) {
+func (b *routedBackend) Delete(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	expectedVersion int32,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	return b.forEntity(entity).Delete(ctx, entity, id, expectedVersion, rc, reason)
 }
 
-func (b *routedBackend) Aggregate(ctx context.Context, entity string, spec query.AggregateSpec, rc *permission.RequestContext) ([]json.RawMessage, error) {
+func (b *routedBackend) Aggregate(
+	ctx context.Context,
+	entity string,
+	spec query.AggregateSpec,
+	rc *permission.RequestContext,
+) ([]json.RawMessage, error) {
 	return b.forEntity(entity).Aggregate(ctx, entity, spec, rc)
 }

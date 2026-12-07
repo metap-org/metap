@@ -34,7 +34,10 @@ type memRow struct {
 func (m *Memory) Add(dims map[string]string, rec Record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows = append(m.rows, memRow{dims: dims, rec: rec})
+	m.rows = append(m.rows, memRow{
+		dims: dims,
+		rec:  rec,
+	})
 }
 
 func (m *Memory) Capabilities() Capabilities { return m.Caps }
@@ -137,7 +140,9 @@ func (m *Memory) FindOne(_ context.Context, s scope.Scope, id uuid.UUID) (Record
 func (m *Memory) Aggregate(_ context.Context, q AggQuery) ([]json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return []json.RawMessage{json.RawMessage(fmt.Sprintf(`{"count":%d}`, len(m.visible(q.Scope))))}, nil
+	return []json.RawMessage{
+		json.RawMessage(fmt.Sprintf(`{"count":%d}`, len(m.visible(q.Scope)))),
+	}, nil
 }
 
 // dimsOf reads a record's scope dimensions from its data through DimFields.
@@ -156,7 +161,10 @@ var _ Writer = (*Memory)(nil)
 func (m *Memory) Insert(_ context.Context, s scope.Scope, rec Record) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows = append(m.rows, memRow{dims: m.dimsOf(rec.Data), rec: rec})
+	m.rows = append(m.rows, memRow{
+		dims: m.dimsOf(rec.Data),
+		rec:  rec,
+	})
 	return rec, nil
 }
 
@@ -178,7 +186,13 @@ func (m *Memory) index(s scope.Scope, id uuid.UUID) int {
 	return -1
 }
 
-func (m *Memory) Update(_ context.Context, s scope.Scope, id uuid.UUID, expected int32, patch map[string]any) (Record, error) {
+func (m *Memory) Update(
+	_ context.Context,
+	s scope.Scope,
+	id uuid.UUID,
+	expected int32,
+	patch map[string]any,
+) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := m.index(s, id)
@@ -202,7 +216,12 @@ func (m *Memory) Update(_ context.Context, s scope.Scope, id uuid.UUID, expected
 	return row.rec, nil
 }
 
-func (m *Memory) Delete(_ context.Context, s scope.Scope, id uuid.UUID, expected int32) (Record, error) {
+func (m *Memory) Delete(
+	_ context.Context,
+	s scope.Scope,
+	id uuid.UUID,
+	expected int32,
+) (Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := m.index(s, id)

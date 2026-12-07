@@ -8,7 +8,12 @@ import (
 )
 
 func widgetEntity(f EntityField) EntityDefinition {
-	return EntityDefinition{Name: "t.w", Label: "W", TableName: "t.w", Fields: []EntityField{f}}
+	return EntityDefinition{
+		Name:      "t.w",
+		Label:     "W",
+		TableName: "t.w",
+		Fields:    []EntityField{f},
+	}
 }
 
 func TestWidgetMustMatchKind(t *testing.T) {

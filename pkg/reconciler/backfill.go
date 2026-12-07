@@ -40,7 +40,13 @@ const (
 	ScopeAllTenants
 )
 
-func RunHeavyBackfill(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table, opID, column, sourceField, sqlType string, scope BackfillScope) error {
+func RunHeavyBackfill(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, table, opID, column, sourceField, sqlType string,
+	scope BackfillScope,
+) error {
 	quotedCol := quoteIdent(column)
 	fieldLiteral := quoteLiteral(sourceField)
 	// jsonb is copied as jsonb (->), everything else through its text form (->>) so the cast
@@ -56,7 +62,13 @@ func RunHeavyBackfill(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUI
 // from server-authored metadata only). whereExtra, if non-empty, further restricts which rows a
 // batch picks up — used by migration's widenType with an idempotent predicate so a resumed/re-run
 // pass only touches rows that still need the transform.
-func RunBatchedUpdate(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table, opID, setClause, whereExtra string, scope BackfillScope) error {
+func RunBatchedUpdate(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, table, opID, setClause, whereExtra string,
+	scope BackfillScope,
+) error {
 	cursor, err := LoadBackfillCursor(ctx, pool, tenantID, entityName, opID)
 	if err != nil {
 		return err
@@ -137,11 +149,19 @@ func maxUUID(ids []uuid.UUID) uuid.UUID {
 // the cursor, save it in the same transaction as each batch, mark the op completed at the end.
 
 // LoadBackfillCursor is the last id (tenantID, entityName, opID) has committed; uuid.Nil to start.
-func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) (uuid.UUID, error) {
+func LoadBackfillCursor(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, opID string,
+) (uuid.UUID, error) {
 	var cursor *uuid.UUID
-	err := pool.QueryRow(ctx,
+	err := pool.QueryRow(
+		ctx,
 		"SELECT cursor_id FROM meta_reconciler_backfill_progress WHERE entity_name = $1 AND op_id = $2",
-		entityName, opID).Scan(&cursor)
+		entityName,
+		opID,
+	).Scan(&cursor)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return uuid.Nil, nil
@@ -155,18 +175,33 @@ func LoadBackfillCursor(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 }
 
 // SaveBackfillCursor records cursor in tx, the transaction of the batch that reached it.
-func SaveBackfillCursor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, entityName, opID string, cursor uuid.UUID) error {
-	_, err := tx.Exec(ctx,
+func SaveBackfillCursor(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID uuid.UUID,
+	entityName, opID string,
+	cursor uuid.UUID,
+) error {
+	_, err := tx.Exec(
+		ctx,
 		`INSERT INTO meta_reconciler_backfill_progress (entity_name, op_id, cursor_id, completed, updated_at)
 		 VALUES ($1, $2, $3, false, now())
 		 ON CONFLICT (entity_name, op_id) DO UPDATE
 		 SET cursor_id = EXCLUDED.cursor_id, completed = EXCLUDED.completed, updated_at = now()`,
-		entityName, opID, cursor)
+		entityName,
+		opID,
+		cursor,
+	)
 	return err
 }
 
 // CompleteBackfill marks (tenantID, entityName, opID) done.
-func CompleteBackfill(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) error {
+func CompleteBackfill(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, opID string,
+) error {
 	_, err := pool.Exec(ctx,
 		`INSERT INTO meta_reconciler_backfill_progress (entity_name, op_id, completed, updated_at)
 		 VALUES ($1, $2, true, now())

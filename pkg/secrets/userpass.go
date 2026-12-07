@@ -12,7 +12,11 @@ import (
 const userPassPrefix = "userpass:"
 
 // IsReservedCredentialValue reports whether value could be mistaken for an encoded userpass.
-func IsReservedCredentialValue(value string) bool { return strings.HasPrefix(value, userPassPrefix) }
+func IsReservedCredentialValue(
+	value string,
+) bool {
+	return strings.HasPrefix(value, userPassPrefix)
+}
 
 // EncodeUserPass is the stored form of a username and password.
 func EncodeUserPass(username, password string) string {

@@ -56,7 +56,13 @@ func main() {
 		}
 		defer chainPool.Close()
 		drain := func(context.Context) ([]*pgxpool.Pool, error) { return []*pgxpool.Pool{pool}, nil }
-		go audit.RunDrain(ctx, drain, audit.NewPostgresStore(chainPool), env.Millis("AUDIT_DRAIN_POLL_MS", 500*time.Millisecond), env.Int("AUDIT_DRAIN_BATCH_SIZE", 100))
+		go audit.RunDrain(
+			ctx,
+			drain,
+			audit.NewPostgresStore(chainPool),
+			env.Millis("AUDIT_DRAIN_POLL_MS", 500*time.Millisecond),
+			env.Int("AUDIT_DRAIN_BATCH_SIZE", 100),
+		)
 	}
 
 	slog.Info("ready, polling", "poll_ms", pollMs, "batch_size", batchSize)

@@ -87,7 +87,11 @@ func (LocalPasswordProvider) Verify(
 // EnabledProviders: which providers a tenant currently has enabled. An empty result means
 // "local only", not "nothing works" — callers must treat it that way to match the Router's
 // unregistered-tenant fallback for a tenant that predates the tenant_auth_configs migration.
-func EnabledProviders(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]AuthProviderKind, error) {
+func EnabledProviders(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+) ([]AuthProviderKind, error) {
 	rows, err := db.Query(
 		ctx,
 		"SELECT provider_kind FROM meta_tenant_auth_configs WHERE enabled = true",
@@ -114,7 +118,11 @@ func authUserOf(m *identity.Member) *identity.AuthUser {
 	if m == nil {
 		return nil
 	}
-	return &identity.AuthUser{ID: m.ID, TenantID: m.TenantID, Email: m.Email}
+	return &identity.AuthUser{
+		ID:       m.ID,
+		TenantID: m.TenantID,
+		Email:    m.Email,
+	}
 }
 
 // FindExternalUser: a user JIT-provisioned (or previously linked) by a prior login through an
@@ -155,7 +163,10 @@ func JitProvisionExternalUser(
 	provider, email, externalSubject string,
 ) (*identity.AuthUser, error) {
 	m, _, err := identity.AddMember(ctx, db, identity.NewMember{
-		TenantID: tenantID, Email: email, AuthProvider: provider, ExternalSubject: externalSubject,
+		TenantID:        tenantID,
+		Email:           email,
+		AuthProvider:    provider,
+		ExternalSubject: externalSubject,
 	})
 	if err != nil {
 		return nil, err

@@ -57,7 +57,10 @@ func TestAccountMFALifecycleAndAdminReset(t *testing.T) {
 	assert.Error(t, err)
 
 	// A recovery code proves it too, and is used up; new codes replace the old ones.
-	fresh, err := h.client.Mfa.RegenerateRecoveryCodes(asBob, &mfa.MfaCodeRequest{Code: rec.Codes[0]})
+	fresh, err := h.client.Mfa.RegenerateRecoveryCodes(
+		asBob,
+		&mfa.MfaCodeRequest{Code: rec.Codes[0]},
+	)
 	require.NoError(t, err)
 	assert.Len(t, fresh.Codes, 10)
 	err = h.client.Mfa.Disable(asBob, &mfa.MfaCodeRequest{Code: rec.Codes[1]})
@@ -94,13 +97,22 @@ func TestWrongMFACodesLockTheFactor(t *testing.T) {
 	next, err := identity.TOTPAt(en.Secret, time.Now().Add(30*time.Second))
 	require.NoError(t, err)
 	err = h.client.Mfa.Disable(asBob, &mfa.MfaCodeRequest{Code: next})
-	assert.Equal(t, http.StatusTooManyRequests, statusOf(err), "the right code is refused while locked")
+	assert.Equal(
+		t,
+		http.StatusTooManyRequests,
+		statusOf(err),
+		"the right code is refused while locked",
+	)
 	st, _ := h.client.Mfa.Status(asBob)
 	assert.True(t, st.Enabled, "a locked factor is still on")
 
 	// The lock lapses: the right code works again, and the counter starts over.
-	_, err = h.pool.Exec(context.Background(), `UPDATE meta_mfa_factors SET locked_until = now() - interval '1 minute'
-		WHERE user_id = $1`, bob.ID)
+	_, err = h.pool.Exec(
+		context.Background(),
+		`UPDATE meta_mfa_factors SET locked_until = now() - interval '1 minute'
+		WHERE user_id = $1`,
+		bob.ID,
+	)
 	require.NoError(t, err)
 	_, err = h.client.Mfa.RegenerateRecoveryCodes(asBob, &mfa.MfaCodeRequest{Code: good})
 	assert.Error(t, err, "the code of the earlier step was used already")

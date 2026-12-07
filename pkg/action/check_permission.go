@@ -13,7 +13,13 @@ import (
 // an *existing* record — entity-level then record-level (ABAC) — without reading, writing, or
 // returning the record itself. Exists for a resource that isn't itself a metadata-driven entity
 // but is attached to one (attachments, workflow-events history).
-func (s *Service) CheckRecordPermission(ctx context.Context, entityName string, id uuid.UUID, action permission.EntityAction, rc *permission.RequestContext) error {
+func (s *Service) CheckRecordPermission(
+	ctx context.Context,
+	entityName string,
+	id uuid.UUID,
+	action permission.EntityAction,
+	rc *permission.RequestContext,
+) error {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return err
@@ -69,11 +75,27 @@ func (s *Service) CheckRecordPermission(ctx context.Context, entityName string, 
 	if err != nil {
 		return err
 	}
-	enriched, err := s.enrichRecordForActions(ctx, entity, snapshot, []permission.EntityAction{action}, tenantID, registry, existing.Data)
+	enriched, err := s.enrichRecordForActions(
+		ctx,
+		entity,
+		snapshot,
+		[]permission.EntityAction{action},
+		tenantID,
+		registry,
+		existing.Data,
+	)
 	if err != nil {
 		return err
 	}
-	recordDecision := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, existing.ID.String(), permission.JsonObject(enriched), action, "")
+	recordDecision := snapshot.CanAccessRecord(
+		rc,
+		entity.Name,
+		entity.Scopes,
+		existing.ID.String(),
+		permission.JsonObject(enriched),
+		action,
+		"",
+	)
 	if !recordDecision.Allowed {
 		return forbidden(recordDecision)
 	}

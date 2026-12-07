@@ -41,9 +41,22 @@ func attachmentsTableFor(state *web.State, entity string) string {
 
 // ensureRecordPermission checks entity-level and record-level (ABAC) permission for action
 // against recordID, writing the error response itself on failure.
-func ensureRecordPermission(w http.ResponseWriter, r *http.Request, state *web.State, entity string, recordID uuid.UUID,
-	action permission.EntityAction, rc *permission.RequestContext) bool {
-	if err := state.Crud.CheckRecordPermission(r.Context(), entity, recordID, action, rc); err != nil {
+func ensureRecordPermission(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *web.State,
+	entity string,
+	recordID uuid.UUID,
+	action permission.EntityAction,
+	rc *permission.RequestContext,
+) bool {
+	if err := state.Crud.CheckRecordPermission(
+		r.Context(),
+		entity,
+		recordID,
+		action,
+		rc,
+	); err != nil {
 		web.Error(w, err)
 		return false
 	}
@@ -64,7 +77,14 @@ func attachmentToJSON(record *attachments.Record) map[string]any {
 
 func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusServiceUnavailable,
+				"storage_not_configured",
+				"Object storage is not configured.",
+			),
+		)
 		return
 	}
 	rc := web.RC(r)
@@ -95,7 +115,14 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	}
 	part, err := mr.NextPart()
 	if err == io.EOF {
-		web.Error(w, action.NewError(http.StatusBadRequest, "missing_file", "No file field found in the upload."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusBadRequest,
+				"missing_file",
+				"No file field found in the upload.",
+			),
+		)
 		return
 	}
 	if err != nil {
@@ -110,7 +137,14 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	data, err := io.ReadAll(io.LimitReader(part, maxBytes+1))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) || int64(len(data)) > maxBytes {
-		web.Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes)))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusRequestEntityTooLarge,
+				errcode.PayloadTooLarge,
+				fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes),
+			),
+		)
 		return
 	}
 	if err != nil {
@@ -136,8 +170,19 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	if contentType != "" {
 		contentTypePtr = &contentType
 	}
-	record, err := attachments.CreateAttachment(r.Context(), tx, table, tenantID, entity, recordID, filename, key,
-		int64(len(data)), contentTypePtr, createdBy)
+	record, err := attachments.CreateAttachment(
+		r.Context(),
+		tx,
+		table,
+		tenantID,
+		entity,
+		recordID,
+		filename,
+		key,
+		int64(len(data)),
+		contentTypePtr,
+		createdBy,
+	)
 	if err != nil {
 		tx.Rollback(r.Context())                             //nolint:errcheck
 		state.ObjectStore.Delete(r.Context(), tenantID, key) //nolint:errcheck
@@ -193,8 +238,15 @@ func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
 // (entity, recordID) — the attachmentId path segment alone is already tenant-scoped, but
 // cross-checking the parent keeps a mismatched URL a clean 404 rather than silently serving it.
 // Writes the error response itself on failure.
-func loadOwnedAttachment(w http.ResponseWriter, r *http.Request, state *web.State, entity string, recordID,
-	attachmentID, tenantID uuid.UUID, table string) (*attachments.Record, bool) {
+func loadOwnedAttachment(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *web.State,
+	entity string,
+	recordID,
+	attachmentID, tenantID uuid.UUID,
+	table string,
+) (*attachments.Record, bool) {
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
 		web.Error(w, err)
@@ -216,7 +268,14 @@ func loadOwnedAttachment(w http.ResponseWriter, r *http.Request, state *web.Stat
 
 func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusServiceUnavailable,
+				"storage_not_configured",
+				"Object storage is not configured.",
+			),
+		)
 		return
 	}
 	rc := web.RC(r)
@@ -269,7 +328,14 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 
 func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
-		web.Error(w, action.NewError(http.StatusServiceUnavailable, "storage_not_configured", "Object storage is not configured."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusServiceUnavailable,
+				"storage_not_configured",
+				"Object storage is not configured.",
+			),
+		)
 		return
 	}
 	rc := web.RC(r)
@@ -303,7 +369,13 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 		web.Error(w, err)
 		return
 	}
-	if err := attachments.DeleteAttachment(r.Context(), tx, table, tenantID, attachmentID); err != nil {
+	if err := attachments.DeleteAttachment(
+		r.Context(),
+		tx,
+		table,
+		tenantID,
+		attachmentID,
+	); err != nil {
 		tx.Rollback(r.Context()) //nolint:errcheck
 		web.Error(w, err)
 		return
@@ -318,7 +390,13 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	// failed delete here leaves an orphaned object in storage, not a dangling metadata
 	// reference, so it's logged rather than turned into a failed request.
 	if err := state.ObjectStore.Delete(r.Context(), tenantID, record.Key); err != nil {
-		slog.Warn("failed to delete attachment blob from object storage", "key", record.Key, standard.LogError, err)
+		slog.Warn(
+			"failed to delete attachment blob from object storage",
+			"key",
+			record.Key,
+			standard.LogError,
+			err,
+		)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -345,6 +423,12 @@ func Mount(r *router.Router, state *web.State) {
 	}
 	state.HandleRecordPost("attachments", wrap(uploadAttachment))
 	acc.Authenticated.Get("/api/{entity}/{recordId}/attachments", wrap(listAttachments))
-	acc.Authenticated.Get("/api/{entity}/{recordId}/attachments/{attachmentId}/download", wrap(downloadAttachment))
-	acc.Authenticated.Delete("/api/{entity}/{recordId}/attachments/{attachmentId}", wrap(deleteAttachment))
+	acc.Authenticated.Get(
+		"/api/{entity}/{recordId}/attachments/{attachmentId}/download",
+		wrap(downloadAttachment),
+	)
+	acc.Authenticated.Delete(
+		"/api/{entity}/{recordId}/attachments/{attachmentId}",
+		wrap(deleteAttachment),
+	)
 }

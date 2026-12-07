@@ -8,7 +8,12 @@ import (
 )
 
 func scopedContext(scope string) *RequestContext {
-	ctx := &RequestContext{TenantID: "t1", UserID: "u1", Roles: []string{"admin"}, HasRoles: true}
+	ctx := &RequestContext{
+		TenantID: "t1",
+		UserID:   "u1",
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	}
 	ctx.ApplyOAuthGrant(scope, "c1", true)
 	return ctx
 }
@@ -38,7 +43,12 @@ func TestEmptyOrUnrecognisedScopeGrantsNothingEvenToAnAdminUser(t *testing.T) {
 		ctx := scopedContext(scope)
 		_, ok := ctx.OAuthScope()
 		require.True(t, ok, "scope %q: expected OAuthScope ok", scope)
-		require.False(t, ctx.ScopePermits("waf.zones", ActionRead), "scope %q: expected deny", scope)
+		require.False(
+			t,
+			ctx.ScopePermits("waf.zones", ActionRead),
+			"scope %q: expected deny",
+			scope,
+		)
 	}
 }
 
@@ -49,7 +59,13 @@ func TestAdminSurfacesNeedTheExplicitAdminScope(t *testing.T) {
 }
 
 func baseContext(attrs map[string]json.RawMessage) *RequestContext {
-	return &RequestContext{TenantID: "t1", UserID: "u1", Roles: []string{"employee"}, HasRoles: true, ContextAttributes: attrs}
+	return &RequestContext{
+		TenantID:          "t1",
+		UserID:            "u1",
+		Roles:             []string{"employee"},
+		HasRoles:          true,
+		ContextAttributes: attrs,
+	}
 }
 
 func TestContextAttributesNoneProducesNoExtraKeys(t *testing.T) {

@@ -23,7 +23,10 @@ func ParseUpstreams(spec string) ([]Upstream, error) {
 			return nil, fmt.Errorf("apigateway: upstream %q: want name=baseURL[|prefixes]", entry)
 		}
 		base, prefixes, _ := strings.Cut(rest, "|")
-		u := Upstream{Name: strings.TrimSpace(name), BaseURL: strings.TrimSpace(base)}
+		u := Upstream{
+			Name:    strings.TrimSpace(name),
+			BaseURL: strings.TrimSpace(base),
+		}
 		for _, p := range strings.Split(prefixes, ",") {
 			if p = strings.TrimSpace(p); p != "" {
 				u.Prefixes = append(u.Prefixes, p)

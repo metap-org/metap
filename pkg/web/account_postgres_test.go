@@ -69,7 +69,10 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	acme := uuid.New()
-	_, err := pool.Exec(ctx, `INSERT INTO meta_tenant_configs (key, value) VALUES ('auth.passwordMinLength', '12')`)
+	_, err := pool.Exec(
+		ctx,
+		`INSERT INTO meta_tenant_configs (key, value) VALUES ('auth.passwordMinLength', '12')`,
+	)
 	require.NoError(t, err)
 
 	state, _ := newTestState(t, pool, httpTestEntity())
@@ -79,9 +82,22 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 
 	// A brand-new person, invited to acme (min length 12 there).
 	newEmail := uuid.NewString() + "@example.com"
-	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: newEmail, Status: identity.StatusInvited})
+	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: acme,
+		Email:    newEmail,
+		Status:   identity.StatusInvited,
+	})
 	require.NoError(t, err)
-	token, _, err := identity.CreateInvitation(ctx, pool, acme, invited.ID, invited.AccountID, true, nil, now)
+	token, _, err := identity.CreateInvitation(
+		ctx,
+		pool,
+		acme,
+		invited.ID,
+		invited.AccountID,
+		true,
+		nil,
+		now,
+	)
 	require.NoError(t, err)
 
 	res := doRequest(t, "POST", base+"/auth/invitations/lookup", "", map[string]any{"token": token})
@@ -91,7 +107,13 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	assert.EqualValues(t, 12, info["minPasswordLength"], "the tenant's policy")
 	assert.Equal(t, newEmail, info["email"])
 
-	res = doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token, "password": "only-ten-c"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/invitations/accept",
+		"",
+		map[string]any{"token": token, "password": "only-ten-c"},
+	)
 	require.Equal(t, 400, res.StatusCode)
 	assert.Equal(t, "weak_password", decodeJSON(t, res)["error"].(map[string]any)["code"])
 
@@ -107,25 +129,57 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	assert.Equal(t, identity.StatusActive, m.Status)
 	assert.Equal(t, "Newbie", m.DisplayName)
 
-	res = doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token, "password": "twelve-chars-ok"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/invitations/accept",
+		"",
+		map[string]any{"token": token, "password": "twelve-chars-ok"},
+	)
 	require.Equal(t, 400, res.StatusCode, "a link works once")
 	assert.Equal(t, "invitation_invalid", decodeJSON(t, res)["error"].(map[string]any)["code"])
 
 	// Someone who already has an account (in beta) invited to acme: the link alone isn't enough.
 	oldEmail := uuid.NewString() + "@example.com"
-	joining, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: oldEmail, Password: "existing-password", Status: identity.StatusInvited})
+	joining, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: acme,
+		Email:    oldEmail,
+		Password: "existing-password",
+		Status:   identity.StatusInvited,
+	})
 	require.NoError(t, err)
 	ok, err := identity.CanSetPasswordOnAccept(ctx, pool, joining.AccountID, joining.ID)
 	require.NoError(t, err)
 	require.False(t, ok, "an account that already has a password is not the inviter's to set")
-	token2, _, err := identity.CreateInvitation(ctx, pool, acme, joining.ID, joining.AccountID, false, nil, now)
+	token2, _, err := identity.CreateInvitation(
+		ctx,
+		pool,
+		acme,
+		joining.ID,
+		joining.AccountID,
+		false,
+		nil,
+		now,
+	)
 	require.NoError(t, err)
 
 	res = doRequest(t, "POST", base+"/auth/invitations/lookup", "", map[string]any{"token": token2})
 	assert.Equal(t, "confirm", decodeJSON(t, res)["data"].(map[string]any)["passwordMode"])
-	res = doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token2, "password": "a-new-password-of-my-choice"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/invitations/accept",
+		"",
+		map[string]any{"token": token2, "password": "a-new-password-of-my-choice"},
+	)
 	require.Equal(t, 401, res.StatusCode, "the current password is required, not a new one")
-	res = doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token2, "password": "existing-password"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/invitations/accept",
+		"",
+		map[string]any{"token": token2, "password": "existing-password"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	assert.Equal(t, acme.String(), decodeJSON(t, res)["data"].(map[string]any)["tenantId"])
 	ok, err = identity.CheckPassword(ctx, pool, joining.AccountID, "existing-password")
@@ -133,11 +187,33 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	assert.True(t, ok, "the existing password is unchanged")
 
 	// A resend revokes the previous link.
-	third, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: uuid.NewString() + "@example.com", Status: identity.StatusInvited})
+	third, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: acme,
+		Email:    uuid.NewString() + "@example.com",
+		Status:   identity.StatusInvited,
+	})
 	require.NoError(t, err)
-	first, _, err := identity.CreateInvitation(ctx, pool, acme, third.ID, third.AccountID, true, nil, now)
+	first, _, err := identity.CreateInvitation(
+		ctx,
+		pool,
+		acme,
+		third.ID,
+		third.AccountID,
+		true,
+		nil,
+		now,
+	)
 	require.NoError(t, err)
-	_, _, err = identity.CreateInvitation(ctx, pool, acme, third.ID, third.AccountID, true, nil, now)
+	_, _, err = identity.CreateInvitation(
+		ctx,
+		pool,
+		acme,
+		third.ID,
+		third.AccountID,
+		true,
+		nil,
+		now,
+	)
 	require.NoError(t, err)
 	res = doRequest(t, "POST", base+"/auth/invitations/lookup", "", map[string]any{"token": first})
 	assert.Equal(t, 400, res.StatusCode)
@@ -149,33 +225,83 @@ func TestForgotPasswordResetsThroughTheEmailedLink(t *testing.T) {
 	ctx := context.Background()
 	tenant := uuid.New()
 	email := uuid.NewString() + "@example.com"
-	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Password: "old-password-1"})
+	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Password: "old-password-1",
+	})
 	require.NoError(t, err)
 
 	state, _ := newTestState(t, pool, httpTestEntity())
 	mail := &outbox{}
-	state.Mailer = accountmail.New(accountmail.Config{Host: "mail", Port: 1025, From: "no-reply@example.com",
-		PublicURL: "http://portal.test"}).WithSender(mail.send)
+	state.Mailer = accountmail.New(accountmail.Config{
+		Host:      "mail",
+		Port:      1025,
+		From:      "no-reply@example.com",
+		PublicURL: "http://portal.test",
+	}).WithSender(mail.send)
 	base := startTestServer(t, state, nil)
 
-	res := doRequest(t, "POST", base+"/auth/password/forgot", "", map[string]any{"email": "nobody-" + email})
+	res := doRequest(
+		t,
+		"POST",
+		base+"/auth/password/forgot",
+		"",
+		map[string]any{"email": "nobody-" + email},
+	)
 	require.Equal(t, 202, res.StatusCode, "an unknown email gets the same answer")
-	res = doRequest(t, "POST", base+"/auth/password/forgot", "", map[string]any{"email": strings.ToUpper(email)})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password/forgot",
+		"",
+		map[string]any{"email": strings.ToUpper(email)},
+	)
 	require.Equal(t, 202, res.StatusCode)
 	token := mail.waitToken(t, email)
 
-	res = doRequest(t, "POST", base+"/auth/password/reset", "", map[string]any{"token": token, "password": "short"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password/reset",
+		"",
+		map[string]any{"token": token, "password": "short"},
+	)
 	require.Equal(t, 400, res.StatusCode)
 	assert.Equal(t, "weak_password", decodeJSON(t, res)["error"].(map[string]any)["code"])
-	res = doRequest(t, "POST", base+"/auth/password/reset", "", map[string]any{"token": token, "password": "new-password-2"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password/reset",
+		"",
+		map[string]any{"token": token, "password": "new-password-2"},
+	)
 	require.Equal(t, 204, res.StatusCode)
-	res = doRequest(t, "POST", base+"/auth/password/reset", "", map[string]any{"token": token, "password": "new-password-3"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password/reset",
+		"",
+		map[string]any{"token": token, "password": "new-password-3"},
+	)
 	require.Equal(t, 400, res.StatusCode, "single use")
 	assert.Equal(t, "reset_token_invalid", decodeJSON(t, res)["error"].(map[string]any)["code"])
 
-	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": "old-password-1"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/login",
+		"",
+		map[string]any{"email": email, "password": "old-password-1"},
+	)
 	assert.Equal(t, 401, res.StatusCode)
-	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": "new-password-2"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/login",
+		"",
+		map[string]any{"email": email, "password": "new-password-2"},
+	)
 	assert.Equal(t, 200, res.StatusCode)
 
 	// At most MaxPasswordResetsPerHour links an hour (one was used above).

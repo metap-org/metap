@@ -56,11 +56,22 @@ type step struct {
 
 // Generate works out the migration that takes prev to what entities need. Like Diff it never
 // drops a column or a table: a field or entity that was removed keeps its data.
-func Generate(entities []metadata.EntityDefinition, prev Snapshot, opts GenerateOptions) (Script, error) {
+func Generate(
+	entities []metadata.EntityDefinition,
+	prev Snapshot,
+	opts GenerateOptions,
+) (Script, error) {
 	if prev.Format != 0 && prev.Format != SnapshotFormat {
-		return Script{}, fmt.Errorf("snapshot format %d is not one this build reads (%d)", prev.Format, SnapshotFormat)
+		return Script{}, fmt.Errorf(
+			"snapshot format %d is not one this build reads (%d)",
+			prev.Format,
+			SnapshotFormat,
+		)
 	}
-	next := Snapshot{Format: SnapshotFormat, Tables: map[string]PhysicalSchema{}}
+	next := Snapshot{
+		Format: SnapshotFormat,
+		Tables: map[string]PhysicalSchema{},
+	}
 	schemas := map[string]bool{}
 	for table, s := range prev.Tables {
 		next.Tables[table] = s
@@ -97,16 +108,32 @@ func Generate(entities []metadata.EntityDefinition, prev Snapshot, opts Generate
 		}
 		mismatches := ColumnTypeMismatches(want, have)
 		if len(mismatches) > 0 && !opts.AllowTypeChange {
-			return Script{}, fmt.Errorf("%s: %w: %v (generate with --allow-type-change to write ALTER COLUMN TYPE, then review it)", table, ErrColumnTypeChanged, mismatches)
+			return Script{}, fmt.Errorf(
+				"%s: %w: %v (generate with --allow-type-change to write ALTER COLUMN TYPE, then review it)",
+				table,
+				ErrColumnTypeChanged,
+				mismatches,
+			)
 		}
 		for i := range mismatches {
-			steps = append(steps, step{rank: rankTypeChange, table: table, before: before, retype: &mismatches[i]})
+			steps = append(steps, step{
+				rank:   rankTypeChange,
+				table:  table,
+				before: before,
+				retype: &mismatches[i],
+			})
 		}
 		for _, op := range Diff(want, have, renames) {
 			if op.Kind == OpRenameColumn {
 				used[Rename{table, op.RenameFrom, op.RenameTo}] = true
 			}
-			steps = append(steps, step{rank: opRank(op), table: table, op: op, before: before, newTable: have == nil})
+			steps = append(steps, step{
+				rank:     opRank(op),
+				table:    table,
+				op:       op,
+				before:   before,
+				newTable: have == nil,
+			})
 		}
 
 		// What the table holds afterwards: what is wanted, and the columns nothing drops.
@@ -120,7 +147,14 @@ func Generate(entities []metadata.EntityDefinition, prev Snapshot, opts Generate
 	}
 	for _, r := range opts.Renames {
 		if !used[r] {
-			return Script{}, fmt.Errorf("rename %s:%s=%s matches nothing: the table needs a column %q and a field %q without a column yet", r.Table, r.From, r.To, r.From, r.To)
+			return Script{}, fmt.Errorf(
+				"rename %s:%s=%s matches nothing: the table needs a column %q and a field %q without a column yet",
+				r.Table,
+				r.From,
+				r.To,
+				r.From,
+				r.To,
+			)
 		}
 	}
 	// One order across every table, so every table exists before a foreign key points at it.
@@ -128,7 +162,9 @@ func Generate(entities []metadata.EntityDefinition, prev Snapshot, opts Generate
 
 	script := Script{Next: next}
 	for _, s := range steps {
-		if !s.newTable && (s.op.Kind == OpCreateIndexConcurrently || s.op.Kind == OpDropIndexConcurrently) && s.retype == nil {
+		if !s.newTable &&
+			(s.op.Kind == OpCreateIndexConcurrently || s.op.Kind == OpDropIndexConcurrently) &&
+			s.retype == nil {
 			script.UpNoTransaction = true
 		}
 	}
@@ -203,8 +239,15 @@ func renameSQL(table, from, to string) string {
 	if named := schemaOf(table); named != "" {
 		schema, bare = quoteLiteral(named), strings.TrimPrefix(table, named+".")
 	}
-	return fmt.Sprintf("DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = %s AND table_name = %s AND column_name = %s) THEN\n    ALTER TABLE %s RENAME COLUMN %s TO %s;\n  END IF;\nEND $$",
-		schema, quoteLiteral(bare), quoteLiteral(from), quoteQualifiedIdent(table), quoteIdent(from), quoteIdent(to))
+	return fmt.Sprintf(
+		"DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = %s AND table_name = %s AND column_name = %s) THEN\n    ALTER TABLE %s RENAME COLUMN %s TO %s;\n  END IF;\nEND $$",
+		schema,
+		quoteLiteral(bare),
+		quoteLiteral(from),
+		quoteQualifiedIdent(table),
+		quoteIdent(from),
+		quoteIdent(to),
+	)
 }
 
 func renamedFrom(used map[Rename]bool, table, column string) bool {
@@ -218,7 +261,14 @@ func renamedFrom(used map[Rename]bool, table, column string) bool {
 
 func retypeSQL(table, column, sqlType string) string {
 	c := quoteIdent(column)
-	return fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s::text::%s", quoteQualifiedIdent(table), c, sqlType, c, sqlType)
+	return fmt.Sprintf(
+		"ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s::text::%s",
+		quoteQualifiedIdent(table),
+		c,
+		sqlType,
+		c,
+		sqlType,
+	)
 }
 
 func dropIndexSQL(table, name string) string {
@@ -226,7 +276,11 @@ func dropIndexSQL(table, name string) string {
 }
 
 func dropConstraintSQL(table, name string) string {
-	return fmt.Sprintf("ALTER TABLE IF EXISTS %s DROP CONSTRAINT IF EXISTS %s", quoteQualifiedIdent(table), quoteIdent(name))
+	return fmt.Sprintf(
+		"ALTER TABLE IF EXISTS %s DROP CONSTRAINT IF EXISTS %s",
+		quoteQualifiedIdent(table),
+		quoteIdent(name),
+	)
 }
 
 // plain is statements without CONCURRENTLY, for a table nothing is using yet.
@@ -240,15 +294,25 @@ func plain(statements []string) []string {
 
 func (s step) up(noTransaction bool) ([]string, error) {
 	if s.retype != nil {
-		return []string{"-- Rewrites the table under an exclusive lock and fails on a value that does not convert.\n" +
-			retypeSQL(s.table, s.retype.Column, s.retype.Want)}, nil
+		return []string{
+			"-- Rewrites the table under an exclusive lock and fails on a value that does not convert.\n" +
+				retypeSQL(
+					s.table,
+					s.retype.Column,
+					s.retype.Want,
+				),
+		}, nil
 	}
 	if s.op.Kind == OpRenameColumn {
 		return []string{renameSQL(s.table, s.op.RenameFrom, s.op.RenameTo)}, nil
 	}
 	sql := buildSQL(s.table, s.op)
 	if len(sql) == 0 || s.op.Kind == OpDropSyncTrigger {
-		return nil, fmt.Errorf("%s: op %d has no place in a generated migration (a table from before native columns is moved with dev-tools migrate-to-native-columns)", s.table, s.op.Kind)
+		return nil, fmt.Errorf(
+			"%s: op %d has no place in a generated migration (a table from before native columns is moved with dev-tools migrate-to-native-columns)",
+			s.table,
+			s.op.Kind,
+		)
 	}
 	if s.newTable {
 		return plain(sql), nil
@@ -280,7 +344,9 @@ func (s step) down() (statements []string, concurrent bool, err error) {
 	if s.newTable {
 		switch s.op.Kind {
 		case OpCreateTable:
-			return []string{"-- DELETES DATA: the table and every row in it.\nDROP TABLE IF EXISTS " + t}, false, nil
+			return []string{
+				"-- DELETES DATA: the table and every row in it.\nDROP TABLE IF EXISTS " + t,
+			}, false, nil
 		case OpAddForeignKeyNotValid:
 			// Dropped before any table is, so two tables that refer to each other can both go.
 			return []string{dropConstraintSQL(s.table, s.op.FkName)}, false, nil
@@ -290,7 +356,13 @@ func (s step) down() (statements []string, concurrent bool, err error) {
 	}
 	switch s.op.Kind {
 	case OpAddColumn:
-		return []string{fmt.Sprintf("-- DELETES DATA: every value of this column.\nALTER TABLE %s DROP COLUMN IF EXISTS %s", t, quoteIdent(s.op.ColumnName))}, false, nil
+		return []string{
+			fmt.Sprintf(
+				"-- DELETES DATA: every value of this column.\nALTER TABLE %s DROP COLUMN IF EXISTS %s",
+				t,
+				quoteIdent(s.op.ColumnName),
+			),
+		}, false, nil
 	case OpRenameColumn:
 		return []string{renameSQL(s.table, s.op.RenameTo, s.op.RenameFrom)}, false, nil
 	case OpCreateIndexConcurrently:
@@ -298,26 +370,51 @@ func (s step) down() (statements []string, concurrent bool, err error) {
 	case OpDropIndexConcurrently:
 		old, ok := s.before.Indexes[s.op.IndexName]
 		if !ok {
-			return nil, false, fmt.Errorf("%s: the snapshot does not know index %s", s.table, s.op.IndexName)
+			return nil, false, fmt.Errorf(
+				"%s: the snapshot does not know index %s",
+				s.table,
+				s.op.IndexName,
+			)
 		}
-		return []string{dropIndexSQL(s.table, s.op.IndexName), buildCreateIndexSQL(s.table, s.op.IndexName, old)}, true, nil
+		return []string{
+			dropIndexSQL(s.table, s.op.IndexName),
+			buildCreateIndexSQL(s.table, s.op.IndexName, old),
+		}, true, nil
 	case OpAddForeignKeyNotValid:
 		return []string{dropConstraintSQL(s.table, s.op.FkName)}, false, nil
 	case OpDropForeignKey:
 		old, ok := s.before.ForeignKeys[s.op.FkName]
 		if !ok {
-			return nil, false, fmt.Errorf("%s: the snapshot does not know foreign key %s", s.table, s.op.FkName)
+			return nil, false, fmt.Errorf(
+				"%s: the snapshot does not know foreign key %s",
+				s.table,
+				s.op.FkName,
+			)
 		}
-		return []string{dropConstraintSQL(s.table, s.op.FkName), buildAddFkSQL(s.table, s.op.FkName, old),
-			fmt.Sprintf("ALTER TABLE %s VALIDATE CONSTRAINT %s", t, quoteIdent(s.op.FkName))}, false, nil
+		return []string{
+			dropConstraintSQL(s.table, s.op.FkName),
+			buildAddFkSQL(s.table, s.op.FkName, old),
+			fmt.Sprintf(
+				"ALTER TABLE %s VALIDATE CONSTRAINT %s",
+				t,
+				quoteIdent(s.op.FkName),
+			),
+		}, false, nil
 	case OpAddUnique:
 		return []string{dropConstraintSQL(s.table, s.op.UniqueName)}, false, nil
 	case OpDropUnique:
 		old, ok := s.before.Uniques[s.op.UniqueName]
 		if !ok {
-			return nil, false, fmt.Errorf("%s: the snapshot does not know unique constraint %s", s.table, s.op.UniqueName)
+			return nil, false, fmt.Errorf(
+				"%s: the snapshot does not know unique constraint %s",
+				s.table,
+				s.op.UniqueName,
+			)
 		}
-		return []string{dropConstraintSQL(s.table, s.op.UniqueName), buildAddUniqueSQL(s.table, s.op.UniqueName, old)}, false, nil
+		return []string{
+			dropConstraintSQL(s.table, s.op.UniqueName),
+			buildAddUniqueSQL(s.table, s.op.UniqueName, old),
+		}, false, nil
 	case OpValidateForeignKey:
 		return nil, false, nil
 	default:

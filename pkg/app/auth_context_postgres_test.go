@@ -35,13 +35,26 @@ import (
 
 // The context entity: one row per member, whose fields policies read as attributes of the caller. It
 // declares a field called roles on purpose: a record must not be able to speak for the caller.
-var ctxMembers = metadata.EntityDefinition{Name: "ctxt.members", Label: "Member", TableName: "ctxt.members",
+var ctxMembers = metadata.EntityDefinition{
+	Name:      "ctxt.members",
+	Label:     "Member",
+	TableName: "ctxt.members",
 	Fields: []metadata.EntityField{
-		field("userId", metadata.KindString), field("suspended", metadata.KindBoolean), field("roles", metadata.KindString),
-	}}
+		field(
+			"userId",
+			metadata.KindString,
+		),
+		field("suspended", metadata.KindBoolean),
+		field("roles", metadata.KindString),
+	},
+}
 
-var ctxDocs = metadata.EntityDefinition{Name: "ctxt.docs", Label: "Doc", TableName: "ctxt.docs",
-	Fields: []metadata.EntityField{field("title", metadata.KindString)}}
+var ctxDocs = metadata.EntityDefinition{
+	Name:      "ctxt.docs",
+	Label:     "Doc",
+	TableName: "ctxt.docs",
+	Fields:    []metadata.EntityField{field("title", metadata.KindString)},
+}
 
 func init() {
 	metadata.SubmitEntity(func() metadata.EntityDefinition { return ctxMembers })
@@ -81,13 +94,19 @@ func serviceEnv(t *testing.T) (*pgxpool.Pool, string, int) {
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	private := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	private := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
 	public, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	require.NoError(t, err)
 	dir := t.TempDir()
 	privatePath, publicPath := filepath.Join(dir, "private.pem"), filepath.Join(dir, "public.pem")
 	require.NoError(t, os.WriteFile(privatePath, private, 0o600))
-	require.NoError(t, os.WriteFile(publicPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0o600))
+	require.NoError(t, os.WriteFile(publicPath, pem.EncodeToMemory(&pem.Block{
+		Type:  "PUBLIC KEY",
+		Bytes: public,
+	}), 0o600))
 
 	port := freePort(t)
 	for k, v := range map[string]string{
@@ -109,21 +128,49 @@ func startService(t *testing.T) *running {
 	t.Helper()
 	pool, private, port := serviceEnv(t)
 	ctx := context.Background()
-	s := &running{t: t, pool: pool, base: "http://127.0.0.1:" + strconv.Itoa(port),
-		tenant: uuid.New(), staff: uuid.New(), admin: uuid.New(), stopped: make(chan error, 1)}
+	s := &running{
+		t:       t,
+		pool:    pool,
+		base:    "http://127.0.0.1:" + strconv.Itoa(port),
+		tenant:  uuid.New(),
+		staff:   uuid.New(),
+		admin:   uuid.New(),
+		stopped: make(chan error, 1),
+	}
 	for user, role := range map[uuid.UUID]string{s.staff: "staff", s.admin: "admin"} {
-		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", user, role)
+		_, err := pool.Exec(
+			ctx,
+			"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)",
+			user,
+			role,
+		)
 		require.NoError(t, err)
 	}
 	router := tenancy.NewSingleDatabaseRouter(pool, nil)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
-	suspended := permission.AttributeCondition("suspended", permission.OpEq, permission.LiteralValue(json.RawMessage("true")))
+	suspended := permission.AttributeCondition(
+		"suspended",
+		permission.OpEq,
+		permission.LiteralValue(json.RawMessage("true")),
+	)
 	onContext := permission.SubjectContext
 	for _, p := range []struct {
 		effect permission.PolicyEffect
 		when   *permission.PolicyCondition
 	}{{permission.EffectAllow, nil}, {permission.EffectDeny, &suspended}} {
-		_, err := permissions.CreatePolicy(ctx, s.tenant, "ctxt.docs", "read", []string{"staff"}, true, p.when, nil, "", &onContext, p.effect)
+		_, err := permissions.CreatePolicy(
+			ctx,
+			s.tenant,
+			"ctxt.docs",
+			"read",
+			[]string{"staff"},
+			true,
+			p.when,
+			nil,
+			"",
+			&onContext,
+			p.effect,
+		)
 		require.NoError(t, err)
 	}
 	var err error
@@ -134,7 +181,10 @@ func startService(t *testing.T) *running {
 
 	runCtx, stop := context.WithCancel(ctx)
 	go func() {
-		s.stopped <- Run(runCtx, Options{Name: "ctx-service", Entities: []metadata.EntityDefinition{ctxMembers, ctxDocs}})
+		s.stopped <- Run(runCtx, Options{
+			Name:     "ctx-service",
+			Entities: []metadata.EntityDefinition{ctxMembers, ctxDocs},
+		})
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -216,18 +266,38 @@ func TestADenyOnAContextAttributeHoldsAndFollowsTheRecord(t *testing.T) {
 	assert.Equal(t, 403, s.staffReads(), "a suspended member is refused")
 	id := created["id"].(string)
 
-	status, _ = s.call("PATCH", "/api/ctxt.members/"+id, s.adminTok, map[string]any{"version": 1, "data": map[string]any{"suspended": false}})
+	status, _ = s.call(
+		"PATCH",
+		"/api/ctxt.members/"+id,
+		s.adminTok,
+		map[string]any{"version": 1, "data": map[string]any{"suspended": false}},
+	)
 	require.Equal(t, 200, status)
 	assert.Equal(t, 200, s.staffReads(), "an update takes effect at once")
-	status, _ = s.call("PATCH", "/api/ctxt.members/"+id, s.adminTok, map[string]any{"version": 2, "data": map[string]any{"suspended": true}})
+	status, _ = s.call(
+		"PATCH",
+		"/api/ctxt.members/"+id,
+		s.adminTok,
+		map[string]any{"version": 2, "data": map[string]any{"suspended": true}},
+	)
 	require.Equal(t, 200, status)
 	require.Equal(t, 403, s.staffReads())
 
 	// Moving the record to someone else stops it describing this member.
-	status, _ = s.call("PATCH", "/api/ctxt.members/"+id, s.adminTok, map[string]any{"version": 3, "data": map[string]any{"userId": uuid.NewString()}})
+	status, _ = s.call(
+		"PATCH",
+		"/api/ctxt.members/"+id,
+		s.adminTok,
+		map[string]any{"version": 3, "data": map[string]any{"userId": uuid.NewString()}},
+	)
 	require.Equal(t, 200, status)
 	assert.Equal(t, 200, s.staffReads(), "the previous owner of the record is forgotten too")
-	status, _ = s.call("PATCH", "/api/ctxt.members/"+id, s.adminTok, map[string]any{"version": 4, "data": map[string]any{"userId": s.staff.String()}})
+	status, _ = s.call(
+		"PATCH",
+		"/api/ctxt.members/"+id,
+		s.adminTok,
+		map[string]any{"version": 4, "data": map[string]any{"userId": s.staff.String()}},
+	)
 	require.Equal(t, 200, status)
 	require.Equal(t, 403, s.staffReads())
 
@@ -238,26 +308,57 @@ func TestADenyOnAContextAttributeHoldsAndFollowsTheRecord(t *testing.T) {
 
 func TestARequestIsRefusedWhenTheContextAttributesCannotBeRead(t *testing.T) {
 	s := startService(t)
-	_, err := s.pool.Exec(context.Background(), `ALTER TABLE ctxt.members RENAME COLUMN "userId" TO gone`)
+	_, err := s.pool.Exec(
+		context.Background(),
+		`ALTER TABLE ctxt.members RENAME COLUMN "userId" TO gone`,
+	)
 	require.NoError(t, err)
 	// Not 401: the caller's token is fine, and a client that is told otherwise signs them out.
 	status, code := s.refusal()
-	assert.Equal(t, 503, status, "without the attributes a deny cannot be judged, so nothing is allowed")
+	assert.Equal(
+		t,
+		503,
+		status,
+		"without the attributes a deny cannot be judged, so nothing is allowed",
+	)
 	assert.Equal(t, "auth_context_unavailable", code)
 }
 
 func TestAContextRecordCannotSpeakForTheCaller(t *testing.T) {
 	s := startService(t)
-	status, _ := s.call("POST", "/api/ctxt.members", s.adminTok,
-		map[string]any{"data": map[string]any{"userId": s.staff.String(), "suspended": false, "roles": "admin"}})
+	status, _ := s.call(
+		"POST",
+		"/api/ctxt.members",
+		s.adminTok,
+		map[string]any{
+			"data": map[string]any{
+				"userId":    s.staff.String(),
+				"suspended": false,
+				"roles":     "admin",
+			},
+		},
+	)
 	require.Equal(t, 201, status)
 	status, me := s.call("GET", "/auth/me", s.staffTok, nil)
 	require.Equal(t, 200, status)
 	assert.Equal(t, []any{"staff"}, me["roles"])
-	policies := permission.AttributeCondition("roles", permission.OpContains, permission.LiteralValue(json.RawMessage(`"staff"`)))
-	rc := &permission.RequestContext{TenantID: s.tenant.String(), UserID: s.staff.String(), Roles: []string{"staff"}, HasRoles: true,
-		ContextAttributes: map[string]json.RawMessage{"roles": json.RawMessage(`"admin"`)}}
-	assert.True(t, permission.EvaluateCondition(policies, rc.ToValue(), rc).IsPassed(), "$ctx.roles is the caller's roles whatever an attribute is called")
+	policies := permission.AttributeCondition(
+		"roles",
+		permission.OpContains,
+		permission.LiteralValue(json.RawMessage(`"staff"`)),
+	)
+	rc := &permission.RequestContext{
+		TenantID:          s.tenant.String(),
+		UserID:            s.staff.String(),
+		Roles:             []string{"staff"},
+		HasRoles:          true,
+		ContextAttributes: map[string]json.RawMessage{"roles": json.RawMessage(`"admin"`)},
+	}
+	assert.True(
+		t,
+		permission.EvaluateCondition(policies, rc.ToValue(), rc).IsPassed(),
+		"$ctx.roles is the caller's roles whatever an attribute is called",
+	)
 }
 
 func TestAServiceDoesNotStartOnAContextEntityItCannotUse(t *testing.T) {
@@ -267,7 +368,10 @@ func TestAServiceDoesNotStartOnAContextEntityItCannotUse(t *testing.T) {
 			t.Setenv("AUTH_CONTEXT_ENTITY", value)
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			err := Run(ctx, Options{Name: "ctx-service", Entities: []metadata.EntityDefinition{ctxMembers, ctxDocs}})
+			err := Run(ctx, Options{
+				Name:     "ctx-service",
+				Entities: []metadata.EntityDefinition{ctxMembers, ctxDocs},
+			})
 			require.ErrorContains(t, err, "AUTH_CONTEXT_ENTITY")
 		})
 	}
@@ -278,8 +382,14 @@ func TestAServiceDoesNotStartOnAContextEntityItCannotUse(t *testing.T) {
 func TestAMemberWithTwoContextRecordsIsRefused(t *testing.T) {
 	s := startService(t)
 	for _, suspended := range []bool{false, true} {
-		status, _ := s.call("POST", "/api/ctxt.members", s.adminTok,
-			map[string]any{"data": map[string]any{"userId": s.staff.String(), "suspended": suspended}})
+		status, _ := s.call(
+			"POST",
+			"/api/ctxt.members",
+			s.adminTok,
+			map[string]any{
+				"data": map[string]any{"userId": s.staff.String(), "suspended": suspended},
+			},
+		)
 		require.Equal(t, 201, status)
 	}
 	status, code := s.refusal()

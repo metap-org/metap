@@ -14,11 +14,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func record(t *testing.T, s *PostgresStore, tenant uuid.UUID, entity string, actor *uuid.UUID, at time.Time, field string) {
+func record(
+	t *testing.T,
+	s *PostgresStore,
+	tenant uuid.UUID,
+	entity string,
+	actor *uuid.UUID,
+	at time.Time,
+	field string,
+) {
 	t.Helper()
-	require.NoError(t, s.Record(context.Background(), tenant, Entry{TenantID: tenant, Entity: entity, RecordID: uuid.New(),
-		Action: ActionUpdate, ActorUserID: actor, OccurredAt: at,
-		Diff: JsonObject{field: json.RawMessage(`{"before":1,"after":2.50}`)}}))
+	require.NoError(t, s.Record(context.Background(), tenant, Entry{
+		TenantID:    tenant,
+		Entity:      entity,
+		RecordID:    uuid.New(),
+		Action:      ActionUpdate,
+		ActorUserID: actor,
+		OccurredAt:  at,
+		Diff:        JsonObject{field: json.RawMessage(`{"before":1,"after":2.50}`)},
+	}))
 }
 
 // Roadmap 115 M9: a database has one chain; editing, deleting or reordering a row is found.
@@ -119,7 +133,10 @@ func TestSearchFiltersByPersonObjectAndTime(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, zones, 2)
 	from, to := base.Add(5*time.Minute), base.Add(15*time.Minute)
-	window, err := s.Search(ctx, tenant, SearchQuery{From: &from, To: &to})
+	window, err := s.Search(ctx, tenant, SearchQuery{
+		From: &from,
+		To:   &to,
+	})
 	require.NoError(t, err)
 	require.Len(t, window, 1)
 	assert.Equal(t, "waf.rules", window[0].Entity)

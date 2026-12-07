@@ -28,9 +28,17 @@ type fakeStore struct {
 }
 
 func newFake() *fakeStore {
-	f := &fakeStore{roles: map[string]*rolestore.Role{}, grants: map[string][]rolestore.RoleGrant{},
-		holders: map[string][]uuid.UUID{}, policies: map[string][]rolestore.PolicyRef{}}
-	f.roles["admin"] = &rolestore.Role{ID: uuid.New(), Name: "admin", Builtin: true}
+	f := &fakeStore{
+		roles:    map[string]*rolestore.Role{},
+		grants:   map[string][]rolestore.RoleGrant{},
+		holders:  map[string][]uuid.UUID{},
+		policies: map[string][]rolestore.PolicyRef{},
+	}
+	f.roles["admin"] = &rolestore.Role{
+		ID:      uuid.New(),
+		Name:    "admin",
+		Builtin: true,
+	}
 	return f
 }
 
@@ -41,7 +49,11 @@ func (f *fakeStore) get(name string) (rolestore.Role, error) {
 	return rolestore.Role{}, rolestore.ErrRoleNotFound
 }
 
-func (f *fakeStore) Catalog(_ context.Context, _ uuid.UUID, _ string) ([]rolestore.Role, map[string]int, error) {
+func (f *fakeStore) Catalog(
+	_ context.Context,
+	_ uuid.UUID,
+	_ string,
+) ([]rolestore.Role, map[string]int, error) {
 	var out []rolestore.Role
 	counts := map[string]int{}
 	for n, r := range f.roles {
@@ -51,21 +63,37 @@ func (f *fakeStore) Catalog(_ context.Context, _ uuid.UUID, _ string) ([]rolesto
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, counts, nil
 }
-func (f *fakeStore) Get(_ context.Context, _ uuid.UUID, name string) (rolestore.Role, []rolestore.PolicyRef, error) {
+
+func (f *fakeStore) Get(
+	_ context.Context,
+	_ uuid.UUID,
+	name string,
+) (rolestore.Role, []rolestore.PolicyRef, error) {
 	r, err := f.get(name)
 	return r, f.policies[name], err
 }
 func (f *fakeStore) Role(_ context.Context, _ uuid.UUID, name string) (rolestore.Role, error) {
 	return f.get(name)
 }
-func (f *fakeStore) ActiveHolders(_ context.Context, _ uuid.UUID, names []string) (map[string]int, error) {
+
+func (f *fakeStore) ActiveHolders(
+	_ context.Context,
+	_ uuid.UUID,
+	names []string,
+) (map[string]int, error) {
 	out := map[string]int{}
 	for _, n := range names {
 		out[n] = len(f.holders[n])
 	}
 	return out, nil
 }
-func (f *fakeStore) HolderEmails(_ context.Context, _ uuid.UUID, ids []uuid.UUID, limit int) ([]string, error) {
+
+func (f *fakeStore) HolderEmails(
+	_ context.Context,
+	_ uuid.UUID,
+	ids []uuid.UUID,
+	limit int,
+) ([]string, error) {
 	var out []string
 	for i := range ids {
 		if i < limit {
@@ -74,7 +102,13 @@ func (f *fakeStore) HolderEmails(_ context.Context, _ uuid.UUID, ids []uuid.UUID
 	}
 	return out, nil
 }
-func (f *fakeStore) Create(_ context.Context, _ uuid.UUID, name, label, desc, copyFrom string, _ *uuid.UUID) (rolestore.Role, int, error) {
+
+func (f *fakeStore) Create(
+	_ context.Context,
+	_ uuid.UUID,
+	name, label, desc, copyFrom string,
+	_ *uuid.UUID,
+) (rolestore.Role, int, error) {
 	if _, ok := f.roles[name]; ok {
 		return rolestore.Role{}, 0, rolestore.ErrRoleExists
 	}
@@ -85,12 +119,22 @@ func (f *fakeStore) Create(_ context.Context, _ uuid.UUID, name, label, desc, co
 		}
 		copied = f.grants[copyFrom]
 	}
-	r := &rolestore.Role{ID: uuid.New(), Name: name, Label: label, Description: desc}
+	r := &rolestore.Role{
+		ID:          uuid.New(),
+		Name:        name,
+		Label:       label,
+		Description: desc,
+	}
 	f.roles[name] = r
 	f.grants[name] = append([]rolestore.RoleGrant(nil), copied...)
 	return *r, len(copied), nil
 }
-func (f *fakeStore) Update(_ context.Context, _ uuid.UUID, name, label, desc string) (rolestore.Role, rolestore.Role, error) {
+
+func (f *fakeStore) Update(
+	_ context.Context,
+	_ uuid.UUID,
+	name, label, desc string,
+) (rolestore.Role, rolestore.Role, error) {
 	r, ok := f.roles[name]
 	if !ok {
 		return rolestore.Role{}, rolestore.Role{}, rolestore.ErrRoleNotFound
@@ -99,7 +143,12 @@ func (f *fakeStore) Update(_ context.Context, _ uuid.UUID, name, label, desc str
 	r.Label, r.Description = label, desc
 	return before, *r, nil
 }
-func (f *fakeStore) Usage(_ context.Context, _ uuid.UUID, name string) (rolestore.Role, []uuid.UUID, []rolestore.PolicyRef, error) {
+
+func (f *fakeStore) Usage(
+	_ context.Context,
+	_ uuid.UUID,
+	name string,
+) (rolestore.Role, []uuid.UUID, []rolestore.PolicyRef, error) {
 	r, err := f.get(name)
 	return r, f.holders[name], f.policies[name], err
 }
@@ -110,13 +159,25 @@ func (f *fakeStore) Delete(_ context.Context, _ uuid.UUID, name string) error {
 	delete(f.roles, name)
 	return nil
 }
-func (f *fakeStore) Permissions(_ context.Context, _ uuid.UUID, name string) ([]rolestore.RoleGrant, []rolestore.AdvancedPolicy, error) {
+
+func (f *fakeStore) Permissions(
+	_ context.Context,
+	_ uuid.UUID,
+	name string,
+) ([]rolestore.RoleGrant, []rolestore.AdvancedPolicy, error) {
 	if _, err := f.get(name); err != nil {
 		return nil, nil, err
 	}
 	return f.grants[name], nil, nil
 }
-func (f *fakeStore) ReplaceGrants(_ context.Context, _ uuid.UUID, name string, grants []rolestore.RoleGrant, _ *uuid.UUID) (rolestore.Role, []rolestore.RoleGrant, error) {
+
+func (f *fakeStore) ReplaceGrants(
+	_ context.Context,
+	_ uuid.UUID,
+	name string,
+	grants []rolestore.RoleGrant,
+	_ *uuid.UUID,
+) (rolestore.Role, []rolestore.RoleGrant, error) {
 	r, err := f.get(name)
 	if err != nil {
 		return r, nil, err
@@ -155,14 +216,25 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newFake(), audit: &auditSpy{}, tenant: uuid.New()}
-	w.svc = New(w.store, kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: time.Now})
+	w := &world{
+		store:  newFake(),
+		audit:  &auditSpy{},
+		tenant: uuid.New(),
+	}
+	w.svc = New(w.store, kernel.Deps{
+		Cfg:    kernel.Config{Audit: w.audit},
+		NowFor: time.Now,
+	})
 	return w
 }
 
 func (w *world) admin() context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: uuid.NewString(), Roles: []string{"admin"}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -176,7 +248,11 @@ func statusOf(err error) int {
 func TestRolesNeedAdmin(t *testing.T) {
 	w := newWorld()
 	viewer := kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: uuid.NewString(), Roles: []string{"viewer"}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"viewer"},
+		HasRoles: true,
+	})
 	_, err := w.svc.List(viewer, &ListRolesRequest{})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = w.svc.SetPermissions(viewer, &SetRolePermissionsRequest{Role: "x"})
@@ -189,13 +265,19 @@ func TestCreateUpdateDeleteAreAudited(t *testing.T) {
 	_, err := w.svc.Create(ctx, &CreateRoleRequest{Name: "Bad Name"})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 
-	r, err := w.svc.Create(ctx, &CreateRoleRequest{Name: "analyst", Label: "Analyst"})
+	r, err := w.svc.Create(ctx, &CreateRoleRequest{
+		Name:  "analyst",
+		Label: "Analyst",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "analyst", r.Name)
 	_, err = w.svc.Create(ctx, &CreateRoleRequest{Name: "analyst"})
 	assert.Equal(t, http.StatusConflict, statusOf(err))
 
-	up, err := w.svc.Update(ctx, &UpdateRoleRequest{Name: "analyst", Label: "SOC"})
+	up, err := w.svc.Update(ctx, &UpdateRoleRequest{
+		Name:  "analyst",
+		Label: "SOC",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "SOC", up.Label)
 
@@ -232,7 +314,10 @@ func TestSetPermissionsAuditsOnlyRealChanges(t *testing.T) {
 	require.NoError(t, err)
 	w.audit.entries = nil
 
-	set := &SetRolePermissionsRequest{Role: "analyst", Grants: []*RoleGrant{{Entity: "waf.zones", Action: "read"}}}
+	set := &SetRolePermissionsRequest{
+		Role:   "analyst",
+		Grants: []*RoleGrant{{Entity: "waf.zones", Action: "read"}},
+	}
 	out, err := w.svc.SetPermissions(ctx, set)
 	require.NoError(t, err)
 	assert.Len(t, out.Grants, 1)
@@ -254,11 +339,20 @@ func TestCreateCopiesPermissions(t *testing.T) {
 	ctx := w.admin()
 	_, err := w.svc.Create(ctx, &CreateRoleRequest{Name: "analyst"})
 	require.NoError(t, err)
-	_, err = w.svc.SetPermissions(ctx, &SetRolePermissionsRequest{Role: "analyst", Grants: []*RoleGrant{{Entity: "waf.zones", Action: "read"}}})
+	_, err = w.svc.SetPermissions(ctx, &SetRolePermissionsRequest{
+		Role:   "analyst",
+		Grants: []*RoleGrant{{Entity: "waf.zones", Action: "read"}},
+	})
 	require.NoError(t, err)
-	two, err := w.svc.Create(ctx, &CreateRoleRequest{Name: "analyst_two", CopyFrom: "analyst"})
+	two, err := w.svc.Create(ctx, &CreateRoleRequest{
+		Name:     "analyst_two",
+		CopyFrom: "analyst",
+	})
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, two.PolicyCount)
-	_, err = w.svc.Create(ctx, &CreateRoleRequest{Name: "x", CopyFrom: "ghost"})
+	_, err = w.svc.Create(ctx, &CreateRoleRequest{
+		Name:     "x",
+		CopyFrom: "ghost",
+	})
 	assert.Equal(t, http.StatusNotFound, statusOf(err))
 }

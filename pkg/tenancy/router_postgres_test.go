@@ -36,16 +36,29 @@ func searchPath(ctx context.Context, tx pgx.Tx) string {
 	return sp
 }
 
-func insertTenant(t *testing.T, _ *pgxpool.Pool, id uuid.UUID, strategy string, schemaName *string, status string) {
+func insertTenant(
+	t *testing.T,
+	_ *pgxpool.Pool,
+	id uuid.UUID,
+	strategy string,
+	schemaName *string,
+	status string,
+) {
 	t.Helper()
 	st, err := ParseTenantStatus(status)
 	require.NoError(t, err)
 	require.Equal(t, "schema", strategy)
-	testRegistry.Set(id, TenantRouting{Status: st, Strategy: SchemaStrategy(*schemaName)})
+	testRegistry.Set(id, TenantRouting{
+		Status:   st,
+		Strategy: SchemaStrategy(*schemaName),
+	})
 }
 
 func insertDedicatedTenant(_ *testing.T, _ *pgxpool.Pool, id uuid.UUID, dsnSecretRef string) {
-	testRegistry.Set(id, TenantRouting{Status: StatusActive, Strategy: DedicatedDbStrategy(dsnSecretRef)})
+	testRegistry.Set(id, TenantRouting{
+		Status:   StatusActive,
+		Strategy: DedicatedDbStrategy(dsnSecretRef),
+	})
 }
 
 func cleanupTenant(_ *pgxpool.Pool, id uuid.UUID) { testRegistry.Delete(id) }
@@ -58,7 +71,12 @@ func TestUnregisteredTenantFallsBackToPublicSchema(t *testing.T) {
 	tx, err := router.Begin(context.Background(), tenantID)
 	require.NoError(t, err)
 	defer tx.Rollback(context.Background())
-	require.Contains(t, searchPath(context.Background(), tx), "public", "expected the public schema in search_path")
+	require.Contains(
+		t,
+		searchPath(context.Background(), tx),
+		"public",
+		"expected the public schema in search_path",
+	)
 }
 
 func TestRegisteredSchemaTenantRoutesToItsSchemaAndDoesNotLeak(t *testing.T) {
@@ -85,7 +103,12 @@ func TestRegisteredSchemaTenantRoutesToItsSchemaAndDoesNotLeak(t *testing.T) {
 	plainTx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer plainTx.Rollback(ctx)
-	require.NotContains(t, searchPath(ctx, plainTx), "t_test1", "search_path leaked across transactions on the same pooled connection")
+	require.NotContains(
+		t,
+		searchPath(ctx, plainTx),
+		"t_test1",
+		"search_path leaked across transactions on the same pooled connection",
+	)
 }
 
 func TestSuspendedTenantIsRejected(t *testing.T) {
@@ -151,8 +174,17 @@ func TestDedicatedDbTenantRoutesThroughSecretStoreToItsOwnPool(t *testing.T) {
 	var dbName string
 	require.NoError(t, tx.QueryRow(context.Background(), "SELECT current_database()").Scan(&dbName))
 	var sharedName string
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT current_database()").Scan(&sharedName))
-	require.NotEqual(t, sharedName, dbName, "dedicated tenant's transaction ran on the shared database %q", sharedName)
+	require.NoError(
+		t,
+		pool.QueryRow(context.Background(), "SELECT current_database()").Scan(&sharedName),
+	)
+	require.NotEqual(
+		t,
+		sharedName,
+		dbName,
+		"dedicated tenant's transaction ran on the shared database %q",
+		sharedName,
+	)
 }
 
 func TestDedicatedDbTenantWithMissingSecretFailsClearly(t *testing.T) {
@@ -183,7 +215,10 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	defer pool.Exec(context.Background(), `DROP SCHEMA "`+schema+`" CASCADE`)
-	if _, err := pool.Exec(ctx, `CREATE TABLE "`+schema+`".meta_policies (LIKE meta_policies INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		`CREATE TABLE "`+schema+`".meta_policies (LIKE meta_policies INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 
@@ -191,21 +226,42 @@ func TestPoolForResolvesTheSameSchemaBeginDoes(t *testing.T) {
 
 	tx, err := router.Begin(ctx, tenantID)
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx,
-		"INSERT INTO meta_policies (id, entity, action, effect) VALUES (gen_random_uuid(), 'audit06', 'read', 'allow')")
+	_, err = tx.Exec(
+		ctx,
+		"INSERT INTO meta_policies (id, entity, action, effect) VALUES (gen_random_uuid(), 'audit06', 'read', 'allow')",
+	)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
 	tenantPool, err := router.PoolFor(ctx, tenantID)
 	require.NoError(t, err)
 	var seen int64
-	require.NoError(t, tenantPool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").Scan(&seen))
-	require.EqualValues(t, 1, seen, "PoolFor must resolve the same schema Begin wrote to — got %d, meaning it is still "+
-		"handing back the shared pool with the default search_path", seen)
+	require.NoError(
+		t,
+		tenantPool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").
+			Scan(&seen),
+	)
+	require.EqualValues(
+		t,
+		1,
+		seen,
+		"PoolFor must resolve the same schema Begin wrote to — got %d, meaning it is still "+
+			"handing back the shared pool with the default search_path",
+		seen,
+	)
 
 	var sharedSeen int64
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").Scan(&sharedSeen))
-	require.EqualValues(t, 0, sharedSeen, "the row must live in the tenant's own schema, not the shared meta_policies")
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT count(*) FROM meta_policies WHERE entity = 'audit06'").
+			Scan(&sharedSeen),
+	)
+	require.EqualValues(
+		t,
+		0,
+		sharedSeen,
+		"the row must live in the tenant's own schema, not the shared meta_policies",
+	)
 }
 
 func TestSingleDatabaseRouterNeverReadsTheTenantRegistry(t *testing.T) {

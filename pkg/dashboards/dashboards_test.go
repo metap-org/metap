@@ -70,10 +70,22 @@ func TestGetEffectiveDashboardPrefersPersonalOverTenantDefault(t *testing.T) {
 	ctx := context.Background()
 	tenant, user, admin := uuid.New(), uuid.New(), uuid.New()
 
-	if _, err := UpsertTenantDefault(ctx, pool, tenant, []byte(`{"source":"tenant-default"}`), admin); err != nil {
+	if _, err := UpsertTenantDefault(
+		ctx,
+		pool,
+		tenant,
+		[]byte(`{"source":"tenant-default"}`),
+		admin,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
-	if _, err := UpsertPersonal(ctx, pool, tenant, user, []byte(`{"source":"personal"}`)); err != nil {
+	if _, err := UpsertPersonal(
+		ctx,
+		pool,
+		tenant,
+		user,
+		[]byte(`{"source":"personal"}`),
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 
@@ -87,7 +99,13 @@ func TestGetEffectiveDashboardFallsBackToTenantDefaultWithNoPersonalLayout(t *te
 	ctx := context.Background()
 	tenant, user, admin := uuid.New(), uuid.New(), uuid.New()
 
-	if _, err := UpsertTenantDefault(ctx, pool, tenant, []byte(`{"source":"tenant-default"}`), admin); err != nil {
+	if _, err := UpsertTenantDefault(
+		ctx,
+		pool,
+		tenant,
+		[]byte(`{"source":"tenant-default"}`),
+		admin,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 

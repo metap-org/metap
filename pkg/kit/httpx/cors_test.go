@@ -17,7 +17,12 @@ func TestEmptyOriginsUsesRestrictiveDefault(t *testing.T) {
 	req.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	require.Equal(t, "", w.Header().Get("Access-Control-Allow-Origin"), "expected no CORS headers with empty origins")
+	require.Equal(
+		t,
+		"",
+		w.Header().Get("Access-Control-Allow-Origin"),
+		"expected no CORS headers with empty origins",
+	)
 }
 
 func TestNonEmptyOriginsEchoesAllowedOriginWithCredentials(t *testing.T) {
@@ -35,16 +40,30 @@ func TestNonEmptyOriginsEchoesAllowedOriginWithCredentials(t *testing.T) {
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://example.com" {
 		require.FailNow(t, fmt.Sprintf("got %q", w.Header().Get("Access-Control-Allow-Origin")))
 	}
-	require.Equal(t, "true", w.Header().Get("Access-Control-Allow-Credentials"), "expected credentials true")
+	require.Equal(
+		t,
+		"true",
+		w.Header().Get("Access-Control-Allow-Credentials"),
+		"expected credentials true",
+	)
 }
 
 func TestDisallowedOriginGetsNoCorsHeaders(t *testing.T) {
-	handler := CORS(CORSOptions{Origins: []string{"https://example.com"}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
+	handler := CORS(
+		CORSOptions{Origins: []string{"https://example.com"}},
+	)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("Origin", "https://evil.example")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-	require.Equal(t, "", w.Header().Get("Access-Control-Allow-Origin"), "expected no CORS headers for a disallowed origin")
+	require.Equal(
+		t,
+		"",
+		w.Header().Get("Access-Control-Allow-Origin"),
+		"expected no CORS headers for a disallowed origin",
+	)
 }

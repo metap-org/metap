@@ -86,7 +86,15 @@ func LoadFile(path string) error {
 
 // secretNameParts mark a setting that holds a credential. A database URL is one when it carries a
 // password.
-var secretNameParts = []string{"PASSWORD", "SECRET", "TOKEN", "PRIVATE_KEY", "ENCRYPTION_KEYS", "API_KEY", "CREDENTIAL"}
+var secretNameParts = []string{
+	"PASSWORD",
+	"SECRET",
+	"TOKEN",
+	"PRIVATE_KEY",
+	"ENCRYPTION_KEYS",
+	"API_KEY",
+	"CREDENTIAL",
+}
 
 // SecretKeys returns the names in values that look like credentials (names only: a value is never
 // returned or logged).
@@ -127,8 +135,15 @@ func warnAboutSecrets(path string, values map[string]string) {
 	if info, err := os.Stat(path); err == nil {
 		worldReadable = info.Mode().Perm()&0o004 != 0
 	}
-	slog.Warn("config file holds credentials: keep them in the environment or a file only the service can read",
-		"path", path, "keys", keys, "world_readable", worldReadable)
+	slog.Warn(
+		"config file holds credentials: keep them in the environment or a file only the service can read",
+		"path",
+		path,
+		"keys",
+		keys,
+		"world_readable",
+		worldReadable,
+	)
 }
 
 // ParseFile flattens a YAML document into environment-variable names and string values.

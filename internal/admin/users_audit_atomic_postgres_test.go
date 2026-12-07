@@ -22,9 +22,15 @@ func TestMembershipChangesLeaveTheirAuditEntry(t *testing.T) {
 	bob := h.member(tenant, "bob@acme.io")
 	ctx := h.as(tenant, admin.ID)
 
-	sa, err := h.client.Admin.CreateServiceAccount(ctx, &users.CreateServiceAccountRequest{Name: "ci-bot", Roles: []string{"admin"}})
+	sa, err := h.client.Admin.CreateServiceAccount(ctx, &users.CreateServiceAccountRequest{
+		Name:  "ci-bot",
+		Roles: []string{"admin"},
+	})
 	require.NoError(t, err)
-	invited, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{Email: "new@acme.io", Roles: []string{"admin"}})
+	invited, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{
+		Email: "new@acme.io",
+		Roles: []string{"admin"},
+	})
 	require.NoError(t, err)
 	_, err = h.client.Admin.ResetMfa(ctx, &users.UserIdRequest{Id: bob.ID.String()})
 	require.NoError(t, err)

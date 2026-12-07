@@ -19,10 +19,12 @@ func genKeys(dir string) error {
 	privatePath := dir + "/dev-jwt-private.pem"
 	publicPath := dir + "/dev-jwt-public.pem"
 
-	if out, err := exec.Command("openssl", "genrsa", "-out", privatePath, "2048").CombinedOutput(); err != nil {
+	if out, err := exec.Command("openssl", "genrsa", "-out", privatePath, "2048").
+		CombinedOutput(); err != nil {
 		return fmt.Errorf("openssl genrsa failed: %w\n%s", err, out)
 	}
-	if out, err := exec.Command("openssl", "rsa", "-in", privatePath, "-pubout", "-out", publicPath).CombinedOutput(); err != nil {
+	if out, err := exec.Command("openssl", "rsa", "-in", privatePath, "-pubout", "-out", publicPath).
+		CombinedOutput(); err != nil {
 		return fmt.Errorf("openssl rsa -pubout failed: %w\n%s", err, out)
 	}
 
@@ -43,7 +45,12 @@ func genJwksKey(dir, kid string) error {
 		return err
 	}
 	fmt.Printf("Added JWKS Ed25519 key %s to %s (gitignored). Signing key: %s", kid, dir, signing)
-	fmt.Printf("Issuer: JWKS_KEYS_DIR=%s. To rotate: wait past every verifier's JWKS_CACHE_TTL_SECONDS, then `echo %s > %s/signing-kid`.\n", dir, kid, dir)
+	fmt.Printf(
+		"Issuer: JWKS_KEYS_DIR=%s. To rotate: wait past every verifier's JWKS_CACHE_TTL_SECONDS, then `echo %s > %s/signing-kid`.\n",
+		dir,
+		kid,
+		dir,
+	)
 	return nil
 }
 
@@ -63,9 +70,12 @@ func mintToken(args []string) error {
 	if len(args) > 2 {
 		tenantID = args[2]
 	} else {
-		fmt.Fprintln(os.Stderr, "Warning: no tenantId given, defaulting to 00000000-0000-0000-0000-000000000001 "+
-			"— this is NOT a provisioned tenant for most apps (check the app's .env for its real tenant id). "+
-			"Pass it explicitly: dev-tools mint-token <tenantId> [userId]")
+		fmt.Fprintln(
+			os.Stderr,
+			"Warning: no tenantId given, defaulting to 00000000-0000-0000-0000-000000000001 "+
+				"— this is NOT a provisioned tenant for most apps (check the app's .env for its real tenant id). "+
+				"Pass it explicitly: dev-tools mint-token <tenantId> [userId]",
+		)
 		tenantID = "00000000-0000-0000-0000-000000000001"
 	}
 	userID := argOr(args, 3, "00000000-0000-0000-0000-000000000002")
@@ -85,7 +95,10 @@ func mintToken(args []string) error {
 		if err != nil {
 			return err
 		}
-		token, err := jwks.MintWithSigner(&jwks.TokenSigner{Kind: jwks.SignerStore, Store: jwks.NewSharedKeyStore(store)}, tenant, user, nil, 3600)
+		token, err := jwks.MintWithSigner(&jwks.TokenSigner{
+			Kind:  jwks.SignerStore,
+			Store: jwks.NewSharedKeyStore(store),
+		}, tenant, user, nil, 3600)
 		if err != nil {
 			return err
 		}

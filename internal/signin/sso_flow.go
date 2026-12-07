@@ -33,7 +33,12 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 	email = strings.TrimSpace(email)
 	at := strings.LastIndex(email, "@")
 	if at <= 0 || at == len(email)-1 {
-		return nil, serviceErr(http.StatusBadRequest, errcode.ValidationFailed, "`email` must be an email address.", nil)
+		return nil, serviceErr(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			"`email` must be an email address.",
+			nil,
+		)
 	}
 	tenants, err := s.store.TenantsForEmailDomain(ctx, email[at+1:])
 	if err != nil {
@@ -51,7 +56,12 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 	if kind == sso.ProviderSAML {
 		start = "/auth/saml/" + tenants[0].String() + "/start"
 	}
-	return &SSODiscovery{Available: true, TenantID: tenants[0], Protocol: string(kind), StartURL: start}, nil
+	return &SSODiscovery{
+		Available: true,
+		TenantID:  tenants[0],
+		Protocol:  string(kind),
+		StartURL:  start,
+	}, nil
 }
 
 func (s *Service) oidcRedirectURI() string {
@@ -90,7 +100,10 @@ func (s *Service) OIDCStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 	if err := s.store.CreateSSOState(ctx, tenant, csrf, nonce, verifier, s.now()); err != nil {
 		return nil, err
 	}
-	return &SSOStart{RedirectURL: authURL, State: csrf}, nil
+	return &SSOStart{
+		RedirectURL: authURL,
+		State:       csrf,
+	}, nil
 }
 
 // SSOResult is a finished SSO sign-in: the session, and where the browser lands.
@@ -107,7 +120,12 @@ func (s *Service) landing(postLogin string) string {
 }
 
 func errSSOOtherBrowser() error {
-	return serviceErr(http.StatusBadRequest, errcode.SSOFailed, "This sign-in was started in another browser. Start again here.", nil)
+	return serviceErr(
+		http.StatusBadRequest,
+		errcode.SSOFailed,
+		"This sign-in was started in another browser. Start again here.",
+		nil,
+	)
 }
 
 // OIDCCallbackRequest is what the provider sent the browser back with. SameBrowser says whether the
@@ -119,9 +137,18 @@ type OIDCCallbackRequest struct {
 }
 
 // OIDCCallback verifies the provider's answer and signs the person in.
-func (s *Service) OIDCCallback(ctx context.Context, req OIDCCallbackRequest, c Client) (*SSOResult, error) {
+func (s *Service) OIDCCallback(
+	ctx context.Context,
+	req OIDCCallbackRequest,
+	c Client,
+) (*SSOResult, error) {
 	if req.IdPError {
-		return nil, serviceErr(http.StatusForbidden, errcode.SSOFailed, "The identity provider refused the sign-in.", nil)
+		return nil, serviceErr(
+			http.StatusForbidden,
+			errcode.SSOFailed,
+			"The identity provider refused the sign-in.",
+			nil,
+		)
 	}
 	st, err := s.store.ConsumeSSOState(ctx, req.State, s.now())
 	if err != nil {
@@ -149,16 +176,26 @@ func (s *Service) OIDCCallback(ctx context.Context, req OIDCCallbackRequest, c C
 		slog.Warn("sso callback verification failed", "tenant_id", st.Tenant, "error", err)
 		return nil, errSSOUnverified()
 	}
-	g, err := s.FinishSSO(ctx, st.Tenant, SSOPolicy{Provider: SSOProviderOIDC, DefaultRole: cfg.DefaultRole,
-		Mapping: cfg.Mapping(), Allowed: cfg.EmailAllowed}, who, c)
+	g, err := s.FinishSSO(ctx, st.Tenant, SSOPolicy{
+		Provider:    SSOProviderOIDC,
+		DefaultRole: cfg.DefaultRole,
+		Mapping:     cfg.Mapping(),
+		Allowed:     cfg.EmailAllowed,
+	}, who, c)
 	if err != nil {
 		return nil, err
 	}
-	return &SSOResult{Grant: g, Landing: s.landing(cfg.PostLoginRedirect)}, nil
+	return &SSOResult{
+		Grant:   g,
+		Landing: s.landing(cfg.PostLoginRedirect),
+	}, nil
 }
 
 // samlProvider loads the tenant's enabled SAML settings and builds the service provider for them.
-func (s *Service) samlProvider(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, *saml2.SAMLServiceProvider, error) {
+func (s *Service) samlProvider(
+	ctx context.Context,
+	tenant uuid.UUID,
+) (*sso.SamlConfig, *saml2.SAMLServiceProvider, error) {
 	cfg, err := s.store.SamlConfigFor(ctx, tenant)
 	if err != nil {
 		return nil, nil, err
@@ -201,19 +238,33 @@ func (s *Service) SAMLStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 	if err := s.store.CreateSSOState(ctx, tenant, relay, requestID, "", s.now()); err != nil {
 		return nil, err
 	}
-	return &SSOStart{RedirectURL: target.String(), State: relay}, nil
+	return &SSOStart{
+		RedirectURL: target.String(),
+		State:       relay,
+	}, nil
 }
 
 // SAMLACS checks the provider's signed response against the single-use request this sign-in made, with
 // the provider's own certificates, and signs the person in.
-func (s *Service) SAMLACS(ctx context.Context, tenant uuid.UUID, relayState, samlResponse string, sameBrowser bool, c Client) (*SSOResult, error) {
+func (s *Service) SAMLACS(
+	ctx context.Context,
+	tenant uuid.UUID,
+	relayState, samlResponse string,
+	sameBrowser bool,
+	c Client,
+) (*SSOResult, error) {
 	cfg, sp, err := s.samlProvider(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
 	st, err := s.store.ConsumeSSOState(ctx, relayState, time.Now())
 	if err != nil {
-		return nil, serviceErr(http.StatusBadRequest, errcode.SSOFailed, "The sign-in is unknown, used or expired. Start again.", nil)
+		return nil, serviceErr(
+			http.StatusBadRequest,
+			errcode.SSOFailed,
+			"The sign-in is unknown, used or expired. Start again.",
+			nil,
+		)
 	}
 	// The state is spent either way; it only counts from the browser that started the sign-in.
 	if !sameBrowser {
@@ -224,10 +275,17 @@ func (s *Service) SAMLACS(ctx context.Context, tenant uuid.UUID, relayState, sam
 		slog.Warn("saml response verification failed", "tenant_id", tenant, "error", err)
 		return nil, errSSOUnverified()
 	}
-	g, err := s.FinishSSO(ctx, tenant, SSOPolicy{Provider: sso.ProviderSAML, DefaultRole: cfg.DefaultRole,
-		Mapping: cfg.Mapping(), Allowed: cfg.EmailAllowed}, who, c)
+	g, err := s.FinishSSO(ctx, tenant, SSOPolicy{
+		Provider:    sso.ProviderSAML,
+		DefaultRole: cfg.DefaultRole,
+		Mapping:     cfg.Mapping(),
+		Allowed:     cfg.EmailAllowed,
+	}, who, c)
 	if err != nil {
 		return nil, err
 	}
-	return &SSOResult{Grant: g, Landing: s.landing(cfg.PostLoginRedirect)}, nil
+	return &SSOResult{
+		Grant:   g,
+		Landing: s.landing(cfg.PostLoginRedirect),
+	}, nil
 }

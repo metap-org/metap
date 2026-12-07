@@ -60,7 +60,10 @@ func Build(provider, secret string) (Verifier, error) {
 	}
 	u, ok := siteverifyURLs[provider]
 	if !ok {
-		return nil, fmt.Errorf("unknown CAPTCHA_PROVIDER %q (use turnstile, hcaptcha or recaptcha)", provider)
+		return nil, fmt.Errorf(
+			"unknown CAPTCHA_PROVIDER %q (use turnstile, hcaptcha or recaptcha)",
+			provider,
+		)
 	}
 	if strings.TrimSpace(secret) == "" {
 		return nil, fmt.Errorf("CAPTCHA_PROVIDER=%s needs CAPTCHA_SECRET", provider)
@@ -70,7 +73,11 @@ func Build(provider, secret string) (Verifier, error) {
 
 // NewSiteverify talks to any siteverify-compatible endpoint.
 func NewSiteverify(verifyURL, secret string) Verifier {
-	return &siteverify{url: verifyURL, secret: secret, client: httpx.NewClient(5 * time.Second)}
+	return &siteverify{
+		url:    verifyURL,
+		secret: secret,
+		client: httpx.NewClient(5 * time.Second),
+	}
 }
 
 func (s *siteverify) Verify(ctx context.Context, token, remoteIP string) error {
@@ -81,7 +88,12 @@ func (s *siteverify) Verify(ctx context.Context, token, remoteIP string) error {
 	if remoteIP != "" {
 		form.Set("remoteip", remoteIP)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		s.url,
+		strings.NewReader(form.Encode()),
+	)
 	if err != nil {
 		return err
 	}

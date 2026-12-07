@@ -25,18 +25,44 @@ func (c CommitDespite) Unwrap() error { return c.Err }
 // a change without its entry or an entry for a change that was not made, whatever the tenant's
 // strategy. Without one it is the older "change, then record best-effort" through fallback (nil
 // records nothing). The entry is the one WriteAudit records, in the form the audit trail shows.
-func Change(ctx context.Context, sink action.Sink, fallback Auditor, now func() time.Time, c Caller,
-	entity string, id uuid.UUID, act audit.AuditAction, fn func(ctx context.Context) (map[string][2]any, error)) error {
-	return ChangeNew(ctx, sink, fallback, now, c, entity, act, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		diff, err := fn(ctx)
-		return id, diff, err
-	})
+func Change(
+	ctx context.Context,
+	sink action.Sink,
+	fallback Auditor,
+	now func() time.Time,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
+	return ChangeNew(
+		ctx,
+		sink,
+		fallback,
+		now,
+		c,
+		entity,
+		act,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			diff, err := fn(ctx)
+			return id, diff, err
+		},
+	)
 }
 
 // ChangeNew is Change for a change that creates the administered thing, so its id is known only once
 // fn has run: fn returns it with what to audit.
-func ChangeNew(ctx context.Context, sink action.Sink, fallback Auditor, now func() time.Time, c Caller,
-	entity string, act audit.AuditAction, fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
+func ChangeNew(
+	ctx context.Context,
+	sink action.Sink,
+	fallback Auditor,
+	now func() time.Time,
+	c Caller,
+	entity string,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
+) error {
 	return run(ctx, sink, fallback, now, c, entity, act, true, fn)
 }
 
@@ -44,22 +70,58 @@ func ChangeNew(ctx context.Context, sink action.Sink, fallback Auditor, now func
 // work and the entry are one transaction on the tenant's database, where the work is, and the audit
 // drain moves the entry from there into the one audit store. Work that opens a transaction through
 // the tenant router joins it as a savepoint.
-func ChangeInTenant(ctx context.Context, sink action.Sink, fallback Auditor, now func() time.Time, c Caller,
-	entity string, id uuid.UUID, act audit.AuditAction, fn func(ctx context.Context) (map[string][2]any, error)) error {
-	return run(ctx, sink, fallback, now, c, entity, act, false, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		diff, err := fn(ctx)
-		return id, diff, err
-	})
+func ChangeInTenant(
+	ctx context.Context,
+	sink action.Sink,
+	fallback Auditor,
+	now func() time.Time,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
+	return run(
+		ctx,
+		sink,
+		fallback,
+		now,
+		c,
+		entity,
+		act,
+		false,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			diff, err := fn(ctx)
+			return id, diff, err
+		},
+	)
 }
 
 // ChangeInTenantNew is ChangeInTenant for a change that creates the thing it audits: fn returns its id.
-func ChangeInTenantNew(ctx context.Context, sink action.Sink, fallback Auditor, now func() time.Time, c Caller,
-	entity string, act audit.AuditAction, fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
+func ChangeInTenantNew(
+	ctx context.Context,
+	sink action.Sink,
+	fallback Auditor,
+	now func() time.Time,
+	c Caller,
+	entity string,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
+) error {
 	return run(ctx, sink, fallback, now, c, entity, act, false, fn)
 }
 
-func run(ctx context.Context, sink action.Sink, fallback Auditor, now func() time.Time, c Caller,
-	entity string, act audit.AuditAction, shared bool, fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
+func run(
+	ctx context.Context,
+	sink action.Sink,
+	fallback Auditor,
+	now func() time.Time,
+	c Caller,
+	entity string,
+	act audit.AuditAction,
+	shared bool,
+	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
+) error {
 	if now == nil {
 		now = time.Now
 	}

@@ -16,11 +16,22 @@ import (
 )
 
 func TestResource(t *testing.T) {
-	r := Resource(&users.User{Id: "u1", Email: "a@acme.io", DisplayName: "Ann", Status: identity.StatusActive, CreatedAt: "2026-01-01T00:00:00Z"})
+	r := Resource(&users.User{
+		Id:          "u1",
+		Email:       "a@acme.io",
+		DisplayName: "Ann",
+		Status:      identity.StatusActive,
+		CreatedAt:   "2026-01-01T00:00:00Z",
+	})
 	assert.Equal(t, "a@acme.io", r["userName"])
 	assert.Equal(t, true, r["active"])
 	assert.Equal(t, "/scim/v2/Users/u1", r["meta"].(map[string]any)["location"])
-	assert.Equal(t, false, Resource(&users.User{Status: identity.StatusDisabled})["active"], "disabled is inactive; invited and active are active")
+	assert.Equal(
+		t,
+		false,
+		Resource(&users.User{Status: identity.StatusDisabled})["active"],
+		"disabled is inactive; invited and active are active",
+	)
 	assert.Equal(t, true, Resource(&users.User{Status: identity.StatusInvited})["active"])
 }
 
@@ -42,12 +53,28 @@ func TestBodyEmailAndDisplay(t *testing.T) {
 	assert.Equal(t, "Ann", b.Display())
 
 	b = UserBody{}
-	require.NoError(t, json.Unmarshal([]byte(`{"emails":[{"value":"x@acme.io"},{"value":"y@acme.io","primary":true}],"name":{"givenName":"Ann","familyName":"Lee"}}`), &b))
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(
+				`{"emails":[{"value":"x@acme.io"},{"value":"y@acme.io","primary":true}],"name":{"givenName":"Ann","familyName":"Lee"}}`,
+			),
+			&b,
+		),
+	)
 	assert.Equal(t, "y@acme.io", b.Email(), "the primary one")
 	assert.Equal(t, "Ann Lee", b.Display(), "given and family name")
 
 	b = UserBody{}
-	require.NoError(t, json.Unmarshal([]byte(`{"emails":[{"value":"only@acme.io"}],"name":{"formatted":"A. Lee","givenName":"Ann"}}`), &b))
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(
+				`{"emails":[{"value":"only@acme.io"}],"name":{"formatted":"A. Lee","givenName":"Ann"}}`,
+			),
+			&b,
+		),
+	)
 	assert.Equal(t, "only@acme.io", b.Email(), "the only one, primary or not")
 	assert.Equal(t, "A. Lee", b.Display(), "formatted wins over given/family")
 
@@ -58,7 +85,10 @@ func TestBodyEmailAndDisplay(t *testing.T) {
 func TestChangeOf(t *testing.T) {
 	assert.Equal(t, Change{}, UserBody{}.ChangeOf())
 	off := Bool(false)
-	c := UserBody{DisplayName: "Ann", Active: &off}.ChangeOf()
+	c := UserBody{
+		DisplayName: "Ann",
+		Active:      &off,
+	}.ChangeOf()
 	require.NotNil(t, c.Display)
 	assert.Equal(t, "Ann", *c.Display)
 	require.NotNil(t, c.Active)
@@ -68,7 +98,11 @@ func TestChangeOf(t *testing.T) {
 func TestPageOf(t *testing.T) {
 	p, prob := PageOf("", "")
 	require.Nil(t, prob)
-	assert.Equal(t, Page{Limit: 50, Start: 1, Offset: 0}, p)
+	assert.Equal(t, Page{
+		Limit:  50,
+		Start:  1,
+		Offset: 0,
+	}, p)
 
 	p, _ = PageOf("1000", "11")
 	assert.EqualValues(t, MaxCount, p.Limit, "a page is capped")
@@ -109,13 +143,21 @@ func TestParsePatch(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(s), &o))
 		return o
 	}
-	p, prob := ParsePatch(ops(`[{"op":"Replace","path":"active","value":"False"},{"op":"add","path":"displayName","value":"Ann"}]`))
+	p, prob := ParsePatch(
+		ops(
+			`[{"op":"Replace","path":"active","value":"False"},{"op":"add","path":"displayName","value":"Ann"}]`,
+		),
+	)
 	require.Nil(t, prob)
 	require.NotNil(t, p.Active)
 	assert.False(t, *p.Active)
 	assert.Equal(t, "Ann", *p.Display)
 
-	p, prob = ParsePatch(ops(`[{"op":"replace","value":{"displayName":"Bob","active":true,"externalId":"x","emails":[]}}]`))
+	p, prob = ParsePatch(
+		ops(
+			`[{"op":"replace","value":{"displayName":"Bob","active":true,"externalId":"x","emails":[]}}]`,
+		),
+	)
 	require.Nil(t, prob, "attributes this server does not store are ignored")
 	assert.Equal(t, "Bob", *p.Display)
 	assert.True(t, *p.Active)
@@ -154,16 +196,32 @@ func TestFromError(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, boom.Status)
 	assert.Equal(t, "internal error", boom.Detail, "nothing about the inside")
 
-	bad := FromError(&action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed, Message: "bad"})
+	bad := FromError(&action.Error{
+		Status:  http.StatusBadRequest,
+		Code:    errcode.ValidationFailed,
+		Message: "bad",
+	})
 	assert.Equal(t, "invalidValue", bad.Type)
 	assert.Equal(t, "bad", bad.Detail)
 
-	dup := FromError(&action.Error{Status: http.StatusConflict, Code: errcode.AlreadyMember, Message: "exists"})
+	dup := FromError(&action.Error{
+		Status:  http.StatusConflict,
+		Code:    errcode.AlreadyMember,
+		Message: "exists",
+	})
 	assert.Equal(t, "uniqueness", dup.Type)
-	other := FromError(&action.Error{Status: http.StatusConflict, Code: errcode.LastAdmin, Message: "last"})
+	other := FromError(&action.Error{
+		Status:  http.StatusConflict,
+		Code:    errcode.LastAdmin,
+		Message: "last",
+	})
 	assert.Empty(t, other.Type)
 
-	server := FromError(&action.Error{Status: http.StatusBadGateway, Code: "x", Message: "secret detail"})
+	server := FromError(&action.Error{
+		Status:  http.StatusBadGateway,
+		Code:    "x",
+		Message: "secret detail",
+	})
 	assert.Equal(t, "internal error", server.Detail, "a 5xx hides its message")
 
 	body := dup.Body()

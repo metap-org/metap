@@ -21,9 +21,15 @@ const AuditEntity = kernel.AuditEntitySSO
 // SecretKey is the config key the OIDC client secret is stored under; keep in step with httpapi.SSOSecretKey.
 const SecretKey = "sso.clientSecret"
 
-var emailDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$`)
+var emailDomainPattern = regexp.MustCompile(
+	`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$`,
+)
 
-func bad(msg string) error { return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, msg) }
+func bad(
+	msg string,
+) error {
+	return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, msg)
+}
 
 // sameOrigin is true when raw is an http(s) URL on base's scheme and host. Pure.
 func sameOrigin(raw, base string) bool {
@@ -32,7 +38,8 @@ func sameOrigin(raw, base string) bool {
 	if err != nil || err2 != nil || u.Host == "" || b.Host == "" {
 		return false
 	}
-	return (u.Scheme == "https" || u.Scheme == "http") && u.Scheme == b.Scheme && strings.EqualFold(u.Host, b.Host)
+	return (u.Scheme == "https" || u.Scheme == "http") && u.Scheme == b.Scheme &&
+		strings.EqualFold(u.Host, b.Host)
 }
 
 // callbackURL is where the identity provider sends people back ("" without a public URL). Pure.
@@ -47,7 +54,8 @@ func callbackURL(publicURL string) string {
 // local development providers). Pure.
 func checkIssuer(issuer string) error {
 	u, err := url.Parse(issuer)
-	if err != nil || u.Host == "" || !(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+	if err != nil || u.Host == "" ||
+		!(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
 		return bad("`issuerUrl` must be an https URL.")
 	}
 	return nil
@@ -132,7 +140,13 @@ func checkAccess(in accessInput, publicURL string) (*accessSettings, error) {
 	if in.Enforced && !in.Enabled {
 		return nil, bad("Single sign-on must be enabled to be enforced.")
 	}
-	return &accessSettings{domains: domains, postLoginRedirect: redirect, defaultRole: role, roleClaim: roleClaim, roleMap: roleMap}, nil
+	return &accessSettings{
+		domains:           domains,
+		postLoginRedirect: redirect,
+		defaultRole:       role,
+		roleClaim:         roleClaim,
+		roleMap:           roleMap,
+	}, nil
 }
 
 // domainsView lists the tenant's domains with what each still needs (shared by both protocols). Pure.
@@ -143,13 +157,23 @@ func domainsView(domains []sso.SSODomain) []*SsoDomain {
 		if d.VerifiedAt != nil {
 			status = "verified"
 		}
-		out = append(out, &SsoDomain{Domain: d.Domain, Status: status, VerifyHost: d.VerifyHost(), VerifyValue: d.Token})
+		out = append(out, &SsoDomain{
+			Domain:      d.Domain,
+			Status:      status,
+			VerifyHost:  d.VerifyHost(),
+			VerifyValue: d.Token,
+		})
 	}
 	return out
 }
 
 // oidcView is the OIDC settings as the API shows them (cfg nil: not configured). Pure.
-func oidcView(redirectURI string, cfg *sso.OidcConfig, enabled, hasSecret bool, domains []sso.SSODomain) *SsoConfig {
+func oidcView(
+	redirectURI string,
+	cfg *sso.OidcConfig,
+	enabled, hasSecret bool,
+	domains []sso.SSODomain,
+) *SsoConfig {
 	out := &SsoConfig{RedirectUri: redirectURI}
 	if cfg == nil {
 		return out
@@ -167,9 +191,21 @@ func oidcView(redirectURI string, cfg *sso.OidcConfig, enabled, hasSecret bool, 
 }
 
 // samlView is the SAML settings as the API shows them (cfg nil: not configured). Pure.
-func samlView(publicURL string, tenant uuid.UUID, cfg *sso.SamlConfig, enabled bool, domains []sso.SSODomain) *SamlConfig {
+func samlView(
+	publicURL string,
+	tenant uuid.UUID,
+	cfg *sso.SamlConfig,
+	enabled bool,
+	domains []sso.SSODomain,
+) *SamlConfig {
 	urls := sso.SamlURLsFor(publicURL, tenant)
-	out := &SamlConfig{EntityId: urls.EntityID, AcsUrl: urls.ACS, MetadataUrl: urls.Metadata, RoleMap: map[string]string{}, EmailDomains: []string{}}
+	out := &SamlConfig{
+		EntityId:     urls.EntityID,
+		AcsUrl:       urls.ACS,
+		MetadataUrl:  urls.Metadata,
+		RoleMap:      map[string]string{},
+		EmailDomains: []string{},
+	}
 	if cfg != nil {
 		out.Configured, out.Enabled = true, enabled
 		out.IdpMetadataUrl, out.EmailAttribute, out.RoleAttribute = cfg.IdpMetadataURL, cfg.EmailAttribute, cfg.RoleAttribute
@@ -200,7 +236,9 @@ func checkNameID(format, emailAttribute string) error {
 		return bad("`nameIdFormat` is `emailAddress` or `persistent`.")
 	}
 	if format == sso.NameIDPersistent && strings.TrimSpace(emailAttribute) == "" {
-		return bad("With `persistent` NameIDs the address is not in the NameID: name the attribute that carries it in `emailAttribute`.")
+		return bad(
+			"With `persistent` NameIDs the address is not in the NameID: name the attribute that carries it in `emailAttribute`.",
+		)
 	}
 	return nil
 }

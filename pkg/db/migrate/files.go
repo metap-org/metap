@@ -98,15 +98,31 @@ func LoadMigrationsFS(fsys fs.FS) ([]Migration, error) {
 		name := strings.ReplaceAll(m[2], "_", " ")
 		if m[3] == ".down" {
 			if other, dup := downs[version]; dup {
-				return nil, fmt.Errorf("two down scripts for version %d: %s and %s", version, other.file, entry.Name())
+				return nil, fmt.Errorf(
+					"two down scripts for version %d: %s and %s",
+					version,
+					other.file,
+					entry.Name(),
+				)
 			}
 			downs[version] = down{name, entry.Name(), string(content)}
 			continue
 		}
 		if other, dup := ups[version]; dup {
-			return nil, fmt.Errorf("two migrations numbered %d: %s and %s", version, other.Filename, entry.Name())
+			return nil, fmt.Errorf(
+				"two migrations numbered %d: %s and %s",
+				version,
+				other.Filename,
+				entry.Name(),
+			)
 		}
-		ups[version] = Migration{Version: version, Description: name, Filename: entry.Name(), SQL: string(content), Checksum: sha256.Sum256(content)}
+		ups[version] = Migration{
+			Version:     version,
+			Description: name,
+			Filename:    entry.Name(),
+			SQL:         string(content),
+			Checksum:    sha256.Sum256(content),
+		}
 	}
 	for version, d := range downs {
 		up, ok := ups[version]

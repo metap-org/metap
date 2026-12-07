@@ -14,7 +14,10 @@ func assertion(nameID string, attrs map[string]string) *types.Assertion {
 		a.AttributeStatement = &types.AttributeStatement{}
 		for name, v := range attrs {
 			a.AttributeStatement.Attributes = append(a.AttributeStatement.Attributes,
-				types.Attribute{Name: name, Values: []types.AttributeValue{{Value: v}}})
+				types.Attribute{
+					Name:   name,
+					Values: []types.AttributeValue{{Value: v}},
+				})
 		}
 	}
 	return a
@@ -31,14 +34,21 @@ func TestSAMLEmailNameIDIsTheAddressAndTheSubject(t *testing.T) {
 // With a persistent NameID the identifier is the subject and the address only ever comes from the
 // attribute: a provider that reuses or changes addresses does not move the account (audit 07 #6).
 func TestSAMLPersistentNameIDIsTheSubjectNeverTheAddress(t *testing.T) {
-	cfg := &SamlConfig{NameIDFormat: NameIDPersistent, EmailAttribute: "mail"}
-	who, err := cfg.identityFromAssertion(assertion("x7Qp-opaque", map[string]string{"mail": "ada@acme.io"}))
+	cfg := &SamlConfig{
+		NameIDFormat:   NameIDPersistent,
+		EmailAttribute: "mail",
+	}
+	who, err := cfg.identityFromAssertion(
+		assertion("x7Qp-opaque", map[string]string{"mail": "ada@acme.io"}),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "ada@acme.io", who.Email)
 	assert.Equal(t, "x7Qp-opaque", who.ExternalSubject)
 
 	// The same person after an address change keeps the subject.
-	who, err = cfg.identityFromAssertion(assertion("x7Qp-opaque", map[string]string{"mail": "ada@new.io"}))
+	who, err = cfg.identityFromAssertion(
+		assertion("x7Qp-opaque", map[string]string{"mail": "ada@new.io"}),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "x7Qp-opaque", who.ExternalSubject)
 
@@ -55,7 +65,10 @@ func TestSAMLNameIDFormatChoiceAndRequest(t *testing.T) {
 	assert.Equal(t, nameIDEmailURN, (&SamlConfig{}).nameIDURN())
 	assert.Equal(t, nameIDPersistentURN, (&SamlConfig{NameIDFormat: NameIDPersistent}).nameIDURN())
 
-	out, err := ServiceProviderMetadata(SamlURLsFor("https://app.example", [16]byte{1}), &SamlConfig{NameIDFormat: NameIDPersistent})
+	out, err := ServiceProviderMetadata(
+		SamlURLsFor("https://app.example", [16]byte{1}),
+		&SamlConfig{NameIDFormat: NameIDPersistent},
+	)
 	require.NoError(t, err)
 	assert.Contains(t, string(out), nameIDPersistentURN)
 	assert.NotContains(t, string(out), nameIDEmailURN)

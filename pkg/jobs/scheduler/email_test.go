@@ -10,13 +10,22 @@ import (
 
 func TestEmailRecipientsAcceptsASingleAddress(t *testing.T) {
 	var cfg emailConfig
-	require.NoError(t, json.Unmarshal([]byte(`{"to":"a@example.com","subject":"s","body":"b"}`), &cfg))
+	require.NoError(
+		t,
+		json.Unmarshal([]byte(`{"to":"a@example.com","subject":"s","body":"b"}`), &cfg),
+	)
 	assert.Equal(t, []string{"a@example.com"}, []string(cfg.To), "got %v", cfg.To)
 }
 
 func TestEmailRecipientsAcceptsAList(t *testing.T) {
 	var cfg emailConfig
-	require.NoError(t, json.Unmarshal([]byte(`{"to":["a@example.com","b@example.com"],"subject":"s","body":"b"}`), &cfg))
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(`{"to":["a@example.com","b@example.com"],"subject":"s","body":"b"}`),
+			&cfg,
+		),
+	)
 	assert.Equal(t, []string{"a@example.com", "b@example.com"}, []string(cfg.To), "got %v", cfg.To)
 }
 

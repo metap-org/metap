@@ -19,7 +19,10 @@ import (
 // own bootstrap binary (app.BootstrapMain) is the way to apply code-declared parts.
 func applyBootstrap(args []string) error {
 	if len(args) < 4 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]",
+		)
 		os.Exit(1)
 	}
 	ctx := context.Background()
@@ -49,5 +52,14 @@ func applyBootstrap(args []string) error {
 	router := routerFor(pool)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 	production := os.Getenv("NODE_ENV") == "production"
-	return app.ApplyBootstrap(ctx, registry, permissions, router, []uuid.UUID{tenantID}, decl, production, "dev-tools")
+	return app.ApplyBootstrap(
+		ctx,
+		registry,
+		permissions,
+		router,
+		[]uuid.UUID{tenantID},
+		decl,
+		production,
+		"dev-tools",
+	)
 }

@@ -29,7 +29,13 @@ func (g *Gateway) serveMetadata(w http.ResponseWriter, r *http.Request) bool {
 		entity := strings.TrimPrefix(path, "/metadata/entities/")
 		up := g.ownerOf(r, entity)
 		if up == nil {
-			httpx.ServiceErrorResponse(w, http.StatusNotFound, errcode.EntityNotFound, "Entity not found.", nil)
+			httpx.ServiceErrorResponse(
+				w,
+				http.StatusNotFound,
+				errcode.EntityNotFound,
+				"Entity not found.",
+				nil,
+			)
 			return true
 		}
 		up.proxy.ServeHTTP(w, r)
@@ -64,7 +70,13 @@ func (g *Gateway) fanOut(w http.ResponseWriter, r *http.Request, path string) ([
 	}
 	if len(bodies) == 0 {
 		if failStatus == 0 {
-			httpx.ServiceErrorResponse(w, http.StatusBadGateway, "upstream_unavailable", "No service answered.", nil)
+			httpx.ServiceErrorResponse(
+				w,
+				http.StatusBadGateway,
+				"upstream_unavailable",
+				"No service answered.",
+				nil,
+			)
 		} else {
 			writeRaw(w, failStatus, failHeader, failBody)
 		}

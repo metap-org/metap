@@ -9,14 +9,14 @@ import "encoding/json"
 type Policy struct {
 	ID       string `json:"id"`
 	TenantID string `json:"tenantId"`
-	Entity   string `json:"entity" required:"false"`
-	Action   string `json:"action" required:"false"`
+	Entity   string `json:"entity"   required:"false"`
+	Action   string `json:"action"   required:"false"`
 	// Nil when the policy covers the whole record, not one field.
 	Field *string `json:"field"`
 	// "context" (about the caller) or "record" (about the record).
 	Subject string `json:"subject"`
 	// Nil when the policy applies to every role.
-	Roles     []string        `json:"roles" required:"false"`
+	Roles     []string        `json:"roles"     required:"false"`
 	Condition json.RawMessage `json:"condition" required:"false"`
 	CreatedBy *string         `json:"createdBy"`
 	// "allow" or "deny".
@@ -36,8 +36,8 @@ type ListPoliciesRequest struct {
 }
 
 type CreatePolicyRequest struct {
-	Entity    string          `json:"entity" required:"false"`
-	Action    string          `json:"action" required:"false"`
+	Entity    string          `json:"entity"              required:"false"`
+	Action    string          `json:"action"              required:"false"`
 	Roles     []string        `json:"roles,omitempty"`
 	Condition json.RawMessage `json:"condition,omitempty"`
 	Field     *string         `json:"field,omitempty"`
@@ -46,8 +46,8 @@ type CreatePolicyRequest struct {
 }
 
 type SeedDefaultPoliciesRequest struct {
-	Entity  string   `json:"entity" required:"false"`
-	Roles   []string `json:"roles" required:"false"`
+	Entity  string   `json:"entity"            required:"false"`
+	Roles   []string `json:"roles"             required:"false"`
 	Actions []string `json:"actions,omitempty"`
 }
 
@@ -71,8 +71,8 @@ type UserIDRequest struct {
 }
 
 type ExplainPolicyRequest struct {
-	Entity string                     `json:"entity" required:"false"`
-	Action string                     `json:"action" required:"false"`
+	Entity string                     `json:"entity"           required:"false"`
+	Action string                     `json:"action"           required:"false"`
 	Field  *string                    `json:"field,omitempty"`
 	Record map[string]json.RawMessage `json:"record,omitempty"`
 }

@@ -71,18 +71,46 @@ func BuildTokenAuth(ctx context.Context, cfg *config.App) (*TokenAuth, error) {
 			return nil, err
 		}
 		auth.Keys = jwks.NewSharedKeyStore(store)
-		auth.Signer = &jwks.TokenSigner{Kind: jwks.SignerStore, Store: auth.Keys}
-		auth.Verifier = &jwks.TokenVerifier{Kind: jwks.VerifierAuto, Keys: auth.Keys, PublicKey: auth.PublicKey, Leeway: tokenLeeway}
-		jwks.WatchKeyDir(ctx, cfg.JWKSKeysDir, auth.Keys, time.Duration(env.Int("JWKS_KEY_DIR_RELOAD_SECONDS", 30))*time.Second)
+		auth.Signer = &jwks.TokenSigner{
+			Kind:  jwks.SignerStore,
+			Store: auth.Keys,
+		}
+		auth.Verifier = &jwks.TokenVerifier{
+			Kind:      jwks.VerifierAuto,
+			Keys:      auth.Keys,
+			PublicKey: auth.PublicKey,
+			Leeway:    tokenLeeway,
+		}
+		jwks.WatchKeyDir(
+			ctx,
+			cfg.JWKSKeysDir,
+			auth.Keys,
+			time.Duration(env.Int("JWKS_KEY_DIR_RELOAD_SECONDS", 30))*time.Second,
+		)
 		if cfg.AuthJWTPrivateKeyPath != "" {
-			slog.Warn("AUTH_JWT_PRIVATE_KEY_PATH is ignored: this service is the JWKS issuer and signs EdDSA only")
+			slog.Warn(
+				"AUTH_JWT_PRIVATE_KEY_PATH is ignored: this service is the JWKS issuer and signs EdDSA only",
+			)
 		}
 	case cfg.JWKSURL != "":
-		client := jwks.NewJwksClient(cfg.JWKSURL, time.Duration(env.Int("JWKS_CACHE_TTL_SECONDS", 300))*time.Second)
-		client.SpawnBackgroundRefresh(ctx, time.Duration(env.Int("JWKS_REFRESH_SECONDS", 60))*time.Second)
-		auth.Verifier = &jwks.TokenVerifier{Kind: jwks.VerifierAuto, Keys: client, PublicKey: auth.PublicKey, Leeway: tokenLeeway}
+		client := jwks.NewJwksClient(
+			cfg.JWKSURL,
+			time.Duration(env.Int("JWKS_CACHE_TTL_SECONDS", 300))*time.Second,
+		)
+		client.SpawnBackgroundRefresh(
+			ctx,
+			time.Duration(env.Int("JWKS_REFRESH_SECONDS", 60))*time.Second,
+		)
+		auth.Verifier = &jwks.TokenVerifier{
+			Kind:      jwks.VerifierAuto,
+			Keys:      client,
+			PublicKey: auth.PublicKey,
+			Leeway:    tokenLeeway,
+		}
 		if cfg.AuthJWTPrivateKeyPath != "" {
-			slog.Warn("AUTH_JWT_PRIVATE_KEY_PATH is ignored: with JWKS_URL this service only verifies; the issuer signs")
+			slog.Warn(
+				"AUTH_JWT_PRIVATE_KEY_PATH is ignored: with JWKS_URL this service only verifies; the issuer signs",
+			)
 		}
 	default:
 		pem, err := os.ReadFile(cfg.AuthJWTPrivateKeyPath)

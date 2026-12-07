@@ -20,15 +20,27 @@ type PgStore struct {
 	effective EffectiveConfigFunc
 }
 
-func NewPgStore(store *config.Store, router *tenancy.Router, effective EffectiveConfigFunc) *PgStore {
-	return &PgStore{store: store, router: router, effective: effective}
+func NewPgStore(
+	store *config.Store,
+	router *tenancy.Router,
+	effective EffectiveConfigFunc,
+) *PgStore {
+	return &PgStore{
+		store:     store,
+		router:    router,
+		effective: effective,
+	}
 }
 
 func (s *PgStore) TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntry {
 	view := s.effective(ctx, tenant).TenantView()
 	out := make([]TenantEntry, len(view))
 	for i, e := range view {
-		out[i] = TenantEntry{Def: e.Def, Value: e.Value, Overridden: e.Overridden}
+		out[i] = TenantEntry{
+			Def:        e.Def,
+			Value:      e.Value,
+			Overridden: e.Overridden,
+		}
 	}
 	return out
 }
@@ -40,7 +52,12 @@ func (s *PgStore) TenantValue(ctx context.Context, tenant uuid.UUID, key string)
 	return s.effective(ctx, tenant).Get(key)
 }
 
-func (s *PgStore) SetTenant(ctx context.Context, tenant uuid.UUID, key string, value json.RawMessage) error {
+func (s *PgStore) SetTenant(
+	ctx context.Context,
+	tenant uuid.UUID,
+	key string,
+	value json.RawMessage,
+) error {
 	tx, err := s.router.Begin(ctx, tenant)
 	if err != nil {
 		return err

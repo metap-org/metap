@@ -72,7 +72,10 @@ func List(ctx context.Context, pool *pgxpool.Pool) ([]TenantRows, error) {
 	}
 	counts := map[uuid.UUID]int64{}
 	for _, t := range tables {
-		rows, err := tx.Query(ctx, fmt.Sprintf("SELECT tenant_id, count(*) FROM %s GROUP BY tenant_id", t))
+		rows, err := tx.Query(
+			ctx,
+			fmt.Sprintf("SELECT tenant_id, count(*) FROM %s GROUP BY tenant_id", t),
+		)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", t, err)
 		}
@@ -127,7 +130,11 @@ func Keep(ctx context.Context, pool *pgxpool.Pool, keep uuid.UUID, apply bool) (
 			if _, err := tx.Exec(ctx, "SAVEPOINT s"); err != nil {
 				return res, err
 			}
-			tag, err := tx.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE tenant_id IS DISTINCT FROM $1", t), keep)
+			tag, err := tx.Exec(
+				ctx,
+				fmt.Sprintf("DELETE FROM %s WHERE tenant_id IS DISTINCT FROM $1", t),
+				keep,
+			)
 			if err != nil {
 				var pg *pgconn.PgError
 				if errors.As(err, &pg) && pg.Code == "23503" {
@@ -144,7 +151,10 @@ func Keep(ctx context.Context, pool *pgxpool.Pool, keep uuid.UUID, apply bool) (
 			res.Total += tag.RowsAffected()
 		}
 		if len(failed) == len(pending) {
-			return res, fmt.Errorf("no table can be emptied first, a foreign key outside the tenant tables still refers to them: %w", lastErr)
+			return res, fmt.Errorf(
+				"no table can be emptied first, a foreign key outside the tenant tables still refers to them: %w",
+				lastErr,
+			)
 		}
 		pending = failed
 	}

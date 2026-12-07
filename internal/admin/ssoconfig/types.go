@@ -5,7 +5,7 @@ package ssoconfig
 
 type SetSsoConfigRequest struct {
 	IssuerUrl string `json:"issuerUrl" required:"false"`
-	ClientId  string `json:"clientId" required:"false"`
+	ClientId  string `json:"clientId"  required:"false"`
 	// Empty keeps the stored secret (required on first setup).
 	ClientSecret string `json:"clientSecret" required:"false"`
 	// Default: openid, email, profile.
@@ -14,28 +14,28 @@ type SetSsoConfigRequest struct {
 	EmailDomains []string `json:"emailDomains" required:"false"`
 	// Role a person provisioned on first sign-in starts with; never admin.
 	DefaultRole string `json:"defaultRole" required:"false"`
-	Enabled     bool   `json:"enabled" required:"false"`
-	Enforced    bool   `json:"enforced" required:"false"`
+	Enabled     bool   `json:"enabled"     required:"false"`
+	Enforced    bool   `json:"enforced"    required:"false"`
 	// Where the browser lands after sign-in (absolute URL); default: the portal root.
 	PostLoginRedirect string `json:"postLoginRedirect" required:"false"`
 	// The id_token claim that carries groups or roles, and which tenant role each value means.
 	// Only the roles named in roleMap follow the provider; never admin.
 	RoleClaim string            `json:"roleClaim" required:"false"`
-	RoleMap   map[string]string `json:"roleMap" required:"false"`
+	RoleMap   map[string]string `json:"roleMap"   required:"false"`
 }
 
 type SsoConfig struct {
-	Configured        bool     `json:"configured" required:"false"`
-	Enabled           bool     `json:"enabled" required:"false"`
-	IssuerUrl         string   `json:"issuerUrl" required:"false"`
-	ClientId          string   `json:"clientId" required:"false"`
-	HasClientSecret   bool     `json:"hasClientSecret" required:"false"`
-	Scopes            []string `json:"scopes" required:"false"`
-	EmailDomains      []string `json:"emailDomains" required:"false"`
-	DefaultRole       string   `json:"defaultRole" required:"false"`
-	Enforced          bool     `json:"enforced" required:"false"`
+	Configured        bool     `json:"configured"        required:"false"`
+	Enabled           bool     `json:"enabled"           required:"false"`
+	IssuerUrl         string   `json:"issuerUrl"         required:"false"`
+	ClientId          string   `json:"clientId"          required:"false"`
+	HasClientSecret   bool     `json:"hasClientSecret"   required:"false"`
+	Scopes            []string `json:"scopes"            required:"false"`
+	EmailDomains      []string `json:"emailDomains"      required:"false"`
+	DefaultRole       string   `json:"defaultRole"       required:"false"`
+	Enforced          bool     `json:"enforced"          required:"false"`
 	PostLoginRedirect string   `json:"postLoginRedirect" required:"false"`
-	RoleClaim         string   `json:"roleClaim" required:"false"`
+	RoleClaim         string   `json:"roleClaim"         required:"false"`
 	// Never null.
 	RoleMap map[string]string `json:"roleMap" required:"false"`
 	// Register this redirect URI at the identity provider.
@@ -50,7 +50,7 @@ type SsoDomain struct {
 	// "pending" or "verified".
 	Status string `json:"status" required:"false"`
 	// Publish verifyValue as a TXT record at verifyHost, then ask for a check.
-	VerifyHost  string `json:"verifyHost" required:"false"`
+	VerifyHost  string `json:"verifyHost"  required:"false"`
 	VerifyValue string `json:"verifyValue" required:"false"`
 }
 
@@ -66,33 +66,33 @@ type SetSamlConfigRequest struct {
 	// then has to come from an attribute.
 	NameIdFormat string `json:"nameIdFormat" required:"false"`
 	// The attribute that lists groups or roles, and which tenant role each value means. Never admin.
-	RoleAttribute     string            `json:"roleAttribute" required:"false"`
-	RoleMap           map[string]string `json:"roleMap" required:"false"`
-	EmailDomains      []string          `json:"emailDomains" required:"false"`
-	DefaultRole       string            `json:"defaultRole" required:"false"`
-	Enabled           bool              `json:"enabled" required:"false"`
-	Enforced          bool              `json:"enforced" required:"false"`
+	RoleAttribute     string            `json:"roleAttribute"     required:"false"`
+	RoleMap           map[string]string `json:"roleMap"           required:"false"`
+	EmailDomains      []string          `json:"emailDomains"      required:"false"`
+	DefaultRole       string            `json:"defaultRole"       required:"false"`
+	Enabled           bool              `json:"enabled"           required:"false"`
+	Enforced          bool              `json:"enforced"          required:"false"`
 	PostLoginRedirect string            `json:"postLoginRedirect" required:"false"`
 }
 
 type SamlConfig struct {
-	Configured     bool   `json:"configured" required:"false"`
-	Enabled        bool   `json:"enabled" required:"false"`
+	Configured     bool   `json:"configured"     required:"false"`
+	Enabled        bool   `json:"enabled"        required:"false"`
 	IdpMetadataUrl string `json:"idpMetadataUrl" required:"false"`
-	IdpEntityId    string `json:"idpEntityId" required:"false"`
+	IdpEntityId    string `json:"idpEntityId"    required:"false"`
 	// The provider's sign-in endpoint taken from its metadata.
-	IdpSsoUrl         string            `json:"idpSsoUrl" required:"false"`
-	EmailAttribute    string            `json:"emailAttribute" required:"false"`
-	NameIdFormat      string            `json:"nameIdFormat" required:"false"`
-	RoleAttribute     string            `json:"roleAttribute" required:"false"`
-	RoleMap           map[string]string `json:"roleMap" required:"false"`
-	EmailDomains      []string          `json:"emailDomains" required:"false"`
-	DefaultRole       string            `json:"defaultRole" required:"false"`
-	Enforced          bool              `json:"enforced" required:"false"`
+	IdpSsoUrl         string            `json:"idpSsoUrl"         required:"false"`
+	EmailAttribute    string            `json:"emailAttribute"    required:"false"`
+	NameIdFormat      string            `json:"nameIdFormat"      required:"false"`
+	RoleAttribute     string            `json:"roleAttribute"     required:"false"`
+	RoleMap           map[string]string `json:"roleMap"           required:"false"`
+	EmailDomains      []string          `json:"emailDomains"      required:"false"`
+	DefaultRole       string            `json:"defaultRole"       required:"false"`
+	Enforced          bool              `json:"enforced"          required:"false"`
 	PostLoginRedirect string            `json:"postLoginRedirect" required:"false"`
 	// Register these at the identity provider.
-	EntityId    string `json:"entityId" required:"false"`
-	AcsUrl      string `json:"acsUrl" required:"false"`
+	EntityId    string `json:"entityId"    required:"false"`
+	AcsUrl      string `json:"acsUrl"      required:"false"`
 	MetadataUrl string `json:"metadataUrl" required:"false"`
 	// Each domain above and whether the workspace has proved it owns it.
 	Domains []*SsoDomain `json:"domains" required:"false"`

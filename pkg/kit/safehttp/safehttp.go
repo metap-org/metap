@@ -37,8 +37,9 @@ type Options struct {
 // platform uses (this package, the cron webhook executor, the SAML metadata fetch).
 func PublicAddress(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
+	if !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsPrivate() ||
+		ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() {
 		return false
 	}
 	// Carrier-grade NAT, the "this network" block, documentation and benchmarking ranges and the
@@ -119,7 +120,10 @@ func NewClient(o Options) *http.Client {
 			}
 			return nil, last
 		},
-		TLSClientConfig:       &tls.Config{ServerName: o.ServerName, MinVersion: tls.VersionTLS12},
+		TLSClientConfig: &tls.Config{
+			ServerName: o.ServerName,
+			MinVersion: tls.VersionTLS12,
+		},
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: o.Timeout,
 		DisableKeepAlives:     true,

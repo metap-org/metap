@@ -39,7 +39,11 @@ const WorkflowAttributePrefix = "$workflow."
 
 // resolveAttribute resolves a condition's attribute: from the request context under
 // ContextAttributePrefix, otherwise as a dotted path into subject.
-func resolveAttribute(subject json.RawMessage, attribute string, ctx *RequestContext) json.RawMessage {
+func resolveAttribute(
+	subject json.RawMessage,
+	attribute string,
+	ctx *RequestContext,
+) json.RawMessage {
 	if rest, ok := strings.CutPrefix(attribute, ContextAttributePrefix); ok {
 		if ctx == nil {
 			return json.RawMessage("null")

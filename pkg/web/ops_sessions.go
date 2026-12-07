@@ -33,13 +33,18 @@ type revokeOthersOutput struct {
 func registerSessionOperations(api huma.API, state *State) {
 	mw := huma.Middlewares{authed(state)}
 	tags := []string{"Account"}
-	svc := sessions.New(sessions.NewPgStore(kernel.IdentityDB{Pool: state.Pool}), kernel.StoreAuditor{Store: state.Audit}, nil).WithSink(action.NewSink(state.Router))
+	svc := sessions.New(sessions.NewPgStore(kernel.IdentityDB{Pool: state.Pool}), kernel.StoreAuditor{Store: state.Audit}, nil).
+		WithSink(action.NewSink(state.Router))
 	// The service reads its caller from the context the way the administrative services do.
 	as := func(ctx context.Context) context.Context { return kernel.WithCaller(ctx, callerOf(ctx)) }
 
 	huma.Register(api, huma.Operation{
-		OperationID: "listMySessions", Method: http.MethodGet, Path: "/me/sessions",
-		Summary: "The caller's login sessions, across tenants and devices", Tags: tags, Middlewares: mw,
+		OperationID: "listMySessions",
+		Method:      http.MethodGet,
+		Path:        "/me/sessions",
+		Summary:     "The caller's login sessions, across tenants and devices",
+		Tags:        tags,
+		Middlewares: mw,
 	}, func(ctx context.Context, _ *struct{}) (*listSessionsOutput, error) {
 		list, err := svc.List(as(ctx))
 		if err != nil {
@@ -51,8 +56,12 @@ func registerSessionOperations(api huma.API, state *State) {
 	})
 
 	huma.Register(api, huma.Operation{
-		OperationID: "revokeMySession", Method: http.MethodDelete, Path: "/me/sessions/{id}",
-		Summary: "Sign out one of the caller's sessions", Tags: tags, Middlewares: mw,
+		OperationID:   "revokeMySession",
+		Method:        http.MethodDelete,
+		Path:          "/me/sessions/{id}",
+		Summary:       "Sign out one of the caller's sessions",
+		Tags:          tags,
+		Middlewares:   mw,
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *sessionIDInput) (*struct{}, error) {
 		if err := svc.Revoke(as(ctx), in.ID); err != nil {
@@ -62,8 +71,12 @@ func registerSessionOperations(api huma.API, state *State) {
 	})
 
 	huma.Register(api, huma.Operation{
-		OperationID: "revokeMyOtherSessions", Method: http.MethodPost, Path: "/me/sessions/revoke-others",
-		Summary: "Sign out every session of the caller but this one", Tags: tags, Middlewares: mw,
+		OperationID: "revokeMyOtherSessions",
+		Method:      http.MethodPost,
+		Path:        "/me/sessions/revoke-others",
+		Summary:     "Sign out every session of the caller but this one",
+		Tags:        tags,
+		Middlewares: mw,
 	}, func(ctx context.Context, _ *struct{}) (*revokeOthersOutput, error) {
 		n, err := svc.RevokeOthers(as(ctx))
 		if err != nil {

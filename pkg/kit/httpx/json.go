@@ -56,7 +56,12 @@ func DecodeJSONOrFail(w http.ResponseWriter, r *http.Request, dst any) bool {
 	case err == nil:
 		return true
 	case errors.Is(err, ErrBodyTooLarge):
-		WriteError(w, http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large.")
+		WriteError(
+			w,
+			http.StatusRequestEntityTooLarge,
+			errcode.PayloadTooLarge,
+			"Request body is too large.",
+		)
 	case errors.Is(err, io.EOF):
 		WriteError(w, http.StatusBadRequest, errcode.InvalidRequestBody, "Request body is empty.")
 	default:

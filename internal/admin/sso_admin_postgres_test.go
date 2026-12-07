@@ -36,9 +36,18 @@ func discoveryOnly(t *testing.T) string {
 			http.NotFound(w, r)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize",
-			"token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/jwks", "response_types_supported": []string{"code"},
-			"subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256"}})
+		_ = json.NewEncoder(w).
+			Encode(map[string]any{
+				"issuer":                   srv.URL,
+				"authorization_endpoint":   srv.URL + "/authorize",
+				"token_endpoint":           srv.URL + "/token",
+				"jwks_uri":                 srv.URL + "/jwks",
+				"response_types_supported": []string{"code"},
+				"subject_types_supported": []string{
+					"public",
+				},
+				"id_token_signing_alg_values_supported": []string{"RS256"},
+			})
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
@@ -58,11 +67,23 @@ func TestSsoAdminConfig(t *testing.T) {
 	cfg, err := h.client.SSO.GetOidc(asOwner, &Empty{})
 	require.NoError(t, err)
 	assert.False(t, cfg.Configured)
-	assert.Equal(t, "http://portal.test/auth/sso/callback", cfg.RedirectUri, "what to register at the IdP")
+	assert.Equal(
+		t,
+		"http://portal.test/auth/sso/callback",
+		cfg.RedirectUri,
+		"what to register at the IdP",
+	)
 
 	valid := func() *ssoconfig.SetSsoConfigRequest {
-		return &ssoconfig.SetSsoConfigRequest{IssuerUrl: issuer, ClientId: "c1", ClientSecret: "s3cret", EmailDomains: []string{"Acme.io"},
-			DefaultRole: "viewer", Enabled: true, PostLoginRedirect: "http://portal.test/home"}
+		return &ssoconfig.SetSsoConfigRequest{
+			IssuerUrl:         issuer,
+			ClientId:          "c1",
+			ClientSecret:      "s3cret",
+			EmailDomains:      []string{"Acme.io"},
+			DefaultRole:       "viewer",
+			Enabled:           true,
+			PostLoginRedirect: "http://portal.test/home",
+		}
 	}
 	code := func(mut func(*ssoconfig.SetSsoConfigRequest)) int {
 		r := valid()
@@ -70,15 +91,56 @@ func TestSsoAdminConfig(t *testing.T) {
 		_, err := h.client.SSO.SetOidc(asOwner, r)
 		return statusOf(err)
 	}
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.IssuerUrl = "http://idp.example.com" }), "https only")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.IssuerUrl = "https://idp.invalid" }), "must be a reachable OIDC issuer")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.ClientId = "" }))
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.PostLoginRedirect = "https://evil.example.com/" }), "landing page must be on the service's own origin")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "admin" }), "SSO never mints admins")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "no-such-role" }))
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.EmailDomains = []string{"not a domain"} }))
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.IssuerUrl = "http://idp.example.com" }),
+		"https only",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.IssuerUrl = "https://idp.invalid" }),
+		"must be a reachable OIDC issuer",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.ClientId = "" }),
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(
+			func(r *ssoconfig.SetSsoConfigRequest) { r.PostLoginRedirect = "https://evil.example.com/" },
+		),
+		"landing page must be on the service's own origin",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "admin" }),
+		"SSO never mints admins",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.DefaultRole = "no-such-role" }),
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.EmailDomains = []string{"not a domain"} }),
+	)
 	// Group to role mapping: needs a claim, never admin, only meta_roles the tenant has.
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.RoleMap = map[string]string{"g": "viewer"} }), "a map needs a claim to read")
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(
+			func(r *ssoconfig.SetSsoConfigRequest) { r.RoleMap = map[string]string{"g": "viewer"} },
+		),
+		"a map needs a claim to read",
+	)
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) {
 		r.RoleClaim, r.RoleMap = "groups", map[string]string{"g": "admin"}
 	}), "a provider group never makes an admin")
@@ -91,7 +153,12 @@ func TestSsoAdminConfig(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) {
 		r.RoleClaim, r.RoleMap = "groups", map[string]string{"": "viewer"}
 	}))
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSsoConfigRequest) { r.ClientSecret = "" }), "the first setup needs a secret")
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSsoConfigRequest) { r.ClientSecret = "" }),
+		"the first setup needs a secret",
+	)
 	_, err = h.client.SSO.SetOidc(h.as(tenant, uuid.New()), valid())
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "admins only")
 
@@ -141,7 +208,10 @@ func TestSsoAdminConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, cfg.Configured)
 	h.drainAudit()
-	trail, err := h.client.Trail.Search(asOwner, &trail.SearchAuditRequest{Entity: ssoconfig.AuditEntity})
+	trail, err := h.client.Trail.Search(
+		asOwner,
+		&trail.SearchAuditRequest{Entity: ssoconfig.AuditEntity},
+	)
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, len(trail.Entries), 3, "every change is audited")
 }
@@ -165,8 +235,14 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 		return h.as(tenant, admin.ID)
 	}
 	save := func(ctx context.Context, domains ...string) *ssoconfig.SsoConfig {
-		cfg, err := h.client.SSO.SetOidc(ctx, &ssoconfig.SetSsoConfigRequest{IssuerUrl: issuer, ClientId: "c1", ClientSecret: "s3cret",
-			EmailDomains: domains, Enabled: true, PostLoginRedirect: "http://portal.test/home"})
+		cfg, err := h.client.SSO.SetOidc(ctx, &ssoconfig.SetSsoConfigRequest{
+			IssuerUrl:         issuer,
+			ClientId:          "c1",
+			ClientSecret:      "s3cret",
+			EmailDomains:      domains,
+			Enabled:           true,
+			PostLoginRedirect: "http://portal.test/home",
+		})
 		require.NoError(t, err)
 		return cfg
 	}
@@ -190,14 +266,20 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 	assert.NotEmpty(t, d.VerifyValue)
 
 	// No record yet, and a record with the wrong value, both leave it pending.
-	_, err := h.client.SSO.VerifyDomain(asAcme, &ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"})
+	_, err := h.client.SSO.VerifyDomain(
+		asAcme,
+		&ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"},
+	)
 	assert.Equal(t, http.StatusConflict, statusOf(err))
 	records["_metap-verify.acme.io"] = []string{"something-else"}
 	_, err = h.client.SSO.VerifyDomain(asAcme, &ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"})
 	assert.Equal(t, http.StatusConflict, statusOf(err))
 
 	records["_metap-verify.acme.io"] = []string{"unrelated", d.VerifyValue}
-	cfg, err = h.client.SSO.VerifyDomain(asAcme, &ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"})
+	cfg, err = h.client.SSO.VerifyDomain(
+		asAcme,
+		&ssoconfig.VerifySsoDomainRequest{Domain: "acme.io"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "verified", byName(cfg, "acme.io").Status)
 	assert.Equal(t, "pending", byName(cfg, "acme.org").Status, "each domain is proved on its own")
@@ -208,7 +290,10 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 	assert.Equal(t, d.VerifyValue, byName(cfg, "acme.io").VerifyValue)
 
 	// A domain the workspace did not name cannot be checked.
-	_, err = h.client.SSO.VerifyDomain(asAcme, &ssoconfig.VerifySsoDomainRequest{Domain: "unnamed.io"})
+	_, err = h.client.SSO.VerifyDomain(
+		asAcme,
+		&ssoconfig.VerifySsoDomainRequest{Domain: "unnamed.io"},
+	)
 	assert.Equal(t, http.StatusNotFound, statusOf(err))
 
 	// Dropping a domain from the settings drops its row.
@@ -220,15 +305,26 @@ func TestSsoDomainOwnershipIsProvedByDNS(t *testing.T) {
 func samlMetadataXML(t *testing.T) string {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "idp"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		BasicConstraintsValid: true,
+	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)
 	require.NoError(t, err)
 	meta, _ := url.Parse("https://idp.example.com/metadata")
 	sso, _ := url.Parse("https://idp.example.com/sso")
-	idp := &saml.IdentityProvider{Key: key, Signer: key, Certificate: cert, MetadataURL: *meta, SSOURL: *sso}
+	idp := &saml.IdentityProvider{
+		Key:         key,
+		Signer:      key,
+		Certificate: cert,
+		MetadataURL: *meta,
+		SSOURL:      *sso,
+	}
 	raw, err := xml.Marshal(idp.Metadata())
 	require.NoError(t, err)
 	return string(raw)
@@ -249,12 +345,22 @@ func TestSamlAdminConfig(t *testing.T) {
 	cfg, err := h.client.SSO.GetSaml(asOwner, &Empty{})
 	require.NoError(t, err)
 	assert.False(t, cfg.Configured)
-	assert.Equal(t, "http://portal.test/auth/saml/"+tenant.String()+"/acs", cfg.AcsUrl, "what to register at the provider")
+	assert.Equal(
+		t,
+		"http://portal.test/auth/saml/"+tenant.String()+"/acs",
+		cfg.AcsUrl,
+		"what to register at the provider",
+	)
 	assert.Equal(t, "http://portal.test/auth/saml/"+tenant.String()+"/metadata", cfg.EntityId)
 
 	valid := func() *ssoconfig.SetSamlConfigRequest {
-		return &ssoconfig.SetSamlConfigRequest{IdpMetadataXml: metadata, EmailDomains: []string{"Acme.io"}, DefaultRole: "viewer", Enabled: true,
-			PostLoginRedirect: "http://portal.test/home"}
+		return &ssoconfig.SetSamlConfigRequest{
+			IdpMetadataXml:    metadata,
+			EmailDomains:      []string{"Acme.io"},
+			DefaultRole:       "viewer",
+			Enabled:           true,
+			PostLoginRedirect: "http://portal.test/home",
+		}
 	}
 	code := func(mut func(*ssoconfig.SetSamlConfigRequest)) int {
 		r := valid()
@@ -262,22 +368,54 @@ func TestSamlAdminConfig(t *testing.T) {
 		_, err := h.client.SSO.SetSaml(asOwner, r)
 		return statusOf(err)
 	}
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) { r.IdpMetadataXml = "<nope/>" }), "must be SAML metadata")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) { r.IdpMetadataXml = "" }), "the first setup needs metadata")
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSamlConfigRequest) { r.IdpMetadataXml = "<nope/>" }),
+		"must be SAML metadata",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSamlConfigRequest) { r.IdpMetadataXml = "" }),
+		"the first setup needs metadata",
+	)
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) {
 		r.IdpMetadataXml, r.IdpMetadataUrl = "", "http://idp.example.com/m"
 	}), "https only")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) { r.DefaultRole = "admin" }), "SSO never mints admins")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) { r.RoleMap = map[string]string{"g": "viewer"} }), "a map needs an attribute")
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(func(r *ssoconfig.SetSamlConfigRequest) { r.DefaultRole = "admin" }),
+		"SSO never mints admins",
+	)
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(
+			func(r *ssoconfig.SetSamlConfigRequest) { r.RoleMap = map[string]string{"g": "viewer"} },
+		),
+		"a map needs an attribute",
+	)
 	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) {
 		r.RoleAttribute, r.RoleMap = "groups", map[string]string{"g": "admin"}
 	}), "a provider group never makes an admin")
-	assert.Equal(t, http.StatusBadRequest, code(func(r *ssoconfig.SetSamlConfigRequest) { r.PostLoginRedirect = "https://evil.example.com/" }))
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		code(
+			func(r *ssoconfig.SetSamlConfigRequest) { r.PostLoginRedirect = "https://evil.example.com/" },
+		),
+	)
 	_, err = h.client.SSO.SetSaml(h.as(tenant, uuid.New()), valid())
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "admins only")
 
 	// Metadata fetched from a URL is stored.
-	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(metadata)) }))
+	served := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(metadata)) },
+		),
+	)
 	t.Cleanup(served.Close)
 	byURL := valid()
 	byURL.IdpMetadataXml, byURL.IdpMetadataUrl = "", served.URL
@@ -307,7 +445,12 @@ func TestSamlAdminConfig(t *testing.T) {
 	assert.True(t, set.Enforced)
 
 	// One protocol at a time.
-	oidc := &ssoconfig.SetSsoConfigRequest{IssuerUrl: discoveryOnly(t), ClientId: "c1", ClientSecret: "s3cret", Enabled: true}
+	oidc := &ssoconfig.SetSsoConfigRequest{
+		IssuerUrl:    discoveryOnly(t),
+		ClientId:     "c1",
+		ClientSecret: "s3cret",
+		Enabled:      true,
+	}
 	_, err = h.client.SSO.SetOidc(asOwner, oidc)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "SAML is on")
 

@@ -36,13 +36,16 @@ func recomputeFields(entity metadata.EntityDefinition, data Object) {
 		if field.Computed == nil {
 			continue
 		}
-		rendered := metadata.RenderExpression(field.Computed.Expression, func(name string) (string, bool) {
-			raw, ok := data[name]
-			if !ok {
-				return "", false
-			}
-			return computedTokenToString(raw), true
-		})
+		rendered := metadata.RenderExpression(
+			field.Computed.Expression,
+			func(name string) (string, bool) {
+				raw, ok := data[name]
+				if !ok {
+					return "", false
+				}
+				return computedTokenToString(raw), true
+			},
+		)
 		b, _ := json.Marshal(rendered)
 		data[field.Name] = b
 	}
@@ -108,7 +111,11 @@ func forbiddenWithField(decision permission.PermissionDecision) *Error {
 		reason = errcode.Forbidden
 	}
 	if decision.Field != "" {
-		return NewError(http.StatusForbidden, reason, "").WithFields(map[string][]string{decision.Field: {errcode.Forbidden}})
+		return NewError(
+			http.StatusForbidden,
+			reason,
+			"",
+		).WithFields(map[string][]string{decision.Field: {errcode.Forbidden}})
 	}
 	return NewError(http.StatusForbidden, reason, "")
 }
@@ -140,22 +147,37 @@ func uniqueViolation(entity metadata.EntityDefinition, err error) (*Error, bool)
 		if compositeUniqueIndexName(prefix, constraint.Fields) == constraintName {
 			fieldErrors := map[string][]string{}
 			for _, f := range constraint.Fields {
-				fieldErrors[f] = []string{"A record with this combination of values already exists."}
+				fieldErrors[f] = []string{
+					"A record with this combination of values already exists.",
+				}
 			}
-			return NewError(http.StatusConflict, errcode.UniqueViolation, "").WithFields(fieldErrors), true
+			return NewError(
+					http.StatusConflict,
+					errcode.UniqueViolation,
+					"",
+				).WithFields(fieldErrors),
+				true
 		}
 	}
 
 	if field, ok := strings.CutPrefix(constraintName, prefix); ok {
-		return NewError(http.StatusConflict, errcode.UniqueViolation, "").WithFields(map[string][]string{
-			field: {"A record with this value already exists."},
-		}), true
+		return NewError(
+				http.StatusConflict,
+				errcode.UniqueViolation,
+				"",
+			).WithFields(map[string][]string{
+				field: {"A record with this value already exists."},
+			}),
+			true
 	}
 	return unnamedUniqueViolation(entity), true
 }
 
 func unnamedUniqueViolation(entity metadata.EntityDefinition) *Error {
-	return Conflict(errcode.UniqueViolation, fmt.Sprintf("A unique constraint was violated on %q.", entity.Name))
+	return Conflict(
+		errcode.UniqueViolation,
+		fmt.Sprintf("A unique constraint was violated on %q.", entity.Name),
+	)
 }
 
 // routerUnavailable maps a tenancy.RouterError (an expected part of the tenant lifecycle) to a
@@ -188,13 +210,17 @@ type referencingField struct {
 
 // referencingFields: every (entity, field) pair across the whole registry where field is a
 // Reference kind pointing at targetEntity. Includes self-references.
-func referencingFields(registry *metadata.MetadataRegistry, targetEntity string) []referencingField {
+func referencingFields(
+	registry *metadata.MetadataRegistry,
+	targetEntity string,
+) []referencingField {
 	var result []referencingField
 	summaries := registry.ListEntities()
 	sort.Slice(summaries, func(i, j int) bool { return summaries[i].Name < summaries[j].Name })
 	for _, summary := range summaries {
 		for _, field := range summary.Fields {
-			if field.Kind == metadata.KindReference && field.RefEntity != nil && *field.RefEntity == targetEntity {
+			if field.Kind == metadata.KindReference && field.RefEntity != nil &&
+				*field.RefEntity == targetEntity {
 				entityDef, _ := registry.GetEntity(summary.Name)
 				result = append(result, referencingField{
 					refEntity:     summary.Name,
@@ -221,7 +247,12 @@ const maxReferencingHits = 50
 
 // findReferencingRecords runs one combined query per distinct physical table among refs. Returns
 // every blocking row (up to maxReferencingHits total), not just the first.
-func findReferencingRecords(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, refs []referencingField) ([]referencingRecordHit, error) {
+func findReferencingRecords(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID, id uuid.UUID,
+	refs []referencingField,
+) ([]referencingRecordHit, error) {
 	var hits []referencingRecordHit
 	if len(refs) == 0 {
 		return hits, nil
@@ -264,7 +295,11 @@ func findReferencingRecords(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UU
 				rows.Close()
 				return nil, err
 			}
-			hits = append(hits, referencingRecordHit{entity: group[0].refEntity, field: group[0].refField, id: rowID})
+			hits = append(hits, referencingRecordHit{
+				entity: group[0].refEntity,
+				field:  group[0].refField,
+				id:     rowID,
+			})
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -277,7 +312,15 @@ func findReferencingRecords(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UU
 func scanRecordRow(scanner interface{ Scan(...any) error }, entityName string) (Record, error) {
 	var dto Record
 	var dataRaw json.RawMessage
-	if err := scanner.Scan(&dto.ID, &dto.Code, &dto.Status, &dataRaw, &dto.Version, &dto.CreatedAt, &dto.UpdatedAt); err != nil {
+	if err := scanner.Scan(
+		&dto.ID,
+		&dto.Code,
+		&dto.Status,
+		&dataRaw,
+		&dto.Version,
+		&dto.CreatedAt,
+		&dto.UpdatedAt,
+	); err != nil {
 		return Record{}, err
 	}
 	dto.Entity = entityName
@@ -289,9 +332,16 @@ func scanRecordRow(scanner interface{ Scan(...any) error }, entityName string) (
 	return dto, nil
 }
 
-func fetchExisting(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, entity metadata.EntityDefinition) (*Record, error) {
+func fetchExisting(
+	ctx context.Context,
+	tx pgx.Tx,
+	id, tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+) (*Record, error) {
 	row := tx.QueryRow(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false", recordSelectList(entity), entity.TableName,
+		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false",
+		recordSelectList(entity),
+		entity.TableName,
 	), id)
 	dto, err := scanRecordRow(row, entity.Name)
 	if err != nil {
@@ -305,9 +355,17 @@ func fetchExisting(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, entit
 
 // fetchExistingBatch is the batched counterpart to fetchExisting, for get_many — one query for
 // every id instead of one fetchExisting call per id. Order is whatever = ANY($1) returns.
-func fetchExistingBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantID uuid.UUID, entity metadata.EntityDefinition) ([]Record, error) {
+func fetchExistingBatch(
+	ctx context.Context,
+	tx pgx.Tx,
+	ids []uuid.UUID,
+	tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+) ([]Record, error) {
 	rows, err := tx.Query(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false", recordSelectList(entity), entity.TableName,
+		"SELECT %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false",
+		recordSelectList(entity),
+		entity.TableName,
 	), ids)
 	if err != nil {
 		return nil, err
@@ -327,9 +385,16 @@ func fetchExistingBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantI
 // fetchRelatedData is a raw data fetch for one hop of cross-record permission enrichment —
 // deliberately no permission check on the related record: this never leaves the server as a
 // response, it's only ever fed into PolicyCondition evaluation for the *current* record.
-func fetchRelatedData(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, refEntity metadata.EntityDefinition) (Object, error) {
+func fetchRelatedData(
+	ctx context.Context,
+	tx pgx.Tx,
+	id, tenantID uuid.UUID,
+	refEntity metadata.EntityDefinition,
+) (Object, error) {
 	row := tx.QueryRow(ctx, fmt.Sprintf(
-		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
+		"SELECT %s FROM %s t WHERE t.id = $1 AND t.deleted = false",
+		recordDataExpr(refEntity),
+		refEntity.TableName,
 	), id)
 	var dataRaw json.RawMessage
 	if err := row.Scan(&dataRaw); err != nil {
@@ -348,9 +413,17 @@ func fetchRelatedData(ctx context.Context, tx pgx.Tx, id, tenantID uuid.UUID, re
 // fetchRelatedRecordsBatch is the batched counterpart to fetchRelatedData, for
 // hydrateRelatedDisplay — one query for every id a whole list page needs from a given related
 // entity, instead of one query per row. Returns each related record's *whole* data.
-func fetchRelatedRecordsBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, tenantID uuid.UUID, refEntity metadata.EntityDefinition) (map[uuid.UUID]Object, error) {
+func fetchRelatedRecordsBatch(
+	ctx context.Context,
+	tx pgx.Tx,
+	ids []uuid.UUID,
+	tenantID uuid.UUID,
+	refEntity metadata.EntityDefinition,
+) (map[uuid.UUID]Object, error) {
 	rows, err := tx.Query(ctx, fmt.Sprintf(
-		"SELECT t.id, %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false", recordDataExpr(refEntity), refEntity.TableName,
+		"SELECT t.id, %s FROM %s t WHERE t.id = ANY($1) AND t.deleted = false",
+		recordDataExpr(refEntity),
+		refEntity.TableName,
 	), ids)
 	if err != nil {
 		return nil, err
@@ -375,7 +448,12 @@ func fetchRelatedRecordsBatch(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, t
 // data[entity.Workflow.StateField] purely for indexing — FilterReadableFields only masks the
 // data blob, so this masks the mirrored top-level columns the same way or a denied field's value
 // still leaks through them.
-func maskRecordForRead(entity metadata.EntityDefinition, rc *permission.RequestContext, snapshot *permission.PermissionSnapshot, row Record) Record {
+func maskRecordForRead(
+	entity metadata.EntityDefinition,
+	rc *permission.RequestContext,
+	snapshot *permission.PermissionSnapshot,
+	row Record,
+) Record {
 	filteredData := snapshot.FilterReadableFields(rc, permission.JsonObject(row.Data))
 	row.Data = filteredData
 	if _, ok := filteredData["code"]; !ok {
@@ -394,18 +472,56 @@ func maskRecordForRead(entity metadata.EntityDefinition, rc *permission.RequestC
 // the same checks the write path makes — entity-level policy, record-level policy, and for a
 // transition the per-action policy and the guard — so a capability is never offered and then
 // refused. actors is `$workflow.actors` for this record (nil when no guard reads it).
-func computeCapabilities(entity metadata.EntityDefinition, rc *permission.RequestContext, snapshot *permission.PermissionSnapshot, id uuid.UUID, existingData Object, actors map[string]string) RecordCapabilities {
+func computeCapabilities(
+	entity metadata.EntityDefinition,
+	rc *permission.RequestContext,
+	snapshot *permission.PermissionSnapshot,
+	id uuid.UUID,
+	existingData Object,
+	actors map[string]string,
+) RecordCapabilities {
 	allFieldNames := make([]string, len(entity.Fields))
 	for i, f := range entity.Fields {
 		allFieldNames[i] = f.Name
 	}
-	writableFields := snapshot.WritableFields(rc, allFieldNames, permission.JsonObject(existingData), true)
+	writableFields := snapshot.WritableFields(
+		rc,
+		allFieldNames,
+		permission.JsonObject(existingData),
+		true,
+	)
 
-	recordDecision := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, id.String(), permission.JsonObject(existingData), permission.ActionUpdate, "")
-	canUpdate := recordDecision.Allowed && snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionUpdate).Allowed
-	transitionDecision := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, id.String(), permission.JsonObject(existingData), permission.ActionTransition, "")
-	deleteDecision := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, id.String(), permission.JsonObject(existingData), permission.ActionDelete, "")
-	canDelete := deleteDecision.Allowed && snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionDelete).Allowed
+	recordDecision := snapshot.CanAccessRecord(
+		rc,
+		entity.Name,
+		entity.Scopes,
+		id.String(),
+		permission.JsonObject(existingData),
+		permission.ActionUpdate,
+		"",
+	)
+	canUpdate := recordDecision.Allowed &&
+		snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionUpdate).Allowed
+	transitionDecision := snapshot.CanAccessRecord(
+		rc,
+		entity.Name,
+		entity.Scopes,
+		id.String(),
+		permission.JsonObject(existingData),
+		permission.ActionTransition,
+		"",
+	)
+	deleteDecision := snapshot.CanAccessRecord(
+		rc,
+		entity.Name,
+		entity.Scopes,
+		id.String(),
+		permission.JsonObject(existingData),
+		permission.ActionDelete,
+		"",
+	)
+	canDelete := deleteDecision.Allowed &&
+		snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionDelete).Allowed
 	guardSubject := workflow.WithWorkflowContext(existingData, actors)
 
 	var transitions []TransitionAvailability
@@ -427,12 +543,24 @@ func computeCapabilities(entity metadata.EntityDefinition, rc *permission.Reques
 					r := transitionDecision.Reason
 					reason = &r
 				}
-				transitions = append(transitions, TransitionAvailability{Action: transition.Action, Available: false, Reason: reason})
+				transitions = append(transitions, TransitionAvailability{
+					Action:    transition.Action,
+					Available: false,
+					Reason:    reason,
+				})
 				continue
 			}
-			if actionDecision := snapshot.CanTransitionAction(rc, entity.Name, transition.Action); !actionDecision.Allowed {
+			if actionDecision := snapshot.CanTransitionAction(
+				rc,
+				entity.Name,
+				transition.Action,
+			); !actionDecision.Allowed {
 				r := actionDecision.Reason
-				transitions = append(transitions, TransitionAvailability{Action: transition.Action, Available: false, Reason: &r})
+				transitions = append(transitions, TransitionAvailability{
+					Action:    transition.Action,
+					Available: false,
+					Reason:    &r,
+				})
 				continue
 			}
 			guardErr := workflow.RunGuard(&transition, guardSubject, rc)
@@ -444,7 +572,12 @@ func computeCapabilities(entity metadata.EntityDefinition, rc *permission.Reques
 					reasonKey = &key
 				}
 			}
-			transitions = append(transitions, TransitionAvailability{Action: transition.Action, Available: guardErr == nil, Reason: reason, ReasonKey: reasonKey})
+			transitions = append(transitions, TransitionAvailability{
+				Action:    transition.Action,
+				Available: guardErr == nil,
+				Reason:    reason,
+				ReasonKey: reasonKey,
+			})
 		}
 	}
 

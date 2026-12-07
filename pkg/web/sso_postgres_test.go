@@ -53,15 +53,37 @@ func startMockIdP(t *testing.T) *mockIdP {
 	require.NoError(t, err)
 	idp := &mockIdP{key: key}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": idp.srv.URL, "authorization_endpoint": idp.srv.URL + "/authorize",
-			"token_endpoint": idp.srv.URL + "/token", "jwks_uri": idp.srv.URL + "/jwks", "response_types_supported": []string{"code"},
-			"subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256"}})
-	})
+	mux.HandleFunc(
+		"/.well-known/openid-configuration",
+		func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).
+				Encode(map[string]any{
+					"issuer":                   idp.srv.URL,
+					"authorization_endpoint":   idp.srv.URL + "/authorize",
+					"token_endpoint":           idp.srv.URL + "/token",
+					"jwks_uri":                 idp.srv.URL + "/jwks",
+					"response_types_supported": []string{"code"},
+					"subject_types_supported": []string{
+						"public",
+					},
+					"id_token_signing_alg_values_supported": []string{"RS256"},
+				})
+		},
+	)
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "k1",
-			"n": base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
-			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes())}}})
+		_ = json.NewEncoder(w).
+			Encode(map[string]any{"keys": []map[string]any{
+				{
+					"kty": "RSA",
+					"use": "sig",
+					"alg": "RS256",
+					"kid": "k1",
+					"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
+					"e": base64.RawURLEncoding.EncodeToString(
+						big.NewInt(int64(key.PublicKey.E)).Bytes(),
+					),
+				},
+			}})
 	})
 	mux.HandleFunc("/authorize", func(w http.ResponseWriter, r *http.Request) {
 		idp.mu.Lock()
@@ -78,9 +100,17 @@ func startMockIdP(t *testing.T) *mockIdP {
 		idp.mu.Lock()
 		defer idp.mu.Unlock()
 		now := time.Now()
-		claims := jwt.MapClaims{"iss": idp.srv.URL, "sub": idp.sub, "aud": "client-1",
-			"exp": now.Add(5 * time.Minute).Unix(), "iat": now.Unix(), "nonce": idp.nonce, "email": idp.email,
-			"email_verified": !idp.unverified}
+		claims := jwt.MapClaims{
+			"iss": idp.srv.URL,
+			"sub": idp.sub,
+			"aud": "client-1",
+			"exp": now.Add(5 * time.Minute).
+				Unix(),
+			"iat":            now.Unix(),
+			"nonce":          idp.nonce,
+			"email":          idp.email,
+			"email_verified": !idp.unverified,
+		}
 		if idp.groups != nil {
 			claims["groups"] = idp.groups
 		}
@@ -92,7 +122,8 @@ func startMockIdP(t *testing.T) *mockIdP {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": signed, "expires_in": 300})
+		_ = json.NewEncoder(w).
+			Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": signed, "expires_in": 300})
 	})
 	idp.srv = httptest.NewServer(mux)
 	t.Cleanup(idp.srv.Close)
@@ -121,7 +152,9 @@ func (idp *mockIdP) signInWithGroups(email, sub string, groups ...string) {
 	idp.mu.Unlock()
 }
 
-var noFollow = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var noFollow = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 func get(t *testing.T, rawURL string, cookies ...*http.Cookie) *http.Response {
 	t.Helper()
@@ -136,7 +169,11 @@ func get(t *testing.T, rawURL string, cookies ...*http.Cookie) *http.Response {
 }
 
 // ssoLogin walks the browser flow: start -> IdP authorize -> callback. It returns the callback response.
-func ssoLogin(t *testing.T, base string, tenant uuid.UUID) (callback *http.Response, callbackURL string) {
+func ssoLogin(
+	t *testing.T,
+	base string,
+	tenant uuid.UUID,
+) (callback *http.Response, callbackURL string) {
 	start := get(t, base+"/auth/sso/start?tenant="+tenant.String())
 	require.Equal(t, 302, start.StatusCode)
 	start.Body.Close()
@@ -187,14 +224,25 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	store := state.Router.Secrets()
 	ref := secrets.TenantSecretRef(tenant, "sso.clientSecret")
 	require.NoError(t, store.PutSecret(ctx, ref, "shh"))
-	cfg := &sso.OidcConfig{IssuerURL: idp.srv.URL, ClientID: "client-1", ClientSecretRef: ref, Scopes: []string{"openid", "email"},
-		EmailDomains: []string{"acme.io"}, DefaultRole: "viewer", PostLoginRedirect: "PORTAL/home"}
+	cfg := &sso.OidcConfig{
+		IssuerURL:         idp.srv.URL,
+		ClientID:          "client-1",
+		ClientSecretRef:   ref,
+		Scopes:            []string{"openid", "email"},
+		EmailDomains:      []string{"acme.io"},
+		DefaultRole:       "viewer",
+		PostLoginRedirect: "PORTAL/home",
+	}
 	cfg.PostLoginRedirect = base + "/home"
 	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
 	verifyTestDomain(t, pool, tenant, "acme.io")
 
 	// A password member (the owner) and discovery by email domain.
-	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "owner@acme.io", Password: "Owner-Passw0rd!"})
+	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "owner@acme.io",
+		Password: "Owner-Passw0rd!",
+	})
 	require.NoError(t, err)
 	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
 	res := doRequest(t, "GET", base+"/auth/sso/discover?email=someone@acme.io", "", nil)
@@ -253,7 +301,11 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	replay.Body.Close()
 
 	// An existing password member of the domain is tied to the IdP subject on first SSO sign-in.
-	existing, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "veteran@acme.io", Password: "Veteran-Passw0rd!"})
+	existing, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "veteran@acme.io",
+		Password: "Veteran-Passw0rd!",
+	})
 	require.NoError(t, err)
 	idp.signIn("veteran@acme.io", "sub-veteran")
 	cb, _ = ssoLogin(t, base, tenant)
@@ -268,7 +320,13 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cfg.Enforced = true
 	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
 	login := func(email, password string) *http.Response {
-		return doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": password, "tenantId": tenant.String()})
+		return doRequest(
+			t,
+			"POST",
+			base+"/auth/login",
+			"",
+			map[string]any{"email": email, "password": password, "tenantId": tenant.String()},
+		)
 	}
 	res = login("veteran@acme.io", "Veteran-Passw0rd!")
 	assert.Equal(t, 403, res.StatusCode)
@@ -282,7 +340,10 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cb.Body.Close()
 
 	// A disabled member cannot get in through SSO either.
-	require.NoError(t, identity.SetMemberStatus(ctx, pool, tenant, linked.ID, identity.StatusDisabled, time.Now()))
+	require.NoError(
+		t,
+		identity.SetMemberStatus(ctx, pool, tenant, linked.ID, identity.StatusDisabled, time.Now()),
+	)
 	cb, _ = ssoLogin(t, base, tenant)
 	assert.Equal(t, 403, cb.StatusCode)
 	cb.Body.Close()
@@ -308,7 +369,11 @@ func startTestServerWithPublicURL(t *testing.T, state *web.State) string {
 }
 
 // setupSSOTenant registers an OIDC config for a new tenant against idp and returns its pieces.
-func setupSSOTenant(t *testing.T, idp *mockIdP, mutate func(*sso.OidcConfig)) (state *web.State, base string, tenant uuid.UUID, cfg *sso.OidcConfig, pool interface {
+func setupSSOTenant(
+	t *testing.T,
+	idp *mockIdP,
+	mutate func(*sso.OidcConfig),
+) (state *web.State, base string, tenant uuid.UUID, cfg *sso.OidcConfig, pool interface {
 	identity.DBTX
 }) {
 	t.Helper()
@@ -318,8 +383,14 @@ func setupSSOTenant(t *testing.T, idp *mockIdP, mutate func(*sso.OidcConfig)) (s
 	base = startTestServerWithPublicURL(t, state)
 	ref := secrets.TenantSecretRef(tenant, "sso.clientSecret")
 	require.NoError(t, state.Router.Secrets().PutSecret(context.Background(), ref, "shh"))
-	cfg = &sso.OidcConfig{IssuerURL: idp.srv.URL, ClientID: "client-1", ClientSecretRef: ref, Scopes: []string{"openid", "email"},
-		EmailDomains: []string{"acme.io"}, PostLoginRedirect: base + "/home"}
+	cfg = &sso.OidcConfig{
+		IssuerURL:         idp.srv.URL,
+		ClientID:          "client-1",
+		ClientSecretRef:   ref,
+		Scopes:            []string{"openid", "email"},
+		EmailDomains:      []string{"acme.io"},
+		PostLoginRedirect: base + "/home",
+	}
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -343,7 +414,11 @@ func verifyTestDomain(t *testing.T, pool identity.DBTX, tenant uuid.UUID, domain
 
 func rolesOf(t *testing.T, pool identity.DBTX, tenant, member uuid.UUID) []string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `SELECT role FROM meta_user_roles WHERE user_id = $1 ORDER BY role`, member)
+	rows, err := pool.Query(
+		context.Background(),
+		`SELECT role FROM meta_user_roles WHERE user_id = $1 ORDER BY role`,
+		member,
+	)
 	require.NoError(t, err)
 	defer rows.Close()
 	var roles []string
@@ -362,7 +437,11 @@ func TestSSORefusesAnAddressTheProviderDidNotVerify(t *testing.T) {
 	_, base, tenant, _, pool := setupSSOTenant(t, idp, nil)
 	ctx := context.Background()
 
-	victim, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "victim@acme.io", Password: "Victim-Passw0rd!"})
+	victim, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "victim@acme.io",
+		Password: "Victim-Passw0rd!",
+	})
 	require.NoError(t, err)
 
 	// Claiming the victim's address with an unverified claim: refused, and nothing is linked.
@@ -418,14 +497,23 @@ func TestSSOMapsGroupsToRoles(t *testing.T) {
 	signIn("dana@acme.io", "sub-dana", "sec-team", "unrelated")
 	dana, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-dana")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"security_analyst", "viewer"}, rolesOf(t, pool, tenant, dana.ID), "default role plus the mapped one")
+	assert.Equal(
+		t,
+		[]string{"security_analyst", "viewer"},
+		rolesOf(t, pool, tenant, dana.ID),
+		"default role plus the mapped one",
+	)
 
 	// A role an admin granted by hand is not the provider's to remove.
 	require.NoError(t, rolestore.AssignRole(ctx, pool, tenant, dana.ID, "custom_reader", nil))
 
 	// The groups change: one mapped role goes, another comes; unmanaged roles stay.
 	signIn("dana@acme.io", "sub-dana", "ops")
-	assert.Equal(t, []string{"custom_reader", "operator", "viewer"}, rolesOf(t, pool, tenant, dana.ID))
+	assert.Equal(
+		t,
+		[]string{"custom_reader", "operator", "viewer"},
+		rolesOf(t, pool, tenant, dana.ID),
+	)
 
 	// No groups at all: every managed role is withdrawn.
 	signIn("dana@acme.io", "sub-dana")
@@ -433,13 +521,22 @@ func TestSSOMapsGroupsToRoles(t *testing.T) {
 
 	// The owner keeps a managed role even when the claim drops it: the provider cannot lock the
 	// way back in.
-	boss, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "boss@acme.io", Password: "Boss-Passw0rd!"})
+	boss, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "boss@acme.io",
+		Password: "Boss-Passw0rd!",
+	})
 	require.NoError(t, err)
 	require.NoError(t, identity.SetOwner(ctx, pool, tenant, boss.ID))
 	signIn("boss@acme.io", "sub-boss", "ops")
 	assert.Contains(t, rolesOf(t, pool, tenant, boss.ID), "operator")
 	signIn("boss@acme.io", "sub-boss")
-	assert.Contains(t, rolesOf(t, pool, tenant, boss.ID), "operator", "the owner is not demoted by the provider")
+	assert.Contains(
+		t,
+		rolesOf(t, pool, tenant, boss.ID),
+		"operator",
+		"the owner is not demoted by the provider",
+	)
 }
 
 // A tenant that signs in through its provider does not hand out a password session when an
@@ -448,23 +545,51 @@ func TestAcceptingAnInvitationDoesNotBypassEnforcedSSO(t *testing.T) {
 	idp := startMockIdP(t)
 	_, base, tenant, cfg, pool := setupSSOTenant(t, idp, nil)
 	ctx := context.Background()
-	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "owner@acme.io", Password: "Owner-Passw0rd!"})
+	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "owner@acme.io",
+		Password: "Owner-Passw0rd!",
+	})
 	require.NoError(t, err)
 	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
 	cfg.Enforced = true
 	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
 
 	email := uuid.NewString() + "@acme.io"
-	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: email, Status: identity.StatusInvited})
+	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Status:   identity.StatusInvited,
+	})
 	require.NoError(t, err)
-	token, _, err := identity.CreateInvitation(ctx, pool, tenant, invited.ID, invited.AccountID, true, nil, time.Now())
+	token, _, err := identity.CreateInvitation(
+		ctx,
+		pool,
+		tenant,
+		invited.ID,
+		invited.AccountID,
+		true,
+		nil,
+		time.Now(),
+	)
 	require.NoError(t, err)
 
-	res := doRequest(t, "POST", base+"/auth/invitations/accept", "", map[string]any{"token": token, "password": "a-long-enough-password"})
+	res := doRequest(
+		t,
+		"POST",
+		base+"/auth/invitations/accept",
+		"",
+		map[string]any{"token": token, "password": "a-long-enough-password"},
+	)
 	assert.Equal(t, 403, res.StatusCode)
 	assert.Equal(t, "sso_required", decodeJSON(t, res)["error"].(map[string]any)["code"])
 	for _, c := range res.Cookies() {
-		assert.False(t, strings.Contains(c.Name, "session") && c.Value != "" && c.MaxAge >= 0, "no session cookie: %s", c.Name)
+		assert.False(
+			t,
+			strings.Contains(c.Name, "session") && c.Value != "" && c.MaxAge >= 0,
+			"no session cookie: %s",
+			c.Name,
+		)
 	}
 }
 
@@ -480,7 +605,12 @@ func TestSSODomainMustBeVerified(t *testing.T) {
 	_ = state
 
 	res := doRequest(t, "GET", base+"/auth/sso/discover?email=someone@acme.io", "", nil)
-	assert.Equal(t, false, decodeJSON(t, res)["data"].(map[string]any)["ssoAvailable"], "a named but unproved domain routes nowhere")
+	assert.Equal(
+		t,
+		false,
+		decodeJSON(t, res)["data"].(map[string]any)["ssoAvailable"],
+		"a named but unproved domain routes nowhere",
+	)
 
 	idp.signIn("newbie@acme.io", "sub-newbie")
 	cb, _ := ssoLogin(t, base, tenant)

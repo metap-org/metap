@@ -29,18 +29,28 @@ func mountMetadata(r *router.Router, state *State) {
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"data": registry.ListEntities()})
 	})
-	acc.Authenticated.Get("/metadata/entities/{entity}", func(w http.ResponseWriter, r *http.Request) {
-		registry, ok := tenantMetadata(w, r, state)
-		if !ok {
-			return
-		}
-		summary, found := registry.GetEntityMetadata(r.PathValue("entity"))
-		if !found {
-			Error(w, action.NewError(http.StatusNotFound, errcode.EntityNotFound, "Entity not found."))
-			return
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": summary})
-	})
+	acc.Authenticated.Get(
+		"/metadata/entities/{entity}",
+		func(w http.ResponseWriter, r *http.Request) {
+			registry, ok := tenantMetadata(w, r, state)
+			if !ok {
+				return
+			}
+			summary, found := registry.GetEntityMetadata(r.PathValue("entity"))
+			if !found {
+				Error(
+					w,
+					action.NewError(
+						http.StatusNotFound,
+						errcode.EntityNotFound,
+						"Entity not found.",
+					),
+				)
+				return
+			}
+			WriteJSON(w, http.StatusOK, map[string]any{"data": summary})
+		},
+	)
 	acc.Authenticated.Get("/metadata/entity-access", func(w http.ResponseWriter, r *http.Request) {
 		entityAccess(w, r, state)
 	})
@@ -102,7 +112,11 @@ func entityAccess(w http.ResponseWriter, r *http.Request, state *State) {
 
 // tenantMetadata authenticates the caller and resolves the registry their tenant sees (tenant-
 // scoped low-code entities included, when a MetadataResolver is wired).
-func tenantMetadata(w http.ResponseWriter, r *http.Request, state *State) (*metadata.MetadataRegistry, bool) {
+func tenantMetadata(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+) (*metadata.MetadataRegistry, bool) {
 	rc, ok := RequireAuth(w, r, state)
 	if !ok {
 		return nil, false

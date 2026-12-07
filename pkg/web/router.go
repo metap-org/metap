@@ -29,7 +29,13 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	)
 	cors := httpx.CORS(httpx.CORSOptions{
 		Origins: corsOrigins,
-		Methods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
+		Methods: []string{
+			http.MethodGet,
+			http.MethodPost,
+			http.MethodPut,
+			http.MethodPatch,
+			http.MethodDelete,
+		},
 		Headers: []string{standard.HeaderAuthorization, standard.HeaderContentType, "Accept"},
 	})
 

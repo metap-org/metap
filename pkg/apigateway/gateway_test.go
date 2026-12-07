@@ -30,7 +30,11 @@ func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *at
 		}
 		switch {
 		case r.URL.Path == "/metadata/entities":
-			_, _ = w.Write([]byte(`{"data":[{"name":"waf.scan_jobs","fields":[{"name":"zoneId","kind":"reference","refEntity":"waf.zones"},{"name":"name","kind":"string"}]}]}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"data":[{"name":"waf.scan_jobs","fields":[{"name":"zoneId","kind":"reference","refEntity":"waf.zones"},{"name":"name","kind":"string"}]}]}`,
+				),
+			)
 		case r.URL.Path == "/api/waf.scan_jobs":
 			assert.Empty(t, r.URL.Query().Get("expand"), "expand is the gateway's, not forwarded")
 			_, _ = w.Write([]byte(`{"data":[
@@ -40,7 +44,11 @@ func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *at
 				{"id":"j4","entity":"waf.scan_jobs","data":{"name":"d","zoneId":"gone"}},
 				{"id":"j5","entity":"waf.scan_jobs","data":{"name":"e"}}],"page":{"limit":30}}`))
 		case r.URL.Path == "/api/waf.scan_jobs/j1":
-			_, _ = w.Write([]byte(`{"data":{"id":"j1","entity":"waf.scan_jobs","data":{"zoneId":"z2"},"capabilities":{"canUpdate":true}}}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"data":{"id":"j1","entity":"waf.scan_jobs","data":{"zoneId":"z2"},"capabilities":{"canUpdate":true}}}`,
+				),
+			)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -51,14 +59,25 @@ func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *at
 		}
 		switch {
 		case r.URL.Path == "/metadata/entities":
-			_, _ = w.Write([]byte(`{"data":[{"name":"waf.zones","fields":[{"name":"hostname","kind":"string"}]}]}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"data":[{"name":"waf.zones","fields":[{"name":"hostname","kind":"string"}]}]}`,
+				),
+			)
 		case r.URL.Path == "/api/waf.zones":
 			zoneCalls.Add(1)
 			ids := strings.Split(r.URL.Query().Get("ids"), ",")
 			var out []map[string]any
 			for _, id := range ids {
 				if id == "z1" || id == "z2" {
-					out = append(out, map[string]any{"id": id, "entity": "waf.zones", "data": map[string]any{"hostname": id + ".example.com"}})
+					out = append(
+						out,
+						map[string]any{
+							"id":     id,
+							"entity": "waf.zones",
+							"data":   map[string]any{"hostname": id + ".example.com"},
+						},
+					)
 				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": out})
@@ -138,12 +157,21 @@ func TestExpandAcrossServicesIsBatched(t *testing.T) {
 	assert.Nil(t, host(3), "a reference to a record that is gone (or unreadable) expands to null")
 	assert.Nil(t, host(4), "no reference, null")
 	assert.EqualValues(t, 1, zoneCalls.Load(), "every zone in one call, not one per record")
-	assert.Equal(t, "a", records[0].(map[string]any)["data"].(map[string]any)["name"], "the record itself is untouched")
+	assert.Equal(
+		t,
+		"a",
+		records[0].(map[string]any)["data"].(map[string]any)["name"],
+		"the record itself is untouched",
+	)
 
 	status, body = get(t, gw.URL+"/api/waf.scan_jobs/j1?expand=zoneId")
 	require.Equal(t, 200, status)
 	one := body["data"].(map[string]any)
-	assert.Equal(t, "z2.example.com", one["expanded"].(map[string]any)["zoneId"].(map[string]any)["data"].(map[string]any)["hostname"])
+	assert.Equal(
+		t,
+		"z2.example.com",
+		one["expanded"].(map[string]any)["zoneId"].(map[string]any)["data"].(map[string]any)["hostname"],
+	)
 	assert.Contains(t, one, "capabilities", "the rest of the get response is kept")
 }
 
@@ -189,7 +217,11 @@ func TestExpandSurvivesAFieldsProjection(t *testing.T) {
 	scanning := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/metadata/entities":
-			_, _ = w.Write([]byte(`{"data":[{"name":"waf.scan_jobs","fields":[{"name":"zoneId","kind":"reference","refEntity":"waf.zones"},{"name":"name","kind":"string"}]}]}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"data":[{"name":"waf.scan_jobs","fields":[{"name":"zoneId","kind":"reference","refEntity":"waf.zones"},{"name":"name","kind":"string"}]}]}`,
+				),
+			)
 		case "/api/waf.scan_jobs":
 			gotFields.Store(r.URL.Query().Get("fields"))
 			// Like the real service: data holds only the fields that were asked for.
@@ -197,7 +229,8 @@ func TestExpandSurvivesAFieldsProjection(t *testing.T) {
 			for _, f := range strings.Split(r.URL.Query().Get("fields"), ",") {
 				data[f] = map[string]string{"name": "a", "zoneId": "z1"}[f]
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": "j1", "data": data}}})
+			_ = json.NewEncoder(w).
+				Encode(map[string]any{"data": []any{map[string]any{"id": "j1", "data": data}}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -209,7 +242,11 @@ func TestExpandSurvivesAFieldsProjection(t *testing.T) {
 	require.Equal(t, 200, status)
 	rec := body["data"].([]any)[0].(map[string]any)
 	assert.Equal(t, "name,zoneId", gotFields.Load(), "the expand field is asked of the service too")
-	assert.Equal(t, "z1.example.com", rec["expanded"].(map[string]any)["zoneId"].(map[string]any)["data"].(map[string]any)["hostname"])
+	assert.Equal(
+		t,
+		"z1.example.com",
+		rec["expanded"].(map[string]any)["zoneId"].(map[string]any)["data"].(map[string]any)["hostname"],
+	)
 	data := rec["data"].(map[string]any)
 	assert.Equal(t, "a", data["name"])
 	assert.NotContains(t, data, "zoneId", "the caller did not ask for it")

@@ -32,7 +32,11 @@ type Service struct {
 // New is the service over store. notify emails the tenant's admins (nil sends nothing); deps carry the
 // clock, the audit sink and the caller checks.
 func New(store Store, notify Notifier, deps kernel.Deps) *Service {
-	return &Service{store: store, notify: notify, deps: deps}
+	return &Service{
+		store:  store,
+		notify: notify,
+		deps:   deps,
+	}
 }
 
 // Ensure returns the tenant's owner, assigning the oldest active admin when none is set yet (tenants
@@ -61,7 +65,11 @@ func Guard(ctx context.Context, s Store, c kernel.Caller, target uuid.UUID, what
 		return err
 	}
 	if owner != uuid.Nil && target == owner && c.Self != owner {
-		return kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can "+what+" the owner.")
+		return kernel.Err(
+			http.StatusForbidden,
+			errcode.OwnerProtected,
+			"Only the tenant owner can "+what+" the owner.",
+		)
 	}
 	return nil
 }
@@ -94,7 +102,10 @@ func (s *Service) GetStatus(ctx context.Context, _ *kernel.Empty) (*OwnerStatus,
 	return s.status(ctx, c.Tenant)
 }
 
-func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (*OwnerStatus, error) {
+func (s *Service) Transfer(
+	ctx context.Context,
+	req *TransferOwnershipRequest,
+) (*OwnerStatus, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -104,7 +115,11 @@ func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (
 		return nil, err
 	}
 	if owner == uuid.Nil || c.Self != owner {
-		return nil, kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the tenant owner can transfer ownership.")
+		return nil, kernel.Err(
+			http.StatusForbidden,
+			errcode.OwnerProtected,
+			"Only the tenant owner can transfer ownership.",
+		)
 	}
 	target, err := kernel.ParseID(req.MemberId)
 	if err != nil {
@@ -118,11 +133,28 @@ func (s *Service) Transfer(ctx context.Context, req *TransferOwnershipRequest) (
 		return nil, err
 	}
 	if !slices.ContainsFunc(admins, func(m identity.Member) bool { return m.ID == target }) {
-		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "The new owner must be an active admin of this tenant.")
+		return nil, kernel.Err(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			"The new owner must be an active admin of this tenant.",
+		)
 	}
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"owner": {owner.String(), target.String()}}, s.store.SetOwner(ctx, c.Tenant, target)
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			return map[string][2]any{
+					"owner": {owner.String(), target.String()},
+				}, s.store.SetOwner(
+					ctx,
+					c.Tenant,
+					target,
+				)
+		},
+	)
 	if err != nil {
 		return nil, storeErr(err)
 	}
@@ -134,13 +166,22 @@ func (s *Service) CancelRecovery(ctx context.Context, _ *kernel.Empty) (*OwnerSt
 	if err != nil {
 		return nil, err
 	}
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		r, err := s.store.CancelRecovery(ctx, c.Tenant, c.Self, s.deps.Now())
-		if err != nil {
-			return nil, err
-		}
-		return map[string][2]any{"ownerRecovery": {"pending for " + r.NewOwnerMember.String(), "cancelled"}}, nil
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			r, err := s.store.CancelRecovery(ctx, c.Tenant, c.Self, s.deps.Now())
+			if err != nil {
+				return nil, err
+			}
+			return map[string][2]any{
+				"ownerRecovery": {"pending for " + r.NewOwnerMember.String(), "cancelled"},
+			}, nil
+		},
+	)
 	if err != nil {
 		return nil, storeErr(err)
 	}
@@ -167,7 +208,10 @@ func (s *Service) notifyAdmins(ctx context.Context, tenant uuid.UUID, n mail.Own
 // suspended for the retention period, then deleted unless someone cancels with the link every admin is
 // emailed. The caller must type the workspace's name and prove it is them: the password, and a
 // second-factor code when they have one.
-func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWorkspaceDeletionRequest) (*WorkspaceDeletion, error) {
+func (s *Service) RequestWorkspaceDeletion(
+	ctx context.Context,
+	req *RequestWorkspaceDeletionRequest,
+) (*WorkspaceDeletion, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -177,11 +221,19 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 		return nil, err
 	}
 	if owner == uuid.Nil || c.Self != owner {
-		return nil, kernel.Err(http.StatusForbidden, errcode.OwnerProtected, "Only the workspace owner can delete it.")
+		return nil, kernel.Err(
+			http.StatusForbidden,
+			errcode.OwnerProtected,
+			"Only the workspace owner can delete it.",
+		)
 	}
 	name := s.store.TenantName(ctx, c.Tenant)
 	if strings.TrimSpace(req.ConfirmName) != name || name == "" {
-		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "Type the workspace's name to confirm.")
+		return nil, kernel.Err(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			"Type the workspace's name to confirm.",
+		)
 	}
 	// Typing the name stops a stray click; it does not stop somebody who holds the owner's session.
 	// Deleting the workspace needs the owner's password (and a second-factor code, when they have one).
@@ -189,16 +241,32 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 		return nil, err
 	}
 	now := s.deps.Now()
-	if err := s.store.ScheduleDeletion(ctx, c.Tenant, now, tenancy.DefaultDeletionRetention); err != nil {
-		return nil, kernel.Err(http.StatusConflict, errcode.ValidationFailed, "A deletion is already scheduled for this workspace.")
+	if err := s.store.ScheduleDeletion(
+		ctx,
+		c.Tenant,
+		now,
+		tenancy.DefaultDeletionRetention,
+	); err != nil {
+		return nil, kernel.Err(
+			http.StatusConflict,
+			errcode.ValidationFailed,
+			"A deletion is already scheduled for this workspace.",
+		)
 	}
 	effective := now.Add(tenancy.DefaultDeletionRetention)
 	var token string
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		var err error
-		token, err = s.store.CancelToken(ctx, c.Tenant, effective)
-		return map[string][2]any{"deletionRequested": {false, true}}, err
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			var err error
+			token, err = s.store.CancelToken(ctx, c.Tenant, effective)
+			return map[string][2]any{"deletionRequested": {false, true}}, err
+		},
+	)
 	if err != nil {
 		// Without a way to cancel, do not leave the workspace scheduled.
 		_ = s.store.CancelDeletion(ctx, c.Tenant, now)
@@ -220,7 +288,11 @@ func (s *Service) RequestWorkspaceDeletion(ctx context.Context, req *RequestWork
 		if admins, err := s.store.ActiveAdmins(ctx, c.Tenant); err == nil {
 			for _, a := range admins {
 				if s.notify.SendWorkspaceDeletionNotice(ctx, mail.WorkspaceDeletionNotice{
-					To: a.Email, TenantName: name, RequestedBy: requestedBy, EffectiveAt: effective, CancelLink: link,
+					To:          a.Email,
+					TenantName:  name,
+					RequestedBy: requestedBy,
+					EffectiveAt: effective,
+					CancelLink:  link,
 				}) == nil {
 					sent++
 				}

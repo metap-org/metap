@@ -117,12 +117,25 @@ type State struct {
 	Metrics *httpmw.MetricsRegistry
 }
 
-func NewState(pool *pgxpool.Pool, metadataBase *metadata.MetadataRegistry, md *atomic.Pointer[metadata.MetadataRegistry],
-	permissions *permission.PermissionService, jwtPrivateKeyPEM string, jwtPublicKey any, router *tenancy.Router) *State {
+func NewState(
+	pool *pgxpool.Pool,
+	metadataBase *metadata.MetadataRegistry,
+	md *atomic.Pointer[metadata.MetadataRegistry],
+	permissions *permission.PermissionService,
+	jwtPrivateKeyPEM string,
+	jwtPublicKey any,
+	router *tenancy.Router,
+) *State {
 	crudService := action.NewService(router, md, permissions)
 	return &State{
-		Pool: pool, Router: router, MetadataBase: metadataBase, Metadata: md, Permissions: permissions,
-		Crud: crudService, JWTPrivateKeyPEM: jwtPrivateKeyPEM, JWTPublicKey: jwtPublicKey,
+		Pool:                   pool,
+		Router:                 router,
+		MetadataBase:           metadataBase,
+		Metadata:               md,
+		Permissions:            permissions,
+		Crud:                   crudService,
+		JWTPrivateKeyPEM:       jwtPrivateKeyPEM,
+		JWTPublicKey:           jwtPublicKey,
 		ContextAttributesCache: authctx.NewContextAttributesCache(contextAttributesCacheTTL),
 		Config:                 config.Unloaded(pool),
 		CookieSecure:           true,
@@ -135,7 +148,11 @@ func NewState(pool *pgxpool.Pool, metadataBase *metadata.MetadataRegistry, md *a
 var ErrNotTokenIssuer = signin.ErrNotTokenIssuer
 
 // VerifyToken verifies a Bearer/session token — the one place AuthContext decodes a token.
-func (s *State) VerifyToken(ctx context.Context, token string, leeway time.Duration) (*jwks.AccessClaims, error) {
+func (s *State) VerifyToken(
+	ctx context.Context,
+	token string,
+	leeway time.Duration,
+) (*jwks.AccessClaims, error) {
 	if s.TokenVerifier != nil {
 		return jwks.DecodeWithVerifier(ctx, token, s.TokenVerifier, &leeway)
 	}
@@ -159,7 +176,11 @@ func (s *State) MintToken(tenantID, userID uuid.UUID, ttlSeconds uint64) (string
 
 // MintSessionToken mints a login-session token carrying the session id ("sid"); a "" id mints a
 // plain session token like MintToken.
-func (s *State) MintSessionToken(tenantID, userID uuid.UUID, ttlSeconds uint64, sessionID string) (string, error) {
+func (s *State) MintSessionToken(
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	sessionID string,
+) (string, error) {
 	if sessionID == "" {
 		return s.MintToken(tenantID, userID, ttlSeconds)
 	}
@@ -174,19 +195,40 @@ func (s *State) MintSessionToken(tenantID, userID uuid.UUID, ttlSeconds uint64, 
 }
 
 // MintOAuthToken mints an access token carrying the OAuth2 grant's scope/clientId claims.
-func (s *State) MintOAuthToken(tenantID, userID uuid.UUID, ttlSeconds uint64, scope, clientID string) (string, error) {
+func (s *State) MintOAuthToken(
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	scope, clientID string,
+) (string, error) {
 	switch {
 	case s.TokenSigner != nil:
-		return jwks.MintOAuthTokenWithSigner(s.TokenSigner, tenantID, userID, ttlSeconds, scope, clientID)
+		return jwks.MintOAuthTokenWithSigner(
+			s.TokenSigner,
+			tenantID,
+			userID,
+			ttlSeconds,
+			scope,
+			clientID,
+		)
 	case s.JWTPrivateKeyPEM != "":
-		return jwks.MintRSAOAuthAccessToken(s.JWTPrivateKeyPEM, tenantID, userID, ttlSeconds, scope, clientID)
+		return jwks.MintRSAOAuthAccessToken(
+			s.JWTPrivateKeyPEM,
+			tenantID,
+			userID,
+			ttlSeconds,
+			scope,
+			clientID,
+		)
 	default:
 		return "", ErrNotTokenIssuer
 	}
 }
 
 // MetadataFor is the registry tenantID should see right now.
-func (s *State) MetadataFor(ctx context.Context, tenantID uuid.UUID) (*metadata.MetadataRegistry, error) {
+func (s *State) MetadataFor(
+	ctx context.Context,
+	tenantID uuid.UUID,
+) (*metadata.MetadataRegistry, error) {
 	if s.MetadataResolver != nil {
 		return s.MetadataResolver.Resolve(ctx, tenantID)
 	}
@@ -246,15 +288,23 @@ func (s *State) RecordBackend() action.Backend {
 // routes use, so an action reads and writes as the caller and through any wrapper the service
 // added, and a sink that enqueues events on the caller's tenant database and records audit entries.
 func (s *State) ActionDeps() action.Deps {
-	return action.Deps{Records: s.RecordBackend(), Sink: action.NewSink(s.Router)}
+	return action.Deps{
+		Records: s.RecordBackend(),
+		Sink:    action.NewSink(s.Router),
+	}
 }
 
 // Signin is the sign-in service on this state's database, configuration and signing key.
 func (s *State) Signin() *signin.Service {
 	return signin.New(signin.Deps{
-		Pool: s.Pool, Effective: s.EffectiveConfig, MintSession: s.MintSessionToken, PasswordPolicy: s.PasswordPolicy(),
-		Mailer:    s.Mailer,
-		PublicURL: s.PublicAppURL, Router: s.Router, Lifecycle: s.Lifecycle,
+		Pool:           s.Pool,
+		Effective:      s.EffectiveConfig,
+		MintSession:    s.MintSessionToken,
+		PasswordPolicy: s.PasswordPolicy(),
+		Mailer:         s.Mailer,
+		PublicURL:      s.PublicAppURL,
+		Router:         s.Router,
+		Lifecycle:      s.Lifecycle,
 	})
 }
 

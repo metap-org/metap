@@ -26,7 +26,12 @@ type Service struct {
 	scope TenantScoper
 }
 
-func New(store Store, scope TenantScoper) *Service { return &Service{store: store, scope: scope} }
+func New(store Store, scope TenantScoper) *Service {
+	return &Service{
+		store: store,
+		scope: scope,
+	}
+}
 
 // who is the tenant and member the caller's preferences belong to.
 func (s *Service) who(ctx context.Context) (tenant, user uuid.UUID, err error) {

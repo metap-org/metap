@@ -8,13 +8,31 @@ import (
 )
 
 func stateCtx(roles ...string) *RequestContext {
-	return &RequestContext{TenantID: uuid.NewString(), UserID: uuid.NewString(), Roles: roles, HasRoles: true}
+	return &RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   uuid.NewString(),
+		Roles:    roles,
+		HasRoles: true,
+	}
 }
 
-func statePolicy(roles []string, hasRoles bool, subject string, condition *PolicyCondition, effect PolicyEffect) PolicyRow {
+func statePolicy(
+	roles []string,
+	hasRoles bool,
+	subject string,
+	condition *PolicyCondition,
+	effect PolicyEffect,
+) PolicyRow {
 	return PolicyRow{
-		ID: uuid.New(), TenantID: uuid.New(), Entity: "test.orders", Action: "read",
-		Subject: subject, Roles: roles, HasRoles: hasRoles, Condition: condition, Effect: effect,
+		ID:        uuid.New(),
+		TenantID:  uuid.New(),
+		Entity:    "test.orders",
+		Action:    "read",
+		Subject:   subject,
+		Roles:     roles,
+		HasRoles:  hasRoles,
+		Condition: condition,
+		Effect:    effect,
 	}
 }
 
@@ -34,7 +52,11 @@ func TestAnUnconditionalAllowSettlesTheVerdictDespiteAConditionalOne(t *testing.
 		statePolicy(nil, false, "context", nil, EffectAllow),
 		statePolicy(nil, false, "record", &cond, EffectAllow),
 	}
-	require.False(t, verdictIsRecordDependent(policies, stateCtx("viewer")), "expected false — unconditional allow already settles it")
+	require.False(
+		t,
+		verdictIsRecordDependent(policies, stateCtx("viewer")),
+		"expected false — unconditional allow already settles it",
+	)
 }
 
 func TestAConditionalDenyOutranksAnUnconditionalAllow(t *testing.T) {

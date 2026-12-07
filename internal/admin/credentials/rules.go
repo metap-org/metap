@@ -34,8 +34,12 @@ const (
 )
 
 func fieldInvalid(field, message string) error {
-	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
-		Message: message, FieldErrors: map[string][]string{field: {message}}}
+	return &action.Error{
+		Status:      kernel.StatusBadRequest,
+		Code:        errcode.ValidationFailed,
+		Message:     message,
+		FieldErrors: map[string][]string{field: {message}},
+	}
 }
 
 func hasControl(s string) bool {
@@ -79,7 +83,10 @@ func checkValue(kind, value string) error {
 				continue
 			}
 			if c < ' ' || c > '~' {
-				return fieldInvalid("value", "An Authorization value must contain only printable ASCII (no newlines, no control characters).")
+				return fieldInvalid(
+					"value",
+					"An Authorization value must contain only printable ASCII (no newlines, no control characters).",
+				)
 			}
 		}
 	}
@@ -111,11 +118,19 @@ func checkHome(caps kernel.CredentialCapabilities, source string) error {
 	switch source {
 	case SourceDatabase:
 		if !caps.Database {
-			return kernel.Err(kernel.StatusConflict, errcode.Forbidden, "Storing credentials in the database is not enabled on this deployment.")
+			return kernel.Err(
+				kernel.StatusConflict,
+				errcode.Forbidden,
+				"Storing credentials in the database is not enabled on this deployment.",
+			)
 		}
 	case SourceExternal:
 		if !caps.External {
-			return kernel.Err(kernel.StatusConflict, errcode.Forbidden, "No external secret manager (Vault, AWS or GCP) is configured on this deployment.")
+			return kernel.Err(
+				kernel.StatusConflict,
+				errcode.Forbidden,
+				"No external secret manager (Vault, AWS or GCP) is configured on this deployment.",
+			)
 		}
 	default:
 		return fieldInvalid("source", "`source` must be database or external.")
@@ -128,8 +143,17 @@ func view(c Row, used []*CredentialUse) *Credential {
 	if used == nil {
 		used = []*CredentialUse{}
 	}
-	return &Credential{Id: c.ID.String(), Name: c.Name, Description: c.Description, Kind: c.Kind, Source: c.Source, Username: c.Username,
-		CreatedAt: kernel.FormatTime(&c.CreatedAt), UpdatedAt: kernel.FormatTime(&c.UpdatedAt), UsedBy: used}
+	return &Credential{
+		Id:          c.ID.String(),
+		Name:        c.Name,
+		Description: c.Description,
+		Kind:        c.Kind,
+		Source:      c.Source,
+		Username:    c.Username,
+		CreatedAt:   kernel.FormatTime(&c.CreatedAt),
+		UpdatedAt:   kernel.FormatTime(&c.UpdatedAt),
+		UsedBy:      used,
+	}
 }
 
 // inUseError is the 409 naming what still uses a credential. Pure.
@@ -138,7 +162,13 @@ func inUseError(uses []*CredentialUse) error {
 	for i, u := range uses {
 		names[i] = u.Name
 	}
-	return &action.Error{Status: kernel.StatusConflict, Code: errcode.RecordReferenced,
-		Message:     "This credential is still used by " + strings.Join(names, ", ") + ". Point those at another credential first.",
-		FieldErrors: map[string][]string{"usedBy": names}}
+	return &action.Error{
+		Status: kernel.StatusConflict,
+		Code:   errcode.RecordReferenced,
+		Message: "This credential is still used by " + strings.Join(
+			names,
+			", ",
+		) + ". Point those at another credential first.",
+		FieldErrors: map[string][]string{"usedBy": names},
+	}
 }

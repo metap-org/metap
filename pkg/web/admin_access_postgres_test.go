@@ -42,7 +42,11 @@ func servedOperations(t *testing.T, base string) []servedOperation {
 	var out []servedOperation
 	for path, methods := range doc.Paths {
 		for method, op := range methods {
-			out = append(out, servedOperation{id: op.OperationID, method: strings.ToUpper(method), path: path})
+			out = append(out, servedOperation{
+				id:     op.OperationID,
+				method: strings.ToUpper(method),
+				path:   path,
+			})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
@@ -72,14 +76,27 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "admin@acme.io", Password: "password-1"})
+	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "admin@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 	testkit.SeedRole(t, pool, tenant, adminMember.ID, "admin")
-	plain, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "plain@acme.io", Password: "password-1"})
+	plain, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "plain@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 
 	state, privPEM := newTestState(t, pool, httpTestEntity())
-	state.Identity = &admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), PublicURL: "http://portal.test"}
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
 	base := startTestServer(t, state, nil)
 	token := func(tenantID, user uuid.UUID) string {
 		tok, err := jwks.MintRSAJWT(privPEM, tenantID, user, 3600)
@@ -114,15 +131,35 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 			body = map[string]any{}
 		}
 
-		assert.Equal(t, http.StatusUnauthorized, doRequest(t, op.method, url, "", body).StatusCode, "%s (%s) with no token", id, level)
+		assert.Equal(
+			t,
+			http.StatusUnauthorized,
+			doRequest(t, op.method, url, "", body).StatusCode,
+			"%s (%s) with no token",
+			id,
+			level,
+		)
 
 		switch level {
 		case "admin", "durable":
-			assert.Equal(t, http.StatusForbidden, doRequest(t, op.method, url, asPlain, body).StatusCode, "%s (%s) as an ordinary member", id, level)
+			assert.Equal(
+				t,
+				http.StatusForbidden,
+				doRequest(t, op.method, url, asPlain, body).StatusCode,
+				"%s (%s) as an ordinary member",
+				id,
+				level,
+			)
 		case "authenticated":
 			if op.method == http.MethodGet {
 				code := doRequest(t, op.method, url, asPlain, nil).StatusCode
-				assert.NotContains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, code, "%s (authenticated) as an ordinary member", id)
+				assert.NotContains(
+					t,
+					[]int{http.StatusUnauthorized, http.StatusForbidden},
+					code,
+					"%s (authenticated) as an ordinary member",
+					id,
+				)
 			}
 		}
 	}

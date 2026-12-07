@@ -23,17 +23,42 @@ const RoutingKey = events.AnyTransition
 // eventbus.RunResilientConsumer supplying the notification-specific handler (notify, always
 // acks — nothing here can fail in a way worth nacking).
 func Run(ctx context.Context, connect func() (eventbus.EventBus, error)) error {
-	return eventbus.RunResilientConsumer(ctx, Queue, RoutingKey, nil, connect, func(ctx context.Context, event *eventbus.ConsumedEvent) {
-		notify(event)
-		event.AckLogged()
-	})
+	return eventbus.RunResilientConsumer(
+		ctx,
+		Queue,
+		RoutingKey,
+		nil,
+		connect,
+		func(ctx context.Context, event *eventbus.ConsumedEvent) {
+			notify(event)
+			event.AckLogged()
+		},
+	)
 }
 
 func notify(event *eventbus.ConsumedEvent) {
 	t := events.ParseTopic(event.RoutingKey)
 	p, err := events.Decode[events.Transitioned](event.Payload)
 	if err != nil {
-		slog.Warn("notification: unreadable transition payload", standard.LogRoutingKey, event.RoutingKey, standard.LogError, err)
+		slog.Warn(
+			"notification: unreadable transition payload",
+			standard.LogRoutingKey,
+			event.RoutingKey,
+			standard.LogError,
+			err,
+		)
 	}
-	slog.Info("notification", "entity", t.Entity, "record_id", p.RecordID, "action", p.Action, "from", p.From, "to", p.To)
+	slog.Info(
+		"notification",
+		"entity",
+		t.Entity,
+		"record_id",
+		p.RecordID,
+		"action",
+		p.Action,
+		"from",
+		p.From,
+		"to",
+		p.To,
+	)
 }

@@ -34,7 +34,17 @@ func TestInjectsEntityAndRecordIDWhenTheFiringHasTriggerContext(t *testing.T) {
 	entity := "crm.customers"
 	targetConfig, _ := json.Marshal(map[string]any{"url": srv.URL})
 
-	_, err := RunWebhook(context.Background(), policy, nil, uuid.New(), jobID, runID, &entity, &recordID, targetConfig)
+	_, err := RunWebhook(
+		context.Background(),
+		policy,
+		nil,
+		uuid.New(),
+		jobID,
+		runID,
+		&entity,
+		&recordID,
+		targetConfig,
+	)
 	require.NoError(t, err, "webhook call failed")
 
 	if gotBody["jobId"] != jobID.String() {
@@ -45,7 +55,10 @@ func TestInjectsEntityAndRecordIDWhenTheFiringHasTriggerContext(t *testing.T) {
 	}
 	assert.Equal(t, entity, gotBody["entity"], "entity = %v, want %v", gotBody["entity"], entity)
 	if gotBody["recordId"] != recordID.String() {
-		assert.Fail(t, fmt.Sprintf("recordId = %v, want %v", gotBody["recordId"], recordID.String()))
+		assert.Fail(
+			t,
+			fmt.Sprintf("recordId = %v, want %v", gotBody["recordId"], recordID.String()),
+		)
 	}
 }
 
@@ -63,7 +76,17 @@ func TestOmitsEntityAndRecordIDWhenTheFiringHasNoTriggerContext(t *testing.T) {
 	policy := WebhookPolicy{AllowPrivateTargets: true}
 	targetConfig, _ := json.Marshal(map[string]any{"url": srv.URL})
 
-	_, err := RunWebhook(context.Background(), policy, nil, uuid.New(), uuid.New(), uuid.New(), nil, nil, targetConfig)
+	_, err := RunWebhook(
+		context.Background(),
+		policy,
+		nil,
+		uuid.New(),
+		uuid.New(),
+		uuid.New(),
+		nil,
+		nil,
+		targetConfig,
+	)
 	require.NoError(t, err, "webhook call failed")
 
 	_, ok := gotBody["entity"]
@@ -95,13 +118,19 @@ func TestRedactLeavesABodyAloneWhenNoCredentialWasSent(t *testing.T) {
 // reference is derived from the job's own tenant.
 func TestTheConfigCarriesAnOptInFlagAndNoSecretReference(t *testing.T) {
 	var cfg webhookConfig
-	raw := []byte(`{"url":"https://api.example.com/hook","authorizationFromSecret":true,"secretRef":"METAP_TENANT_SOMEONEELSE_CRON_WEBHOOKAUTHORIZATION"}`)
+	raw := []byte(
+		`{"url":"https://api.example.com/hook","authorizationFromSecret":true,"secretRef":"METAP_TENANT_SOMEONEELSE_CRON_WEBHOOKAUTHORIZATION"}`,
+	)
 	require.NoError(t, json.Unmarshal(raw, &cfg))
 	assert.True(t, cfg.AuthorizationFromSecret, "expected AuthorizationFromSecret to be true")
 
 	var def webhookConfig
 	require.NoError(t, json.Unmarshal([]byte(`{"url":"https://api.example.com/hook"}`), &def))
-	assert.False(t, def.AuthorizationFromSecret, "a job must not send a credential unless it asked to")
+	assert.False(
+		t,
+		def.AuthorizationFromSecret,
+		"a job must not send a credential unless it asked to",
+	)
 }
 
 func TestTruncateKeepsShortStringsWhole(t *testing.T) {
@@ -152,17 +181,47 @@ func TestWebhookSendsTheNamedCredentialOfItsOwnTenantOnly(t *testing.T) {
 	policy := WebhookPolicy{AllowPrivateTargets: true}
 	config, _ := json.Marshal(map[string]any{"url": srv.URL, "credentialId": credential.String()})
 
-	_, err := RunWebhook(context.Background(), policy, secrets, tenant, uuid.New(), uuid.New(), nil, nil, config)
+	_, err := RunWebhook(
+		context.Background(),
+		policy,
+		secrets,
+		tenant,
+		uuid.New(),
+		uuid.New(),
+		nil,
+		nil,
+		config,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer mine", gotAuth)
 
 	gotAuth = ""
-	_, err = RunWebhook(context.Background(), policy, secrets, other, uuid.New(), uuid.New(), nil, nil, config)
+	_, err = RunWebhook(
+		context.Background(),
+		policy,
+		secrets,
+		other,
+		uuid.New(),
+		uuid.New(),
+		nil,
+		nil,
+		config,
+	)
 	require.Error(t, err, "the same credential id under another tenant resolves to nothing")
 	assert.Empty(t, gotAuth, "nothing was sent")
 
 	bad, _ := json.Marshal(map[string]any{"url": srv.URL, "credentialId": "not-a-uuid"})
-	_, err = RunWebhook(context.Background(), policy, secrets, tenant, uuid.New(), uuid.New(), nil, nil, bad)
+	_, err = RunWebhook(
+		context.Background(),
+		policy,
+		secrets,
+		tenant,
+		uuid.New(),
+		uuid.New(),
+		nil,
+		nil,
+		bad,
+	)
 	require.Error(t, err)
 }
 
@@ -175,10 +234,22 @@ func TestWebhookSendsAUserPassCredentialAsBasic(t *testing.T) {
 	}))
 	defer srv.Close()
 	tenant, credential := uuid.New(), uuid.New()
-	secrets := mapSecrets{secrets.TenantCredentialRef(tenant, credential): secrets.EncodeUserPass("alice", "s3:cret")}
+	secrets := mapSecrets{
+		secrets.TenantCredentialRef(tenant, credential): secrets.EncodeUserPass("alice", "s3:cret"),
+	}
 	config, _ := json.Marshal(map[string]any{"url": srv.URL, "credentialId": credential.String()})
 
-	_, err := RunWebhook(context.Background(), WebhookPolicy{AllowPrivateTargets: true}, secrets, tenant, uuid.New(), uuid.New(), nil, nil, config)
+	_, err := RunWebhook(
+		context.Background(),
+		WebhookPolicy{AllowPrivateTargets: true},
+		secrets,
+		tenant,
+		uuid.New(),
+		uuid.New(),
+		nil,
+		nil,
+		config,
+	)
 	require.NoError(t, err)
 	user, pass, ok := (&http.Request{Header: http.Header{"Authorization": {gotAuth}}}).BasicAuth()
 	require.True(t, ok, "got %q", gotAuth)

@@ -25,22 +25,43 @@ type jwksClaims struct {
 // identity for a call to another service on the user's behalf) or a machine-identity token for pure
 // service-to-service calls — this function doesn't distinguish the two, since the claim shape is
 // identical either way.
-func MintServiceOrUserJWT(key *JwksKeyPair, tenantID, userID uuid.UUID, functionID *string, ttlSeconds uint64) (string, error) {
+func MintServiceOrUserJWT(
+	key *JwksKeyPair,
+	tenantID, userID uuid.UUID,
+	functionID *string,
+	ttlSeconds uint64,
+) (string, error) {
 	return mintJwksClaims(key, tenantID, userID, functionID, ttlSeconds, nil, nil, nil)
 }
 
 // MintSessionJWT is MintServiceOrUserJWT for a login session: the token carries "sid".
-func MintSessionJWT(key *JwksKeyPair, tenantID, userID uuid.UUID, ttlSeconds uint64, sessionID string) (string, error) {
+func MintSessionJWT(
+	key *JwksKeyPair,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	sessionID string,
+) (string, error) {
 	return mintJwksClaims(key, tenantID, userID, nil, ttlSeconds, nil, nil, &sessionID)
 }
 
 // MintScopedServiceOrUserJWT is the JWKS-trust-root counterpart to
 // peripherals.MintOAuthAccessToken.
-func MintScopedServiceOrUserJWT(key *JwksKeyPair, tenantID, userID uuid.UUID, ttlSeconds uint64, scope, clientID string) (string, error) {
+func MintScopedServiceOrUserJWT(
+	key *JwksKeyPair,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	scope, clientID string,
+) (string, error) {
 	return mintJwksClaims(key, tenantID, userID, nil, ttlSeconds, &scope, &clientID, nil)
 }
 
-func mintJwksClaims(key *JwksKeyPair, tenantID, userID uuid.UUID, functionID *string, ttlSeconds uint64, scope, clientID, sessionID *string) (string, error) {
+func mintJwksClaims(
+	key *JwksKeyPair,
+	tenantID, userID uuid.UUID,
+	functionID *string,
+	ttlSeconds uint64,
+	scope, clientID, sessionID *string,
+) (string, error) {
 	now := time.Now().UTC()
 	claims := jwksClaims{
 		RegisteredClaims: jwt.RegisteredClaims{

@@ -56,7 +56,11 @@ type loginOutcome struct {
 // serviceTokenInitialRetryBudget — but failing immediately on a definite answer from the
 // upstream (bad credentials, a real 5xx, an unparseable response). Then spawns the background
 // refresh loop, which runs until ctx is canceled.
-func StartServiceTokenSource(ctx context.Context, httpClient *http.Client, loginURL, email, password string) (*ServiceTokenSource, error) {
+func StartServiceTokenSource(
+	ctx context.Context,
+	httpClient *http.Client,
+	loginURL, email, password string,
+) (*ServiceTokenSource, error) {
 	deadline := time.Now().Add(serviceTokenInitialRetryBudget)
 	var token string
 	for {
@@ -71,8 +75,15 @@ func StartServiceTokenSource(ctx context.Context, httpClient *http.Client, login
 				return nil, fmt.Errorf("logging into %s as %s (gave up after %s of retries): %w",
 					loginURL, email, serviceTokenInitialRetryBudget, outcome.err)
 			}
-			slog.Warn("upstream not reachable yet, retrying", "login_url", loginURL, standard.LogError, outcome.err,
-				"retry_in", serviceTokenInitialRetryInterval)
+			slog.Warn(
+				"upstream not reachable yet, retrying",
+				"login_url",
+				loginURL,
+				standard.LogError,
+				outcome.err,
+				"retry_in",
+				serviceTokenInitialRetryInterval,
+			)
 			time.Sleep(serviceTokenInitialRetryInterval)
 			continue
 		}
@@ -98,11 +109,24 @@ func StartServiceTokenSource(ctx context.Context, httpClient *http.Client, login
 				tok := outcome.token
 				s.current.Store(&tok)
 				nextDelay = serviceTokenRefreshInterval
-				slog.Info("refreshed service account token", "login_url", loginURL, "next_refresh", serviceTokenRefreshInterval)
+				slog.Info(
+					"refreshed service account token",
+					"login_url",
+					loginURL,
+					"next_refresh",
+					serviceTokenRefreshInterval,
+				)
 			default:
 				nextDelay = serviceTokenRetryBackoff
-				slog.Error("failed to refresh service account token, keeping previous one",
-					"login_url", loginURL, standard.LogError, outcome.err, "retry_in", serviceTokenRetryBackoff)
+				slog.Error(
+					"failed to refresh service account token, keeping previous one",
+					"login_url",
+					loginURL,
+					standard.LogError,
+					outcome.err,
+					"retry_in",
+					serviceTokenRetryBackoff,
+				)
 			}
 		}
 	}()
@@ -137,11 +161,18 @@ func isRetryableNetError(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
-func loginOnce(ctx context.Context, httpClient *http.Client, loginURL, email, password string) loginOutcome {
+func loginOnce(
+	ctx context.Context,
+	httpClient *http.Client,
+	loginURL, email, password string,
+) loginOutcome {
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginURL, bytes.NewReader(body))
 	if err != nil {
-		return loginOutcome{kind: outcomeFatal, err: fmt.Errorf("building request to %s: %w", loginURL, err)}
+		return loginOutcome{
+			kind: outcomeFatal,
+			err:  fmt.Errorf("building request to %s: %w", loginURL, err),
+		}
 	}
 	req.Header.Set(standard.HeaderContentType, standard.MediaTypeJSON)
 
@@ -151,21 +182,36 @@ func loginOnce(ctx context.Context, httpClient *http.Client, loginURL, email, pa
 		// boot-race case worth retrying. Anything else is a real configuration bug, not a race.
 		wrapped := fmt.Errorf("POST %s: %w", loginURL, err)
 		if isRetryableNetError(err) {
-			return loginOutcome{kind: outcomeRetryable, err: wrapped}
+			return loginOutcome{
+				kind: outcomeRetryable,
+				err:  wrapped,
+			}
 		}
-		return loginOutcome{kind: outcomeFatal, err: wrapped}
+		return loginOutcome{
+			kind: outcomeFatal,
+			err:  wrapped,
+		}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return loginOutcome{kind: outcomeFatal, err: fmt.Errorf("%s returned status %d", loginURL, resp.StatusCode)}
+		return loginOutcome{
+			kind: outcomeFatal,
+			err:  fmt.Errorf("%s returned status %d", loginURL, resp.StatusCode),
+		}
 	}
 
 	var envelope loginResponseEnvelope
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return loginOutcome{kind: outcomeFatal, err: fmt.Errorf("parsing %s response: %w", loginURL, err)}
+		return loginOutcome{
+			kind: outcomeFatal,
+			err:  fmt.Errorf("parsing %s response: %w", loginURL, err),
+		}
 	}
-	return loginOutcome{kind: outcomeOK, token: envelope.Data.Token}
+	return loginOutcome{
+		kind:  outcomeOK,
+		token: envelope.Data.Token,
+	}
 }
 
 // CallerToken is the bearer token a call to a sibling service carries: the caller's own (forwarded

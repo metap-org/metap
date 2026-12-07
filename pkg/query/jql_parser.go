@@ -60,13 +60,19 @@ func (p *jqlParser) parseQuery() (*parsedJql, error) {
 		} else {
 			p.eat(tokKwAsc)
 		}
-		orderBy = &jqlOrder{field: field, descending: descending}
+		orderBy = &jqlOrder{
+			field:      field,
+			descending: descending,
+		}
 	}
 
 	if p.peek().kind != tokEof {
 		return jqlErr[*parsedJql]("Unexpected trailing input")
 	}
-	return &parsedJql{expr: expr, orderBy: orderBy}, nil
+	return &parsedJql{
+		expr:    expr,
+		orderBy: orderBy,
+	}, nil
 }
 
 func (p *jqlParser) parseOr() (*jqlExpr, error) {
@@ -85,7 +91,10 @@ func (p *jqlParser) parseOr() (*jqlExpr, error) {
 	if len(parts) == 1 {
 		return &parts[0], nil
 	}
-	return &jqlExpr{kind: jqlExprOr, parts: parts}, nil
+	return &jqlExpr{
+		kind:  jqlExprOr,
+		parts: parts,
+	}, nil
 }
 
 func (p *jqlParser) parseAnd() (*jqlExpr, error) {
@@ -104,7 +113,10 @@ func (p *jqlParser) parseAnd() (*jqlExpr, error) {
 	if len(parts) == 1 {
 		return &parts[0], nil
 	}
-	return &jqlExpr{kind: jqlExprAnd, parts: parts}, nil
+	return &jqlExpr{
+		kind:  jqlExprAnd,
+		parts: parts,
+	}, nil
 }
 
 func (p *jqlParser) parseNot() (*jqlExpr, error) {
@@ -113,7 +125,10 @@ func (p *jqlParser) parseNot() (*jqlExpr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &jqlExpr{kind: jqlExprNot, inner: inner}, nil
+		return &jqlExpr{
+			kind:  jqlExprNot,
+			inner: inner,
+		}, nil
 	}
 	return p.parsePrimary()
 }
@@ -189,7 +204,12 @@ func (p *jqlParser) parseComparison() (*jqlExpr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &jqlExpr{kind: jqlExprCompare, field: field, op: op, value: v}, nil
+		return &jqlExpr{
+			kind:  jqlExprCompare,
+			field: field,
+			op:    op,
+			value: v,
+		}, nil
 	}
 
 	t := p.advance()
@@ -215,7 +235,12 @@ func (p *jqlParser) parseComparison() (*jqlExpr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &jqlExpr{kind: jqlExprIn, field: field, negate: false, values: values}, nil
+		return &jqlExpr{
+			kind:   jqlExprIn,
+			field:  field,
+			negate: false,
+			values: values,
+		}, nil
 	case tokKwNot:
 		if err := p.expect(tokKwIn, "`IN` after `NOT`"); err != nil {
 			return nil, err
@@ -224,13 +249,22 @@ func (p *jqlParser) parseComparison() (*jqlExpr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &jqlExpr{kind: jqlExprIn, field: field, negate: true, values: values}, nil
+		return &jqlExpr{
+			kind:   jqlExprIn,
+			field:  field,
+			negate: true,
+			values: values,
+		}, nil
 	case tokKwIs:
 		negate := p.eat(tokKwNot)
 		if err := p.expect(tokKwEmpty, "`EMPTY` after `IS`"); err != nil {
 			return nil, err
 		}
-		return &jqlExpr{kind: jqlExprIsEmpty, field: field, negate: negate}, nil
+		return &jqlExpr{
+			kind:   jqlExprIsEmpty,
+			field:  field,
+			negate: negate,
+		}, nil
 	default:
 		return jqlErr[*jqlExpr]("Expected an operator after field `%s`", field)
 	}

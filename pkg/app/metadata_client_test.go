@@ -12,7 +12,11 @@ import (
 // A tenant admin names the URL the server fetches SAML metadata from, so the client must not be
 // usable to reach the server's own network.
 func TestMetadataClientRefusesInternalAddresses(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	srv := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) },
+		),
+	)
 	t.Cleanup(srv.Close)
 
 	_, err := metadataHTTPClient().Get(srv.URL)

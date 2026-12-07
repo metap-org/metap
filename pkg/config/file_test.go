@@ -48,7 +48,11 @@ func TestLoadFeedsEveryEnvReaderAndTheEnvironmentStillWins(t *testing.T) {
 
 	assert.Equal(t, "mail.example.com", env.String("SMTP_HOST", "default"))
 	assert.Equal(t, 587, env.Int("SMTP_PORT", 25))
-	assert.Equal(t, []string{"https://a.example.com", "https://b.example.com"}, env.List("CORS_ORIGINS"))
+	assert.Equal(
+		t,
+		[]string{"https://a.example.com", "https://b.example.com"},
+		env.List("CORS_ORIGINS"),
+	)
 	assert.True(t, env.Bool("ALLOW_PRIVATE_TARGETS"))
 
 	t.Setenv("SMTP_HOST", "from-env")
@@ -78,6 +82,10 @@ vault:
 port: 3000
 `))
 	require.NoError(t, err)
-	assert.Equal(t, []string{"DATABASE_URL", "SECRETS_ENCRYPTION_KEYS", "SMTP_PASSWORD", "VAULT_TOKEN"}, config.SecretKeys(values),
-		"a URL counts only when it carries a password")
+	assert.Equal(
+		t,
+		[]string{"DATABASE_URL", "SECRETS_ENCRYPTION_KEYS", "SMTP_PASSWORD", "VAULT_TOKEN"},
+		config.SecretKeys(values),
+		"a URL counts only when it carries a password",
+	)
 }

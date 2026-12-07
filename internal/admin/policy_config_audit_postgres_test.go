@@ -31,11 +31,17 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 	ctx := context.Background()
 
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(h.cfg.Router))
-	polSvc := policies.New(policies.NewPgStore(perms), nil, kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit, Sink: h.cfg.Sink}})
+	polSvc := policies.New(policies.NewPgStore(perms), nil, kernel.Deps{Cfg: kernel.Config{
+		Audit: h.cfg.Audit,
+		Sink:  h.cfg.Sink,
+	}})
 
 	trail := func(entity string) []audit.Row {
 		h.drainAudit()
-		rows, err := h.cfg.Audit.Search(ctx, tenant, audit.SearchQuery{Entity: entity, Limit: audit.MaxPageSize})
+		rows, err := h.cfg.Audit.Search(ctx, tenant, audit.SearchQuery{
+			Entity: entity,
+			Limit:  audit.MaxPageSize,
+		})
 		require.NoError(t, err)
 		return rows
 	}
@@ -50,12 +56,20 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 	}
 
 	// A non-admin changes nothing, and nothing is recorded for the attempt.
-	_, err := polSvc.Create(h.as(tenant, viewer.ID), &policies.CreatePolicyRequest{Entity: "test.things", Action: "read", Roles: []string{"viewer"}})
+	_, err := polSvc.Create(h.as(tenant, viewer.ID), &policies.CreatePolicyRequest{
+		Entity: "test.things",
+		Action: "read",
+		Roles:  []string{"viewer"},
+	})
 	require.Error(t, err)
 	assert.Empty(t, trail(policies.AuditEntity))
 
 	// Create.
-	created, err := polSvc.Create(asAdmin, &policies.CreatePolicyRequest{Entity: "test.things", Action: "read", Roles: []string{"viewer"}})
+	created, err := polSvc.Create(asAdmin, &policies.CreatePolicyRequest{
+		Entity: "test.things",
+		Action: "read",
+		Roles:  []string{"viewer"},
+	})
 	require.NoError(t, err)
 	rows := byEntity(policies.AuditEntity, "create")
 	require.Len(t, rows, 1)
@@ -65,14 +79,21 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 	assert.Contains(t, string(rows[0].Diff), "viewer")
 
 	// Seed defaults: one entry per policy created.
-	seeded, err := polSvc.Seed(asAdmin, &policies.SeedDefaultPoliciesRequest{Entity: "test.other", Roles: []string{"analyst"}, Actions: []string{"read", "update"}})
+	seeded, err := polSvc.Seed(asAdmin, &policies.SeedDefaultPoliciesRequest{
+		Entity:  "test.other",
+		Roles:   []string{"analyst"},
+		Actions: []string{"read", "update"},
+	})
 	require.NoError(t, err)
 	assert.Len(t, seeded.Data, 2)
 	assert.Len(t, byEntity(policies.AuditEntity, "create"), 3, "the one above and the two seeded")
 
 	// The matrix save: one entry saying what the entity's grants were and are.
 	analyst := "analyst"
-	_, err = polSvc.SyncMatrix(asAdmin, &policies.SyncMatrixRequest{Entity: "test.other", Grants: []policies.MatrixGrant{{Role: &analyst, Action: "delete"}}})
+	_, err = polSvc.SyncMatrix(asAdmin, &policies.SyncMatrixRequest{
+		Entity: "test.other",
+		Grants: []policies.MatrixGrant{{Role: &analyst, Action: "delete"}},
+	})
 	require.NoError(t, err)
 	synced := byEntity(policies.AuditEntity, "update")
 	require.Len(t, synced, 1)
@@ -98,9 +119,16 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 		require.NoError(t, err)
 		return store.Effective(snap)
 	}
-	cfgSvc := settings.New(settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)), perms, kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit}})
+	cfgSvc := settings.New(
+		settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)),
+		perms,
+		kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit}},
+	)
 	const key = "auth.passwordMinLength"
-	_, err = cfgSvc.SetTenant(asAdmin, &settings.SetConfigRequest{Key: key, Value: []byte(`12`)})
+	_, err = cfgSvc.SetTenant(asAdmin, &settings.SetConfigRequest{
+		Key:   key,
+		Value: []byte(`12`),
+	})
 	require.NoError(t, err)
 	_, err = cfgSvc.ResetTenant(asAdmin, &settings.ConfigKeyRequest{Key: key})
 	require.NoError(t, err)
@@ -131,22 +159,38 @@ func TestConfigChangesAreAtomicWithTheirAuditEntry(t *testing.T) {
 		require.NoError(t, err)
 		return store.Effective(snap)
 	}
-	svc := settings.New(settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)), perms, kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit, Sink: h.cfg.Sink}})
+	svc := settings.New(
+		settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)),
+		perms,
+		kernel.Deps{Cfg: kernel.Config{
+			Audit: h.cfg.Audit,
+			Sink:  h.cfg.Sink,
+		}},
+	)
 	trail := func(entity string) []audit.Row {
 		h.drainAudit()
-		rows, err := h.cfg.Audit.Search(ctx, tenant, audit.SearchQuery{Entity: entity, Limit: audit.MaxPageSize})
+		rows, err := h.cfg.Audit.Search(ctx, tenant, audit.SearchQuery{
+			Entity: entity,
+			Limit:  audit.MaxPageSize,
+		})
 		require.NoError(t, err)
 		return rows
 	}
 	const key = "auth.passwordMinLength"
 
-	_, err := svc.SetTenant(h.as(tenant, boss.ID), &settings.SetConfigRequest{Key: key, Value: []byte(`12`)})
+	_, err := svc.SetTenant(h.as(tenant, boss.ID), &settings.SetConfigRequest{
+		Key:   key,
+		Value: []byte(`12`),
+	})
 	require.NoError(t, err)
 	require.Len(t, trail(settings.AuditEntityTenant), 1)
 	require.JSONEq(t, `12`, string(effective(ctx, tenant).Get(key)))
 
 	// A refused change writes no entry and changes nothing.
-	_, err = svc.SetTenant(h.as(tenant, boss.ID), &settings.SetConfigRequest{Key: key, Value: []byte(`"not a number"`)})
+	_, err = svc.SetTenant(h.as(tenant, boss.ID), &settings.SetConfigRequest{
+		Key:   key,
+		Value: []byte(`"not a number"`),
+	})
 	require.Error(t, err)
 	require.Len(t, trail(settings.AuditEntityTenant), 1)
 	require.JSONEq(t, `12`, string(effective(ctx, tenant).Get(key)))

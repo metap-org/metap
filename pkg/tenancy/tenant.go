@@ -78,11 +78,17 @@ type TenantStrategy struct {
 }
 
 func SchemaStrategy(schemaName string) TenantStrategy {
-	return TenantStrategy{Kind: StrategySchema, SchemaName: schemaName}
+	return TenantStrategy{
+		Kind:       StrategySchema,
+		SchemaName: schemaName,
+	}
 }
 
 func DedicatedDbStrategy(dsnSecretRef string) TenantStrategy {
-	return TenantStrategy{Kind: StrategyDedicatedDb, DsnSecretRef: dsnSecretRef}
+	return TenantStrategy{
+		Kind:         StrategyDedicatedDb,
+		DsnSecretRef: dsnSecretRef,
+	}
 }
 
 type TenantRouting struct {

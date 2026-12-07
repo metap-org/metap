@@ -74,9 +74,23 @@ func TestEffectsOfIgnoresWhatKeepsEveryRow(t *testing.T) {
 }
 
 func TestConfirmNamesEveryMissingFlag(t *testing.T) {
-	risky := RollbackPlan{Losses: []Loss{{What: "table a", Rows: 1}}, IncludesFirst: true}
-	assert.ErrorContains(t, risky.Confirm(Confirmation{}), "--yes --allow-data-loss --include-first")
-	assert.ErrorContains(t, risky.Confirm(Confirmation{Yes: true, IncludeFirst: true}), "add --allow-data-loss")
-	assert.NoError(t, risky.Confirm(Confirmation{Yes: true, AllowDataLoss: true, IncludeFirst: true}))
+	risky := RollbackPlan{
+		Losses:        []Loss{{What: "table a", Rows: 1}},
+		IncludesFirst: true,
+	}
+	assert.ErrorContains(
+		t,
+		risky.Confirm(Confirmation{}),
+		"--yes --allow-data-loss --include-first",
+	)
+	assert.ErrorContains(t, risky.Confirm(Confirmation{
+		Yes:          true,
+		IncludeFirst: true,
+	}), "add --allow-data-loss")
+	assert.NoError(t, risky.Confirm(Confirmation{
+		Yes:           true,
+		AllowDataLoss: true,
+		IncludeFirst:  true,
+	}))
 	assert.NoError(t, RollbackPlan{}.Confirm(Confirmation{Yes: true}))
 }

@@ -45,7 +45,11 @@ func New(baseURL string, serviceToken *httpx.ServiceTokenSource) *Client {
 	if serviceToken == nil {
 		serviceToken = httpx.NewStaticServiceTokenSource("")
 	}
-	return &Client{base: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: 30 * time.Second}, serviceToken: serviceToken}
+	return &Client{
+		base:         strings.TrimRight(baseURL, "/"),
+		http:         &http.Client{Timeout: 30 * time.Second},
+		serviceToken: serviceToken,
+	}
 }
 
 func (c *Client) token(rc *permission.RequestContext) string {
@@ -55,7 +59,11 @@ func (c *Client) token(rc *permission.RequestContext) string {
 		forwarded, tenant = rc.ForwardedBearerToken, rc.TenantID
 	}
 	if forwarded == "" {
-		slog.Debug("no forwarded bearer token, falling back to service account token", standard.LogTenantID, tenant)
+		slog.Debug(
+			"no forwarded bearer token, falling back to service account token",
+			standard.LogTenantID,
+			tenant,
+		)
 	}
 	return httpx.CallerToken(forwarded, c.serviceToken)
 }
@@ -70,7 +78,13 @@ type errorEnvelope struct {
 }
 
 // do sends one request and decodes {"data": ...} into out (nil to ignore the body).
-func (c *Client) do(ctx context.Context, rc *permission.RequestContext, method, path string, body any, out any) error {
+func (c *Client) do(
+	ctx context.Context,
+	rc *permission.RequestContext,
+	method, path string,
+	body any,
+	out any,
+) error {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -92,7 +106,11 @@ func (c *Client) do(ctx context.Context, rc *permission.RequestContext, method, 
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return action.NewError(http.StatusBadGateway, "upstream_unavailable", fmt.Sprintf("%s %s: %v", method, path, err))
+		return action.NewError(
+			http.StatusBadGateway,
+			"upstream_unavailable",
+			fmt.Sprintf("%s %s: %v", method, path, err),
+		)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 32<<20))
@@ -106,7 +124,11 @@ func (c *Client) do(ctx context.Context, rc *permission.RequestContext, method, 
 			se.FieldErrors, se.Details = env.Error.FieldErrors, env.Error.Details
 			return se
 		}
-		return action.NewError(uint16(res.StatusCode), "upstream_error", strings.TrimSpace(string(raw)))
+		return action.NewError(
+			uint16(res.StatusCode),
+			"upstream_error",
+			strings.TrimSpace(string(raw)),
+		)
 	}
 	if out == nil || res.StatusCode == http.StatusNoContent {
 		return nil
@@ -144,7 +166,12 @@ func ListQuery(input query.ListInput) url.Values {
 	return q
 }
 
-func (c *Client) List(ctx context.Context, entity string, input query.ListInput, rc *permission.RequestContext) (action.ListResult, error) {
+func (c *Client) List(
+	ctx context.Context,
+	entity string,
+	input query.ListInput,
+	rc *permission.RequestContext,
+) (action.ListResult, error) {
 	var out struct {
 		Data         []action.Record           `json:"data"`
 		Page         action.PageInfo           `json:"page"`
@@ -157,7 +184,11 @@ func (c *Client) List(ctx context.Context, entity string, input query.ListInput,
 	if err := c.do(ctx, rc, http.MethodGet, path, nil, &out); err != nil {
 		return action.ListResult{}, err
 	}
-	return action.ListResult{Data: out.Data, Page: out.Page, Capabilities: out.Capabilities}, nil
+	return action.ListResult{
+		Data:         out.Data,
+		Page:         out.Page,
+		Capabilities: out.Capabilities,
+	}, nil
 }
 
 // getRecord is the record plus "capabilities" merged at its top level, as GET /api/{e}/{id} sends it.
@@ -166,17 +197,37 @@ type getRecord struct {
 	Capabilities action.RecordCapabilities `json:"capabilities"`
 }
 
-func (c *Client) Get(ctx context.Context, entity string, id uuid.UUID, rc *permission.RequestContext) (action.GetResult, error) {
+func (c *Client) Get(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	rc *permission.RequestContext,
+) (action.GetResult, error) {
 	var out struct {
 		Data getRecord `json:"data"`
 	}
-	if err := c.do(ctx, rc, http.MethodGet, entityPath(entity)+"/"+id.String(), nil, &out); err != nil {
+	if err := c.do(
+		ctx,
+		rc,
+		http.MethodGet,
+		entityPath(entity)+"/"+id.String(),
+		nil,
+		&out,
+	); err != nil {
 		return action.GetResult{}, err
 	}
-	return action.GetResult{Record: out.Data.Record, Capabilities: out.Data.Capabilities}, nil
+	return action.GetResult{
+		Record:       out.Data.Record,
+		Capabilities: out.Data.Capabilities,
+	}, nil
 }
 
-func (c *Client) GetMany(ctx context.Context, entity string, ids []uuid.UUID, rc *permission.RequestContext) ([]action.GetManyResult, error) {
+func (c *Client) GetMany(
+	ctx context.Context,
+	entity string,
+	ids []uuid.UUID,
+	rc *permission.RequestContext,
+) ([]action.GetManyResult, error) {
 	var results []action.GetManyResult
 	for start := 0; start < len(ids); start += 200 {
 		end := min(start+200, len(ids))
@@ -187,11 +238,21 @@ func (c *Client) GetMany(ctx context.Context, entity string, ids []uuid.UUID, rc
 		var out struct {
 			Data []action.Record `json:"data"`
 		}
-		if err := c.do(ctx, rc, http.MethodGet, entityPath(entity)+"?ids="+url.QueryEscape(strings.Join(parts, ",")), nil, &out); err != nil {
+		if err := c.do(
+			ctx,
+			rc,
+			http.MethodGet,
+			entityPath(entity)+"?ids="+url.QueryEscape(strings.Join(parts, ",")),
+			nil,
+			&out,
+		); err != nil {
 			return nil, err
 		}
 		for _, r := range out.Data {
-			results = append(results, action.GetManyResult{ID: r.ID, Record: r})
+			results = append(results, action.GetManyResult{
+				ID:     r.ID,
+				Record: r,
+			})
 		}
 	}
 	return results, nil
@@ -201,34 +262,82 @@ type recordOut struct {
 	Data action.Record `json:"data"`
 }
 
-func (c *Client) Create(ctx context.Context, entity string, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (c *Client) Create(
+	ctx context.Context,
+	entity string,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	var out recordOut
-	err := c.do(ctx, rc, http.MethodPost, entityPath(entity), map[string]any{"data": data, "reason": reason}, &out)
+	err := c.do(
+		ctx,
+		rc,
+		http.MethodPost,
+		entityPath(entity),
+		map[string]any{"data": data, "reason": reason},
+		&out,
+	)
 	return out.Data, err
 }
 
-func (c *Client) Update(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (c *Client) Update(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	expectedVersion int32,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	var out recordOut
 	err := c.do(ctx, rc, http.MethodPatch, entityPath(entity)+"/"+id.String(),
 		map[string]any{"version": expectedVersion, "data": data, "reason": reason}, &out)
 	return out.Data, err
 }
 
-func (c *Client) Transition(ctx context.Context, entity string, id uuid.UUID, verb string, expectedVersion int32, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (c *Client) Transition(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	verb string,
+	expectedVersion int32,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	var out recordOut
-	err := c.do(ctx, rc, http.MethodPost, entityPath(entity)+"/"+id.String()+"/transitions/"+url.PathEscape(verb),
-		map[string]any{"version": expectedVersion, "data": data, "reason": reason}, &out)
+	err := c.do(
+		ctx,
+		rc,
+		http.MethodPost,
+		entityPath(entity)+"/"+id.String()+"/transitions/"+url.PathEscape(verb),
+		map[string]any{"version": expectedVersion, "data": data, "reason": reason},
+		&out,
+	)
 	return out.Data, err
 }
 
-func (c *Client) Delete(ctx context.Context, entity string, id uuid.UUID, expectedVersion int32, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (c *Client) Delete(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	expectedVersion int32,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	var out recordOut
 	err := c.do(ctx, rc, http.MethodDelete, entityPath(entity)+"/"+id.String(),
 		map[string]any{"version": expectedVersion, "reason": reason}, &out)
 	return out.Data, err
 }
 
-func (c *Client) Aggregate(ctx context.Context, entity string, spec query.AggregateSpec, rc *permission.RequestContext) ([]json.RawMessage, error) {
+func (c *Client) Aggregate(
+	ctx context.Context,
+	entity string,
+	spec query.AggregateSpec,
+	rc *permission.RequestContext,
+) ([]json.RawMessage, error) {
 	var out struct {
 		Data []json.RawMessage `json:"data"`
 	}
@@ -240,7 +349,11 @@ func (c *Client) Aggregate(ctx context.Context, entity string, spec query.Aggreg
 func (c *Client) Invoke(ctx context.Context, call action.Call) (action.Object, error) {
 	path := entityPath(call.Entity) + "/actions/" + url.PathEscape(call.Name)
 	if call.ID != uuid.Nil {
-		path = entityPath(call.Entity) + "/" + call.ID.String() + "/actions/" + url.PathEscape(call.Name)
+		path = entityPath(
+			call.Entity,
+		) + "/" + call.ID.String() + "/actions/" + url.PathEscape(
+			call.Name,
+		)
 	}
 	var out struct {
 		Data action.Object `json:"data"`

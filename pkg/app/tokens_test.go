@@ -23,16 +23,25 @@ func rsaFiles(t *testing.T) (privPath, pubPath string) {
 	require.NoError(t, err)
 	dir := t.TempDir()
 	privPath, pubPath = filepath.Join(dir, "priv.pem"), filepath.Join(dir, "pub.pem")
-	require.NoError(t, os.WriteFile(privPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600))
+	require.NoError(t, os.WriteFile(privPath, pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	}), 0o600))
 	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}), 0o644))
+	require.NoError(t, os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{
+		Type:  "PUBLIC KEY",
+		Bytes: pub,
+	}), 0o644))
 	return privPath, pubPath
 }
 
 func TestBuildTokenAuthStaticRSAModeNeedsBothKeys(t *testing.T) {
 	priv, pub := rsaFiles(t)
-	auth, err := BuildTokenAuth(context.Background(), &config.App{AuthJWTPrivateKeyPath: priv, AuthJWTPublicKeyPath: pub})
+	auth, err := BuildTokenAuth(context.Background(), &config.App{
+		AuthJWTPrivateKeyPath: priv,
+		AuthJWTPublicKeyPath:  pub,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "static-rsa", auth.Mode())
 	assert.NotEmpty(t, auth.PrivateKeyPEM)
@@ -51,7 +60,11 @@ func TestBuildTokenAuthIssuerSignsWithTheKeyDirAndNeverWithRSA(t *testing.T) {
 	require.NoError(t, err)
 	priv, pub := rsaFiles(t)
 
-	auth, err := BuildTokenAuth(ctx, &config.App{JWKSKeysDir: dir, AuthJWTPrivateKeyPath: priv, AuthJWTPublicKeyPath: pub})
+	auth, err := BuildTokenAuth(ctx, &config.App{
+		JWKSKeysDir:           dir,
+		AuthJWTPrivateKeyPath: priv,
+		AuthJWTPublicKeyPath:  pub,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "jwks-issuer", auth.Mode())
 	assert.Empty(t, auth.PrivateKeyPEM, "the issuer never signs RS256")
@@ -64,7 +77,10 @@ func TestBuildTokenAuthIssuerSignsWithTheKeyDirAndNeverWithRSA(t *testing.T) {
 func TestBuildTokenAuthVerifierNeverSigns(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	auth, err := BuildTokenAuth(ctx, &config.App{JWKSURL: "http://issuer.invalid/.well-known/jwks.json"})
+	auth, err := BuildTokenAuth(
+		ctx,
+		&config.App{JWKSURL: "http://issuer.invalid/.well-known/jwks.json"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "jwks-verifier", auth.Mode())
 	assert.Nil(t, auth.Signer)

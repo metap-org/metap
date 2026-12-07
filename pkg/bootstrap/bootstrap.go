@@ -137,7 +137,11 @@ func (b Bootstrap) Validate() error {
 			return fmt.Errorf("bootstrap: grant %d names undeclared role %q", i, g.Role)
 		}
 		if (len(g.Entities) == 0 && len(g.Resources) == 0) || len(g.Actions) == 0 {
-			return fmt.Errorf("bootstrap: grant %d for role %q needs entities or resources, and actions", i, g.Role)
+			return fmt.Errorf(
+				"bootstrap: grant %d for role %q needs entities or resources, and actions",
+				i,
+				g.Role,
+			)
 		}
 		for _, a := range g.Actions {
 			if len(g.Entities) == 0 {

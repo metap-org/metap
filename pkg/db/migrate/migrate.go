@@ -74,10 +74,20 @@ func RunFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*Result, error)
 				continue
 			}
 			if NoTransaction(m.SQL) {
-				return fmt.Errorf("migration %s: the platform's migrations are transactional", m.Filename)
+				return fmt.Errorf(
+					"migration %s: the platform's migrations are transactional",
+					m.Filename,
+				)
 			}
-			if err := inTx(ctx, conn, m.SQL, "INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3)",
-				m.Version, m.Description, m.Checksum[:]); err != nil {
+			if err := inTx(
+				ctx,
+				conn,
+				m.SQL,
+				"INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3)",
+				m.Version,
+				m.Description,
+				m.Checksum[:],
+			); err != nil {
 				return fmt.Errorf("applying migration %s: %w", m.Filename, err)
 			}
 			result.Applied = append(result.Applied, m.Version)
@@ -94,7 +104,13 @@ func RunFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*Result, error)
 // newest first, each in its own transaction. It checks them all first: one without a down script (every migration up to
 // PlatformBaseline) or newer than this build stops it before anything runs. plan, when not nil, is
 // given what is about to run and what that destroys, and can refuse.
-func Rollback(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, to int64, plan func(RollbackPlan) error) ([]int64, error) {
+func Rollback(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	fsys fs.FS,
+	to int64,
+	plan func(RollbackPlan) error,
+) ([]int64, error) {
 	migrations, err := LoadMigrationsFS(fsys)
 	if err != nil {
 		return nil, err
@@ -119,7 +135,13 @@ func Rollback(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, to int64, pla
 			}
 		}
 		for _, m := range targets {
-			if err := inTx(ctx, conn, m.Down, "DELETE FROM metap_go_migrations WHERE version = $1", m.Version); err != nil {
+			if err := inTx(
+				ctx,
+				conn,
+				m.Down,
+				"DELETE FROM metap_go_migrations WHERE version = $1",
+				m.Version,
+			); err != nil {
 				return fmt.Errorf("rolling back %s: %w", m.Filename, err)
 			}
 			done = append(done, m.Version)
@@ -150,8 +172,13 @@ func RecordApplied(ctx context.Context, tx pgx.Tx, fsys fs.FS) error {
 		return err
 	}
 	for _, m := range migrations {
-		if _, err := tx.Exec(ctx, "INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
-			m.Version, m.Description, m.Checksum[:]); err != nil {
+		if _, err := tx.Exec(
+			ctx,
+			"INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+			m.Version,
+			m.Description,
+			m.Checksum[:],
+		); err != nil {
 			return fmt.Errorf("recording migration %s: %w", m.Filename, err)
 		}
 	}

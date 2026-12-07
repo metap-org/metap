@@ -49,7 +49,10 @@ type Mailer struct {
 }
 
 func New(cfg Config) *Mailer {
-	return &Mailer{cfg: cfg, send: sendSMTP}
+	return &Mailer{
+		cfg:  cfg,
+		send: sendSMTP,
+	}
 }
 
 // WithSender replaces SMTP delivery (a test capturing what would have been sent).
@@ -141,7 +144,8 @@ type SignupVerification struct {
 }
 
 func (m *Mailer) SendSignupVerification(ctx context.Context, v SignupVerification) error {
-	body := fmt.Sprintf(`Bạn (hoặc ai đó) đã đăng ký không gian làm việc "%s" bằng địa chỉ email này.
+	body := fmt.Sprintf(
+		`Bạn (hoặc ai đó) đã đăng ký không gian làm việc "%s" bằng địa chỉ email này.
 Someone registered the workspace "%s" with this email address.
 
 Xác nhận và tạo không gian / Confirm and create it:
@@ -149,7 +153,12 @@ Xác nhận và tạo không gian / Confirm and create it:
 
 Link dùng được một lần, hết hạn lúc / Single use, expires at %s.
 Nếu không phải bạn, cứ bỏ qua thư này: sẽ không có gì được tạo. / If it wasn't you, ignore this email: nothing is created.
-`, v.TenantName, v.TenantName, v.Link, v.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+`,
+		v.TenantName,
+		v.TenantName,
+		v.Link,
+		v.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"),
+	)
 	return m.deliver(ctx, v.To, "Xác nhận đăng ký / Confirm your signup", body)
 }
 
@@ -206,12 +215,18 @@ type WorkspaceDeletionNotice struct {
 
 func (m *Mailer) SendWorkspaceDeletionNotice(ctx context.Context, n WorkspaceDeletionNotice) error {
 	subject := "Yêu cầu xoá workspace / Workspace deletion requested: " + n.TenantName
-	body := fmt.Sprintf(`%[2]s đã yêu cầu xoá workspace %[1]s. Workspace bị tạm khoá và sẽ bị xoá sau %[3]s.
+	body := fmt.Sprintf(
+		`%[2]s đã yêu cầu xoá workspace %[1]s. Workspace bị tạm khoá và sẽ bị xoá sau %[3]s.
 %[2]s asked to delete the workspace %[1]s. It is suspended now and will be deleted after %[3]s.
 
 Nếu đây là nhầm lẫn, huỷ việc xoá bằng liên kết này / If this is a mistake, cancel the deletion with this link:
 %[4]s
-`, n.TenantName, n.RequestedBy, n.EffectiveAt.UTC().Format("2006-01-02 15:04 UTC"), n.CancelLink)
+`,
+		n.TenantName,
+		n.RequestedBy,
+		n.EffectiveAt.UTC().Format("2006-01-02 15:04 UTC"),
+		n.CancelLink,
+	)
 	return m.deliver(ctx, n.To, subject, body)
 }
 
@@ -259,7 +274,10 @@ func sendSMTP(ctx context.Context, cfg Config, to string, msg []byte) error {
 	}
 	defer c.Close()
 	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
+		if err := c.StartTLS(&tls.Config{
+			ServerName: cfg.Host,
+			MinVersion: tls.VersionTLS12,
+		}); err != nil {
 			return err
 		}
 	}

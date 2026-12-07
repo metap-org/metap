@@ -63,21 +63,39 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		require.Len(t, rows, 2)
 	})
 
-	t.Run("revoking an own session ends it once, and a stranger's id looks missing", func(t *testing.T) {
-		f := newFixture(t)
-		tenant := uuid.New()
-		bob, eve := f.person(tenant), f.person(tenant)
-		phone := f.signIn(tenant, bob, time.Hour, now)
-		bobID, _ := f.AccountOf(ctx, tenant, bob)
-		eveID, _ := f.AccountOf(ctx, tenant, eve)
+	t.Run(
+		"revoking an own session ends it once, and a stranger's id looks missing",
+		func(t *testing.T) {
+			f := newFixture(t)
+			tenant := uuid.New()
+			bob, eve := f.person(tenant), f.person(tenant)
+			phone := f.signIn(tenant, bob, time.Hour, now)
+			bobID, _ := f.AccountOf(ctx, tenant, bob)
+			eveID, _ := f.AccountOf(ctx, tenant, eve)
 
-		require.ErrorIs(t, f.Revoke(ctx, eveID, phone, now), identity.ErrNotFound, "not Eve's to end")
-		require.NoError(t, f.Revoke(ctx, bobID, phone, now))
-		rows, _ := f.List(ctx, bobID, now)
-		require.Empty(t, rows)
-		require.ErrorIs(t, f.Revoke(ctx, bobID, phone, now), identity.ErrNotFound, "already ended")
-		require.ErrorIs(t, f.Revoke(ctx, bobID, uuid.New(), now), identity.ErrNotFound, "no such session")
-	})
+			require.ErrorIs(
+				t,
+				f.Revoke(ctx, eveID, phone, now),
+				identity.ErrNotFound,
+				"not Eve's to end",
+			)
+			require.NoError(t, f.Revoke(ctx, bobID, phone, now))
+			rows, _ := f.List(ctx, bobID, now)
+			require.Empty(t, rows)
+			require.ErrorIs(
+				t,
+				f.Revoke(ctx, bobID, phone, now),
+				identity.ErrNotFound,
+				"already ended",
+			)
+			require.ErrorIs(
+				t,
+				f.Revoke(ctx, bobID, uuid.New(), now),
+				identity.ErrNotFound,
+				"no such session",
+			)
+		},
+	)
 
 	t.Run("revoking the others keeps one and touches nobody else", func(t *testing.T) {
 		f := newFixture(t)
@@ -108,6 +126,10 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
-		return fixture{Store: m, person: m.person, signIn: m.signIn}
+		return fixture{
+			Store:  m,
+			person: m.person,
+			signIn: m.signIn,
+		}
 	})
 }

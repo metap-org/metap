@@ -14,21 +14,35 @@ import (
 
 func CheckDrift(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummary) {
 	if err := checkInner(ctx, pool, entities); err != nil {
-		slog.Warn("metadata drift check skipped, could not reach the database", standard.LogError, err)
+		slog.Warn(
+			"metadata drift check skipped, could not reach the database",
+			standard.LogError,
+			err,
+		)
 	}
 }
 
 func checkInner(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummary) error {
 	for _, entity := range entities {
 		var existing *string
-		row := pool.QueryRow(ctx, "SELECT hash FROM meta_metadata_versions WHERE entity_name = $1", entity.Name)
+		row := pool.QueryRow(
+			ctx,
+			"SELECT hash FROM meta_metadata_versions WHERE entity_name = $1",
+			entity.Name,
+		)
 		if err := row.Scan(&existing); err != nil && err != pgx.ErrNoRows {
 			return err
 		}
 
 		switch {
 		case existing == nil:
-			slog.Info("metadata: first boot, recording initial hash", "entity", entity.Name, "hash", entity.Version)
+			slog.Info(
+				"metadata: first boot, recording initial hash",
+				"entity",
+				entity.Name,
+				"hash",
+				entity.Version,
+			)
 		case *existing != entity.Version:
 			slog.Warn("metadata drift detected since last boot",
 				"entity", entity.Name, "old_hash", *existing, "new_hash", entity.Version)

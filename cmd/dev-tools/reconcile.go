@@ -22,14 +22,21 @@ func loadEntityFromFile(path string) (metadata.EntityDefinition, error) {
 	}
 	var parsed metadataEntityFile
 	if err := json.Unmarshal(contents, &parsed); err != nil {
-		return metadata.EntityDefinition{}, fmt.Errorf("failed to parse %s as a GET /metadata/entities/<entity> response: %w", path, err)
+		return metadata.EntityDefinition{}, fmt.Errorf(
+			"failed to parse %s as a GET /metadata/entities/<entity> response: %w",
+			path,
+			err,
+		)
 	}
 	if parsed.Data.Name == "" {
 		// Also accept a bare EntityDefinition. An unrecognised shape used to decode to an empty
 		// entity, which "migrated" nothing and still reported a clean verification.
 		var bare metadata.EntityDefinition
 		if err := json.Unmarshal(contents, &bare); err != nil || bare.Name == "" {
-			return metadata.EntityDefinition{}, fmt.Errorf("%s has no entity name: expected a GET /metadata/entities/<entity> response ({\"data\": {...}}) or a bare entity definition", path)
+			return metadata.EntityDefinition{}, fmt.Errorf(
+				"%s has no entity name: expected a GET /metadata/entities/<entity> response ({\"data\": {...}}) or a bare entity definition",
+				path,
+			)
 		}
 		return bare, nil
 	}
@@ -56,16 +63,40 @@ func reconcilePlan(args []string) error {
 	}
 	args = kept
 	if len(args) < 5 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]")
-		fmt.Fprintln(os.Stderr, "  --fail-on-destructive: exit non-zero if the plan drops an FK, a unique constraint or a sync trigger,")
-		fmt.Fprintln(os.Stderr, "    or if a field's kind no longer matches its column type — for a CI/review gate.")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  --fail-on-destructive: exit non-zero if the plan drops an FK, a unique constraint or a sync trigger,",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"    or if a field's kind no longer matches its column type — for a CI/review gate.",
+		)
 		fmt.Fprintln(os.Stderr, "  entityJsonPath: a local file holding exactly")
 		fmt.Fprintln(os.Stderr, "    what GET /metadata/entities/<entity> returns, e.g.:")
-		fmt.Fprintln(os.Stderr, "    curl -H \"Authorization: Bearer $TOKEN\" <baseUrl>/metadata/entities/<entity> -o entity.json")
-		fmt.Fprintln(os.Stderr, "  tableName: the entity's own real, already-qualified table_name, e.g. \"waf.ddos_policies\".")
-		fmt.Fprintln(os.Stderr, "  Prints the SQL a real Reconcile() would run — nothing is executed. Review it, then apply")
-		fmt.Fprintln(os.Stderr, "  by hand. A service's own migrations come from `<service> migrate generate` (docs/migrations.md);")
-		fmt.Fprintln(os.Stderr, "  this command is for looking at how one live table differs from a definition.")
+		fmt.Fprintln(
+			os.Stderr,
+			"    curl -H \"Authorization: Bearer $TOKEN\" <baseUrl>/metadata/entities/<entity> -o entity.json",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  tableName: the entity's own real, already-qualified table_name, e.g. \"waf.ddos_policies\".",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  Prints the SQL a real Reconcile() would run — nothing is executed. Review it, then apply",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  by hand. A service's own migrations come from `<service> migrate generate` (docs/migrations.md);",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  this command is for looking at how one live table differs from a definition.",
+		)
 		os.Exit(1)
 	}
 
@@ -110,7 +141,12 @@ func reconcilePlan(args []string) error {
 	mismatches := reconciler.ColumnTypeMismatches(desired, actual)
 
 	for _, m := range mismatches {
-		fmt.Printf("-- TYPE CHANGE NOT APPLIED: column %q is %s but the field now wants %s. Reconcile refuses this; change it with the widen_type migration first. --\n", m.Column, m.Have, m.Want)
+		fmt.Printf(
+			"-- TYPE CHANGE NOT APPLIED: column %q is %s but the field now wants %s. Reconcile refuses this; change it with the widen_type migration first. --\n",
+			m.Column,
+			m.Have,
+			m.Want,
+		)
 	}
 	destructive := 0
 	for _, p := range planned {
@@ -120,24 +156,43 @@ func reconcilePlan(args []string) error {
 	}
 	gate := func() error {
 		if failOnDestructive && (destructive > 0 || len(mismatches) > 0) {
-			return fmt.Errorf("plan has %d destructive operation(s) and %d column type change(s); failing as requested (--fail-on-destructive)", destructive, len(mismatches))
+			return fmt.Errorf(
+				"plan has %d destructive operation(s) and %d column type change(s); failing as requested (--fail-on-destructive)",
+				destructive,
+				len(mismatches),
+			)
 		}
 		return nil
 	}
 	if len(planned) == 0 {
-		fmt.Printf("-- No changes: %q (table %q) already matches this EntityDefinition. --\n", entity.Name, desired.Table)
+		fmt.Printf(
+			"-- No changes: %q (table %q) already matches this EntityDefinition. --\n",
+			entity.Name,
+			desired.Table,
+		)
 		return gate()
 	}
 
-	fmt.Printf("-- %d planned operation(s) for entity %q (tenant %s), table %q --\n", len(planned), entity.Name, tenantID, desired.Table)
+	fmt.Printf(
+		"-- %d planned operation(s) for entity %q (tenant %s), table %q --\n",
+		len(planned),
+		entity.Name,
+		tenantID,
+		desired.Table,
+	)
 	fmt.Println("-- Nothing has been executed — review, then apply by hand. --")
 	for _, plannedOp := range planned {
 		if len(plannedOp.SQL) == 0 {
-			fmt.Printf("-- %v: checkpointed batch backfill, not a single SQL statement — run a real Reconcile() to apply it\n", plannedOp.Op)
+			fmt.Printf(
+				"-- %v: checkpointed batch backfill, not a single SQL statement — run a real Reconcile() to apply it\n",
+				plannedOp.Op,
+			)
 			continue
 		}
 		if plannedOp.Destructive {
-			fmt.Println("-- DESTRUCTIVE: removes a constraint, a uniqueness guarantee or a trigger --")
+			fmt.Println(
+				"-- DESTRUCTIVE: removes a constraint, a uniqueness guarantee or a trigger --",
+			)
 		}
 		for _, stmt := range plannedOp.SQL {
 			fmt.Printf("%s;\n", stmt)
@@ -176,10 +231,22 @@ func migrateToNativeColumns(args []string) error {
 		}
 	}
 	if len(positional) != 3 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools migrate-to-native-columns <tenantId> <entityJsonPath> <tableName> [--all-tenants] [--drop-data]")
-		fmt.Fprintln(os.Stderr, "  entityJsonPath: a local file holding what GET /metadata/entities/<entity> returns.")
-		fmt.Fprintln(os.Stderr, "  tableName: the entity's real, already-qualified table_name, e.g. \"waf.ddos_policies\".")
-		fmt.Fprintln(os.Stderr, "  Snapshot the database first. Preview the DDL with `dev-tools reconcile-plan` if you want to read it.")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools migrate-to-native-columns <tenantId> <entityJsonPath> <tableName> [--all-tenants] [--drop-data]",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  entityJsonPath: a local file holding what GET /metadata/entities/<entity> returns.",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  tableName: the entity's real, already-qualified table_name, e.g. \"waf.ddos_policies\".",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  Snapshot the database first. Preview the DDL with `dev-tools reconcile-plan` if you want to read it.",
+		)
 		os.Exit(1)
 	}
 
@@ -221,17 +288,26 @@ func migrateToNativeColumns(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("rows: %d, data column still present: %v, sync triggers left: %v\n", report.Rows, report.StillHasLegacyData, report.SyncTriggersLeft)
+	fmt.Printf(
+		"rows: %d, data column still present: %v, sync triggers left: %v\n",
+		report.Rows,
+		report.StillHasLegacyData,
+		report.SyncTriggersLeft,
+	)
 	for field, n := range report.MissingByField {
 		if n > 0 {
 			fmt.Printf("  field %q: %d row(s) have a value only in data\n", field, n)
 		}
 	}
 	if !report.Ok() {
-		return fmt.Errorf("verification is not clean; not dropping data. Fix the cause (a --all-tenants run for a shared table, a value that does not fit its column) and run again")
+		return fmt.Errorf(
+			"verification is not clean; not dropping data. Fix the cause (a --all-tenants run for a shared table, a value that does not fit its column) and run again",
+		)
 	}
 	if !dropData {
-		fmt.Println("Verification is clean. Re-run with --drop-data to drop the data column (irreversible).")
+		fmt.Println(
+			"Verification is clean. Re-run with --drop-data to drop the data column (irreversible).",
+		)
 		return nil
 	}
 	if err := reconciler.DropLegacyData(ctx, pool, tenantID, entity); err != nil {
@@ -257,8 +333,14 @@ func restoreLegacyData(args []string) error {
 		positional = append(positional, a)
 	}
 	if len(positional) != 3 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]")
-		fmt.Fprintln(os.Stderr, "  Stop the new release first. Use the same flags you gave migrate-to-native-columns.")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  Stop the new release first. Use the same flags you gave migrate-to-native-columns.",
+		)
 		os.Exit(1)
 	}
 	ctx := context.Background()
@@ -313,9 +395,18 @@ func restoreLegacyData(args []string) error {
 func backfillAuditParents(args []string) error {
 	paths := args[2:]
 	if len(paths) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools backfill-audit-parents <entityJsonPath> [entityJsonPath ...]")
-		fmt.Fprintln(os.Stderr, "  Each file: a GET /metadata/entities/<entity> response or a bare entity definition,")
-		fmt.Fprintln(os.Stderr, "  with audit.parent naming a reference field and tableName the real table.")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools backfill-audit-parents <entityJsonPath> [entityJsonPath ...]",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  Each file: a GET /metadata/entities/<entity> response or a bare entity definition,",
+		)
+		fmt.Fprintln(
+			os.Stderr,
+			"  with audit.parent naming a reference field and tableName the real table.",
+		)
 		os.Exit(1)
 	}
 	ctx := context.Background()
@@ -331,13 +422,28 @@ func backfillAuditParents(args []string) error {
 		}
 		parentEntity := entity.AuditParentEntity()
 		if parentEntity == "" {
-			return fmt.Errorf("%s: audit.parent is not set to a reference field with refEntity", entity.Name)
+			return fmt.Errorf(
+				"%s: audit.parent is not set to a reference field with refEntity",
+				entity.Name,
+			)
 		}
-		n, err := audit.BackfillParents(ctx, pool, entity.Name, entity.TableName, entity.Audit.Parent, parentEntity)
+		n, err := audit.BackfillParents(
+			ctx,
+			pool,
+			entity.Name,
+			entity.TableName,
+			entity.Audit.Parent,
+			parentEntity,
+		)
 		if err != nil {
 			return fmt.Errorf("%s: %w", entity.Name, err)
 		}
-		fmt.Printf("%s: %d audit entr(y/ies) now point at their %s parent.\n", entity.Name, n, parentEntity)
+		fmt.Printf(
+			"%s: %d audit entr(y/ies) now point at their %s parent.\n",
+			entity.Name,
+			n,
+			parentEntity,
+		)
 	}
 	return nil
 }

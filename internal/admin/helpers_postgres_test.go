@@ -57,11 +57,20 @@ type testClient struct {
 
 func newTestClient(cfg IdentityConfig) *testClient {
 	return &testClient{
-		Admin: NewUserService(cfg), Roles: roles.New(roles.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}), Account: NewAccountService(cfg),
-		Trail: trail.New(cfg.Audit), Support: support.New(support.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
-		Owner: NewOwnerService(cfg), SSO: NewSsoService(cfg),
-		Mfa:  mfa.New(mfa.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, nil),
-		Keys: apikeys.New(apikeys.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil),
+		Admin:   NewUserService(cfg),
+		Roles:   roles.New(roles.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
+		Account: NewAccountService(cfg),
+		Trail:   trail.New(cfg.Audit),
+		Support: support.New(support.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
+		Owner:   NewOwnerService(cfg),
+		SSO:     NewSsoService(cfg),
+		Mfa:     mfa.New(mfa.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, nil),
+		Keys: apikeys.New(
+			apikeys.NewPgStore(cfg.Shared),
+			kernel.StoreAuditor{Store: cfg.Audit},
+			cfg.APIKeyMaxDays,
+			nil,
+		),
 	}
 }
 
@@ -83,7 +92,11 @@ func unauthenticated(msg string) error {
 
 // authenticateToken resolves a bearer token the way the HTTP layer does: an API key, or a JWT
 // (with its session, when it names one).
-func authenticateToken(ctx context.Context, config testAuthConfig, token string) (*permission.RequestContext, error) {
+func authenticateToken(
+	ctx context.Context,
+	config testAuthConfig,
+	token string,
+) (*permission.RequestContext, error) {
 	if identity.IsAPIKey(token) {
 		rc, err := authctx.ResolveAPIKeyContext(ctx, config.Router, token, time.Now(),
 			config.AuthContextEntity, config.Metadata, config.ContextAttributesCache, nil)
@@ -111,18 +124,42 @@ func authenticateToken(ctx context.Context, config testAuthConfig, token string)
 	if claims.FunctionID != nil {
 		functionID = *claims.FunctionID
 	}
-	rc, err := authctx.ResolveRequestContext(ctx, config.Router, tenantID, userID, functionID, claims.IssuedAt,
-		config.AuthContextEntity, config.Metadata, config.ContextAttributesCache, nil)
+	rc, err := authctx.ResolveRequestContext(
+		ctx,
+		config.Router,
+		tenantID,
+		userID,
+		functionID,
+		claims.IssuedAt,
+		config.AuthContextEntity,
+		config.Metadata,
+		config.ContextAttributesCache,
+		nil,
+	)
 	switch {
 	case errors.Is(err, identity.ErrSessionRevoked):
-		return nil, action.NewError(401, errcode.SessionRevoked, "Your session was revoked, sign in again.")
+		return nil, action.NewError(
+			401,
+			errcode.SessionRevoked,
+			"Your session was revoked, sign in again.",
+		)
 	case errors.Is(err, identity.ErrDisabled):
 		return nil, action.NewError(401, errcode.AccountDisabled, "This account is disabled.")
 	case err != nil:
 		return nil, unauthenticated("failed to resolve roles")
 	}
-	if err := authctx.ApplySessionClaim(ctx, config.Router, rc, claims.SessionID, time.Now()); err != nil {
-		return nil, action.NewError(401, errcode.SessionRevoked, "Your session was ended, sign in again.")
+	if err := authctx.ApplySessionClaim(
+		ctx,
+		config.Router,
+		rc,
+		claims.SessionID,
+		time.Now(),
+	); err != nil {
+		return nil, action.NewError(
+			401,
+			errcode.SessionRevoked,
+			"Your session was ended, sign in again.",
+		)
 	}
 	if claims.Scope != nil {
 		clientID := ""
@@ -139,9 +176,12 @@ func authenticateToken(ctx context.Context, config testAuthConfig, token string)
 // CallContext is ctx calling as the bearer of token, authenticated at each call.
 func CallContext(ctx context.Context, token string) context.Context {
 	auth := activeAuth
-	return kernel.WithAuthenticator(ctx, func(ctx context.Context) (*permission.RequestContext, error) {
-		return authenticateToken(ctx, auth, token)
-	})
+	return kernel.WithAuthenticator(
+		ctx,
+		func(ctx context.Context) (*permission.RequestContext, error) {
+			return authenticateToken(ctx, auth, token)
+		},
+	)
 }
 
 // statusOf is the HTTP status a failed call answers with (0 on success, 500 for a non-service error).
@@ -159,7 +199,10 @@ func statusOf(err error) int {
 func genRSAKeyPair(t *testing.T) (privatePEM string, publicKey *rsa.PublicKey) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	privPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	privPEM := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
 	return string(privPEM), &key.PublicKey
 }
 
@@ -180,7 +223,10 @@ func asServiceError(err error) *action.Error {
 // Sink an administrative change and its entry are one transaction, and the drain delivers the entry.
 func (h *identityHarness) drainAudit() {
 	h.t.Helper()
-	require.NoError(h.t, audit.DrainAll(context.Background(), h.pool, audit.NewPostgresStore(h.pool)))
+	require.NoError(
+		h.t,
+		audit.DrainAll(context.Background(), h.pool, audit.NewPostgresStore(h.pool)),
+	)
 }
 
 // supportSession is a started support session: the key, shown once.
@@ -189,7 +235,11 @@ type supportSession struct{ Token, Role string }
 // startSupportSession starts a support session the way the platform's tenancy service does (a service
 // account holding exactly the granted role, an API key, and the session record), because metap no longer
 // has an operation for it. by is the platform's support person.
-func (h *identityHarness) startSupportSession(tenant uuid.UUID, by *identity.Member, grantID, role string) supportSession {
+func (h *identityHarness) startSupportSession(
+	tenant uuid.UUID,
+	by *identity.Member,
+	grantID, role string,
+) supportSession {
 	h.t.Helper()
 	ctx := context.Background()
 	now := time.Now()
@@ -198,9 +248,27 @@ func (h *identityHarness) startSupportSession(tenant uuid.UUID, by *identity.Mem
 	require.NoError(h.t, err)
 	testkit.SeedRole(h.t, h.pool, tenant, member.ID, role)
 	expires := now.Add(2 * time.Hour)
-	token, key, err := identity.CreateAPIKey(ctx, h.pool, tenant, member.ID, "support session", &expires, nil, now)
+	token, key, err := identity.CreateAPIKey(
+		ctx,
+		h.pool,
+		tenant,
+		member.ID,
+		"support session",
+		&expires,
+		nil,
+		now,
+	)
 	require.NoError(h.t, err)
-	require.NoError(h.t, identity.RecordSupportSession(ctx, h.pool, identity.SupportSession{GrantID: gid, MemberID: member.ID,
-		KeyID: key.ID, StartedBy: by.ID, StartedByEmail: by.Email, StartedAt: now}, tenant))
-	return supportSession{Token: token, Role: role}
+	require.NoError(h.t, identity.RecordSupportSession(ctx, h.pool, identity.SupportSession{
+		GrantID:        gid,
+		MemberID:       member.ID,
+		KeyID:          key.ID,
+		StartedBy:      by.ID,
+		StartedByEmail: by.Email,
+		StartedAt:      now,
+	}, tenant))
+	return supportSession{
+		Token: token,
+		Role:  role,
+	}
 }

@@ -17,8 +17,16 @@ import (
 
 // Transition moves a record along its workflow: resolve, authorize the entity for this action, load
 // the record, authorize it, prepare the next state (guard, validation, validator), persist.
-func (s *Service) Transition(ctx context.Context, entityName string, id uuid.UUID, action string, expectedVersion int32,
-	payload Object, rc *permission.RequestContext, reason *string) (Record, error) {
+func (s *Service) Transition(
+	ctx context.Context,
+	entityName string,
+	id uuid.UUID,
+	action string,
+	expectedVersion int32,
+	payload Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	c, err := s.resolve(ctx, rc, entityName)
 	if err != nil {
 		return Record{}, err
@@ -47,22 +55,45 @@ func (s *Service) Transition(ctx context.Context, entityName string, id uuid.UUI
 
 	transitionAction := action
 	return s.persist(ctx, c, snapshot, write{
-		previous: cur.record.Data,
-		userID:   userID, reason: reason,
+		previous:  cur.record.Data,
+		userID:    userID,
+		reason:    reason,
 		sql:       buildUpdateSQL(c.entity, "status = $5::varchar"),
 		args:      []any{json.RawMessage(p.dataJSON), userID, id, expectedVersion, p.toState},
 		versioned: true,
 		emit: func(ctx context.Context, tx pgx.Tx, record Record) error {
-			if err := workflow.RecordEvent(ctx, tx, c.entity, record.ID, action, p.fromState, p.toState, rc); err != nil {
+			if err := workflow.RecordEvent(
+				ctx,
+				tx,
+				c.entity,
+				record.ID,
+				action,
+				p.fromState,
+				p.toState,
+				rc,
+			); err != nil {
 				return err
 			}
-			return workflow.EmitTransitioned(ctx, tx, c.entity, c.tenantID, record.ID, action, p.fromState, p.toState, userID)
+			return workflow.EmitTransitioned(
+				ctx,
+				tx,
+				c.entity,
+				c.tenantID,
+				record.ID,
+				action,
+				p.fromState,
+				p.toState,
+				userID,
+			)
 		},
 		auditAction:      audit.ActionTransition,
 		transitionAction: &transitionAction,
 		// record.Data (read back from the row this query just wrote), not the local data.
 		diff: func(record Record) audit.JsonObject {
-			return audit.DiffJSONObjects(audit.JsonObject(cur.record.Data), audit.JsonObject(record.Data))
+			return audit.DiffJSONObjects(
+				audit.JsonObject(cur.record.Data),
+				audit.JsonObject(record.Data),
+			)
 		},
 	})
 }
@@ -76,8 +107,14 @@ type transitioned struct {
 
 // prepareTransition checks the move is allowed from the record's state (guard, validation,
 // validator) and builds the data for the new state. No I/O.
-func prepareTransition(entity metadata.EntityDefinition, snapshot *permission.PermissionSnapshot, rc *permission.RequestContext,
-	cur *current, action string, payload Object) (transitioned, error) {
+func prepareTransition(
+	entity metadata.EntityDefinition,
+	snapshot *permission.PermissionSnapshot,
+	rc *permission.RequestContext,
+	cur *current,
+	action string,
+	payload Object,
+) (transitioned, error) {
 	if entity.Workflow == nil {
 		return transitioned{}, NewError(http.StatusBadRequest, "no_workflow", "")
 	}
@@ -98,9 +135,18 @@ func prepareTransition(entity metadata.EntityDefinition, snapshot *permission.Pe
 		return transitioned{}, NewError(http.StatusConflict, errcode.InvalidTransition, "")
 	}
 
-	if guardErr := workflow.RunGuard(transition, workflow.WithWorkflowContext(existing.Data, cur.actors), rc); guardErr != nil {
+	if guardErr := workflow.RunGuard(
+		transition,
+		workflow.WithWorkflowContext(existing.Data, cur.actors),
+		rc,
+	); guardErr != nil {
 		message, details := workflow.Explain(guardErr, &entity)
-		return transitioned{}, &Error{Status: http.StatusUnprocessableEntity, Code: "guard_failed", Message: message, Details: details}
+		return transitioned{}, &Error{
+			Status:  http.StatusUnprocessableEntity,
+			Code:    "guard_failed",
+			Message: message,
+			Details: details,
+		}
 	}
 	toState := transition.To
 
@@ -111,7 +157,12 @@ func prepareTransition(entity metadata.EntityDefinition, snapshot *permission.Pe
 		merged[k] = v
 	}
 	if payload != nil {
-		if d := snapshot.AssertWritableFields(rc, keysOf(payload), permission.JsonObject(existing.Data), true); !d.Allowed {
+		if d := snapshot.AssertWritableFields(
+			rc,
+			keysOf(payload),
+			permission.JsonObject(existing.Data),
+			true,
+		); !d.Allowed {
 			return transitioned{}, forbiddenWithField(d)
 		}
 		for k, v := range payload {
@@ -126,9 +177,18 @@ func prepareTransition(entity metadata.EntityDefinition, snapshot *permission.Pe
 		return transitioned{}, BadRequest("").WithFields(fieldErrors)
 	}
 
-	if validatorErr := workflow.RunValidator(transition, workflow.WithWorkflowContext(nextData, cur.actors), rc); validatorErr != nil {
+	if validatorErr := workflow.RunValidator(
+		transition,
+		workflow.WithWorkflowContext(nextData, cur.actors),
+		rc,
+	); validatorErr != nil {
 		message, details := workflow.Explain(validatorErr, &entity)
-		return transitioned{}, &Error{Status: http.StatusUnprocessableEntity, Code: "validator_failed", Message: message, Details: details}
+		return transitioned{}, &Error{
+			Status:  http.StatusUnprocessableEntity,
+			Code:    "validator_failed",
+			Message: message,
+			Details: details,
+		}
 	}
 
 	workflow.ApplySetFields(transition, nextData, rc)
@@ -137,5 +197,9 @@ func prepareTransition(entity metadata.EntityDefinition, snapshot *permission.Pe
 	if err != nil {
 		return transitioned{}, err
 	}
-	return transitioned{dataJSON: dataJSON, fromState: fromState, toState: toState}, nil
+	return transitioned{
+		dataJSON:  dataJSON,
+		fromState: fromState,
+		toState:   toState,
+	}, nil
 }

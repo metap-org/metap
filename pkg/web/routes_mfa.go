@@ -35,7 +35,11 @@ func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"secret": secret, "otpauthUri": uri}})
+	WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"data": map[string]any{"secret": secret, "otpauthUri": uri}},
+	)
 }
 
 // mfaSetupConfirm checks the first code, turns the factor on, shows the recovery codes once and
@@ -48,7 +52,8 @@ func mfaSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().MFASetupConfirm(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
+	g, err := state.Signin().
+		MFASetupConfirm(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
 	if err != nil {
 		Error(w, err)
 		return

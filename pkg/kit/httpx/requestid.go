@@ -48,7 +48,10 @@ func GenerateRequestIDs(next http.Handler) http.Handler {
 
 		traceCtx := TraceContextFromHeaders(r.Header)
 
-		ctx := context.WithValue(r.Context(), requestIDsKey{}, RequestIDs{RequestID: requestID, TraceID: traceID})
+		ctx := context.WithValue(r.Context(), requestIDsKey{}, RequestIDs{
+			RequestID: requestID,
+			TraceID:   traceID,
+		})
 		ctx = WithTraceContext(ctx, traceCtx)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

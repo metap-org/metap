@@ -33,24 +33,52 @@ import (
 func TestSCIMProvisionsUsers(t *testing.T) {
 	pool := httpTestPool(t)
 	state, privPEM := newTestState(t, pool, httpTestEntity())
-	idCfg := admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), PublicURL: "http://portal.test"}
+	idCfg := admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
 	state.Identity = &idCfg
 	base := startTestServer(t, state, nil)
 
 	tenant := uuid.New()
-	adminMember, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{TenantID: tenant, Email: "admin@acme.io", Password: "password-1"})
+	adminMember, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "admin@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 	testkit.SeedRole(t, pool, tenant, adminMember.ID, "admin")
 	// The admin's own service calls, as the HTTP layer makes them once it has authenticated the caller.
 	userSvc := admin.NewUserService(idCfg)
-	keys := apikeys.New(apikeys.NewPgStore(idCfg.Shared), kernel.StoreAuditor{Store: idCfg.Audit}, idCfg.APIKeyMaxDays, nil)
+	keys := apikeys.New(
+		apikeys.NewPgStore(idCfg.Shared),
+		kernel.StoreAuditor{Store: idCfg.Audit},
+		idCfg.APIKeyMaxDays,
+		nil,
+	)
 	asAdmin := kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: tenant.String(), UserID: adminMember.ID.String(), Roles: []string{"admin"}, HasRoles: true})
-	sa, err := userSvc.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: "entra"})
+		TenantID: tenant.String(),
+		UserID:   adminMember.ID.String(),
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	})
+	sa, err := userSvc.CreateServiceAccount(
+		asAdmin,
+		&users.CreateServiceAccountRequest{Name: "entra"},
+	)
 	require.NoError(t, err)
-	_, err = userSvc.AssignRole(asAdmin, &users.RoleRequest{Id: sa.Id, Role: "admin"})
+	_, err = userSvc.AssignRole(asAdmin, &users.RoleRequest{
+		Id:   sa.Id,
+		Role: "admin",
+	})
 	require.NoError(t, err)
-	key, err := keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "scim", ExpiresInDays: 30})
+	key, err := keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+		UserId:        sa.Id,
+		Name:          "scim",
+		ExpiresInDays: 30,
+	})
 	require.NoError(t, err)
 
 	call := func(method, path, token, body string) (int, map[string]any) {
@@ -71,7 +99,11 @@ func TestSCIMProvisionsUsers(t *testing.T) {
 
 	code, _ := call("GET", "/Users", "", "")
 	assert.Equal(t, 401, code, "no token")
-	bob, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{TenantID: tenant, Email: "bob@acme.io", Password: "password-1"})
+	bob, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "bob@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 	testkit.SeedRole(t, pool, tenant, bob.ID, "viewer")
 	bobToken, err := jwks.MintRSAJWT(privPEM, tenant, bob.ID, 3600)
@@ -84,7 +116,12 @@ func TestSCIMProvisionsUsers(t *testing.T) {
 	assert.Equal(t, true, cfg["patch"].(map[string]any)["supported"])
 
 	// Create (invited by email), then the IdP's "does it exist" probe.
-	code, created := call("POST", "/Users", token, `{"userName":"carol@acme.io","displayName":"Carol","active":true}`)
+	code, created := call(
+		"POST",
+		"/Users",
+		token,
+		`{"userName":"carol@acme.io","displayName":"Carol","active":true}`,
+	)
 	require.Equal(t, 201, code, "%v", created)
 	id := created["id"].(string)
 	assert.Equal(t, "carol@acme.io", created["userName"])
@@ -103,18 +140,28 @@ func TestSCIMProvisionsUsers(t *testing.T) {
 	// The exact address is found even when more than a page of other addresses contain it: the
 	// identity provider that does not find its user creates it again.
 	for i := 0; i < 120; i++ {
-		_, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{TenantID: tenant, Email: fmt.Sprintf("a%03d.ann@acme.io", i)})
+		_, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
+			TenantID: tenant,
+			Email:    fmt.Sprintf("a%03d.ann@acme.io", i),
+		})
 		require.NoError(t, err)
 	}
-	_, _, err = identity.AddMember(context.Background(), pool, identity.NewMember{TenantID: tenant, Email: "ann@acme.io"})
+	_, _, err = identity.AddMember(context.Background(), pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "ann@acme.io",
+	})
 	require.NoError(t, err)
 	code, found = call("GET", `/Users?filter=userName%20eq%20%22ann@acme.io%22`, token, "")
 	assert.Equal(t, 200, code)
 	assert.EqualValues(t, 1, found["totalResults"], "found beyond the first page of matches")
 
 	// Deactivate (Entra sends "False" as a string), rename, reactivate.
-	code, patched := call("PATCH", "/Users/"+id, token,
-		`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`)
+	code, patched := call(
+		"PATCH",
+		"/Users/"+id,
+		token,
+		`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`,
+	)
 	require.Equal(t, 200, code, "%v", patched)
 	assert.Equal(t, false, patched["active"])
 	code, patched = call("PATCH", "/Users/"+id, token,
@@ -122,14 +169,22 @@ func TestSCIMProvisionsUsers(t *testing.T) {
 	require.Equal(t, 200, code, "%v", patched)
 	assert.Equal(t, "Carol B", patched["displayName"])
 	assert.Equal(t, true, patched["active"])
-	code, _ = call("PATCH", "/Users/"+id, token, `{"Operations":[{"op":"replace","path":"userName","value":"x@y.z"}]}`)
+	code, _ = call(
+		"PATCH",
+		"/Users/"+id,
+		token,
+		`{"Operations":[{"op":"replace","path":"userName","value":"x@y.z"}]}`,
+	)
 	assert.Equal(t, 400, code, "userName is not changeable")
 	code, got := call("GET", "/Users/"+id, token, "")
 	assert.Equal(t, 200, code)
 	assert.Equal(t, "Carol B", got["displayName"])
 
 	// The change is in the audit trail, attributed to the service account.
-	entries, err := trail.New(idCfg.Audit).Search(asAdmin, &trail.SearchAuditRequest{ActorUserId: sa.Id, RecordId: id})
+	entries, err := trail.New(idCfg.Audit).Search(asAdmin, &trail.SearchAuditRequest{
+		ActorUserId: sa.Id,
+		RecordId:    id,
+	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, entries.Entries)
 

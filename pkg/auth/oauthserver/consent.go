@@ -58,7 +58,11 @@ const pendingColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::u
 // consent screen's approve/deny POST never has to re-trust caller-supplied query params a second
 // time — it only ever reads back what this row already validated when the screen was first
 // shown.
-func CreatePendingAuthorization(ctx context.Context, db DBTX, input CreatePendingAuthorizationInput) (*PendingAuthorization, error) {
+func CreatePendingAuthorization(
+	ctx context.Context,
+	db DBTX,
+	input CreatePendingAuthorizationInput,
+) (*PendingAuthorization, error) {
 	expiresAt := time.Now().UTC().Add(PendingAuthorizationTTLSeconds * time.Second)
 	row := db.QueryRow(ctx,
 		`INSERT INTO meta_oauth_pending_authorizations
@@ -80,7 +84,11 @@ func CreatePendingAuthorization(ctx context.Context, db DBTX, input CreatePendin
 // consume the row (a page reload/back-button before deciding must still show the same screen).
 // Returns (nil, nil) for an unknown or expired id; the caller turns that into a plain "this
 // request has expired, start again" response rather than a 500.
-func GetPendingAuthorization(ctx context.Context, db DBTX, id uuid.UUID) (*PendingAuthorization, error) {
+func GetPendingAuthorization(
+	ctx context.Context,
+	db DBTX,
+	id uuid.UUID,
+) (*PendingAuthorization, error) {
 	row := db.QueryRow(ctx,
 		`SELECT `+pendingColumns+`
 		 FROM meta_oauth_pending_authorizations WHERE id = $1 AND expires_at > now()`,
@@ -109,7 +117,11 @@ func GetPendingAuthorization(ctx context.Context, db DBTX, id uuid.UUID) (*Pendi
 // avoidable at zero extra cost here).
 //
 // Returns (nil, nil) when no row matches.
-func ConsumePendingAuthorization(ctx context.Context, db DBTX, id, tenantID, userID uuid.UUID) (*PendingAuthorization, error) {
+func ConsumePendingAuthorization(
+	ctx context.Context,
+	db DBTX,
+	id, tenantID, userID uuid.UUID,
+) (*PendingAuthorization, error) {
 	row := db.QueryRow(ctx,
 		`DELETE FROM meta_oauth_pending_authorizations
 		 WHERE id = $1 AND user_id = $2 AND expires_at > now()
@@ -131,7 +143,11 @@ func ConsumePendingAuthorization(ctx context.Context, db DBTX, id, tenantID, use
 // this (the standard "you've already granted this app access" IdP behavior), re-prompting only
 // when the client asks for something new. Returns "" when no consent row exists (distinguished
 // by the bool return).
-func GetConsentScope(ctx context.Context, db DBTX, clientID, userID uuid.UUID) (string, bool, error) {
+func GetConsentScope(
+	ctx context.Context,
+	db DBTX,
+	clientID, userID uuid.UUID,
+) (string, bool, error) {
 	var scope string
 	err := db.QueryRow(ctx, `SELECT scope FROM meta_oauth_consents WHERE client_id = $1 AND user_id = $2`, clientID, userID).
 		Scan(&scope)
@@ -153,7 +169,12 @@ func GetConsentScope(ctx context.Context, db DBTX, clientID, userID uuid.UUID) (
 // directly) — this needs 2 statements (read the prior scope, then upsert the merged one), and
 // doing so without a transaction is fine since there is no atomicity requirement across the two
 // (a lost update here just means a consent screen is shown once more than strictly necessary).
-func RecordConsent(ctx context.Context, db DBTX, tenantID, clientID, userID uuid.UUID, newlyApprovedScope string) error {
+func RecordConsent(
+	ctx context.Context,
+	db DBTX,
+	tenantID, clientID, userID uuid.UUID,
+	newlyApprovedScope string,
+) error {
 	existing, ok, err := GetConsentScope(ctx, db, clientID, userID)
 	if err != nil {
 		return err

@@ -18,10 +18,17 @@ import (
 // policy denies on. tableName (not an entity name) is trusted, unparameterized SQL interpolation —
 // safe only because the caller resolves it from EntityDefinition.table_name after schema-name
 // validation, never from unvalidated request input.
-func FetchContextAttributes(ctx context.Context, db DBTX, tenantID uuid.UUID, tableName string, userID uuid.UUID) (map[string]any, error) {
+func FetchContextAttributes(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	tableName string,
+	userID uuid.UUID,
+) (map[string]any, error) {
 	// Every field is its own column (Phase 106): the record is the row as JSON, minus the
 	// framework bookkeeping columns, so the caller sees the entity's fields (plus code/status).
-	rows, err := db.Query(ctx,
+	rows, err := db.Query(
+		ctx,
 		"SELECT to_jsonb(t) - ARRAY['id','tenant_id','deleted','version','created_at','updated_at','created_by','updated_by'] "+
 			"FROM "+tableName+" t WHERE t.deleted = false AND t.\"userId\"::text = $1 LIMIT 2",
 		userID.String(),

@@ -16,12 +16,25 @@ func group(refs ...permission.ScopeRef) permission.AccessGroup {
 	return permission.AccessGroup{Group: permission.RoleGroup{Scopes: refs}}
 }
 
-func zone(id string) permission.ScopeRef    { return permission.ScopeRef{Type: "zone", ID: id} }
-func account(id string) permission.ScopeRef { return permission.ScopeRef{Type: "account", ID: id} }
+func zone(id string) permission.ScopeRef {
+	return permission.ScopeRef{
+		Type: "zone",
+		ID:   id,
+	}
+}
+func account(id string) permission.ScopeRef {
+	return permission.ScopeRef{
+		Type: "account",
+		ID:   id,
+	}
+}
 
 func TestScopeFromPlanForEveryCombination(t *testing.T) {
 	zoneOnly := []permission.ScopeBinding{{Type: "zone", Field: "zoneId"}}
-	both := []permission.ScopeBinding{{Type: "zone", Field: "zoneId"}, {Type: "account", Field: "accountId"}}
+	both := []permission.ScopeBinding{
+		{Type: "zone", Field: "zoneId"},
+		{Type: "account", Field: "accountId"},
+	}
 
 	cases := []struct {
 		name     string
@@ -30,12 +43,51 @@ func TestScopeFromPlanForEveryCombination(t *testing.T) {
 		wantErr  bool
 		limits   map[string][]string
 	}{
-		{"tenant-wide grant is unrestricted", permission.AccessPlan{Wide: true, Groups: []permission.AccessGroup{group(zone("z1"))}}, zoneOnly, false, map[string][]string{}},
-		{"one group, one scope", permission.AccessPlan{Groups: []permission.AccessGroup{group(zone("z1"))}}, zoneOnly, false, map[string][]string{"zone": {"z1"}}},
-		{"groups on the same type are unioned", permission.AccessPlan{Groups: []permission.AccessGroup{group(zone("z1")), group(zone("z2"))}}, zoneOnly, false, map[string][]string{"zone": {"z1", "z2"}}},
-		{"a type the entity does not declare is never reached", permission.AccessPlan{Groups: []permission.AccessGroup{group(account("a1"))}}, zoneOnly, true, nil},
-		{"undeclared types are ignored beside a declared one", permission.AccessPlan{Groups: []permission.AccessGroup{group(zone("z1")), group(account("a1"))}}, zoneOnly, false, map[string][]string{"zone": {"z1"}}},
-		{"two declared types fail closed", permission.AccessPlan{Groups: []permission.AccessGroup{group(zone("z1")), group(account("a1"))}}, both, true, nil},
+		{"tenant-wide grant is unrestricted", permission.AccessPlan{
+			Wide:   true,
+			Groups: []permission.AccessGroup{group(zone("z1"))},
+		}, zoneOnly, false, map[string][]string{}},
+		{
+			"one group, one scope",
+			permission.AccessPlan{Groups: []permission.AccessGroup{group(zone("z1"))}},
+			zoneOnly,
+			false,
+			map[string][]string{"zone": {"z1"}},
+		},
+		{
+			"groups on the same type are unioned",
+			permission.AccessPlan{
+				Groups: []permission.AccessGroup{group(zone("z1")), group(zone("z2"))},
+			},
+			zoneOnly,
+			false,
+			map[string][]string{"zone": {"z1", "z2"}},
+		},
+		{
+			"a type the entity does not declare is never reached",
+			permission.AccessPlan{Groups: []permission.AccessGroup{group(account("a1"))}},
+			zoneOnly,
+			true,
+			nil,
+		},
+		{
+			"undeclared types are ignored beside a declared one",
+			permission.AccessPlan{
+				Groups: []permission.AccessGroup{group(zone("z1")), group(account("a1"))},
+			},
+			zoneOnly,
+			false,
+			map[string][]string{"zone": {"z1"}},
+		},
+		{
+			"two declared types fail closed",
+			permission.AccessPlan{
+				Groups: []permission.AccessGroup{group(zone("z1")), group(account("a1"))},
+			},
+			both,
+			true,
+			nil,
+		},
 		{"no group, no wide grant", permission.AccessPlan{}, zoneOnly, true, nil},
 	}
 	for _, c := range cases {
@@ -59,7 +111,12 @@ func TestScopeFromPlanForEveryCombination(t *testing.T) {
 func TestAccessByEntityFollowsTheEntityReadPermission(t *testing.T) {
 	ctx := context.Background()
 
-	b, _, tenant := serve(t, virtual.Capabilities{}, virtual.AccessByEntity(), fakePerms{allowed: true})
+	b, _, tenant := serve(
+		t,
+		virtual.Capabilities{},
+		virtual.AccessByEntity(),
+		fakePerms{allowed: true},
+	)
 	_, err := b.List(ctx, "ext.events", query.ListInput{Limit: 5}, rc(tenant))
 	require.NoError(t, err)
 

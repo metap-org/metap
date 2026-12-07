@@ -24,26 +24,37 @@ import (
 
 // gateEntity gates a route on the entity-level policy for verb.
 func gateEntity(state *State, verb permission.EntityAction) router.Middleware {
-	return gate(state, func(r *http.Request, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error) {
-		switch verb {
-		case permission.ActionRead:
-			return state.Permissions.CanReadEntity(r.Context(), rc, entity)
-		case permission.ActionCreate:
-			return state.Permissions.CanCreateEntity(r.Context(), rc, entity)
-		case permission.ActionUpdate:
-			return state.Permissions.CanUpdateEntity(r.Context(), rc, entity)
-		case permission.ActionDelete:
-			return state.Permissions.CanDeleteEntity(r.Context(), rc, entity)
-		}
-		return permission.PermissionDecision{}, errUnknownVerb
-	})
+	return gate(
+		state,
+		func(r *http.Request, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error) {
+			switch verb {
+			case permission.ActionRead:
+				return state.Permissions.CanReadEntity(r.Context(), rc, entity)
+			case permission.ActionCreate:
+				return state.Permissions.CanCreateEntity(r.Context(), rc, entity)
+			case permission.ActionUpdate:
+				return state.Permissions.CanUpdateEntity(r.Context(), rc, entity)
+			case permission.ActionDelete:
+				return state.Permissions.CanDeleteEntity(r.Context(), rc, entity)
+			}
+			return permission.PermissionDecision{}, errUnknownVerb
+		},
+	)
 }
 
 // gateTransition gates POST /api/{entity}/{id}/transitions/{action} on the policy for that action.
 func gateTransition(state *State) router.Middleware {
-	return gate(state, func(r *http.Request, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error) {
-		return state.Permissions.CanTransitionAction(r.Context(), rc, entity, r.PathValue("action"))
-	})
+	return gate(
+		state,
+		func(r *http.Request, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error) {
+			return state.Permissions.CanTransitionAction(
+				r.Context(),
+				rc,
+				entity,
+				r.PathValue("action"),
+			)
+		},
+	)
 }
 
 type gateError string
@@ -52,7 +63,10 @@ func (e gateError) Error() string { return string(e) }
 
 const errUnknownVerb = gateError("gate: unknown verb")
 
-func gate(state *State, decide func(*http.Request, *permission.RequestContext, string) (permission.PermissionDecision, error)) router.Middleware {
+func gate(
+	state *State,
+	decide func(*http.Request, *permission.RequestContext, string) (permission.PermissionDecision, error),
+) router.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rc := RC(r)

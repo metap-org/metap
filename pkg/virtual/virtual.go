@@ -94,7 +94,13 @@ type Writer interface {
 	Insert(ctx context.Context, s scope.Scope, rec Record) (Record, error)
 	// Update applies patch (only the fields the caller sent) when the record's version is
 	// expectedVersion, and returns the record after.
-	Update(ctx context.Context, s scope.Scope, id uuid.UUID, expectedVersion int32, patch map[string]any) (Record, error)
+	Update(
+		ctx context.Context,
+		s scope.Scope,
+		id uuid.UUID,
+		expectedVersion int32,
+		patch map[string]any,
+	) (Record, error)
 	// Delete removes the record when its version is expectedVersion, and returns it as it was.
 	Delete(ctx context.Context, s scope.Scope, id uuid.UUID, expectedVersion int32) (Record, error)
 }

@@ -28,7 +28,14 @@ type spyEntry struct {
 	diff   map[string][2]any
 }
 
-func (s *spyAudit) Record(_ context.Context, _ kernel.Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
+func (s *spyAudit) Record(
+	_ context.Context,
+	_ kernel.Caller,
+	entity string,
+	id uuid.UUID,
+	verb audit.AuditAction,
+	diff map[string][2]any,
+) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries = append(s.entries, spyEntry{entity, id, verb, diff})
@@ -44,15 +51,29 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newMemStore(), audit: &spyAudit{}, tenant: uuid.New(), now: time.Now().UTC()}
-	w.svc = New(w.store, w.audit, func(context.Context, uuid.UUID) int { return w.cap }, func() time.Time { return w.now })
+	w := &world{
+		store:  newMemStore(),
+		audit:  &spyAudit{},
+		tenant: uuid.New(),
+		now:    time.Now().UTC(),
+	}
+	w.svc = New(
+		w.store,
+		w.audit,
+		func(context.Context, uuid.UUID) int { return w.cap },
+		func() time.Time { return w.now },
+	)
 	return w
 }
 
 // as is a request by member holding roles.
 func (w *world) as(member uuid.UUID, roles ...string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: member.String(), Roles: roles, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   member.String(),
+		Roles:    roles,
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -72,7 +93,11 @@ func TestAnAdminIssuesAKeyAndTheSecretIsInTheAnswerAndTheAuditNeverHoldsIt(t *te
 	_, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
 
-	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "pipeline", ExpiresInDays: 30})
+	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId:        bot.String(),
+		Name:          "pipeline",
+		ExpiresInDays: 30,
+	})
 	require.NoError(t, err)
 	require.NotEmpty(t, got.Token)
 	require.Contains(t, got.Token, got.ApiKey.Prefix)
@@ -93,7 +118,10 @@ func TestOnlyAnAdminManagesKeysAndASupportSessionMayNotIssueOne(t *testing.T) {
 	w := newWorld()
 	bot := w.store.member(w.tenant)
 	plain := w.as(w.store.member(w.tenant)) // a member with no role
-	req := &CreateApiKeyRequest{UserId: bot.String(), Name: "k"}
+	req := &CreateApiKeyRequest{
+		UserId: bot.String(),
+		Name:   "k",
+	}
 
 	_, err := w.svc.Create(plain, req)
 	require.Equal(t, http.StatusForbidden, statusOf(err))
@@ -104,7 +132,12 @@ func TestOnlyAnAdminManagesKeysAndASupportSessionMayNotIssueOne(t *testing.T) {
 	support := w.store.supportMember(w.tenant)
 	asSupport := w.as(support, "admin")
 	_, err = w.svc.Create(asSupport, req)
-	require.Equal(t, http.StatusForbidden, statusOf(err), "a vendor's support session cannot create access that outlives the grant")
+	require.Equal(
+		t,
+		http.StatusForbidden,
+		statusOf(err),
+		"a vendor's support session cannot create access that outlives the grant",
+	)
 	_, err = w.svc.List(asSupport, bot.String())
 	require.NoError(t, err, "but it may look")
 	_, err = w.svc.Create(context.Background(), req)
@@ -117,13 +150,26 @@ func TestWhatIsAskedIsCheckedBeforeAnythingIsIssued(t *testing.T) {
 	_, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
 
-	_, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: "nope", Name: "k"})
+	_, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: "nope",
+		Name:   "k",
+	})
 	require.Equal(t, http.StatusBadRequest, statusOf(err))
-	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "k", ExpiresInDays: 5000})
+	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId:        bot.String(),
+		Name:          "k",
+		ExpiresInDays: 5000,
+	})
 	require.Equal(t, http.StatusBadRequest, statusOf(err))
-	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "  "})
+	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: bot.String(),
+		Name:   "  ",
+	})
 	require.Equal(t, http.StatusBadRequest, statusOf(err))
-	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: uuid.NewString(), Name: "k"})
+	_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: uuid.NewString(),
+		Name:   "k",
+	})
 	require.Equal(t, http.StatusNotFound, statusOf(err), "no such member")
 
 	list, _ := w.svc.List(asAdmin, bot.String())
@@ -135,17 +181,28 @@ func TestTheTenantsCapOnLifetimeApplies(t *testing.T) {
 	w := newWorld()
 	_, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
-	forever := &CreateApiKeyRequest{UserId: bot.String(), Name: "forever"}
+	forever := &CreateApiKeyRequest{
+		UserId: bot.String(),
+		Name:   "forever",
+	}
 
 	_, err := w.svc.Create(asAdmin, forever)
 	require.NoError(t, err, "no cap: a key that never expires is fine")
 
 	w.cap = 90
 	for _, days := range []int32{0, 91, 3650} {
-		_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "long", ExpiresInDays: days})
+		_, err = w.svc.Create(asAdmin, &CreateApiKeyRequest{
+			UserId:        bot.String(),
+			Name:          "long",
+			ExpiresInDays: days,
+		})
 		require.Equal(t, http.StatusBadRequest, statusOf(err), "expiresInDays=%d", days)
 	}
-	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "ok", ExpiresInDays: 90})
+	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId:        bot.String(),
+		Name:          "ok",
+		ExpiresInDays: 90,
+	})
 	require.NoError(t, err)
 	require.NotEmpty(t, got.ApiKey.ExpiresAt)
 }
@@ -154,7 +211,10 @@ func TestARevokedKeyShowsAsRevokedAndRevokingTwiceIsFine(t *testing.T) {
 	w := newWorld()
 	_, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
-	made, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "k"})
+	made, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: bot.String(),
+		Name:   "k",
+	})
 	require.NoError(t, err)
 
 	require.NoError(t, w.svc.Revoke(asAdmin, made.ApiKey.Id))
@@ -172,7 +232,10 @@ func TestAnotherTenantsKeyIsNotFoundAndNotRevoked(t *testing.T) {
 	w := newWorld()
 	_, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
-	made, _ := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "k"})
+	made, _ := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: bot.String(),
+		Name:   "k",
+	})
 
 	other := newWorld()
 	other.store = w.store // the same keys, a different tenant asking

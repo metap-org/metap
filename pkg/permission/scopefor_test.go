@@ -21,7 +21,13 @@ func scopeForFixture(t *testing.T, grants map[string][]string) (*PermissionServi
 }
 
 func callerWith(tenant uuid.UUID, roles []string, scoped ...ScopedRole) *RequestContext {
-	return &RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: roles, HasRoles: true, ScopedRoles: scoped}
+	return &RequestContext{
+		TenantID:    tenant.String(),
+		UserID:      uuid.NewString(),
+		Roles:       roles,
+		HasRoles:    true,
+		ScopedRoles: scoped,
+	}
 }
 
 func TestAnAdminOrATenantWideRoleSeesTheWholeTenant(t *testing.T) {
@@ -40,9 +46,21 @@ func TestARoleHeldOnlyOnSomeZonesSeesOnlyThoseZones(t *testing.T) {
 	s, res := scopeForFixture(t, map[string][]string{"view": {"zone_analyst"}})
 	tenant := uuid.New()
 	rc := callerWith(tenant, []string{"member"},
-		ScopedRole{Role: "zone_analyst", ScopeType: "zone", ScopeID: "z1"},
-		ScopedRole{Role: "zone_analyst", ScopeType: "zone", ScopeID: "z2"},
-		ScopedRole{Role: "other_role", ScopeType: "zone", ScopeID: "z3"}, // a role the policy does not grant
+		ScopedRole{
+			Role:      "zone_analyst",
+			ScopeType: "zone",
+			ScopeID:   "z1",
+		},
+		ScopedRole{
+			Role:      "zone_analyst",
+			ScopeType: "zone",
+			ScopeID:   "z2",
+		},
+		ScopedRole{
+			Role:      "other_role",
+			ScopeType: "zone",
+			ScopeID:   "z3",
+		}, // a role the policy does not grant
 	)
 	got, d, err := s.ScopeFor(context.Background(), rc, res, "view")
 	require.NoError(t, err)
@@ -55,16 +73,30 @@ func TestARoleHeldOnlyOnSomeZonesSeesOnlyThoseZones(t *testing.T) {
 
 func TestACallerWithNoGrantAnywhereIsRefusedAndGetsNoScope(t *testing.T) {
 	s, res := scopeForFixture(t, map[string][]string{"view": {"analyst"}})
-	rc := callerWith(uuid.New(), []string{"viewer"}, ScopedRole{Role: "viewer", ScopeType: "zone", ScopeID: "z1"})
+	rc := callerWith(uuid.New(), []string{"viewer"}, ScopedRole{
+		Role:      "viewer",
+		ScopeType: "zone",
+		ScopeID:   "z1",
+	})
 	got, d, err := s.ScopeFor(context.Background(), rc, res, "view")
 	require.NoError(t, err)
 	require.False(t, d.Allowed)
-	require.ErrorIs(t, got.Valid(), scope.ErrInvalid, "the refusal comes with the zero Scope, which no adapter accepts")
+	require.ErrorIs(
+		t,
+		got.Valid(),
+		scope.ErrInvalid,
+		"the refusal comes with the zero Scope, which no adapter accepts",
+	)
 }
 
 func TestAGrantOnOneActionSaysNothingAboutAnother(t *testing.T) {
 	s, res := scopeForFixture(t, map[string][]string{"view": {"analyst"}})
-	_, d, err := s.ScopeFor(context.Background(), callerWith(uuid.New(), []string{"analyst"}), res, "approve")
+	_, d, err := s.ScopeFor(
+		context.Background(),
+		callerWith(uuid.New(), []string{"analyst"}),
+		res,
+		"approve",
+	)
 	require.NoError(t, err)
 	require.False(t, d.Allowed)
 }
@@ -72,8 +104,16 @@ func TestAGrantOnOneActionSaysNothingAboutAnother(t *testing.T) {
 func TestScopesOfSeveralTypesNarrowTogether(t *testing.T) {
 	s, res := scopeForFixture(t, map[string][]string{"view": {"scoped"}})
 	rc := callerWith(uuid.New(), nil,
-		ScopedRole{Role: "scoped", ScopeType: "zone", ScopeID: "z1"},
-		ScopedRole{Role: "scoped", ScopeType: "account", ScopeID: "a1"},
+		ScopedRole{
+			Role:      "scoped",
+			ScopeType: "zone",
+			ScopeID:   "z1",
+		},
+		ScopedRole{
+			Role:      "scoped",
+			ScopeType: "account",
+			ScopeID:   "a1",
+		},
 	)
 	got, d, err := s.ScopeFor(context.Background(), rc, res, "view")
 	require.NoError(t, err)
@@ -83,6 +123,11 @@ func TestScopesOfSeveralTypesNarrowTogether(t *testing.T) {
 
 func TestAnUndeclaredResourceIsAnErrorNotAnEmptyScope(t *testing.T) {
 	s := NewPermissionService(resourceStore{})
-	_, _, err := s.ScopeFor(context.Background(), callerWith(uuid.New(), []string{"admin"}), "test.never_declared", "view")
+	_, _, err := s.ScopeFor(
+		context.Background(),
+		callerWith(uuid.New(), []string{"admin"}),
+		"test.never_declared",
+		"view",
+	)
 	require.Error(t, err)
 }

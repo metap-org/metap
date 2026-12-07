@@ -83,14 +83,24 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 	mdPtr.Store(metadata.NewMetadataRegistry())
 	router := testRouterFor(pool)
 	auth := testAuthConfig{
-		Verifier:               &jwks.TokenVerifier{Kind: jwks.VerifierStatic, PublicKey: pubKey, Leeway: 20 * time.Second},
+		Verifier: &jwks.TokenVerifier{
+			Kind:      jwks.VerifierStatic,
+			PublicKey: pubKey,
+			Leeway:    20 * time.Second,
+		},
 		Router:                 router,
 		Metadata:               &mdPtr,
 		ContextAttributesCache: authctx.NewContextAttributesCache(60 * time.Second),
 	}
 	mail := &capturedMail{}
 	lifecycle := tenancy.NewMemoryLifecycle()
-	cfg := IdentityConfig{Shared: pool, Router: router, Lifecycle: lifecycle, Audit: audit.NewPostgresStore(pool), Sink: action.NewSink(router), PublicURL: "http://portal.test",
+	cfg := IdentityConfig{
+		Shared:    pool,
+		Router:    router,
+		Lifecycle: lifecycle,
+		Audit:     audit.NewPostgresStore(pool),
+		Sink:      action.NewSink(router),
+		PublicURL: "http://portal.test",
 		PasswordPolicy: func(ctx context.Context, tenant uuid.UUID) int {
 			var n int
 			if err := pool.QueryRow(ctx, `SELECT value::int FROM meta_tenant_configs
@@ -106,12 +116,25 @@ func newIdentityHarness(t *testing.T, withMailer ...bool) *identityHarness {
 				return 0
 			}
 			return n
-		}}
-	if len(withMailer) == 0 || withMailer[0] {
-		cfg.Mailer = accountmail.New(accountmail.Config{Host: "mail", Port: 1025, From: "no-reply@example.com",
-			PublicURL: "http://portal.test"}).WithSender(mail.send)
+		},
 	}
-	h := &identityHarness{t: t, pool: pool, privPEM: privPEM, mail: mail, auth: auth, cfg: cfg, lifecycle: lifecycle}
+	if len(withMailer) == 0 || withMailer[0] {
+		cfg.Mailer = accountmail.New(accountmail.Config{
+			Host:      "mail",
+			Port:      1025,
+			From:      "no-reply@example.com",
+			PublicURL: "http://portal.test",
+		}).WithSender(mail.send)
+	}
+	h := &identityHarness{
+		t:         t,
+		pool:      pool,
+		privPEM:   privPEM,
+		mail:      mail,
+		auth:      auth,
+		cfg:       cfg,
+		lifecycle: lifecycle,
+	}
 	h.client = newTestClient(cfg)
 	activeAuth = auth
 	return h
@@ -124,7 +147,11 @@ func (h *identityHarness) as(tenant, user uuid.UUID) context.Context {
 }
 
 func (h *identityHarness) member(tenant uuid.UUID, email string, roles ...string) *identity.Member {
-	m, _, err := identity.AddMember(context.Background(), h.pool, identity.NewMember{TenantID: tenant, Email: email, Password: "password-1"})
+	m, _, err := identity.AddMember(context.Background(), h.pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Password: "password-1",
+	})
 	require.NoError(h.t, err)
 	for _, r := range roles {
 		testkit.SeedRole(h.t, h.pool, tenant, m.ID, r)
@@ -138,7 +165,10 @@ func (h *identityHarness) policyRole(tenant uuid.UUID, role string) {
 	_, err := h.pool.Exec(context.Background(), `INSERT INTO meta_policies (entity, action, roles)
 		VALUES ('test.things', 'read', jsonb_build_array($1::text))`, role)
 	require.NoError(h.t, err)
-	require.NoError(h.t, rolestore.EnsureRoles(context.Background(), h.pool, tenant, []string{role}, nil))
+	require.NoError(
+		h.t,
+		rolestore.EnsureRoles(context.Background(), h.pool, tenant, []string{role}, nil),
+	)
 }
 
 // errCode calls fn with a trailer and returns the ServiceError's code ("" on success).
@@ -172,11 +202,18 @@ func TestUserAdminLifecycle(t *testing.T) {
 	assert.Equal(t, map[string]int32{"admin": 1, "analyst": 0}, names)
 
 	assert.Equal(t, "validation_failed", errCode(t, func() error {
-		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: "x@acme.io", Password: "password-1", Roles: []string{"ghost"}})
+		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
+			Email:    "x@acme.io",
+			Password: "password-1",
+			Roles:    []string{"ghost"},
+		})
 		return err
 	}), "a role outside the catalog is a typo")
 	assert.Equal(t, "weak_password", errCode(t, func() error {
-		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: "x@acme.io", Password: "short"})
+		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
+			Email:    "x@acme.io",
+			Password: "short",
+		})
 		return err
 	}))
 	assert.Equal(t, "weak_password", errCode(t, func() error {
@@ -185,7 +222,10 @@ func TestUserAdminLifecycle(t *testing.T) {
 	}), "a brand-new account needs a password until invitations exist")
 
 	created, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
-		Email: "bob@acme.io", Password: "bob-password", DisplayName: "Bob", Roles: []string{"analyst"},
+		Email:       "bob@acme.io",
+		Password:    "bob-password",
+		DisplayName: "Bob",
+		Roles:       []string{"analyst"},
 	})
 	require.NoError(t, err)
 	assert.True(t, created.CreatedIdentity)
@@ -195,7 +235,10 @@ func TestUserAdminLifecycle(t *testing.T) {
 	bobID := uuid.MustParse(bob.Id)
 
 	assert.Equal(t, "already_member", errCode(t, func() error {
-		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: "BOB@acme.io", Password: "bob-password"})
+		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
+			Email:    "BOB@acme.io",
+			Password: "bob-password",
+		})
 		return err
 	}))
 
@@ -203,12 +246,18 @@ func TestUserAdminLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, list.Total)
 	assert.Equal(t, "bob@acme.io", list.Users[0].Email)
-	list, err = h.client.Admin.List(ctx, &users.ListUsersRequest{Search: "acme", Limit: 1})
+	list, err = h.client.Admin.List(ctx, &users.ListUsersRequest{
+		Search: "acme",
+		Limit:  1,
+	})
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, list.Total)
 	assert.Len(t, list.Users, 1)
 
-	_, err = h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{Id: bob.Id, Password: "reset-by-acme"})
+	_, err = h.client.Admin.ResetPassword(ctx, &users.ResetPasswordRequest{
+		Id:       bob.Id,
+		Password: "reset-by-acme",
+	})
 	require.NoError(t, err)
 
 	// Guards: no self-harm.
@@ -217,14 +266,20 @@ func TestUserAdminLifecycle(t *testing.T) {
 		return err
 	}))
 	assert.Equal(t, "self_modification", errCode(t, func() error {
-		_, err := h.client.Admin.RevokeRole(ctx, &users.RoleRequest{Id: admin.ID.String(), Role: "admin"})
+		_, err := h.client.Admin.RevokeRole(ctx, &users.RoleRequest{
+			Id:   admin.ID.String(),
+			Role: "admin",
+		})
 		return err
 	}))
 	// A non-person admin (service principal) cannot take away the last person admin either.
 	svc := uuid.New()
 	testkit.SeedRole(t, h.pool, tenant, svc, "admin")
 	assert.Equal(t, "last_admin", errCode(t, func() error {
-		_, err := h.client.Admin.Remove(h.as(tenant, svc), &users.UserIdRequest{Id: admin.ID.String()})
+		_, err := h.client.Admin.Remove(
+			h.as(tenant, svc),
+			&users.UserIdRequest{Id: admin.ID.String()},
+		)
 		return err
 	}))
 
@@ -240,9 +295,15 @@ func TestUserAdminLifecycle(t *testing.T) {
 	_, err = h.client.Admin.Enable(ctx, &users.UserIdRequest{Id: bob.Id})
 	require.NoError(t, err)
 
-	_, err = h.client.Admin.AssignRole(ctx, &users.RoleRequest{Id: bob.Id, Role: "admin"})
+	_, err = h.client.Admin.AssignRole(ctx, &users.RoleRequest{
+		Id:   bob.Id,
+		Role: "admin",
+	})
 	require.NoError(t, err)
-	updated, err := h.client.Admin.Update(ctx, &users.UpdateUserRequest{Id: bob.Id, DisplayName: "Robert"})
+	updated, err := h.client.Admin.Update(ctx, &users.UpdateUserRequest{
+		Id:          bob.Id,
+		DisplayName: "Robert",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "Robert", updated.DisplayName)
 	assert.ElementsMatch(t, []string{"admin", "analyst"}, updated.Roles)
@@ -259,14 +320,20 @@ func TestUserAdminLifecycle(t *testing.T) {
 
 	h.drainAudit()
 
-	hist, err := h.client.Admin.ListAudit(ctx, &users.ListUserAuditRequest{Id: bob.Id, Limit: 3})
+	hist, err := h.client.Admin.ListAudit(ctx, &users.ListUserAuditRequest{
+		Id:    bob.Id,
+		Limit: 3,
+	})
 	require.NoError(t, err)
 	require.Len(t, hist.Events, 3)
 	assert.Equal(t, "delete", hist.Events[0].Action, "newest first")
 	assert.Equal(t, admin.ID.String(), hist.Events[0].ActorUserId)
 	assert.NotEmpty(t, hist.NextCursor)
 	h.drainAudit()
-	rest, err := h.client.Admin.ListAudit(ctx, &users.ListUserAuditRequest{Id: bob.Id, Cursor: hist.NextCursor})
+	rest, err := h.client.Admin.ListAudit(ctx, &users.ListUserAuditRequest{
+		Id:     bob.Id,
+		Cursor: hist.NextCursor,
+	})
 	require.NoError(t, err)
 	// create, reset password, disable, enable, assign admin, rename, remove = 7 entries.
 	assert.Len(t, rest.Events, 4)
@@ -282,7 +349,10 @@ func TestUserAdminNeedsTheAdminRole(t *testing.T) {
 	se := asServiceError(err)
 	assert.EqualValues(t, 403, se.Status)
 
-	me, err := h.client.Account.UpdateProfile(h.as(tenant, plain.ID), &account.UpdateProfileRequest{DisplayName: "Plain Person"})
+	me, err := h.client.Account.UpdateProfile(
+		h.as(tenant, plain.ID),
+		&account.UpdateProfileRequest{DisplayName: "Plain Person"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "Plain Person", me.DisplayName)
 	assert.Equal(t, "plain@acme.io", me.Email)
@@ -302,7 +372,11 @@ func TestRoleAdminLifecycle(t *testing.T) {
 		}), "name %q", bad)
 	}
 
-	created, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{Name: "analyst", Label: "Analyst", Description: "Reads incidents"})
+	created, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{
+		Name:        "analyst",
+		Label:       "Analyst",
+		Description: "Reads incidents",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "Analyst", created.Label)
 	assert.False(t, created.Builtin)
@@ -312,7 +386,11 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	}))
 
 	// An empty role is assignable at once: the catalog, not the policies, decides what exists.
-	bob, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: "bob@acme.io", Password: "bob-password", Roles: []string{"analyst"}})
+	bob, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
+		Email:    "bob@acme.io",
+		Password: "bob-password",
+		Roles:    []string{"analyst"},
+	})
 	require.NoError(t, err)
 
 	list, err := h.client.Roles.List(ctx, &roles.ListRolesRequest{})
@@ -329,7 +407,10 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, found.Roles, 1, "search matches the description")
 
-	updated, err := h.client.Roles.Update(ctx, &roles.UpdateRoleRequest{Name: "analyst", Label: "SOC analyst"})
+	updated, err := h.client.Roles.Update(ctx, &roles.UpdateRoleRequest{
+		Name:  "analyst",
+		Label: "SOC analyst",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "SOC analyst", updated.Label)
 	assert.Empty(t, updated.Description, "update sets both fields")
@@ -341,7 +422,10 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	assert.Equal(t, "role_in_use", se.Code)
 	assert.Equal(t, []string{"bob@acme.io"}, se.FieldErrors["members"])
 
-	_, err = h.client.Admin.RevokeRole(ctx, &users.RoleRequest{Id: bob.User.Id, Role: "analyst"})
+	_, err = h.client.Admin.RevokeRole(ctx, &users.RoleRequest{
+		Id:   bob.User.Id,
+		Role: "analyst",
+	})
 	require.NoError(t, err)
 	h.policyRole(tenant, "analyst")
 	_, err = h.client.Roles.Delete(ctx, &roles.RoleNameRequest{Name: "analyst"})
@@ -374,9 +458,15 @@ func TestRoleAdminLifecycle(t *testing.T) {
 	assert.Equal(t, "create", trail.Events[0].Action)
 
 	// A role named only by a write outside the admin API (a policy, an assignment) joins the catalog.
-	_, err = h.client.Admin.AssignRole(ctx, &users.RoleRequest{Id: bob.User.Id, Role: "ghost"})
+	_, err = h.client.Admin.AssignRole(ctx, &users.RoleRequest{
+		Id:   bob.User.Id,
+		Role: "ghost",
+	})
 	assert.Error(t, err, "the admin API still refuses an unknown role")
-	require.NoError(t, rolestore.AssignRole(bg, h.pool, tenant, uuid.MustParse(bob.User.Id), "auditor", nil))
+	require.NoError(
+		t,
+		rolestore.AssignRole(bg, h.pool, tenant, uuid.MustParse(bob.User.Id), "auditor", nil),
+	)
 	_, err = h.client.Roles.Get(ctx, &roles.RoleNameRequest{Name: "auditor"})
 	require.NoError(t, err)
 
@@ -411,13 +501,22 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	assert.Equal(t, "waf.zones", got.Advanced[0].Entity)
 	assert.NotEmpty(t, string(got.Advanced[0].Condition))
 
-	set, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "analyst", Grants: []*roles.RoleGrant{
-		{Entity: "waf.zones", Action: "read"},
-		{Entity: "waf.zones", Action: "update"},
-		{Entity: "waf.zones", Action: "transition:pause"},
-		{Entity: "waf.findings", Action: "transition:markFalsePositive"}, // 28 chars: needs migration 0042
-		{Entity: "waf.zones", Action: "read"},                            // duplicate, written once
-	}})
+	set, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{
+		Role: "analyst",
+		Grants: []*roles.RoleGrant{
+			{Entity: "waf.zones", Action: "read"},
+			{Entity: "waf.zones", Action: "update"},
+			{Entity: "waf.zones", Action: "transition:pause"},
+			{
+				Entity: "waf.findings",
+				Action: "transition:markFalsePositive",
+			}, // 28 chars: needs migration 0042
+			{
+				Entity: "waf.zones",
+				Action: "read",
+			}, // duplicate, written once
+		},
+	})
 	require.NoError(t, err)
 	keys := []string{}
 	for _, g := range set.Grants {
@@ -428,12 +527,21 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	require.Len(t, set.Advanced, 1, "the advanced row survives")
 
 	var shared []byte
-	require.NoError(t, h.pool.QueryRow(bg, `SELECT roles FROM meta_policies WHERE entity = 'waf.rules'`).Scan(&shared))
+	require.NoError(
+		t,
+		h.pool.QueryRow(bg, `SELECT roles FROM meta_policies WHERE entity = 'waf.rules'`).
+			Scan(&shared),
+	)
 	assert.JSONEq(t, `["viewer"]`, string(shared), "the shared row loses only this role")
 
 	// The saved grants are what the permission engine enforces, right away.
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(testRouterFor(h.pool)))
-	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: []string{"analyst"}, HasRoles: true}
+	rc := &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"analyst"},
+		HasRoles: true,
+	}
 	allowed := func(d permission.PermissionDecision, err error) bool {
 		require.NoError(t, err)
 		return d.Allowed
@@ -441,25 +549,40 @@ func TestRolePermissionsReplaceBasicGrantsOnly(t *testing.T) {
 	assert.True(t, allowed(perms.CanUpdateEntity(bg, rc, "waf.zones")))
 	assert.False(t, allowed(perms.CanCreateEntity(bg, rc, "waf.zones")))
 	assert.True(t, allowed(perms.CanTransitionAction(bg, rc, "waf.zones", "pause")))
-	assert.False(t, allowed(perms.CanTransitionAction(bg, rc, "waf.zones", "resume")), "only the granted workflow action")
+	assert.False(
+		t,
+		allowed(perms.CanTransitionAction(bg, rc, "waf.zones", "resume")),
+		"only the granted workflow action",
+	)
 	assert.False(t, allowed(perms.CanReadEntity(bg, rc, "waf.rules")))
 
 	assert.Equal(t, "validation_failed", errCode(t, func() error {
-		_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "analyst",
-			Grants: []*roles.RoleGrant{{Entity: "waf.zones", Action: "approve"}}})
+		_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{
+			Role:   "analyst",
+			Grants: []*roles.RoleGrant{{Entity: "waf.zones", Action: "approve"}},
+		})
 		return err
 	}), "an action outside the policy grammar")
 	assert.Equal(t, "validation_failed", errCode(t, func() error {
-		_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "admin"})
+		_, err := h.client.Roles.SetPermissions(
+			ctx,
+			&roles.SetRolePermissionsRequest{Role: "admin"},
+		)
 		return err
 	}), "admin bypasses policies")
 	assert.Equal(t, "not_found", errCode(t, func() error {
-		_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "ghost"})
+		_, err := h.client.Roles.SetPermissions(
+			ctx,
+			&roles.SetRolePermissionsRequest{Role: "ghost"},
+		)
 		return err
 	}))
 
 	// copyFrom starts a role with the source's basic grants (not its advanced rows).
-	copied, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{Name: "analyst_two", CopyFrom: "analyst"})
+	copied, err := h.client.Roles.Create(ctx, &roles.CreateRoleRequest{
+		Name:     "analyst_two",
+		CopyFrom: "analyst",
+	})
 	require.NoError(t, err)
 	assert.EqualValues(t, 4, copied.PolicyCount)
 	two, err := h.client.Roles.GetPermissions(ctx, &roles.RoleNameRequest{Name: "analyst_two"})
@@ -491,14 +614,22 @@ func TestInviteUserEmailsALinkAndResendReplacesIt(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
-	_, err := h.pool.Exec(context.Background(), `UPDATE meta_users SET display_name = 'Alice' WHERE id = $1`, admin.ID)
+	_, err := h.pool.Exec(
+		context.Background(),
+		`UPDATE meta_users SET display_name = 'Alice' WHERE id = $1`,
+		admin.ID,
+	)
 	require.NoError(t, err)
 	h.policyRole(tenant, "analyst")
 	ctx := h.as(tenant, admin.ID)
 	bg := context.Background()
 	email := uuid.NewString() + "@example.com"
 
-	res, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{Email: email, DisplayName: "Bob", Roles: []string{"analyst"}})
+	res, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{
+		Email:       email,
+		DisplayName: "Bob",
+		Roles:       []string{"analyst"},
+	})
 	require.NoError(t, err)
 	assert.True(t, res.EmailSent)
 	assert.Empty(t, res.AcceptUrl, "the link only goes to the invitee once the email went out")
@@ -532,7 +663,12 @@ func TestInviteUserEmailsALinkAndResendReplacesIt(t *testing.T) {
 	_, err = h.client.Admin.Remove(ctx, &users.UserIdRequest{Id: u.Id})
 	require.NoError(t, err)
 	_, err = identity.FindInvitation(bg, h.pool, second, time.Now())
-	assert.ErrorIs(t, err, identity.ErrInvitationInvalid, "removing the member withdraws the invitation")
+	assert.ErrorIs(
+		t,
+		err,
+		identity.ErrInvitationInvalid,
+		"removing the member withdraws the invitation",
+	)
 
 	h.drainAudit()
 
@@ -550,24 +686,47 @@ func TestInviteWithoutEmailReturnsTheLinkAndPolicyAppliesToAdminPasswords(t *tes
 		VALUES ('auth.passwordMinLength', '12')`)
 	require.NoError(t, err)
 
-	res, err := h.client.Admin.Invite(ctx, &users.InviteUserRequest{Email: uuid.NewString() + "@example.com"})
+	res, err := h.client.Admin.Invite(
+		ctx,
+		&users.InviteUserRequest{Email: uuid.NewString() + "@example.com"},
+	)
 	require.NoError(t, err)
 	assert.False(t, res.EmailSent)
-	require.Contains(t, res.AcceptUrl, "/accept-invite?token=", "no SMTP: the admin passes the link on")
+	require.Contains(
+		t,
+		res.AcceptUrl,
+		"/accept-invite?token=",
+		"no SMTP: the admin passes the link on",
+	)
 
 	assert.Equal(t, "weak_password", errCode(t, func() error {
-		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: uuid.NewString() + "@example.com", Password: "ten-chars!"})
+		_, err := h.client.Admin.Create(ctx, &users.CreateUserRequest{
+			Email:    uuid.NewString() + "@example.com",
+			Password: "ten-chars!",
+		})
 		return err
 	}), "the tenant's 12-character policy")
-	_, err = h.client.Admin.Create(ctx, &users.CreateUserRequest{Email: uuid.NewString() + "@example.com", Password: "twelve-chars"})
+	_, err = h.client.Admin.Create(ctx, &users.CreateUserRequest{
+		Email:    uuid.NewString() + "@example.com",
+		Password: "twelve-chars",
+	})
 	require.NoError(t, err)
 }
 
 // Roadmap 115 M6: a permission that belongs to no entity is declared once, granted to a role like
 // any other, and enforced by CheckResource.
 func TestVirtualResourceGrantsAreValidatedAndEnforced(t *testing.T) {
-	permission.DeclareResource(permission.Resource{Name: "test.requestdata", Description: "request data", Actions: []permission.ResourceAction{
-		{Name: "view", Description: "see request data"}, {Name: "approve", Description: "approve a change request"}}})
+	permission.DeclareResource(permission.Resource{
+		Name:        "test.requestdata",
+		Description: "request data",
+		Actions: []permission.ResourceAction{
+			{
+				Name:        "view",
+				Description: "see request data",
+			},
+			{Name: "approve", Description: "approve a change request"},
+		},
+	})
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
@@ -598,18 +757,29 @@ func TestVirtualResourceGrantsAreValidatedAndEnforced(t *testing.T) {
 	} {
 		bad := bad
 		assert.Equal(t, "validation_failed", errCode(t, func() error {
-			_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "reviewer", Grants: []*roles.RoleGrant{bad}})
+			_, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{
+				Role:   "reviewer",
+				Grants: []*roles.RoleGrant{bad},
+			})
 			return err
 		}), "%+v", bad)
 	}
-	set, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: "reviewer", Grants: []*roles.RoleGrant{
-		{Entity: key, Action: "view"}, {Entity: "waf.zones", Action: "read"}}})
+	set, err := h.client.Roles.SetPermissions(ctx, &roles.SetRolePermissionsRequest{
+		Role: "reviewer",
+		Grants: []*roles.RoleGrant{
+			{Entity: key, Action: "view"}, {Entity: "waf.zones", Action: "read"}},
+	})
 	require.NoError(t, err)
 	assert.Len(t, set.Grants, 2)
 
 	// The service honours it, for exactly the granted action.
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(testRouterFor(h.pool)))
-	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: bob.ID.String(), Roles: []string{"reviewer"}, HasRoles: true}
+	rc := &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   bob.ID.String(),
+		Roles:    []string{"reviewer"},
+		HasRoles: true,
+	}
 	d, err := perms.CheckResource(context.Background(), rc, "test.requestdata", "view")
 	require.NoError(t, err)
 	assert.True(t, d.Allowed)
@@ -635,7 +805,10 @@ func TestAuditAdminSearchAndVerify(t *testing.T) {
 
 	h.drainAudit()
 
-	res, err := h.client.Trail.Search(ctx, &trail.SearchAuditRequest{ActorUserId: admin.ID.String()})
+	res, err := h.client.Trail.Search(
+		ctx,
+		&trail.SearchAuditRequest{ActorUserId: admin.ID.String()},
+	)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(res.Entries), 2)
 	for _, e := range res.Entries {
@@ -644,11 +817,17 @@ func TestAuditAdminSearchAndVerify(t *testing.T) {
 		assert.NotEmpty(t, e.Hash)
 	}
 	h.drainAudit()
-	byObject, err := h.client.Trail.Search(ctx, &trail.SearchAuditRequest{Entity: AuditEntityUsers, RecordId: bob.ID.String()})
+	byObject, err := h.client.Trail.Search(ctx, &trail.SearchAuditRequest{
+		Entity:   AuditEntityUsers,
+		RecordId: bob.ID.String(),
+	})
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, len(byObject.Entries), 2)
 	h.drainAudit()
-	none, err := h.client.Trail.Search(ctx, &trail.SearchAuditRequest{ActorUserId: uuid.NewString()})
+	none, err := h.client.Trail.Search(
+		ctx,
+		&trail.SearchAuditRequest{ActorUserId: uuid.NewString()},
+	)
 	require.NoError(t, err)
 	assert.Empty(t, none.Entries)
 	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)

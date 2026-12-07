@@ -26,5 +26,8 @@ func Require(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) error {
 	if len(names) > 10 {
 		names = append(names[:10], fmt.Sprintf("and %d more", len(names)-10))
 	}
-	return fmt.Errorf("the database lacks platform migrations (%s): run `db-migrate up` against it first", strings.Join(names, ", "))
+	return fmt.Errorf(
+		"the database lacks platform migrations (%s): run `db-migrate up` against it first",
+		strings.Join(names, ", "),
+	)
 }

@@ -23,9 +23,24 @@ func Recover(next http.Handler) http.Handler {
 			if rec == http.ErrAbortHandler {
 				panic(rec)
 			}
-			slog.Error("panic in handler", "panic", rec, "method", r.Method, "path", r.URL.Path, "stack", string(debug.Stack()))
+			slog.Error(
+				"panic in handler",
+				"panic",
+				rec,
+				"method",
+				r.Method,
+				"path",
+				r.URL.Path,
+				"stack",
+				string(debug.Stack()),
+			)
 			if !tracker.wrote {
-				WriteError(w, http.StatusInternalServerError, errcode.InternalError, "Internal server error.")
+				WriteError(
+					w,
+					http.StatusInternalServerError,
+					errcode.InternalError,
+					"Internal server error.",
+				)
 			}
 		}()
 		next.ServeHTTP(tracker, r)

@@ -25,7 +25,10 @@ func probeCount(t *testing.T, pool *pgxpool.Pool) int {
 	require.NoError(t, err)
 	defer conn.Close(context.Background())
 	var n int
-	require.NoError(t, conn.QueryRow(context.Background(), "SELECT count(*) FROM public.unit_probe").Scan(&n))
+	require.NoError(
+		t,
+		conn.QueryRow(context.Background(), "SELECT count(*) FROM public.unit_probe").Scan(&n),
+	)
 	return n
 }
 
@@ -176,7 +179,12 @@ func TestEverythingInAUnitRunsOnOneConnection(t *testing.T) {
 		var pid int
 		require.NoError(t, tx.QueryRow(uctx, "SELECT pg_backend_pid()").Scan(&pid))
 		require.NoError(t, tx.Commit(uctx))
-		require.Equal(t, unitPID, pid, "a transaction opened inside the unit is on the unit's connection")
+		require.Equal(
+			t,
+			unitPID,
+			pid,
+			"a transaction opened inside the unit is on the unit's connection",
+		)
 	}
 }
 
@@ -199,27 +207,36 @@ func TestWithKeyLockSerialisesCallersWithTheSameKey(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = router.WithKeyLock(ctx, tenant, tenant.String()+"|probe", func(ctx context.Context) error {
-				tx, err := router.Begin(ctx, tenant) // joins the lock's transaction
-				if err != nil {
-					return err
-				}
-				var n int
-				if err := tx.QueryRow(ctx, "SELECT count(*) FROM public.lock_probe").Scan(&n); err != nil {
-					_ = tx.Rollback(ctx)
-					return err
-				}
-				time.Sleep(15 * time.Millisecond) // widen the window a race would need
-				if n >= limit {
+			_ = router.WithKeyLock(
+				ctx,
+				tenant,
+				tenant.String()+"|probe",
+				func(ctx context.Context) error {
+					tx, err := router.Begin(ctx, tenant) // joins the lock's transaction
+					if err != nil {
+						return err
+					}
+					var n int
+					if err := tx.QueryRow(ctx, "SELECT count(*) FROM public.lock_probe").
+						Scan(&n); err != nil {
+						_ = tx.Rollback(ctx)
+						return err
+					}
+					time.Sleep(15 * time.Millisecond) // widen the window a race would need
+					if n >= limit {
+						return tx.Commit(ctx)
+					}
+					if _, err := tx.Exec(
+						ctx,
+						"INSERT INTO public.lock_probe VALUES (1)",
+					); err != nil {
+						_ = tx.Rollback(ctx)
+						return err
+					}
+					inserted.Add(1)
 					return tx.Commit(ctx)
-				}
-				if _, err := tx.Exec(ctx, "INSERT INTO public.lock_probe VALUES (1)"); err != nil {
-					_ = tx.Rollback(ctx)
-					return err
-				}
-				inserted.Add(1)
-				return tx.Commit(ctx)
-			})
+				},
+			)
 		}()
 	}
 	wg.Wait()
@@ -237,12 +254,20 @@ func TestWithKeyLockInsideAUnitHoldsTheLockUntilTheUnitEnds(t *testing.T) {
 
 	uctx, unit, err := router.BeginUnit(ctx, tenant)
 	require.NoError(t, err)
-	require.NoError(t, router.WithKeyLock(uctx, tenant, "k", func(context.Context) error { return nil }))
+	require.NoError(
+		t,
+		router.WithKeyLock(uctx, tenant, "k", func(context.Context) error { return nil }),
+	)
 
 	// Another caller with the same key waits while the unit is open...
 	got := make(chan struct{})
 	go func() {
-		_ = router.WithKeyLock(ctx, tenant, "k", func(context.Context) error { close(got); return nil })
+		_ = router.WithKeyLock(
+			ctx,
+			tenant,
+			"k",
+			func(context.Context) error { close(got); return nil },
+		)
 	}()
 	select {
 	case <-got:

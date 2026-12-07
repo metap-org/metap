@@ -21,7 +21,12 @@ type PermissionSnapshot struct {
 	contextPoliciesByAction map[string][]PolicyRow
 }
 
-func LoadPermissionSnapshot(ctx context.Context, store PolicyStore, tenantID uuid.UUID, entity string) (*PermissionSnapshot, error) {
+func LoadPermissionSnapshot(
+	ctx context.Context,
+	store PolicyStore,
+	tenantID uuid.UUID,
+	entity string,
+) (*PermissionSnapshot, error) {
 	rows, err := store.LoadAllPolicies(ctx, tenantID, entity)
 	if err != nil {
 		return nil, err
@@ -44,15 +49,22 @@ func PermissionSnapshotFromRows(rows []PolicyRow) *PermissionSnapshot {
 			contextPoliciesByAction[row.Action] = append(contextPoliciesByAction[row.Action], row)
 		}
 	}
-	return &PermissionSnapshot{fieldPolicies: fieldPolicies, recordPoliciesByAction: recordPoliciesByAction,
-		contextPoliciesByAction: contextPoliciesByAction}
+	return &PermissionSnapshot{
+		fieldPolicies:           fieldPolicies,
+		recordPoliciesByAction:  recordPoliciesByAction,
+		contextPoliciesByAction: contextPoliciesByAction,
+	}
 }
 
 // CanPerformEntityAction answers the entity-level check for action from the snapshot, with the
 // same rules as PermissionService.checkAction (OAuth2 scope first, then admin bypass, then
 // policies, default deny). Used for capabilities, so a caller is never shown an action the
 // write path would then reject at the entity level.
-func (s *PermissionSnapshot) CanPerformEntityAction(ctx *RequestContext, entityName string, action EntityAction) PermissionDecision {
+func (s *PermissionSnapshot) CanPerformEntityAction(
+	ctx *RequestContext,
+	entityName string,
+	action EntityAction,
+) PermissionDecision {
 	if !ctx.ScopePermits(entityName, action) {
 		return Forbidden()
 	}
@@ -63,7 +75,10 @@ func (s *PermissionSnapshot) CanPerformEntityAction(ctx *RequestContext, entityN
 }
 
 // CanTransitionAction is the snapshot counterpart of PermissionService.CanTransitionAction.
-func (s *PermissionSnapshot) CanTransitionAction(ctx *RequestContext, entityName, action string) PermissionDecision {
+func (s *PermissionSnapshot) CanTransitionAction(
+	ctx *RequestContext,
+	entityName, action string,
+) PermissionDecision {
 	if !ctx.ScopePermits(entityName, ActionTransition) {
 		return Forbidden()
 	}
@@ -137,7 +152,10 @@ func verdictIsRecordDependent(policies []PolicyRow, ctx *RequestContext) bool {
 	return !alwaysAllow && steerableAllow
 }
 
-func (s *PermissionSnapshot) RecordAccessIsStateDependent(ctx *RequestContext, action EntityAction) bool {
+func (s *PermissionSnapshot) RecordAccessIsStateDependent(
+	ctx *RequestContext,
+	action EntityAction,
+) bool {
 	if ctx.IsAdmin() {
 		return false
 	}
@@ -166,7 +184,10 @@ func (s *PermissionSnapshot) RecordStateDependentReadFields(ctx *RequestContext)
 
 // FilterReadableFields: allow-by-default, unlike entity-level permission. A field with no read
 // policy at all is included for anyone who can already read the entity.
-func (s *PermissionSnapshot) FilterReadableFields(ctx *RequestContext, record JsonObject) JsonObject {
+func (s *PermissionSnapshot) FilterReadableFields(
+	ctx *RequestContext,
+	record JsonObject,
+) JsonObject {
 	if ctx.IsAdmin() {
 		out := JsonObject{}
 		for k, v := range record {
@@ -197,7 +218,12 @@ func (s *PermissionSnapshot) FilterReadableFields(ctx *RequestContext, record Js
 }
 
 // WritableFields: allow-by-default, same asymmetry as FilterReadableFields.
-func (s *PermissionSnapshot) WritableFields(ctx *RequestContext, allFieldNames []string, existingRecord JsonObject, hasExisting bool) []string {
+func (s *PermissionSnapshot) WritableFields(
+	ctx *RequestContext,
+	allFieldNames []string,
+	existingRecord JsonObject,
+	hasExisting bool,
+) []string {
 	if ctx.IsAdmin() {
 		out := make([]string, len(allFieldNames))
 		copy(out, allFieldNames)
@@ -224,7 +250,12 @@ func (s *PermissionSnapshot) WritableFields(ctx *RequestContext, allFieldNames [
 	return out
 }
 
-func (s *PermissionSnapshot) AssertWritableFields(ctx *RequestContext, payloadFields []string, existingRecord JsonObject, hasExisting bool) PermissionDecision {
+func (s *PermissionSnapshot) AssertWritableFields(
+	ctx *RequestContext,
+	payloadFields []string,
+	existingRecord JsonObject,
+	hasExisting bool,
+) PermissionDecision {
 	if ctx.IsAdmin() {
 		return Allowed()
 	}
@@ -242,7 +273,11 @@ func (s *PermissionSnapshot) AssertWritableFields(ctx *RequestContext, payloadFi
 }
 
 // CanPerformRecordCondition: allow-by-default when NO record-level policy exists for action.
-func (s *PermissionSnapshot) CanPerformRecordCondition(ctx *RequestContext, record JsonObject, action EntityAction) PermissionDecision {
+func (s *PermissionSnapshot) CanPerformRecordCondition(
+	ctx *RequestContext,
+	record JsonObject,
+	action EntityAction,
+) PermissionDecision {
 	recordPolicies := s.GetRecordPolicies(action)
 	if ctx.IsAdmin() || len(recordPolicies) == 0 {
 		return Allowed()
@@ -259,7 +294,12 @@ func (s *PermissionSnapshot) CanPerformRecordCondition(ctx *RequestContext, reco
 // entityLevelAllowedFor is the entity-level verdict for ONE role set (no group fan-out): the
 // OAuth2 scope, the admin bypass, then the context policies. workflowAction is set for a
 // transition, where the per-action policies apply too.
-func (s *PermissionSnapshot) entityLevelAllowedFor(ctx *RequestContext, entityName string, action EntityAction, workflowAction string) bool {
+func (s *PermissionSnapshot) entityLevelAllowedFor(
+	ctx *RequestContext,
+	entityName string,
+	action EntityAction,
+	workflowAction string,
+) bool {
 	if !ctx.ScopePermits(entityName, action) {
 		return false
 	}
@@ -268,7 +308,9 @@ func (s *PermissionSnapshot) entityLevelAllowedFor(ctx *RequestContext, entityNa
 	}
 	rows := s.contextPoliciesByAction[action.String()]
 	if action == ActionTransition && workflowAction != "" {
-		rows = append(append([]PolicyRow{}, rows...), s.contextPoliciesByAction[TransitionActionPolicy(workflowAction)]...)
+		rows = append(
+			append([]PolicyRow{}, rows...),
+			s.contextPoliciesByAction[TransitionActionPolicy(workflowAction)]...)
 	}
 	return contextVerdict(rows, ctx).Allowed
 }
@@ -281,8 +323,15 @@ func (s *PermissionSnapshot) entityLevelAllowedFor(ctx *RequestContext, entityNa
 // Unlike CanPerformRecordCondition it also re-checks the entity level per group, because the
 // record-level check on its own allows everything when an entity has no record policies — which
 // would hand a scoped caller every record.
-func (s *PermissionSnapshot) CanAccessRecord(ctx *RequestContext, entityName string, bindings []ScopeBinding,
-	recordID string, record JsonObject, action EntityAction, workflowAction string) PermissionDecision {
+func (s *PermissionSnapshot) CanAccessRecord(
+	ctx *RequestContext,
+	entityName string,
+	bindings []ScopeBinding,
+	recordID string,
+	record JsonObject,
+	action EntityAction,
+	workflowAction string,
+) PermissionDecision {
 	if len(ctx.ScopedRoles) == 0 {
 		return s.CanPerformRecordCondition(ctx, record, action)
 	}
@@ -307,7 +356,12 @@ func (s *PermissionSnapshot) CanAccessRecord(ctx *RequestContext, entityName str
 // CanCreateInScope is the create counterpart: the tenant-wide group may create anywhere; a
 // scoped group only a record whose scope field lies inside its scopes (the record has no id yet,
 // so a binding on field "id" can never cover a new record).
-func (s *PermissionSnapshot) CanCreateInScope(ctx *RequestContext, entityName string, bindings []ScopeBinding, record JsonObject) PermissionDecision {
+func (s *PermissionSnapshot) CanCreateInScope(
+	ctx *RequestContext,
+	entityName string,
+	bindings []ScopeBinding,
+	record JsonObject,
+) PermissionDecision {
 	if len(ctx.ScopedRoles) == 0 {
 		return Allowed()
 	}
@@ -316,7 +370,8 @@ func (s *PermissionSnapshot) CanCreateInScope(ctx *RequestContext, entityName st
 		if i > 0 {
 			gctx = ctx.WithRoles(g.Roles)
 		}
-		if s.entityLevelAllowedFor(gctx, entityName, ActionCreate, "") && g.Covers(bindings, "", record) {
+		if s.entityLevelAllowedFor(gctx, entityName, ActionCreate, "") &&
+			g.Covers(bindings, "", record) {
 			return Allowed()
 		}
 	}
@@ -341,7 +396,11 @@ type AccessPlan struct {
 
 // PlanAccess works out the plan for action. ok is false when the caller has no scoped roles and
 // the ordinary path (record policies under ctx) applies unchanged.
-func (s *PermissionSnapshot) PlanAccess(ctx *RequestContext, entityName string, action EntityAction) (plan AccessPlan, ok bool) {
+func (s *PermissionSnapshot) PlanAccess(
+	ctx *RequestContext,
+	entityName string,
+	action EntityAction,
+) (plan AccessPlan, ok bool) {
 	if len(ctx.ScopedRoles) == 0 {
 		return AccessPlan{}, false
 	}
@@ -350,7 +409,10 @@ func (s *PermissionSnapshot) PlanAccess(ctx *RequestContext, entityName string, 
 	for _, g := range groups[1:] {
 		gctx := ctx.WithRoles(g.Roles)
 		if s.entityLevelAllowedFor(gctx, entityName, action, "") {
-			plan.Groups = append(plan.Groups, AccessGroup{Group: g, Ctx: gctx})
+			plan.Groups = append(plan.Groups, AccessGroup{
+				Group: g,
+				Ctx:   gctx,
+			})
 		}
 	}
 	return plan, true

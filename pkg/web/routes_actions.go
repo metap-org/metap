@@ -29,7 +29,14 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, 
 	rc := RC(r)
 	entity, verb := r.PathValue("entity"), r.PathValue("action")
 	notFound := func() {
-		Error(w, action.NewError(http.StatusNotFound, errcode.ActionNotFound, "No action "+verb+" on entity "+entity+"."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusNotFound,
+				errcode.ActionNotFound,
+				"No action "+verb+" on entity "+entity+".",
+			),
+		)
 	}
 	if state.Actions == nil {
 		notFound()
@@ -45,7 +52,12 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, 
 	if !mayRunAction(w, r, state, rc, entity, declared) {
 		return
 	}
-	call := action.Call{Entity: entity, Name: verb, Input: action.Object{}, RC: rc}
+	call := action.Call{
+		Entity: entity,
+		Name:   verb,
+		Input:  action.Object{},
+		RC:     rc,
+	}
 	if scope == metadata.ActionScopeRecord {
 		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
@@ -86,9 +98,21 @@ func decodeActionBody(w http.ResponseWriter, r *http.Request, dst *actionBody) b
 	case err == nil:
 		return true
 	case errors.As(err, &tooLarge):
-		Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusRequestEntityTooLarge,
+				errcode.PayloadTooLarge,
+				"Request body is too large.",
+			),
+		)
 	default:
-		Error(w, action.BadRequest(`Invalid request body: an action takes {"input": {...}} and no other key.`))
+		Error(
+			w,
+			action.BadRequest(
+				`Invalid request body: an action takes {"input": {...}} and no other key.`,
+			),
+		)
 	}
 	return false
 }
@@ -99,28 +123,40 @@ func mountActions(r *router.Router, state *State) {
 	// (they overlap whenever {first} could be the word "actions"): an action on the entity
 	// (first == "actions") and a sub-resource of a record that a route module registered with
 	// State.HandleRecordPost (first is the record id, second the sub-resource: "attachments").
-	acc.Authenticated.Post("/api/{entity}/{first}/{second}", func(w http.ResponseWriter, req *http.Request) {
-		first, second := req.PathValue("first"), req.PathValue("second")
-		if first == "actions" {
-			req.SetPathValue("action", second)
-			invokeDeclaredAction(w, req, state, metadata.ActionScopeEntity)
-			return
-		}
-		if h := state.recordPosts[second]; h != nil {
-			req.SetPathValue("recordId", first)
-			h(w, req)
-			return
-		}
-		Error(w, action.NewError(http.StatusNotFound, errcode.NotFound, "No such route."))
-	})
-	acc.Authenticated.Post("/api/{entity}/{id}/actions/{action}", func(w http.ResponseWriter, r *http.Request) {
-		invokeDeclaredAction(w, r, state, metadata.ActionScopeRecord)
-	})
+	acc.Authenticated.Post(
+		"/api/{entity}/{first}/{second}",
+		func(w http.ResponseWriter, req *http.Request) {
+			first, second := req.PathValue("first"), req.PathValue("second")
+			if first == "actions" {
+				req.SetPathValue("action", second)
+				invokeDeclaredAction(w, req, state, metadata.ActionScopeEntity)
+				return
+			}
+			if h := state.recordPosts[second]; h != nil {
+				req.SetPathValue("recordId", first)
+				h(w, req)
+				return
+			}
+			Error(w, action.NewError(http.StatusNotFound, errcode.NotFound, "No such route."))
+		},
+	)
+	acc.Authenticated.Post(
+		"/api/{entity}/{id}/actions/{action}",
+		func(w http.ResponseWriter, r *http.Request) {
+			invokeDeclaredAction(w, r, state, metadata.ActionScopeRecord)
+		},
+	)
 }
 
 // actionRequirementMet enforces EntityAction.Requires: the entity-level permission the action's
 // declaration names, checked before the handler (and so before anything it does outside records).
-func actionRequirementMet(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext, entity, requires string) bool {
+func actionRequirementMet(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+	entity, requires string,
+) bool {
 	if requires == "" {
 		return true
 	}

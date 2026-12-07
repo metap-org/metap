@@ -21,8 +21,12 @@ func TestAFreshlyGeneratedKeySignsAndVerifiesItself(t *testing.T) {
 	require.NoError(t, err)
 
 	var wire jwksClaims
-	_, err = jwt.ParseWithClaims(token, &wire, func(*jwt.Token) (any, error) { return key.PublicKey(), nil },
-		jwt.WithValidMethods([]string{"EdDSA"}))
+	_, err = jwt.ParseWithClaims(
+		token,
+		&wire,
+		func(*jwt.Token) (any, error) { return key.PublicKey(), nil },
+		jwt.WithValidMethods([]string{"EdDSA"}),
+	)
 	require.NoError(t, err)
 	require.Equal(t, userID.String(), wire.Subject, "got sub %q", wire.Subject)
 	require.Equal(t, tenantID.String(), wire.TenantID, "got tenantId %q", wire.TenantID)
@@ -35,8 +39,12 @@ func TestATokenSignedByOneKeyDoesNotVerifyAgainstAnother(t *testing.T) {
 	require.NoError(t, err)
 
 	var wire jwksClaims
-	_, err = jwt.ParseWithClaims(token, &wire, func(*jwt.Token) (any, error) { return keyB.PublicKey(), nil },
-		jwt.WithValidMethods([]string{"EdDSA"}))
+	_, err = jwt.ParseWithClaims(
+		token,
+		&wire,
+		func(*jwt.Token) (any, error) { return keyB.PublicKey(), nil },
+		jwt.WithValidMethods([]string{"EdDSA"}),
+	)
 	require.Error(t, err, "expected verification against the wrong key to fail")
 }
 
@@ -65,7 +73,12 @@ func TestRotationPublishesTheNextKeyBeforeSigningWithIt(t *testing.T) {
 
 	require.NoError(t, store.Promote("kid-b"))
 	require.Equal(t, "kid-b", store.SigningKey().Kid, "expected kid-b to now be signing")
-	require.Len(t, store.JwkSet().Keys, 2, "expected the retired key to stay published during the grace window")
+	require.Len(
+		t,
+		store.JwkSet().Keys,
+		2,
+		"expected the retired key to stay published during the grace window",
+	)
 
 	require.NoError(t, store.RemoveKey("kid-a"))
 	require.Len(t, store.JwkSet().Keys, 1, "expected exactly 1 published key after removal")
@@ -147,5 +160,9 @@ func TestJwksClientRejectsATokenSignedByAKeyNoLongerPublishedInTheJwks(t *testin
 	// fetches the issuer's *current* (post-retirement) JWKS.
 	client := NewJwksClient(server.URL, 300*time.Second)
 	_, err = client.Decode(context.Background(), tokenA, 20*time.Second)
-	require.Error(t, err, "expected a token signed by a retired, no-longer-published key to fail verification")
+	require.Error(
+		t,
+		err,
+		"expected a token signed by a retired, no-longer-published key to fail verification",
+	)
 }

@@ -27,7 +27,11 @@ type Service struct {
 // New is the service over store. cache (may be nil) is what InvalidateContext drops from; deps carry the
 // audit store and, when set, the sink that makes a change and its entry one transaction.
 func New(store Store, cache ContextInvalidator, deps kernel.Deps) *Service {
-	return &Service{store: store, cache: cache, deps: deps}
+	return &Service{
+		store: store,
+		cache: cache,
+		deps:  deps,
+	}
 }
 
 func (s *Service) List(ctx context.Context, req *ListPoliciesRequest) (*PolicyList, error) {
@@ -52,13 +56,19 @@ func (s *Service) Create(ctx context.Context, req *CreatePolicyRequest) (*Policy
 		return nil, err
 	}
 	var row permission.PolicyRow
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionCreate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		var err error
-		if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
-			return uuid.Nil, nil, err
-		}
-		return row.ID, fieldsOf(row, false), nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionCreate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			var err error
+			if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
+				return uuid.Nil, nil, err
+			}
+			return row.ID, fieldsOf(row, false), nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -80,16 +90,29 @@ func (s *Service) Seed(ctx context.Context, req *SeedDefaultPoliciesRequest) (*P
 	by := optionalUUID(c.RC.UserID)
 	created := make([]*Policy, 0, len(actions))
 	for _, act := range actions {
-		in := NewPolicy{Entity: req.Entity, Action: act, Roles: req.Roles, HasRoles: true, By: by,
-			Subject: permission.SubjectContext, Effect: permission.EffectAllow}
+		in := NewPolicy{
+			Entity:   req.Entity,
+			Action:   act,
+			Roles:    req.Roles,
+			HasRoles: true,
+			By:       by,
+			Subject:  permission.SubjectContext,
+			Effect:   permission.EffectAllow,
+		}
 		var row permission.PolicyRow
-		err := s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionCreate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-			var err error
-			if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
-				return uuid.Nil, nil, err
-			}
-			return row.ID, fieldsOf(row, false), nil
-		})
+		err := s.deps.ChangeInTenantNew(
+			ctx,
+			c,
+			AuditEntity,
+			audit.ActionCreate,
+			func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+				var err error
+				if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
+					return uuid.Nil, nil, err
+				}
+				return row.ID, fieldsOf(row, false), nil
+			},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -116,14 +139,29 @@ func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*Poli
 		before = basicGrants(old)
 	}
 	var rows []permission.PolicyRow
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionUpdate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		var err error
-		if rows, err = s.store.Sync(ctx, c.Tenant, req.Entity, grants, optionalUUID(c.RC.UserID)); err != nil {
-			return uuid.Nil, nil, err
-		}
-		return kernel.NamedID("policies:"+c.Tenant.String(), req.Entity),
-			map[string][2]any{"entity": {nil, req.Entity}, "grants": {before, basicGrants(rows)}}, nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionUpdate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			var err error
+			if rows, err = s.store.Sync(
+				ctx,
+				c.Tenant,
+				req.Entity,
+				grants,
+				optionalUUID(c.RC.UserID),
+			); err != nil {
+				return uuid.Nil, nil, err
+			}
+			return kernel.NamedID("policies:"+c.Tenant.String(), req.Entity),
+				map[string][2]any{
+					"entity": {nil, req.Entity},
+					"grants": {before, basicGrants(rows)},
+				}, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -149,15 +187,21 @@ func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Emp
 			}
 		}
 	}
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionDelete, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		if err := s.store.Delete(ctx, c.Tenant, id); err != nil {
-			return uuid.Nil, nil, err
-		}
-		if gone == nil {
-			return id, nil, nil
-		}
-		return id, fieldsOf(*gone, true), nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionDelete,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			if err := s.store.Delete(ctx, c.Tenant, id); err != nil {
+				return uuid.Nil, nil, err
+			}
+			if gone == nil {
+				return id, nil, nil
+			}
+			return id, fieldsOf(*gone, true), nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +209,10 @@ func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Emp
 }
 
 // Explain says which policies decide an action on an entity for the caller.
-func (s *Service) Explain(ctx context.Context, req *ExplainPolicyRequest) (*ExplainResponse, error) {
+func (s *Service) Explain(
+	ctx context.Context,
+	req *ExplainPolicyRequest,
+) (*ExplainResponse, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -187,7 +234,10 @@ func (s *Service) Explain(ctx context.Context, req *ExplainPolicyRequest) (*Expl
 }
 
 // InvalidateContext drops a member's cached context attributes.
-func (s *Service) InvalidateContext(ctx context.Context, req *UserIDRequest) (*kernel.Empty, error) {
+func (s *Service) InvalidateContext(
+	ctx context.Context,
+	req *UserIDRequest,
+) (*kernel.Empty, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err

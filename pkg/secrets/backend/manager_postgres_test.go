@@ -63,7 +63,11 @@ func TestDBStoreEncryptsAtRest(t *testing.T) {
 	require.NoError(t, db.Put(ctx, "REF_A", "Bearer s3cret"))
 
 	var raw []byte
-	require.NoError(t, db.pool.QueryRow(ctx, `SELECT ciphertext FROM meta_tenant_secrets WHERE ref = 'REF_A'`).Scan(&raw))
+	require.NoError(
+		t,
+		db.pool.QueryRow(ctx, `SELECT ciphertext FROM meta_tenant_secrets WHERE ref = 'REF_A'`).
+			Scan(&raw),
+	)
 	assert.NotContains(t, string(raw), "s3cret")
 
 	got, err := db.Get(ctx, "REF_A")
@@ -84,7 +88,11 @@ func TestManagerKeepsOneCopyAndReadsDatabaseFirst(t *testing.T) {
 	ctx := context.Background()
 	ext := newMemStore()
 	m := NewManagerWith(dbStore(t), ext, KindVault)
-	assert.Equal(t, Capabilities{Database: true, External: true, Kind: KindVault}, m.Capabilities())
+	assert.Equal(t, Capabilities{
+		Database: true,
+		External: true,
+		Kind:     KindVault,
+	}, m.Capabilities())
 
 	st, err := m.Status(ctx, "REF")
 	require.NoError(t, err)
@@ -124,9 +132,18 @@ func TestManagerWithoutExternalOrDatabase(t *testing.T) {
 	// Environment only (the default deployment): reads work, the external mode refuses, and the
 	// SecretStore write path (SSO) falls back to the database when it is enabled.
 	m := NewManagerWith(dbStore(t), secrets.EnvStore{}, KindEnv)
-	assert.Equal(t, Capabilities{Database: true, External: false, Kind: KindEnv}, m.Capabilities())
+	assert.Equal(t, Capabilities{
+		Database: true,
+		External: false,
+		Kind:     KindEnv,
+	}, m.Capabilities())
 	st, _ := m.Status(ctx, "REF_ENV")
-	assert.Equal(t, SourceExternal, st.Source, "an operator-provisioned environment value reads as external")
+	assert.Equal(
+		t,
+		SourceExternal,
+		st.Source,
+		"an operator-provisioned environment value reads as external",
+	)
 	assert.ErrorContains(t, m.Put(ctx, "REF", SourceExternal, "x"), "no external secret manager")
 	require.NoError(t, m.PutSecret(ctx, "REF_SSO", "sso-secret"))
 	got, err := m.GetSecret(ctx, "REF_SSO")

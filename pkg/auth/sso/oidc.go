@@ -53,7 +53,12 @@ type OidcConfig struct {
 }
 
 // Mapping is the settings' group-to-role mapping.
-func (c *OidcConfig) Mapping() RoleMapping { return RoleMapping{Claim: c.RoleClaim, Map: c.RoleMap} }
+func (c *OidcConfig) Mapping() RoleMapping {
+	return RoleMapping{
+		Claim: c.RoleClaim,
+		Map:   c.RoleMap,
+	}
+}
 
 // RoleMapping says which tenant role each value of a provider's group claim (or SAML attribute)
 // stands for. At every sign-in the mapped roles are brought in line with the claim; a role not named
@@ -102,8 +107,10 @@ type VerifiedIdentity struct {
 // OidcConfigFor: a tenant's enabled OIDC config, or (nil, nil) if it has none.
 func OidcConfigFor(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OidcConfig, error) {
 	var raw []byte
-	err := db.QueryRow(ctx,
-		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc' AND enabled = true").Scan(&raw)
+	err := db.QueryRow(
+		ctx,
+		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc' AND enabled = true",
+	).Scan(&raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -172,7 +179,11 @@ func OidcAuthorizeURL(
 	nonce = generateRandomToken()
 	pkceVerifier = oauth2.GenerateVerifier()
 
-	authorizeURL = oauthConfig.AuthCodeURL(csrfToken, oidc.Nonce(nonce), oauth2.S256ChallengeOption(pkceVerifier))
+	authorizeURL = oauthConfig.AuthCodeURL(
+		csrfToken,
+		oidc.Nonce(nonce),
+		oauth2.S256ChallengeOption(pkceVerifier),
+	)
 	return authorizeURL, csrfToken, nonce, pkceVerifier, nil
 }
 
@@ -222,7 +233,11 @@ func OidcVerifyCallback(
 		return nil, fmt.Errorf("IdP did not return an email claim")
 	}
 
-	identity := &VerifiedIdentity{Email: email, EmailVerified: claimTrue(claims["email_verified"]), ExternalSubject: idToken.Subject}
+	identity := &VerifiedIdentity{
+		Email:           email,
+		EmailVerified:   claimTrue(claims["email_verified"]),
+		ExternalSubject: idToken.Subject,
+	}
 	if config.RoleClaim != "" {
 		identity.Roles = claimStrings(claims[config.RoleClaim])
 	}

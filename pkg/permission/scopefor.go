@@ -19,7 +19,11 @@ import (
 //     adapter accepts.
 //
 // An adapter reads through the Scope it is handed; it never receives a bare tenant.
-func (s *PermissionService) ScopeFor(ctx context.Context, rc *RequestContext, resource, action string) (scope.Scope, PermissionDecision, error) {
+func (s *PermissionService) ScopeFor(
+	ctx context.Context,
+	rc *RequestContext,
+	resource, action string,
+) (scope.Scope, PermissionDecision, error) {
 	if _, err := s.ScopedTenant(rc); err != nil {
 		return scope.Scope{}, PermissionDecision{}, err
 	}

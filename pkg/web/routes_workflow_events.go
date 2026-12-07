@@ -24,7 +24,13 @@ func listWorkflowEvents(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	cerr := state.Crud.CheckRecordPermission(r.Context(), entity, recordID, permission.ActionRead, rc)
+	cerr := state.Crud.CheckRecordPermission(
+		r.Context(),
+		entity,
+		recordID,
+		permission.ActionRead,
+		rc,
+	)
 	if cerr != nil {
 		Error(w, cerr)
 		return
@@ -52,7 +58,10 @@ func listWorkflowEvents(w http.ResponseWriter, r *http.Request, state *State) {
 
 func mountWorkflowEvents(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
-	acc.Authenticated.Get("/api/{entity}/{recordId}/workflow-events", func(w http.ResponseWriter, r *http.Request) {
-		listWorkflowEvents(w, r, state)
-	})
+	acc.Authenticated.Get(
+		"/api/{entity}/{recordId}/workflow-events",
+		func(w http.ResponseWriter, r *http.Request) {
+			listWorkflowEvents(w, r, state)
+		},
+	)
 }

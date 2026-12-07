@@ -25,10 +25,19 @@ type Store interface {
 	TenantName(ctx context.Context, tenant uuid.UUID) string
 
 	PendingRecovery(ctx context.Context, tenant uuid.UUID) (*identity.OwnerRecovery, error)
-	CancelRecovery(ctx context.Context, tenant, by uuid.UUID, now time.Time) (*identity.OwnerRecovery, error)
+	CancelRecovery(
+		ctx context.Context,
+		tenant, by uuid.UUID,
+		now time.Time,
+	) (*identity.OwnerRecovery, error)
 
 	// ScheduleDeletion suspends the workspace for retention and then deletes it; CancelDeletion undoes it.
-	ScheduleDeletion(ctx context.Context, tenant uuid.UUID, now time.Time, retention time.Duration) error
+	ScheduleDeletion(
+		ctx context.Context,
+		tenant uuid.UUID,
+		now time.Time,
+		retention time.Duration,
+	) error
 	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
 	// CancelToken is the secret a cancellation link carries, valid until expiresAt.
 	CancelToken(ctx context.Context, tenant uuid.UUID, expiresAt time.Time) (string, error)

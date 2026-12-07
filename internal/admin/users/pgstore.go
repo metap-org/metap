@@ -19,7 +19,11 @@ func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
 
 func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }
 
-func (s *PgStore) Members(ctx context.Context, t uuid.UUID, q identity.ListQuery) ([]identity.Member, int, error) {
+func (s *PgStore) Members(
+	ctx context.Context,
+	t uuid.UUID,
+	q identity.ListQuery,
+) ([]identity.Member, int, error) {
 	return identity.ListMembers(ctx, s.db(), t, q)
 }
 func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
@@ -31,38 +35,94 @@ func (s *PgStore) Add(ctx context.Context, in identity.NewMember) (*identity.Mem
 func (s *PgStore) Rename(ctx context.Context, t, id uuid.UUID, name string) error {
 	return identity.UpdateMember(ctx, s.db(), t, id, name)
 }
-func (s *PgStore) SetStatus(ctx context.Context, t, id uuid.UUID, status string, now time.Time) error {
+
+func (s *PgStore) SetStatus(
+	ctx context.Context,
+	t, id uuid.UUID,
+	status string,
+	now time.Time,
+) error {
 	return identity.SetMemberStatus(ctx, s.db(), t, id, status, now)
 }
 func (s *PgStore) Remove(ctx context.Context, t, id uuid.UUID, now time.Time) error {
 	return identity.RemoveMember(ctx, s.db(), t, id, now)
 }
-func (s *PgStore) PendingInvitation(ctx context.Context, member uuid.UUID, now time.Time) (*identity.Invitation, error) {
+
+func (s *PgStore) PendingInvitation(
+	ctx context.Context,
+	member uuid.UUID,
+	now time.Time,
+) (*identity.Invitation, error) {
 	return identity.PendingInvitation(ctx, s.db(), member, now)
 }
 
-func (s *PgStore) NewInvitation(ctx context.Context, t uuid.UUID, m *identity.Member, by *uuid.UUID, now time.Time) (string, *identity.Invitation, bool, error) {
+func (s *PgStore) NewInvitation(
+	ctx context.Context,
+	t uuid.UUID,
+	m *identity.Member,
+	by *uuid.UUID,
+	now time.Time,
+) (string, *identity.Invitation, bool, error) {
 	newAccount, err := identity.CanSetPasswordOnAccept(ctx, s.db(), m.AccountID, m.ID)
 	if err != nil {
 		return "", nil, false, err
 	}
-	token, inv, err := identity.CreateInvitation(ctx, s.db(), t, m.ID, m.AccountID, newAccount, by, now)
+	token, inv, err := identity.CreateInvitation(
+		ctx,
+		s.db(),
+		t,
+		m.ID,
+		m.AccountID,
+		newAccount,
+		by,
+		now,
+	)
 	return token, inv, newAccount, err
 }
 
-func (s *PgStore) CheckPassword(ctx context.Context, person uuid.UUID, password string, tenant uuid.UUID) error {
+func (s *PgStore) CheckPassword(
+	ctx context.Context,
+	person uuid.UUID,
+	password string,
+	tenant uuid.UUID,
+) error {
 	if tenant == uuid.Nil {
-		return identity.CheckPasswordPolicy(ctx, s.db(), person, password, s.deps.Cfg.PasswordPolicy)
+		return identity.CheckPasswordPolicy(
+			ctx,
+			s.db(),
+			person,
+			password,
+			s.deps.Cfg.PasswordPolicy,
+		)
 	}
-	return identity.CheckPasswordPolicy(ctx, s.db(), person, password, s.deps.Cfg.PasswordPolicy, tenant)
+	return identity.CheckPasswordPolicy(
+		ctx,
+		s.db(),
+		person,
+		password,
+		s.deps.Cfg.PasswordPolicy,
+		tenant,
+	)
 }
-func (s *PgStore) SetPassword(ctx context.Context, person uuid.UUID, pw string, now time.Time) error {
+
+func (s *PgStore) SetPassword(
+	ctx context.Context,
+	person uuid.UUID,
+	pw string,
+	now time.Time,
+) error {
 	return identity.SetPassword(ctx, s.db(), person, pw, now)
 }
 func (s *PgStore) DisableMFA(ctx context.Context, person uuid.UUID) error {
 	return identity.DisableMFA(ctx, s.db(), person)
 }
-func (s *PgStore) CreateServiceAccount(ctx context.Context, t uuid.UUID, name string, by *uuid.UUID) (*identity.Member, error) {
+
+func (s *PgStore) CreateServiceAccount(
+	ctx context.Context,
+	t uuid.UUID,
+	name string,
+	by *uuid.UUID,
+) (*identity.Member, error) {
 	return identity.CreateServiceAccount(ctx, s.db(), t, name, by)
 }
 func (s *PgStore) ServiceAccounts(ctx context.Context, t uuid.UUID) ([]identity.Member, error) {
@@ -73,7 +133,11 @@ func (s *PgStore) KnownRoles(ctx context.Context, t uuid.UUID) ([]string, error)
 	return s.deps.KnownRoles(ctx, t)
 }
 
-func (s *PgStore) RolesOf(ctx context.Context, t uuid.UUID, members []uuid.UUID) (roles map[uuid.UUID][]string, scoped map[uuid.UUID][]permission.ScopedRole, err error) {
+func (s *PgStore) RolesOf(
+	ctx context.Context,
+	t uuid.UUID,
+	members []uuid.UUID,
+) (roles map[uuid.UUID][]string, scoped map[uuid.UUID][]permission.ScopedRole, err error) {
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if roles, err = rolestore.RolesForUsers(ctx, db, t, members); err != nil {
@@ -85,7 +149,11 @@ func (s *PgStore) RolesOf(ctx context.Context, t uuid.UUID, members []uuid.UUID)
 	return
 }
 
-func (s *PgStore) WithRole(ctx context.Context, t uuid.UUID, role string) (ids []uuid.UUID, err error) {
+func (s *PgStore) WithRole(
+	ctx context.Context,
+	t uuid.UUID,
+	role string,
+) (ids []uuid.UUID, err error) {
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		ids, err = rolestore.UsersWithRole(ctx, db, t, role)
@@ -94,7 +162,12 @@ func (s *PgStore) WithRole(ctx context.Context, t uuid.UUID, role string) (ids [
 	return
 }
 
-func (s *PgStore) Grant(ctx context.Context, t, member uuid.UUID, roles []string, by *uuid.UUID) error {
+func (s *PgStore) Grant(
+	ctx context.Context,
+	t, member uuid.UUID,
+	roles []string,
+	by *uuid.UUID,
+) error {
 	return s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		for _, r := range roles {
 			if err := rolestore.AssignRole(ctx, db, t, member, r, by); err != nil {
@@ -105,7 +178,13 @@ func (s *PgStore) Grant(ctx context.Context, t, member uuid.UUID, roles []string
 	})
 }
 
-func (s *PgStore) ChangeRole(ctx context.Context, t, member uuid.UUID, role string, assign bool, by *uuid.UUID) (roles []string, err error) {
+func (s *PgStore) ChangeRole(
+	ctx context.Context,
+	t, member uuid.UUID,
+	role string,
+	assign bool,
+	by *uuid.UUID,
+) (roles []string, err error) {
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if assign {
@@ -123,7 +202,13 @@ func (s *PgStore) ChangeRole(ctx context.Context, t, member uuid.UUID, role stri
 	return
 }
 
-func (s *PgStore) ChangeScopedRole(ctx context.Context, t, member uuid.UUID, role, scopeType, scopeID string, assign bool, by *uuid.UUID) (now []permission.ScopedRole, err error) {
+func (s *PgStore) ChangeScopedRole(
+	ctx context.Context,
+	t, member uuid.UUID,
+	role, scopeType, scopeID string,
+	assign bool,
+	by *uuid.UUID,
+) (now []permission.ScopedRole, err error) {
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if assign {
@@ -147,7 +232,11 @@ func (s *PgStore) RevokeAll(ctx context.Context, t, member uuid.UUID) error {
 	})
 }
 
-func (s *PgStore) ScopeMembers(ctx context.Context, t uuid.UUID, scopeType, scopeID string) (out []rolestore.ScopeMember, err error) {
+func (s *PgStore) ScopeMembers(
+	ctx context.Context,
+	t uuid.UUID,
+	scopeType, scopeID string,
+) (out []rolestore.ScopeMember, err error) {
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		out, err = rolestore.MembersOfScope(ctx, db, t, scopeType, scopeID)

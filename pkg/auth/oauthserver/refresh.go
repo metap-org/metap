@@ -70,7 +70,11 @@ func scanRefreshToken(row pgx.Row) (*RefreshToken, error) {
 
 // CreateRefreshToken is issued right after a successful authorization_code exchange, and again
 // on every ConsumeRefreshToken rotation — never any other time.
-func CreateRefreshToken(ctx context.Context, tx pgx.Tx, input CreateRefreshInput) (*RefreshToken, string, error) {
+func CreateRefreshToken(
+	ctx context.Context,
+	tx pgx.Tx,
+	input CreateRefreshInput,
+) (*RefreshToken, string, error) {
 	rawToken, err := GenerateOpaqueToken()
 	if err != nil {
 		return nil, "", err
@@ -103,19 +107,34 @@ func CreateRefreshToken(ctx context.Context, tx pgx.Tx, input CreateRefreshInput
 // off whichever party — attacker or legitimate holder, this function can't tell which — is still
 // holding a token from the same compromised chain. A real integration should treat RefreshReused
 // as "re-run the authorization_code flow from scratch", not retry the refresh.
-func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, clientID uuid.UUID) (*ConsumeRefreshOutcome, error) {
+func ConsumeRefreshToken(
+	ctx context.Context,
+	tx pgx.Tx,
+	rawToken string,
+	clientID uuid.UUID,
+) (*ConsumeRefreshOutcome, error) {
 	tokenHash := HashToken(rawToken)
 
-	row := tx.QueryRow(ctx,
+	row := tx.QueryRow(
+		ctx,
 		`SELECT id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, scope, revoked_at, expires_at
 		 FROM meta_oauth_refresh_tokens WHERE token_hash = $1 AND client_id = $2`,
-		tokenHash, clientID,
+		tokenHash,
+		clientID,
 	)
 	var id, rowClientID, tenantID, userID uuid.UUID
 	var scope string
 	var revokedAt *time.Time
 	var expiresAt time.Time
-	if err := row.Scan(&id, &rowClientID, &tenantID, &userID, &scope, &revokedAt, &expiresAt); err != nil {
+	if err := row.Scan(
+		&id,
+		&rowClientID,
+		&tenantID,
+		&userID,
+		&scope,
+		&revokedAt,
+		&expiresAt,
+	); err != nil {
 		if err == pgx.ErrNoRows {
 			return &ConsumeRefreshOutcome{Kind: RefreshInvalid}, nil
 		}
@@ -154,7 +173,11 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 		return nil, err
 	}
 
-	return &ConsumeRefreshOutcome{Kind: RefreshRotated, Record: newRecord, RawToken: rawNewToken}, nil
+	return &ConsumeRefreshOutcome{
+		Kind:     RefreshRotated,
+		Record:   newRecord,
+		RawToken: rawNewToken,
+	}, nil
 }
 
 // RevokeRefreshToken (RFC 7009) is the refresh-token half of revocation — see this package's own
@@ -163,9 +186,11 @@ func ConsumeRefreshToken(ctx context.Context, tx pgx.Tx, rawToken string, client
 // unrecognized/already-invalid token as success, so a caller can't use this endpoint's response
 // to probe whether a guessed token was ever valid.
 func RevokeRefreshToken(ctx context.Context, db DBTX, rawToken string, clientID uuid.UUID) error {
-	_, err := db.Exec(ctx,
+	_, err := db.Exec(
+		ctx,
 		`UPDATE meta_oauth_refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND client_id = $2 AND revoked_at IS NULL`,
-		HashToken(rawToken), clientID,
+		HashToken(rawToken),
+		clientID,
 	)
 	return err
 }

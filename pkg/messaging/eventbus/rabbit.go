@@ -28,12 +28,23 @@ func ConnectRabbitEventBus(url string) (*RabbitEventBus, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	if err := ch.ExchangeDeclare(exchange, amqp.ExchangeTopic, true, false, false, false, nil); err != nil {
+	if err := ch.ExchangeDeclare(
+		exchange,
+		amqp.ExchangeTopic,
+		true,
+		false,
+		false,
+		false,
+		nil,
+	); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	slog.Info("connected to rabbitmq", "exchange", exchange)
-	return &RabbitEventBus{conn: conn, channel: ch}, nil
+	return &RabbitEventBus{
+		conn:    conn,
+		channel: ch,
+	}, nil
 }
 
 func (b *RabbitEventBus) Publish(ctx context.Context, topic string, payload json.RawMessage) error {
@@ -53,7 +64,11 @@ func (b *RabbitEventBus) Publish(ctx context.Context, topic string, payload json
 // prefetchCount bounds how many unacked deliveries the broker will push ahead of the consumer.
 const prefetchCount = 20
 
-func (b *RabbitEventBus) Subscribe(ctx context.Context, queue, routingKey string, retryPolicy *RetryPolicy) (<-chan *ConsumedEvent, error) {
+func (b *RabbitEventBus) Subscribe(
+	ctx context.Context,
+	queue, routingKey string,
+	retryPolicy *RetryPolicy,
+) (<-chan *ConsumedEvent, error) {
 	// A dedicated channel per subscription — consuming holds a channel open for the stream's
 	// whole lifetime, and sharing b.channel with Publish would let a slow consumer stall
 	// publishes on the same connection.
@@ -89,7 +104,14 @@ func (b *RabbitEventBus) Subscribe(ctx context.Context, queue, routingKey string
 				"x-dead-letter-exchange":    "",
 				"x-dead-letter-routing-key": queue,
 			}
-			if _, err := ch.QueueDeclare(tierQueue, true, false, false, false, tierArgs); err != nil {
+			if _, err := ch.QueueDeclare(
+				tierQueue,
+				true,
+				false,
+				false,
+				false,
+				tierArgs,
+			); err != nil {
 				return nil, err
 			}
 		}
@@ -111,7 +133,13 @@ func (b *RabbitEventBus) Subscribe(ctx context.Context, queue, routingKey string
 		for delivery := range deliveries {
 			var payload json.RawMessage
 			if err := json.Unmarshal(delivery.Body, &payload); err != nil {
-				slog.Warn("dropping malformed message, routed to dead-letter queue", standard.LogQueue, queue, standard.LogError, err)
+				slog.Warn(
+					"dropping malformed message, routed to dead-letter queue",
+					standard.LogQueue,
+					queue,
+					standard.LogError,
+					err,
+				)
 				_ = delivery.Nack(false, false)
 				continue
 			}
@@ -120,7 +148,13 @@ func (b *RabbitEventBus) Subscribe(ctx context.Context, queue, routingKey string
 				rk = orig
 			}
 			select {
-			case out <- &ConsumedEvent{RoutingKey: rk, Payload: payload, delivery: delivery, retryChannel: ch, queue: queue}:
+			case out <- &ConsumedEvent{
+				RoutingKey:   rk,
+				Payload:      payload,
+				delivery:     delivery,
+				retryChannel: ch,
+				queue:        queue,
+			}:
 			case <-ctx.Done():
 				return
 			}

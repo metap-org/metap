@@ -76,10 +76,19 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("name the version to return to: db-migrate down --to <version>")
 		}
 		target := pool.Config().ConnConfig
-		fmt.Printf("Database %q on %s:%d, platform migrations\n", target.Database, target.Host, target.Port)
+		fmt.Printf(
+			"Database %q on %s:%d, platform migrations\n",
+			target.Database,
+			target.Host,
+			target.Port,
+		)
 		done, err := migrate.Rollback(ctx, pool, files, *to, func(plan migrate.RollbackPlan) error {
 			plan.Describe(os.Stdout)
-			return plan.Confirm(migrate.Confirmation{Yes: *yes, AllowDataLoss: *allowDataLoss, IncludeFirst: *includeFirst})
+			return plan.Confirm(migrate.Confirmation{
+				Yes:           *yes,
+				AllowDataLoss: *allowDataLoss,
+				IncludeFirst:  *includeFirst,
+			})
 		})
 		if err != nil {
 			return err

@@ -170,14 +170,20 @@ func jqlTokenize(input string) ([]jqlToken, error) {
 			if !closed {
 				return jqlErr[[]jqlToken]("Unterminated string literal")
 			}
-			tokens = append(tokens, jqlToken{kind: tokStr, text: s.String()})
+			tokens = append(tokens, jqlToken{
+				kind: tokStr,
+				text: s.String(),
+			})
 		case isDigit(c) || (c == '-' && i+1 < len(runes) && isDigit(runes[i+1])):
 			start := i
 			i++
 			for i < len(runes) && (isDigit(runes[i]) || runes[i] == '.') {
 				i++
 			}
-			tokens = append(tokens, jqlToken{kind: tokNumber, text: string(runes[start:i])})
+			tokens = append(tokens, jqlToken{
+				kind: tokNumber,
+				text: string(runes[start:i]),
+			})
 		case isAlpha(c) || c == '_':
 			start := i
 			for i < len(runes) && (isAlnum(runes[i]) || runes[i] == '_') {
@@ -187,7 +193,10 @@ func jqlTokenize(input string) ([]jqlToken, error) {
 			if kw, ok := jqlKeyword(word); ok {
 				tokens = append(tokens, kw)
 			} else {
-				tokens = append(tokens, jqlToken{kind: tokIdent, text: word})
+				tokens = append(tokens, jqlToken{
+					kind: tokIdent,
+					text: word,
+				})
 			}
 		default:
 			return jqlErr[[]jqlToken]("Unexpected character '%c'", c)

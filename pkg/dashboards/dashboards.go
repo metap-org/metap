@@ -52,7 +52,11 @@ func rowToConfig(row pgx.Row) (*DashboardConfig, error) {
 }
 
 // GetPersonal returns a user's own saved layout, if any.
-func GetPersonal(ctx context.Context, e executor, tenantID, userID uuid.UUID) (*DashboardConfig, error) {
+func GetPersonal(
+	ctx context.Context,
+	e executor,
+	tenantID, userID uuid.UUID,
+) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
 		"SELECT "+columns+" FROM meta_dashboard_configs WHERE owner_user_id = $1",
 		userID)
@@ -64,7 +68,11 @@ func GetPersonal(ctx context.Context, e executor, tenantID, userID uuid.UUID) (*
 }
 
 // GetTenantDefault returns the tenant-wide default layout, if any.
-func GetTenantDefault(ctx context.Context, e executor, tenantID uuid.UUID) (*DashboardConfig, error) {
+func GetTenantDefault(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
 		"SELECT "+columns+" FROM meta_dashboard_configs WHERE owner_user_id IS NULL")
 	cfg, err := rowToConfig(row)
@@ -76,7 +84,11 @@ func GetTenantDefault(ctx context.Context, e executor, tenantID uuid.UUID) (*Das
 
 // GetEffectiveDashboard returns the caller's own personal layout if saved, else the tenant's
 // shared default, else nil (nobody has configured anything yet).
-func GetEffectiveDashboard(ctx context.Context, e executor, tenantID, userID uuid.UUID) (*DashboardConfig, error) {
+func GetEffectiveDashboard(
+	ctx context.Context,
+	e executor,
+	tenantID, userID uuid.UUID,
+) (*DashboardConfig, error) {
 	personal, err := GetPersonal(ctx, e, tenantID, userID)
 	if err != nil {
 		return nil, err
@@ -87,7 +99,14 @@ func GetEffectiveDashboard(ctx context.Context, e executor, tenantID, userID uui
 	return GetTenantDefault(ctx, e, tenantID)
 }
 
-func upsert(ctx context.Context, e executor, tenantID uuid.UUID, ownerUserID *uuid.UUID, layout json.RawMessage, updatedBy uuid.UUID) (*DashboardConfig, error) {
+func upsert(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+	ownerUserID *uuid.UUID,
+	layout json.RawMessage,
+	updatedBy uuid.UUID,
+) (*DashboardConfig, error) {
 	row := e.QueryRow(ctx,
 		`INSERT INTO meta_dashboard_configs (owner_user_id, layout, updated_by)
 		 VALUES ($1, $2, $3)
@@ -99,12 +118,23 @@ func upsert(ctx context.Context, e executor, tenantID uuid.UUID, ownerUserID *uu
 }
 
 // UpsertPersonal writes a user's own layout.
-func UpsertPersonal(ctx context.Context, e executor, tenantID, userID uuid.UUID, layout json.RawMessage) (*DashboardConfig, error) {
+func UpsertPersonal(
+	ctx context.Context,
+	e executor,
+	tenantID, userID uuid.UUID,
+	layout json.RawMessage,
+) (*DashboardConfig, error) {
 	return upsert(ctx, e, tenantID, &userID, layout, userID)
 }
 
 // UpsertTenantDefault writes the tenant-wide default. Caller (the HTTP layer) must have already
 // checked the actor is allowed to edit it — this function has no notion of roles.
-func UpsertTenantDefault(ctx context.Context, e executor, tenantID uuid.UUID, layout json.RawMessage, updatedBy uuid.UUID) (*DashboardConfig, error) {
+func UpsertTenantDefault(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+	layout json.RawMessage,
+	updatedBy uuid.UUID,
+) (*DashboardConfig, error) {
 	return upsert(ctx, e, tenantID, nil, layout, updatedBy)
 }

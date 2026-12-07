@@ -16,5 +16,9 @@ type Store interface {
 	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	// Memberships is every tenant the person belongs to.
 	Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error)
-	Members(ctx context.Context, tenant uuid.UUID, q identity.ListQuery) ([]identity.Member, int, error)
+	Members(
+		ctx context.Context,
+		tenant uuid.UUID,
+		q identity.ListQuery,
+	) ([]identity.Member, int, error)
 }

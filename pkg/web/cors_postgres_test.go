@@ -26,9 +26,21 @@ import (
 func TestThePreflightAllowsEveryMethodARouteUses(t *testing.T) {
 	pool := httpTestPool(t)
 	state, _ := newTestState(t, pool, httpTestEntity())
-	state.Identity = &admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), PublicURL: "http://portal.test"}
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
 	const origin = "http://portal.test"
-	handler := web.BuildRouter(state, []string{origin}, oauth2routes.Mount, cronroutes.Mount, dashboardroutes.Mount, attachmentroutes.Mount)
+	handler := web.BuildRouter(
+		state,
+		[]string{origin},
+		oauth2routes.Mount,
+		cronroutes.Mount,
+		dashboardroutes.Mount,
+		attachmentroutes.Mount,
+	)
 
 	req := httptest.NewRequest(http.MethodOptions, "/preferences", nil)
 	req.Header.Set("Origin", origin)

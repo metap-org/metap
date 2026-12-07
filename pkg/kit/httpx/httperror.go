@@ -15,7 +15,9 @@ import (
 // internalErrorBody is the 500 body when nothing better can be written. Built from the constant,
 // not spelled inside a string literal (it once read `"code":errcode.InternalError` verbatim —
 // invalid JSON whose code was the Go identifier).
-var internalErrorBody = []byte(`{"error":{"code":"` + errcode.InternalError + `","message":"Internal server error."}}`)
+var internalErrorBody = []byte(
+	`{"error":{"code":"` + errcode.InternalError + `","message":"Internal server error."}}`,
+)
 
 func defaultMessage(errorCode string) string {
 	switch errorCode {
@@ -71,15 +73,31 @@ func (b ErrorBody) MarshalEnvelope() []byte {
 
 // BuildServiceError constructs the error body for a known, expected failure. message == "" uses the
 // code's default message.
-func BuildServiceError(status int, errorCode string, message string, fieldErrors map[string][]string) ErrorBody {
+func BuildServiceError(
+	status int,
+	errorCode string,
+	message string,
+	fieldErrors map[string][]string,
+) ErrorBody {
 	if message == "" {
 		message = defaultMessage(errorCode)
 	}
-	return ErrorBody{Status: status, Code: errorCode, Message: message, FieldErrors: fieldErrors}
+	return ErrorBody{
+		Status:      status,
+		Code:        errorCode,
+		Message:     message,
+		FieldErrors: fieldErrors,
+	}
 }
 
 // ServiceErrorResponse writes a known, expected failure directly to w.
-func ServiceErrorResponse(w http.ResponseWriter, status int, errorCode string, message string, fieldErrors map[string][]string) {
+func ServiceErrorResponse(
+	w http.ResponseWriter,
+	status int,
+	errorCode string,
+	message string,
+	fieldErrors map[string][]string,
+) {
 	WriteErrorBody(w, BuildServiceError(status, errorCode, message, fieldErrors))
 }
 

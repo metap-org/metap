@@ -31,7 +31,12 @@ type PolicyValue struct {
 }
 
 func LiteralValue(v json.RawMessage) PolicyValue { return PolicyValue{Literal: v} }
-func FromContextValue(key string) PolicyValue    { return PolicyValue{FromContext: key, isFromCtx: true} }
+func FromContextValue(key string) PolicyValue {
+	return PolicyValue{
+		FromContext: key,
+		isFromCtx:   true,
+	}
+}
 
 func (v PolicyValue) IsFromContext() bool { return v.isFromCtx }
 
@@ -51,7 +56,10 @@ func (v *PolicyValue) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if probe.FromContext != nil {
-		*v = PolicyValue{FromContext: *probe.FromContext, isFromCtx: true}
+		*v = PolicyValue{
+			FromContext: *probe.FromContext,
+			isFromCtx:   true,
+		}
 		return nil
 	}
 	*v = PolicyValue{Literal: probe.Literal}
@@ -92,7 +100,12 @@ func (c PolicyCondition) WithMessage(message string) PolicyCondition {
 }
 
 func AttributeCondition(attribute string, op ConditionOp, value PolicyValue) PolicyCondition {
-	return PolicyCondition{Attribute: attribute, Op: op, Value: value, isLeaf: true}
+	return PolicyCondition{
+		Attribute: attribute,
+		Op:        op,
+		Value:     value,
+		isLeaf:    true,
+	}
 }
 func AllCondition(conditions ...PolicyCondition) PolicyCondition {
 	return PolicyCondition{All: conditions}
@@ -143,11 +156,26 @@ func (c *PolicyCondition) UnmarshalJSON(data []byte) error {
 	}
 	switch {
 	case probe.Attribute != nil:
-		*c = PolicyCondition{Attribute: *probe.Attribute, Op: probe.Op, Value: *probe.Value, isLeaf: true, Message: probe.Message, MessageKey: probe.MessageKey}
+		*c = PolicyCondition{
+			Attribute:  *probe.Attribute,
+			Op:         probe.Op,
+			Value:      *probe.Value,
+			isLeaf:     true,
+			Message:    probe.Message,
+			MessageKey: probe.MessageKey,
+		}
 	case probe.All != nil:
-		*c = PolicyCondition{All: probe.All, Message: probe.Message, MessageKey: probe.MessageKey}
+		*c = PolicyCondition{
+			All:        probe.All,
+			Message:    probe.Message,
+			MessageKey: probe.MessageKey,
+		}
 	case probe.Any != nil:
-		*c = PolicyCondition{Any: probe.Any, Message: probe.Message, MessageKey: probe.MessageKey}
+		*c = PolicyCondition{
+			Any:        probe.Any,
+			Message:    probe.Message,
+			MessageKey: probe.MessageKey,
+		}
 	default:
 		return fmt.Errorf("permission: PolicyCondition JSON matches no known variant")
 	}

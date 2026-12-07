@@ -37,7 +37,10 @@ func scalarFallbackText(raw json.RawMessage) (string, error) {
 	case json.Number:
 		return vv.String(), nil
 	default:
-		return "", fmt.Errorf("WidenType coerce fallback must be a string, bool, or number, got %s", raw)
+		return "", fmt.Errorf(
+			"WidenType coerce fallback must be a string, bool, or number, got %s",
+			raw,
+		)
 	}
 }
 
@@ -109,14 +112,21 @@ type PreflightReport struct {
 // SELECT count(*), no mutation. Only MigWidenType can ever report BadRows > 0; every other op is
 // safe by construction (rename/add/drop never fail a cast, RemoveEnum always has an explicit
 // RemoveEnumRemapTo).
-func Preflight(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, table string, op MigrationOp) (PreflightReport, error) {
+func Preflight(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	table string,
+	op MigrationOp,
+) (PreflightReport, error) {
 	predicate, ok := badRowPredicate(op)
 	if !ok {
 		return PreflightReport{}, nil
 	}
 	quotedTable := quoteQualifiedIdent(table)
 	var badRows int64
-	err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s t WHERE (%s)", quotedTable, predicate)).Scan(&badRows)
+	err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s t WHERE (%s)", quotedTable, predicate)).
+		Scan(&badRows)
 	if err != nil {
 		return PreflightReport{}, err
 	}
@@ -129,7 +139,12 @@ func badRowPredicate(op MigrationOp) (string, bool) {
 	}
 	col := quoteIdent(op.WidenField)
 	ty := quoteLiteral(op.WidenToSQLType)
-	return fmt.Sprintf("t.%s IS NOT NULL AND NOT pg_input_is_valid(t.%s::text, %s)", col, col, ty), true
+	return fmt.Sprintf(
+		"t.%s IS NOT NULL AND NOT pg_input_is_valid(t.%s::text, %s)",
+		col,
+		col,
+		ty,
+	), true
 }
 
 type MigrationOutcome struct {
@@ -141,7 +156,15 @@ type MigrationOutcome struct {
 // (only the rows still needing it — idempotent, safe to call again). migrationID identifies
 // this run in meta_reconciler_backfill_progress/quarantine rows (checkpoint/resume key) —
 // callers should pass something stable across retries of the *same* logical migration.
-func RunMigration(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table string, op MigrationOp, policy QuarantinePolicy, migrationID string) (MigrationOutcome, error) {
+func RunMigration(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, table string,
+	op MigrationOp,
+	policy QuarantinePolicy,
+	migrationID string,
+) (MigrationOutcome, error) {
 	report, err := Preflight(ctx, pool, tenantID, table, op)
 	if err != nil {
 		return MigrationOutcome{}, err
@@ -151,10 +174,21 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 	if report.BadRows > 0 {
 		switch policy.Kind {
 		case PolicyBlock:
-			return outcome, fmt.Errorf("migration blocked: %d row(s) would fail this op (policy: Block)", report.BadRows)
+			return outcome, fmt.Errorf(
+				"migration blocked: %d row(s) would fail this op (policy: Block)",
+				report.BadRows,
+			)
 		case PolicyQuarantine:
 			if predicate, ok := badRowPredicate(op); ok {
-				q, err := QuarantineBadRows(ctx, pool, tenantID, table, predicate, migrationID, "migration_preflight_failed")
+				q, err := QuarantineBadRows(
+					ctx,
+					pool,
+					tenantID,
+					table,
+					predicate,
+					migrationID,
+					"migration_preflight_failed",
+				)
 				if err != nil {
 					return outcome, err
 				}
@@ -187,7 +221,17 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 	if hasSQL {
 		// ScopeSingleTenant: every current caller of RunMigration already reconciles one real
 		// tenant at a time.
-		if err := RunBatchedUpdate(ctx, pool, tenantID, entityName, table, opID, setClause, whereExtra, ScopeSingleTenant); err != nil {
+		if err := RunBatchedUpdate(
+			ctx,
+			pool,
+			tenantID,
+			entityName,
+			table,
+			opID,
+			setClause,
+			whereExtra,
+			ScopeSingleTenant,
+		); err != nil {
 			return outcome, err
 		}
 	}
@@ -201,7 +245,11 @@ func RunMigration(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 // Widening a type rewrites the table under an ACCESS EXCLUSIVE lock (Postgres cannot change a
 // column's type online). That is the price of typed columns; rows that cannot convert were
 // already handled by the quarantine policy before this runs.
-func applyDDL(op MigrationOp, table string, policy QuarantinePolicy) (stmt string, ok bool, err error) {
+func applyDDL(
+	op MigrationOp,
+	table string,
+	policy QuarantinePolicy,
+) (stmt string, ok bool, err error) {
 	t := quoteQualifiedIdent(table)
 	switch op.Kind {
 	case MigWidenType:
@@ -212,17 +260,34 @@ func applyDDL(op MigrationOp, table string, policy QuarantinePolicy) (stmt strin
 			if ferr != nil {
 				return "", false, ferr
 			}
-			using = fmt.Sprintf("CASE WHEN pg_input_is_valid(%s::text, %s) THEN %s::text::%s ELSE %s::%s END",
-				col, quoteLiteral(op.WidenToSQLType), col, op.WidenToSQLType, quoteLiteral(fallbackText), op.WidenToSQLType)
+			using = fmt.Sprintf(
+				"CASE WHEN pg_input_is_valid(%s::text, %s) THEN %s::text::%s ELSE %s::%s END",
+				col,
+				quoteLiteral(op.WidenToSQLType),
+				col,
+				op.WidenToSQLType,
+				quoteLiteral(fallbackText),
+				op.WidenToSQLType,
+			)
 		} else {
 			using = fmt.Sprintf("%s::text::%s", col, op.WidenToSQLType)
 		}
-		return fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s", t, col, op.WidenToSQLType, using), true, nil
+		return fmt.Sprintf(
+			"ALTER TABLE %s ALTER COLUMN %s TYPE %s USING %s",
+			t,
+			col,
+			op.WidenToSQLType,
+			using,
+		), true, nil
 	case MigDropField:
 		if op.DropKeepData {
 			return "", false, nil
 		}
-		return fmt.Sprintf("ALTER TABLE %s DROP COLUMN IF EXISTS %s", t, quoteIdent(op.DropField)), true, nil
+		return fmt.Sprintf(
+			"ALTER TABLE %s DROP COLUMN IF EXISTS %s",
+			t,
+			quoteIdent(op.DropField),
+		), true, nil
 	default:
 		return "", false, nil
 	}
@@ -231,7 +296,11 @@ func applyDDL(op MigrationOp, table string, policy QuarantinePolicy) (stmt strin
 // applySQL builds the (SET clause, optional extra WHERE) for RunBatchedUpdate — hasSQL is false
 // for an op with nothing to backfill. A rename is a RenameColumn DdlOp (Diff's renames), never a
 // row update, so it needs nothing here.
-func applySQL(op MigrationOp, table string, policy QuarantinePolicy) (setClause, whereExtra string, hasSQL bool, err error) {
+func applySQL(
+	op MigrationOp,
+	table string,
+	policy QuarantinePolicy,
+) (setClause, whereExtra string, hasSQL bool, err error) {
 	switch op.Kind {
 	case MigRenameField, MigWidenType, MigDropField:
 		return "", "", false, nil
@@ -243,9 +312,18 @@ func applySQL(op MigrationOp, table string, policy QuarantinePolicy) (setClause,
 		// jsonb_populate_record casts the JSON default to the column's own type, so one
 		// expression serves every field kind.
 		col := quoteIdent(op.AddFieldName)
-		return fmt.Sprintf("%s = (jsonb_populate_record(NULL::%s, jsonb_build_object(%s, %s::jsonb))).%s",
-				col, quoteQualifiedIdent(table), quoteLiteral(op.AddFieldName), quoteLiteral(string(op.AddFieldDefault)), col),
-			fmt.Sprintf("t.%s IS NULL", col), true, nil
+		return fmt.Sprintf(
+				"%s = (jsonb_populate_record(NULL::%s, jsonb_build_object(%s, %s::jsonb))).%s",
+				col,
+				quoteQualifiedIdent(table),
+				quoteLiteral(op.AddFieldName),
+				quoteLiteral(string(op.AddFieldDefault)),
+				col,
+			),
+			fmt.Sprintf(
+				"t.%s IS NULL",
+				col,
+			), true, nil
 
 	case MigRemoveEnum:
 		col := quoteIdent(op.RemoveEnumField)

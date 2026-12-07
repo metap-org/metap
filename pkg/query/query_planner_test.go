@@ -51,8 +51,20 @@ func TestPlanListExcludesDeletedAndNamesNoTenant(t *testing.T) {
 	tenantID := uuid.New()
 	q, err := PlanList(reg, perms, "test.widgets", ListInput{}, qpTestContext(tenantID), nil)
 	require.NoError(t, err)
-	require.NotContains(t, q.WhereSQL, "tenant_id", "a database holds one tenant, got %q", q.WhereSQL)
-	require.Contains(t, q.WhereSQL, "deleted = false", "expected deleted exclusion, got %q", q.WhereSQL)
+	require.NotContains(
+		t,
+		q.WhereSQL,
+		"tenant_id",
+		"a database holds one tenant, got %q",
+		q.WhereSQL,
+	)
+	require.Contains(
+		t,
+		q.WhereSQL,
+		"deleted = false",
+		"expected deleted exclusion, got %q",
+		q.WhereSQL,
+	)
 	require.Empty(t, q.Params, "no tenant parameter is bound")
 }
 
@@ -60,7 +72,14 @@ func TestPlanListRejectsAnUnknownListView(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
 	listView := "nope"
-	_, err := PlanList(reg, perms, "test.widgets", ListInput{ListView: &listView}, qpTestContext(uuid.New()), nil)
+	_, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{ListView: &listView},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	var target *UnknownListViewError
 	require.Error(t, err, "expected an error")
 	_, ok := err.(*UnknownListViewError)
@@ -74,7 +93,14 @@ func TestPlanListRefusesAFilterNotInTheListViewsFilters(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
 	for _, filter := range [][2]string{{"notAllowed", "x"}, {"notAllowed", ""}} {
-		_, err := PlanList(reg, perms, "test.widgets", ListInput{Filters: [][2]string{filter}}, qpTestContext(uuid.New()), nil)
+		_, err := PlanList(
+			reg,
+			perms,
+			"test.widgets",
+			ListInput{Filters: [][2]string{filter}},
+			qpTestContext(uuid.New()),
+			nil,
+		)
 		var unknown *UnknownFilterError
 		require.ErrorAs(t, err, &unknown, "%v", filter)
 		require.Equal(t, filter[0], unknown.Field)
@@ -84,7 +110,14 @@ func TestPlanListRefusesAFilterNotInTheListViewsFilters(t *testing.T) {
 func TestPlanListUsesIlikeForASearchableFieldFilter(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
-	q, err := PlanList(reg, perms, "test.widgets", ListInput{Filters: [][2]string{{"sku", "wid"}}}, qpTestContext(uuid.New()), nil)
+	q, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{Filters: [][2]string{{"sku", "wid"}}},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	require.NoError(t, err)
 	require.Contains(t, q.WhereSQL, "ILIKE", "expected an ILIKE clause, got %q", q.WhereSQL)
 }
@@ -92,7 +125,14 @@ func TestPlanListUsesIlikeForASearchableFieldFilter(t *testing.T) {
 func TestPlanListEmptyFilterValueMeansFieldIsNull(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
-	q, err := PlanList(reg, perms, "test.widgets", ListInput{Filters: [][2]string{{"status", ""}}}, qpTestContext(uuid.New()), nil)
+	q, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{Filters: [][2]string{{"status", ""}}},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	require.NoError(t, err)
 	require.Contains(t, q.WhereSQL, "IS NULL", "expected an IS NULL clause, got %q", q.WhereSQL)
 }
@@ -102,16 +142,40 @@ func TestPlanListDefaultsSortToCreatedAtDescending(t *testing.T) {
 	perms := permission.NewPermissionService(nil)
 	q, err := PlanList(reg, perms, "test.widgets", ListInput{}, qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
-	require.Equal(t, "createdAt", q.ResolvedSort.Field, "expected default sort createdAt desc, got %+v", q.ResolvedSort)
-	require.True(t, q.ResolvedSort.Descending, "expected default sort createdAt desc, got %+v", q.ResolvedSort)
-	require.Contains(t, q.OrderBySQL, "NULLS FIRST", "expected explicit NULLS FIRST for a descending sort, got %q", q.OrderBySQL)
+	require.Equal(
+		t,
+		"createdAt",
+		q.ResolvedSort.Field,
+		"expected default sort createdAt desc, got %+v",
+		q.ResolvedSort,
+	)
+	require.True(
+		t,
+		q.ResolvedSort.Descending,
+		"expected default sort createdAt desc, got %+v",
+		q.ResolvedSort,
+	)
+	require.Contains(
+		t,
+		q.OrderBySQL,
+		"NULLS FIRST",
+		"expected explicit NULLS FIRST for a descending sort, got %q",
+		q.OrderBySQL,
+	)
 }
 
 func TestPlanListRejectsAMalformedCursor(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
 	bad := "not-a-valid-cursor"
-	_, err := PlanList(reg, perms, "test.widgets", ListInput{Cursor: &bad}, qpTestContext(uuid.New()), nil)
+	_, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{Cursor: &bad},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	_, ok := err.(*InvalidCursorError)
 	require.True(t, ok, "expected an InvalidCursorError, got %T: %v", err, err)
 }
@@ -119,9 +183,21 @@ func TestPlanListRejectsAMalformedCursor(t *testing.T) {
 func TestPlanListRejectsACursorWhoseSortDoesntMatch(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
-	cursorStr := EncodeCursor(Cursor{Field: "status", Value: strPtr("open"), ID: uuid.New().String(), Dir: SortAsc})
+	cursorStr := EncodeCursor(Cursor{
+		Field: "status",
+		Value: strPtr("open"),
+		ID:    uuid.New().String(),
+		Dir:   SortAsc,
+	})
 	// Default resolved sort is createdAt desc, not status asc — must be rejected.
-	_, err := PlanList(reg, perms, "test.widgets", ListInput{Cursor: &cursorStr}, qpTestContext(uuid.New()), nil)
+	_, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{Cursor: &cursorStr},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	_, ok := err.(*InvalidCursorError)
 	require.True(t, ok, "expected an InvalidCursorError, got %T: %v", err, err)
 }
@@ -130,12 +206,35 @@ func TestPlanListAppliesJqlWhereAndOrderBy(t *testing.T) {
 	reg := qpTestRegistry(t, qpTestEntity())
 	perms := permission.NewPermissionService(nil)
 	jql := `status = "open" ORDER BY status DESC`
-	q, err := PlanList(reg, perms, "test.widgets", ListInput{JQL: &jql}, qpTestContext(uuid.New()), nil)
+	q, err := PlanList(
+		reg,
+		perms,
+		"test.widgets",
+		ListInput{JQL: &jql},
+		qpTestContext(uuid.New()),
+		nil,
+	)
 	require.NoError(t, err)
 	// The JQL field name is bound as a parameter, not inlined into the SQL text (same
 	// jsonb_extract_path_text(data, $n) shape every other field path uses) — so check for the
 	// extra AND'd condition rather than a literal "status" substring.
-	require.False(t, strings.Count(q.WhereSQL, " AND ") < 1, "expected the JQL where fragment folded in as a 2nd condition, got %q", q.WhereSQL)
-	require.Equal(t, "status", q.ResolvedSort.Field, "expected JQL's ORDER BY to win, got %+v", q.ResolvedSort)
-	require.True(t, q.ResolvedSort.Descending, "expected JQL's ORDER BY to win, got %+v", q.ResolvedSort)
+	require.False(
+		t,
+		strings.Count(q.WhereSQL, " AND ") < 1,
+		"expected the JQL where fragment folded in as a 2nd condition, got %q",
+		q.WhereSQL,
+	)
+	require.Equal(
+		t,
+		"status",
+		q.ResolvedSort.Field,
+		"expected JQL's ORDER BY to win, got %+v",
+		q.ResolvedSort,
+	)
+	require.True(
+		t,
+		q.ResolvedSort.Descending,
+		"expected JQL's ORDER BY to win, got %+v",
+		q.ResolvedSort,
+	)
 }

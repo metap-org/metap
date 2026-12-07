@@ -34,7 +34,10 @@ func All() Scope { return Scope{valid: true} }
 // further but never widened. Limit with no values leaves the dimension with nothing to see. It
 // returns a new Scope; s is unchanged.
 func (s Scope) Limit(dimension string, values ...string) Scope {
-	out := Scope{valid: s.valid, limits: make(map[string][]string, len(s.limits)+1)}
+	out := Scope{
+		valid:  s.valid,
+		limits: make(map[string][]string, len(s.limits)+1),
+	}
 	for d, v := range s.limits {
 		out.limits[d] = v
 	}
@@ -121,14 +124,20 @@ func (s Scope) Plan(columns map[string]string) (Plan, error) {
 	for _, d := range dims {
 		column, ok := columns[d]
 		if !ok {
-			return Plan{}, fmt.Errorf("scope: this store cannot filter on %q, so a scope limited on it cannot be applied", d)
+			return Plan{}, fmt.Errorf(
+				"scope: this store cannot filter on %q, so a scope limited on it cannot be applied",
+				d,
+			)
 		}
 		values := s.limits[d]
 		if len(values) == 0 {
 			plan.None = true
 			continue
 		}
-		plan.Clauses = append(plan.Clauses, Clause{Column: column, Values: slices.Clone(values)})
+		plan.Clauses = append(plan.Clauses, Clause{
+			Column: column,
+			Values: slices.Clone(values),
+		})
 	}
 	return plan, nil
 }

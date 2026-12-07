@@ -9,13 +9,23 @@ import (
 
 func explainRow(roles []string, hasRoles bool, effect PolicyEffect) PolicyRow {
 	return PolicyRow{
-		ID: uuid.New(), TenantID: uuid.New(), Entity: "crm.customers", Action: "read",
-		Subject: "context", Roles: roles, HasRoles: hasRoles, Effect: effect,
+		ID:       uuid.New(),
+		TenantID: uuid.New(),
+		Entity:   "crm.customers",
+		Action:   "read",
+		Subject:  "context",
+		Roles:    roles,
+		HasRoles: hasRoles,
+		Effect:   effect,
 	}
 }
 
 func TestAMatchingDenyOverridesAMatchingAllowAndIsVisibleInTheTrace(t *testing.T) {
-	ctx := &RequestContext{TenantID: uuid.NewString(), Roles: []string{"sales"}, HasRoles: true}
+	ctx := &RequestContext{
+		TenantID: uuid.NewString(),
+		Roles:    []string{"sales"},
+		HasRoles: true,
+	}
 	allow := explainRow([]string{"sales"}, true, EffectAllow)
 	deny := explainRow([]string{"sales"}, true, EffectDeny)
 
@@ -35,18 +45,40 @@ func TestAMatchingDenyOverridesAMatchingAllowAndIsVisibleInTheTrace(t *testing.T
 }
 
 func TestAllowOnlyIsAllowedAndDenyOnlyIsNot(t *testing.T) {
-	ctx := &RequestContext{TenantID: uuid.NewString(), Roles: []string{"sales"}, HasRoles: true}
-	allowOnly := ExplainPolicies([]PolicyRow{explainRow([]string{"sales"}, true, EffectAllow)}, ctx, nil, false)
+	ctx := &RequestContext{
+		TenantID: uuid.NewString(),
+		Roles:    []string{"sales"},
+		HasRoles: true,
+	}
+	allowOnly := ExplainPolicies(
+		[]PolicyRow{explainRow([]string{"sales"}, true, EffectAllow)},
+		ctx,
+		nil,
+		false,
+	)
 	require.True(t, allowOnly.Allowed, "expected allowed")
-	denyOnly := ExplainPolicies([]PolicyRow{explainRow([]string{"sales"}, true, EffectDeny)}, ctx, nil, false)
+	denyOnly := ExplainPolicies(
+		[]PolicyRow{explainRow([]string{"sales"}, true, EffectDeny)},
+		ctx,
+		nil,
+		false,
+	)
 	require.False(t, denyOnly.Allowed, "expected not allowed")
 }
 
 func TestADenyThatDoesNotMatchTheCallerDoesNotBlockAMatchingAllow(t *testing.T) {
-	ctx := &RequestContext{TenantID: uuid.NewString(), Roles: []string{"sales"}, HasRoles: true}
+	ctx := &RequestContext{
+		TenantID: uuid.NewString(),
+		Roles:    []string{"sales"},
+		HasRoles: true,
+	}
 	allow := explainRow([]string{"sales"}, true, EffectAllow)
 	denyForSomeoneElse := explainRow([]string{"ops"}, true, EffectDeny)
 
 	explanation := ExplainPolicies([]PolicyRow{allow, denyForSomeoneElse}, ctx, nil, false)
-	require.True(t, explanation.Allowed, "a Deny that doesn't match this caller must not block an Allow that does")
+	require.True(
+		t,
+		explanation.Allowed,
+		"a Deny that doesn't match this caller must not block an Allow that does",
+	)
 }

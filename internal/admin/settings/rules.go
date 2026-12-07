@@ -45,13 +45,25 @@ func mapErr(err error) error {
 	switch ce.Kind {
 	case config.ErrUnknownKey:
 		// 404, not 400: an unknown key is an addressing mistake, and the route is keyed by path.
-		return kernel.Err(kernel.StatusNotFound, "unknown_config_key", "No config key named \""+ce.Key+"\".")
+		return kernel.Err(
+			kernel.StatusNotFound,
+			"unknown_config_key",
+			"No config key named \""+ce.Key+"\".",
+		)
 	case config.ErrNotWritable:
 		// 403 rather than 400: the value may well have been fine; the caller may not set this key
 		// at all, and saying so plainly is what makes the tier boundary legible.
-		return kernel.Err(kernel.StatusForbidden, "config_key_not_writable", "Config key \""+ce.Key+"\" cannot be set here: "+ce.Reason)
+		return kernel.Err(
+			kernel.StatusForbidden,
+			"config_key_not_writable",
+			"Config key \""+ce.Key+"\" cannot be set here: "+ce.Reason,
+		)
 	case config.ErrInvalid:
-		return kernel.Err(kernel.StatusUnprocessableEntity, errcode.InvalidConfigValue, "Invalid value for \""+ce.Key+"\": "+ce.Reason)
+		return kernel.Err(
+			kernel.StatusUnprocessableEntity,
+			errcode.InvalidConfigValue,
+			"Invalid value for \""+ce.Key+"\": "+ce.Reason,
+		)
 	}
 	return ce.Cause
 }
@@ -59,12 +71,17 @@ func mapErr(err error) error {
 func tenantItems(view []TenantEntry) []*TenantConfigItem {
 	items := make([]*TenantConfigItem, len(view))
 	for i, e := range view {
-		items[i] = &TenantConfigItem{Key: e.Def.Key, Value: json.RawMessage(e.Value), Level: levelName(e.Def.Level),
+		items[i] = &TenantConfigItem{
+			Key:   e.Def.Key,
+			Value: json.RawMessage(e.Value),
+			Level: levelName(e.Def.Level),
 			// Tells "we chose this" from "the platform chose this for us": without it a tenant admin
 			// cannot tell whether clearing the key would change anything.
-			Overridden: e.Overridden, Public: e.Def.Public,
+			Overridden: e.Overridden,
+			Public:     e.Def.Public,
 			// A secret's value is never sent (value is only a marker): shown as write-only.
-			Secret: e.Def.Secret}
+			Secret: e.Def.Secret,
+		}
 	}
 	return items
 }

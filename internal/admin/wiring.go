@@ -30,7 +30,9 @@ func (o ownersOf) Guard(ctx context.Context, c kernel.Caller, target uuid.UUID, 
 
 // OwnerLookup is who owns a tenant, assigning the oldest active admin the first time anything asks
 // (roadmap 115 M8).
-func OwnerLookup(cfg IdentityConfig) func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
+func OwnerLookup(
+	cfg IdentityConfig,
+) func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
 	return ownersOf{owner.NewPgStore(kernel.Deps{Cfg: cfg})}.Ensure
 }
 
@@ -54,8 +56,14 @@ func NewAccountService(cfg IdentityConfig) *account.Service {
 func NewSsoService(cfg IdentityConfig) *ssoconfig.Service {
 	deps := kernel.Deps{Cfg: cfg}
 	var lookup sso.TXTLookup = cfg.TXTLookup
-	return ssoconfig.New(ssoconfig.NewPgStore(deps, lookup), cfg.Router.Secrets(), ssoconfig.NetProvider{Client: cfg.HTTPClient},
-		OwnerLookup(cfg), deps, cfg.PublicURL)
+	return ssoconfig.New(
+		ssoconfig.NewPgStore(deps, lookup),
+		cfg.Router.Secrets(),
+		ssoconfig.NetProvider{Client: cfg.HTTPClient},
+		OwnerLookup(cfg),
+		deps,
+		cfg.PublicURL,
+	)
 }
 
 // NewOwnerService is tenant ownership, recovery and workspace deletion.

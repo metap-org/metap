@@ -40,7 +40,11 @@ type call struct {
 }
 
 // resolve finds the tenant, the metadata registry that tenant sees, and the entity.
-func (s *Service) resolve(ctx context.Context, rc *permission.RequestContext, entityName string) (call, error) {
+func (s *Service) resolve(
+	ctx context.Context,
+	rc *permission.RequestContext,
+	entityName string,
+) (call, error) {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return call{}, err
@@ -53,13 +57,23 @@ func (s *Service) resolve(ctx context.Context, rc *permission.RequestContext, en
 	if !ok {
 		return call{}, NewError(http.StatusNotFound, errcode.EntityNotFound, "")
 	}
-	return call{tenantID: tenantID, registry: registry, entity: entity, rc: rc}, nil
+	return call{
+		tenantID: tenantID,
+		registry: registry,
+		entity:   entity,
+		rc:       rc,
+	}, nil
 }
 
 // authorizeEntity is the entity-level check, the one place a record write asks the role/policy
 // question. workflowAction is the transition's action name (only for ActionTransition: a policy on
 // `transition:<action>` grants that action alone).
-func (s *Service) authorizeEntity(ctx context.Context, c call, verb permission.EntityAction, workflowAction string) error {
+func (s *Service) authorizeEntity(
+	ctx context.Context,
+	c call,
+	verb permission.EntityAction,
+	workflowAction string,
+) error {
 	var d permission.PermissionDecision
 	var err error
 	switch verb {
@@ -94,7 +108,12 @@ type current struct {
 
 // loadCurrent reads the stored record (404 when it does not exist). withActors also reads the
 // workflow's last actors, which only a transition needs.
-func (s *Service) loadCurrent(ctx context.Context, c call, id uuid.UUID, withActors bool) (*current, error) {
+func (s *Service) loadCurrent(
+	ctx context.Context,
+	c call,
+	id uuid.UUID,
+	withActors bool,
+) (*current, error) {
 	tx, err := s.router.Begin(ctx, c.tenantID)
 	if err != nil {
 		if r, ok := routerUnavailable(err); ok {
@@ -129,16 +148,38 @@ func (s *Service) loadCurrent(ctx context.Context, c call, id uuid.UUID, withAct
 // authorizeRecord is the record-level check: the caller's policies and scopes against this record
 // as it is stored. It returns the entity's permission snapshot, which the later steps (writable
 // fields, masking the answer) reuse.
-func (s *Service) authorizeRecord(ctx context.Context, c call, cur *current, verb permission.EntityAction, workflowAction string) (*permission.PermissionSnapshot, error) {
+func (s *Service) authorizeRecord(
+	ctx context.Context,
+	c call,
+	cur *current,
+	verb permission.EntityAction,
+	workflowAction string,
+) (*permission.PermissionSnapshot, error) {
 	snapshot, err := s.permissions.LoadSnapshot(ctx, c.tenantID, c.entity.Name)
 	if err != nil {
 		return nil, err
 	}
-	enriched, err := s.enrichRecordForActions(ctx, c.entity, snapshot, []permission.EntityAction{verb}, c.tenantID, c.registry, cur.record.Data)
+	enriched, err := s.enrichRecordForActions(
+		ctx,
+		c.entity,
+		snapshot,
+		[]permission.EntityAction{verb},
+		c.tenantID,
+		c.registry,
+		cur.record.Data,
+	)
 	if err != nil {
 		return nil, err
 	}
-	d := snapshot.CanAccessRecord(c.rc, c.entity.Name, c.entity.Scopes, cur.record.ID.String(), permission.JsonObject(enriched), verb, workflowAction)
+	d := snapshot.CanAccessRecord(
+		c.rc,
+		c.entity.Name,
+		c.entity.Scopes,
+		cur.record.ID.String(),
+		permission.JsonObject(enriched),
+		verb,
+		workflowAction,
+	)
 	if !d.Allowed {
 		return nil, forbidden(d)
 	}
@@ -173,7 +214,12 @@ type write struct {
 
 // persist runs the write in one transaction, records the audit entry once it has committed, and
 // returns the written record as the caller may read it.
-func (s *Service) persist(ctx context.Context, c call, snapshot *permission.PermissionSnapshot, w write) (Record, error) {
+func (s *Service) persist(
+	ctx context.Context,
+	c call,
+	snapshot *permission.PermissionSnapshot,
+	w write,
+) (Record, error) {
 	tx, err := s.router.Begin(ctx, c.tenantID)
 	if err != nil {
 		if r, ok := routerUnavailable(err); ok {

@@ -16,7 +16,11 @@ type PgStore struct{ deps kernel.Deps }
 
 func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
 
-func (s *PgStore) tx(ctx context.Context, tenant uuid.UUID, fn func(db rolestore.DBTX) error) error {
+func (s *PgStore) tx(
+	ctx context.Context,
+	tenant uuid.UUID,
+	fn func(db rolestore.DBTX) error,
+) error {
 	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		if err := rolestore.EnsureBuiltinRoles(ctx, db, tenant); err != nil {
 			return err
@@ -25,7 +29,11 @@ func (s *PgStore) tx(ctx context.Context, tenant uuid.UUID, fn func(db rolestore
 	})
 }
 
-func (s *PgStore) Catalog(ctx context.Context, tenant uuid.UUID, search string) (rows []rolestore.Role, counts map[string]int, err error) {
+func (s *PgStore) Catalog(
+	ctx context.Context,
+	tenant uuid.UUID,
+	search string,
+) (rows []rolestore.Role, counts map[string]int, err error) {
 	err = s.tx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if rows, err = rolestore.ListRoleRows(ctx, db, tenant, search); err != nil {
@@ -37,7 +45,11 @@ func (s *PgStore) Catalog(ctx context.Context, tenant uuid.UUID, search string) 
 	return
 }
 
-func (s *PgStore) Get(ctx context.Context, tenant uuid.UUID, name string) (r rolestore.Role, policies []rolestore.PolicyRef, err error) {
+func (s *PgStore) Get(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+) (r rolestore.Role, policies []rolestore.PolicyRef, err error) {
 	err = s.tx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if r, err = rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {
@@ -49,7 +61,11 @@ func (s *PgStore) Get(ctx context.Context, tenant uuid.UUID, name string) (r rol
 	return
 }
 
-func (s *PgStore) Role(ctx context.Context, tenant uuid.UUID, name string) (r rolestore.Role, err error) {
+func (s *PgStore) Role(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+) (r rolestore.Role, err error) {
 	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		r, err = rolestore.GetRoleByName(ctx, db, tenant, name)
@@ -58,7 +74,11 @@ func (s *PgStore) Role(ctx context.Context, tenant uuid.UUID, name string) (r ro
 	return
 }
 
-func (s *PgStore) ActiveHolders(ctx context.Context, tenant uuid.UUID, names []string) (map[string]int, error) {
+func (s *PgStore) ActiveHolders(
+	ctx context.Context,
+	tenant uuid.UUID,
+	names []string,
+) (map[string]int, error) {
 	holders := map[string][]uuid.UUID{}
 	if err := s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		for _, r := range names {
@@ -78,7 +98,10 @@ func (s *PgStore) ActiveHolders(ctx context.Context, tenant uuid.UUID, names []s
 			continue
 		}
 		_, n, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{
-			IDs: holders[r], Status: identity.StatusActive, Limit: 1})
+			IDs:    holders[r],
+			Status: identity.StatusActive,
+			Limit:  1,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -87,8 +110,16 @@ func (s *PgStore) ActiveHolders(ctx context.Context, tenant uuid.UUID, names []s
 	return out, nil
 }
 
-func (s *PgStore) HolderEmails(ctx context.Context, tenant uuid.UUID, ids []uuid.UUID, limit int) ([]string, error) {
-	ms, _, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{IDs: ids, Limit: limit})
+func (s *PgStore) HolderEmails(
+	ctx context.Context,
+	tenant uuid.UUID,
+	ids []uuid.UUID,
+	limit int,
+) ([]string, error) {
+	ms, _, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{
+		IDs:   ids,
+		Limit: limit,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +130,12 @@ func (s *PgStore) HolderEmails(ctx context.Context, tenant uuid.UUID, ids []uuid
 	return out, nil
 }
 
-func (s *PgStore) Create(ctx context.Context, tenant uuid.UUID, name, label, description, copyFrom string, by *uuid.UUID) (created rolestore.Role, copiedN int, err error) {
+func (s *PgStore) Create(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name, label, description, copyFrom string,
+	by *uuid.UUID,
+) (created rolestore.Role, copiedN int, err error) {
 	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var copied []rolestore.RoleGrant
 		if copyFrom != "" {
@@ -112,7 +148,15 @@ func (s *PgStore) Create(ctx context.Context, tenant uuid.UUID, name, label, des
 			}
 		}
 		var err error
-		if created, err = rolestore.CreateRole(ctx, db, tenant, name, label, description, by); err != nil {
+		if created, err = rolestore.CreateRole(
+			ctx,
+			db,
+			tenant,
+			name,
+			label,
+			description,
+			by,
+		); err != nil {
 			return err
 		}
 		copiedN = len(copied)
@@ -124,7 +168,11 @@ func (s *PgStore) Create(ctx context.Context, tenant uuid.UUID, name, label, des
 	return
 }
 
-func (s *PgStore) Update(ctx context.Context, tenant uuid.UUID, name, label, description string) (before, after rolestore.Role, err error) {
+func (s *PgStore) Update(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name, label, description string,
+) (before, after rolestore.Role, err error) {
 	err = s.tx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if before, err = rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {
@@ -136,7 +184,11 @@ func (s *PgStore) Update(ctx context.Context, tenant uuid.UUID, name, label, des
 	return
 }
 
-func (s *PgStore) Usage(ctx context.Context, tenant uuid.UUID, name string) (r rolestore.Role, holders []uuid.UUID, policies []rolestore.PolicyRef, err error) {
+func (s *PgStore) Usage(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+) (r rolestore.Role, holders []uuid.UUID, policies []rolestore.PolicyRef, err error) {
 	err = s.tx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if r, err = rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {
@@ -157,7 +209,11 @@ func (s *PgStore) Delete(ctx context.Context, tenant uuid.UUID, name string) err
 	})
 }
 
-func (s *PgStore) Permissions(ctx context.Context, tenant uuid.UUID, name string) (grants []rolestore.RoleGrant, advanced []rolestore.AdvancedPolicy, err error) {
+func (s *PgStore) Permissions(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+) (grants []rolestore.RoleGrant, advanced []rolestore.AdvancedPolicy, err error) {
 	err = s.tx(ctx, tenant, func(db rolestore.DBTX) error {
 		if _, err := rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {
 			return err
@@ -172,7 +228,13 @@ func (s *PgStore) Permissions(ctx context.Context, tenant uuid.UUID, name string
 	return
 }
 
-func (s *PgStore) ReplaceGrants(ctx context.Context, tenant uuid.UUID, name string, grants []rolestore.RoleGrant, by *uuid.UUID) (role rolestore.Role, before []rolestore.RoleGrant, err error) {
+func (s *PgStore) ReplaceGrants(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+	grants []rolestore.RoleGrant,
+	by *uuid.UUID,
+) (role rolestore.Role, before []rolestore.RoleGrant, err error) {
 	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if role, err = rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {

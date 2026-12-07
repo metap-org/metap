@@ -62,7 +62,10 @@ func New(d Deps) *Service {
 	if store == nil {
 		store = NewPgStore(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
 	}
-	return &Service{d: d, store: store}
+	return &Service{
+		d:     d,
+		store: store,
+	}
 }
 
 func (s *Service) now() time.Time {
@@ -94,7 +97,12 @@ type Grant struct {
 
 // Issue creates the session row for membership m, mints its token and records the sign-in. It is
 // what every sign-in path ends in; a fresh session's absolute-lifetime clock starts now.
-func (s *Service) Issue(ctx context.Context, accountID uuid.UUID, m identity.Membership, c Client) (*Grant, error) {
+func (s *Service) Issue(
+	ctx context.Context,
+	accountID uuid.UUID,
+	m identity.Membership,
+	c Client,
+) (*Grant, error) {
 	now := s.now()
 	_ = s.store.PurgeSessions(ctx, now)
 	cfg := s.d.Effective(ctx, m.TenantID)
@@ -107,15 +115,25 @@ func (s *Service) Issue(ctx context.Context, accountID uuid.UUID, m identity.Mem
 	token, err := s.d.MintSession(m.TenantID, m.MemberID, ttl, sessionID.String())
 	if err != nil {
 		if errors.Is(err, ErrNotTokenIssuer) {
-			return nil, serviceErr(http.StatusNotImplemented, errcode.NotTokenIssuer, err.Error(), nil)
+			return nil, serviceErr(
+				http.StatusNotImplemented,
+				errcode.NotTokenIssuer,
+				err.Error(),
+				nil,
+			)
 		}
 		return nil, err
 	}
 	if err := s.store.RecordSignIn(ctx, accountID, m.MemberID, m.TenantID, now); err != nil {
 		return nil, err
 	}
-	return &Grant{Token: token, TenantID: m.TenantID, TTLSeconds: ttl,
-		AbsoluteMaxSeconds: cfg.GetU64(config.AuthSessionAbsoluteMaxSeconds), StartedAt: now}, nil
+	return &Grant{
+		Token:              token,
+		TenantID:           m.TenantID,
+		TTLSeconds:         ttl,
+		AbsoluteMaxSeconds: cfg.GetU64(config.AuthSessionAbsoluteMaxSeconds),
+		StartedAt:          now,
+	}, nil
 }
 
 // Challenge is the second step a sign-in still needs: the token to post back with a code.
@@ -158,9 +176,19 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outco
 	if !ok {
 		switch {
 		case len(memberships) == 0:
-			return nil, serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "This account has no access to any active tenant.", nil)
+			return nil, serviceErr(
+				http.StatusForbidden,
+				errcode.NoTenantAccess,
+				"This account has no access to any active tenant.",
+				nil,
+			)
 		case req.TenantID != nil:
-			return nil, serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "This account has no access to that tenant.", nil)
+			return nil, serviceErr(
+				http.StatusForbidden,
+				errcode.NoTenantAccess,
+				"This account has no access to that tenant.",
+				nil,
+			)
 		}
 		return &Outcome{SelectTenant: memberships}, nil
 	}
@@ -168,7 +196,13 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outco
 }
 
 // proceed is what follows "the password was right": SSO enforcement, the second factor, the session.
-func (s *Service) proceed(ctx context.Context, ident *identity.Account, m identity.Membership, c Client, now time.Time) (*Outcome, error) {
+func (s *Service) proceed(
+	ctx context.Context,
+	ident *identity.Account,
+	m identity.Membership,
+	c Client,
+	now time.Time,
+) (*Outcome, error) {
 	if err := s.RequirePasswordAllowed(ctx, m); err != nil {
 		return nil, err
 	}
@@ -189,7 +223,12 @@ func (s *Service) proceed(ctx context.Context, ident *identity.Account, m identi
 
 // LoginAfterPassword continues a sign-in whose password was already proven (signup verification):
 // the same SSO, second-factor and session steps Login runs after it.
-func (s *Service) LoginAfterPassword(ctx context.Context, ident *identity.Account, m identity.Membership, c Client) (*Outcome, error) {
+func (s *Service) LoginAfterPassword(
+	ctx context.Context,
+	ident *identity.Account,
+	m identity.Membership,
+	c Client,
+) (*Outcome, error) {
 	return s.proceed(ctx, ident, m, c, s.now())
 }
 
@@ -210,13 +249,26 @@ func (s *Service) RequirePasswordAllowed(ctx context.Context, m identity.Members
 	if owner == m.MemberID {
 		return nil
 	}
-	return serviceErr(http.StatusForbidden, errcode.SSORequired, "This workspace signs in through its identity provider.", nil)
+	return serviceErr(
+		http.StatusForbidden,
+		errcode.SSORequired,
+		"This workspace signs in through its identity provider.",
+		nil,
+	)
 }
 
 // callerIdentity is the identity behind the caller's token; a token whose subject is not a person
 // (a service principal) is refused.
-func (s *Service) callerIdentity(ctx context.Context, rc *permission.RequestContext) (uuid.UUID, error) {
-	notPerson := serviceErr(http.StatusForbidden, errcode.Forbidden, "This token does not belong to a person.", nil)
+func (s *Service) callerIdentity(
+	ctx context.Context,
+	rc *permission.RequestContext,
+) (uuid.UUID, error) {
+	notPerson := serviceErr(
+		http.StatusForbidden,
+		errcode.Forbidden,
+		"This token does not belong to a person.",
+		nil,
+	)
 	tenantID, err1 := uuid.Parse(rc.TenantID)
 	userID, err2 := uuid.Parse(rc.UserID)
 	if err1 != nil || err2 != nil {
@@ -231,7 +283,12 @@ func (s *Service) callerIdentity(ctx context.Context, rc *permission.RequestCont
 
 // ChangePassword sets the caller's own password. It revokes every session of the person (all
 // tenants, all devices) and hands this one a fresh session.
-func (s *Service) ChangePassword(ctx context.Context, caller *permission.RequestContext, current, next string, c Client) (*Grant, error) {
+func (s *Service) ChangePassword(
+	ctx context.Context,
+	caller *permission.RequestContext,
+	current, next string,
+	c Client,
+) (*Grant, error) {
 	accountID, err := s.callerIdentity(ctx, caller)
 	if err != nil {
 		return nil, err
@@ -240,7 +297,12 @@ func (s *Service) ChangePassword(ctx context.Context, caller *permission.Request
 	// not be a way to guess the password.
 	switch err := s.store.VerifyCurrentPassword(ctx, accountID, current, s.now()); {
 	case errors.Is(err, identity.ErrInvalidCredentials):
-		return nil, serviceErr(http.StatusBadRequest, errcode.WrongPassword, "The current password is wrong.", nil)
+		return nil, serviceErr(
+			http.StatusBadRequest,
+			errcode.WrongPassword,
+			"The current password is wrong.",
+			nil,
+		)
 	case err != nil:
 		return nil, IdentityError(err)
 	}
@@ -252,7 +314,10 @@ func (s *Service) ChangePassword(ctx context.Context, caller *permission.Request
 	}
 	tenantID, _ := uuid.Parse(caller.TenantID)
 	userID, _ := uuid.Parse(caller.UserID)
-	return s.Issue(ctx, accountID, identity.Membership{MemberID: userID, TenantID: tenantID}, c)
+	return s.Issue(ctx, accountID, identity.Membership{
+		MemberID: userID,
+		TenantID: tenantID,
+	}, c)
 }
 
 // EndSession revokes the caller's session on the server, so a copied token stops working. Best

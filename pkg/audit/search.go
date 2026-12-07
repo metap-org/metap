@@ -27,7 +27,11 @@ type SearchQuery struct {
 
 // Search returns up to Limit+1 rows (so the caller can tell whether another page follows),
 // newest first.
-func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q SearchQuery) ([]Row, error) {
+func (s *PostgresStore) Search(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	q SearchQuery,
+) ([]Row, error) {
 	limit := q.Limit
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
@@ -60,11 +64,14 @@ func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q Search
 		at, id := arg(q.After.OccurredAt), arg(q.After.ID)
 		where = append(where, fmt.Sprintf("(occurred_at, id) < (%s, %s)", at, id))
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, entity, record_id, action, transition_action, actor_user_id,
+	rows, err := s.pool.Query(
+		ctx,
+		`SELECT id, entity, record_id, action, transition_action, actor_user_id,
 		 reason, diff, version_after, occurred_at, parent_entity, parent_id, seq, hash
 		 FROM meta_audit_trail_entries
 		 WHERE `+strings.Join(where, " AND ")+`
-		 ORDER BY occurred_at DESC, id DESC LIMIT `+arg(limit+1), args...)
+		 ORDER BY occurred_at DESC, id DESC LIMIT `+arg(limit+1),
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +80,22 @@ func (s *PostgresStore) Search(ctx context.Context, tenantID uuid.UUID, q Search
 	for rows.Next() {
 		var r Row
 		var hash []byte
-		if err := rows.Scan(&r.ID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
-			&r.ActorUserID, &r.Reason, &r.Diff, &r.VersionAfter, &r.OccurredAt, &r.ParentEntity, &r.ParentID,
-			&r.Seq, &hash); err != nil {
+		if err := rows.Scan(
+			&r.ID,
+			&r.Entity,
+			&r.RecordID,
+			&r.Action,
+			&r.TransitionAction,
+			&r.ActorUserID,
+			&r.Reason,
+			&r.Diff,
+			&r.VersionAfter,
+			&r.OccurredAt,
+			&r.ParentEntity,
+			&r.ParentID,
+			&r.Seq,
+			&hash,
+		); err != nil {
 			return nil, err
 		}
 		r.TenantID = tenantID

@@ -31,7 +31,10 @@ var _ action.Backend = (*Backend)(nil)
 
 // New builds a Backend over entities (each from Declare). Names must be unique.
 func New(perms ScopeResolver, entities ...*Entity) (*Backend, error) {
-	b := &Backend{perms: perms, entities: map[string]*Entity{}}
+	b := &Backend{
+		perms:    perms,
+		entities: map[string]*Entity{},
+	}
 	for _, e := range entities {
 		if _, dup := b.entities[e.Def.Name]; dup {
 			return nil, fmt.Errorf("virtual entity %q declared twice", e.Def.Name)
@@ -56,7 +59,12 @@ func (b *Backend) entity(name string) (*Entity, error) {
 	return e, nil
 }
 
-func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.RequestContext, verb permission.EntityAction) (scope.Scope, error) {
+func (b *Backend) authorize(
+	ctx context.Context,
+	e *Entity,
+	rc *permission.RequestContext,
+	verb permission.EntityAction,
+) (scope.Scope, error) {
 	s, err := e.Access.authorize(ctx, b.perms, &e.Def, rc, verb)
 	if err != nil {
 		return scope.Scope{}, err
@@ -68,10 +76,19 @@ func (b *Backend) authorize(ctx context.Context, e *Entity, rc *permission.Reque
 }
 
 func unsupported(what string) error {
-	return action.NewError(http.StatusBadRequest, errcode.UnsupportedQuery, what+" is not supported by this entity's store")
+	return action.NewError(
+		http.StatusBadRequest,
+		errcode.UnsupportedQuery,
+		what+" is not supported by this entity's store",
+	)
 }
 
-func (b *Backend) List(ctx context.Context, name string, in query.ListInput, rc *permission.RequestContext) (action.ListResult, error) {
+func (b *Backend) List(
+	ctx context.Context,
+	name string,
+	in query.ListInput,
+	rc *permission.RequestContext,
+) (action.ListResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return action.ListResult{}, err
@@ -92,7 +109,12 @@ func (b *Backend) List(ctx context.Context, name string, in query.ListInput, rc 
 	for _, r := range page.Records {
 		out.Data = append(out.Data, toDto(e, r))
 	}
-	out.Page = action.PageInfo{Limit: q.Limit, NextCursor: page.NextCursor, Offset: q.Offset, Total: page.Total}
+	out.Page = action.PageInfo{
+		Limit:      q.Limit,
+		NextCursor: page.NextCursor,
+		Offset:     q.Offset,
+		Total:      page.Total,
+	}
 	return out, nil
 }
 
@@ -109,7 +131,8 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 			}
 		}
 		if view == nil {
-			return Query{}, action.BadRequest("").WithFields(map[string][]string{"listView": {"unknown list view"}})
+			return Query{}, action.BadRequest("").
+				WithFields(map[string][]string{"listView": {"unknown list view"}})
 		}
 	} else if len(e.Def.ListViews) > 0 {
 		view = &e.Def.ListViews[0]
@@ -123,10 +146,18 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 		limit = maxLimit
 	}
 	if in.Offset < 0 || in.Offset > query.MaxListOffset {
-		return Query{}, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset))
+		return Query{}, action.NewError(
+			http.StatusBadRequest,
+			errcode.InvalidOffset,
+			fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset),
+		)
 	}
 	if in.Offset > 0 && in.Cursor != nil {
-		return Query{}, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, "`offset` and `cursor` cannot be combined.")
+		return Query{}, action.NewError(
+			http.StatusBadRequest,
+			errcode.InvalidOffset,
+			"`offset` and `cursor` cannot be combined.",
+		)
 	}
 	allowed := map[string]bool{}
 	if view != nil {
@@ -136,7 +167,8 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 	}
 	for _, kv := range in.Filters {
 		if !allowed[kv[0]] {
-			return Query{}, action.BadRequest("").WithFields(map[string][]string{kv[0]: {"not a filter of this list"}})
+			return Query{}, action.BadRequest("").
+				WithFields(map[string][]string{kv[0]: {"not a filter of this list"}})
 		}
 	}
 	switch {
@@ -162,11 +194,24 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 			sort = view.DefaultSort
 		}
 	}
-	return Query{Scope: s, Filters: in.Filters, Sort: sort, Limit: limit, Cursor: in.Cursor,
-		Offset: in.Offset, Search: in.Search, WithTotal: in.WithTotal}, nil
+	return Query{
+		Scope:     s,
+		Filters:   in.Filters,
+		Sort:      sort,
+		Limit:     limit,
+		Cursor:    in.Cursor,
+		Offset:    in.Offset,
+		Search:    in.Search,
+		WithTotal: in.WithTotal,
+	}, nil
 }
 
-func (b *Backend) Get(ctx context.Context, name string, id uuid.UUID, rc *permission.RequestContext) (action.GetResult, error) {
+func (b *Backend) Get(
+	ctx context.Context,
+	name string,
+	id uuid.UUID,
+	rc *permission.RequestContext,
+) (action.GetResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return action.GetResult{}, err
@@ -179,10 +224,21 @@ func (b *Backend) Get(ctx context.Context, name string, id uuid.UUID, rc *permis
 	if err != nil {
 		return action.GetResult{}, mapStoreError(err)
 	}
-	return action.GetResult{Record: toDto(e, r), Capabilities: action.RecordCapabilities{WritableFields: []string{}, Transitions: []action.TransitionAvailability{}}}, nil
+	return action.GetResult{
+		Record: toDto(e, r),
+		Capabilities: action.RecordCapabilities{
+			WritableFields: []string{},
+			Transitions:    []action.TransitionAvailability{},
+		},
+	}, nil
 }
 
-func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc *permission.RequestContext) ([]action.GetManyResult, error) {
+func (b *Backend) GetMany(
+	ctx context.Context,
+	name string,
+	ids []uuid.UUID,
+	rc *permission.RequestContext,
+) ([]action.GetManyResult, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return nil, err
@@ -200,13 +256,24 @@ func (b *Backend) GetMany(ctx context.Context, name string, ids []uuid.UUID, rc 
 		if err != nil {
 			return nil, mapStoreError(err)
 		}
-		out = append(out, action.GetManyResult{ID: id, Record: toDto(e, r),
-			Capabilities: action.RecordCapabilities{WritableFields: []string{}, Transitions: []action.TransitionAvailability{}}})
+		out = append(out, action.GetManyResult{
+			ID:     id,
+			Record: toDto(e, r),
+			Capabilities: action.RecordCapabilities{
+				WritableFields: []string{},
+				Transitions:    []action.TransitionAvailability{},
+			},
+		})
 	}
 	return out, nil
 }
 
-func (b *Backend) Aggregate(ctx context.Context, name string, spec query.AggregateSpec, rc *permission.RequestContext) ([]json.RawMessage, error) {
+func (b *Backend) Aggregate(
+	ctx context.Context,
+	name string,
+	spec query.AggregateSpec,
+	rc *permission.RequestContext,
+) ([]json.RawMessage, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return nil, err
@@ -231,10 +298,15 @@ func (b *Backend) Aggregate(ctx context.Context, name string, spec query.Aggrega
 	}
 	for _, kv := range input.Filters {
 		if !allowed[kv[0]] {
-			return nil, action.BadRequest("").WithFields(map[string][]string{kv[0]: {"not a filter of this entity"}})
+			return nil, action.BadRequest("").
+				WithFields(map[string][]string{kv[0]: {"not a filter of this entity"}})
 		}
 	}
-	return e.Repo.Aggregate(ctx, AggQuery{Scope: s, Spec: spec, Input: input})
+	return e.Repo.Aggregate(ctx, AggQuery{
+		Scope: s,
+		Spec:  spec,
+		Input: input,
+	})
 }
 
 func mapStoreError(err error) error {
@@ -256,6 +328,12 @@ func toDto(e *Entity, r Record) action.Record {
 		}
 		data[k] = raw
 	}
-	return action.Record{ID: r.ID, Entity: e.Def.Name, Data: data,
-		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	return action.Record{
+		ID:        r.ID,
+		Entity:    e.Def.Name,
+		Data:      data,
+		Version:   r.Version,
+		CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt,
+	}
 }

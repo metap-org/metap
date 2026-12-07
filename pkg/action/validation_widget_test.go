@@ -15,10 +15,15 @@ func rawJSON(v any) json.RawMessage {
 }
 
 func TestStringArrayAllowed(t *testing.T) {
-	multi := metadata.NewField("roles", "Roles", metadata.KindJSON).WithWidget(metadata.WidgetMultiSelect)
+	multi := metadata.NewField("roles", "Roles", metadata.KindJSON).
+		WithWidget(metadata.WidgetMultiSelect)
 	multi.EnumValues = []string{"a", "b"}
 	assert.True(t, stringArrayAllowed(rawJSON([]string{"a", "b"}), multi))
-	assert.False(t, stringArrayAllowed(rawJSON([]string{"a", "z"}), multi), "an item outside enumValues is refused")
+	assert.False(
+		t,
+		stringArrayAllowed(rawJSON([]string{"a", "z"}), multi),
+		"an item outside enumValues is refused",
+	)
 	assert.False(t, stringArrayAllowed(rawJSON("a"), multi), "not an array")
 
 	tags := metadata.NewField("tags", "Tags", metadata.KindJSON).WithWidget(metadata.WidgetTags)

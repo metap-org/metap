@@ -26,14 +26,24 @@ func TestPublicAddress(t *testing.T) {
 }
 
 func TestClientRefusesPrivateUnlessAllowed(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	srv := httptest.NewServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) },
+		),
+	)
 	defer srv.Close()
 	url := srv.URL
 
-	if _, err := NewClient(Options{Timeout: time.Second}).Get(url); err == nil || !strings.Contains(err.Error(), "not a public one") {
+	if _, err := NewClient(
+		Options{Timeout: time.Second},
+	).Get(url); err == nil ||
+		!strings.Contains(err.Error(), "not a public one") {
 		t.Fatalf("a loopback server must be refused, got %v", err)
 	}
-	resp, err := NewClient(Options{Timeout: time.Second, AllowPrivate: true}).Get(url)
+	resp, err := NewClient(Options{
+		Timeout:      time.Second,
+		AllowPrivate: true,
+	}).Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}

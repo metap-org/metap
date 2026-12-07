@@ -47,7 +47,12 @@ func EnsureQuarantineTable(ctx context.Context, pool *pgxpool.Pool, table string
 // t) selecting which rows to move out — callers pass the *same* predicate preflight used to
 // count them, so "how many are bad" and "which ones get quarantined" can never drift apart.
 // A database holds one tenant, so tenantID is not used in any statement.
-func QuarantineBadRows(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, table, badPredicate, migrationID, reason string) (QuarantineOutcome, error) {
+func QuarantineBadRows(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	table, badPredicate, migrationID, reason string,
+) (QuarantineOutcome, error) {
 	if err := EnsureQuarantineTable(ctx, pool, table); err != nil {
 		return QuarantineOutcome{}, err
 	}
@@ -125,7 +130,13 @@ func QuarantineBadRows(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 // package has no persistent, queryable log of which MigrationOps have been applied historically
 // to replay, so resolving means correctedData must already be valid for the table's *current*
 // schema; the caller is responsible for that, not this function.
-func Resolve(ctx context.Context, pool *pgxpool.Pool, table string, quarantineID uuid.UUID, correctedData json.RawMessage) error {
+func Resolve(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	table string,
+	quarantineID uuid.UUID,
+	correctedData json.RawMessage,
+) error {
 	quotedTable := quoteQualifiedIdent(table)
 	quotedQuarantine := quoteQualifiedIdent(QuarantineTableName(table))
 	tx, err := pool.Begin(ctx)
@@ -135,7 +146,8 @@ func Resolve(ctx context.Context, pool *pgxpool.Pool, table string, quarantineID
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var found uuid.UUID
-	err = tx.QueryRow(ctx, fmt.Sprintf("SELECT id FROM %s WHERE id = $1 AND resolved_at IS NULL", quotedQuarantine), quarantineID).Scan(&found)
+	err = tx.QueryRow(ctx, fmt.Sprintf("SELECT id FROM %s WHERE id = $1 AND resolved_at IS NULL", quotedQuarantine), quarantineID).
+		Scan(&found)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("quarantine row %s not found or already resolved", quarantineID)
@@ -147,10 +159,16 @@ func Resolve(ctx context.Context, pool *pgxpool.Pool, table string, quarantineID
 	// in); id is forced to the quarantined row's own.
 	if _, err := tx.Exec(ctx, fmt.Sprintf(
 		"INSERT INTO %s SELECT r.* FROM jsonb_populate_record(NULL::%s, $1::jsonb || jsonb_build_object('id', $2::text)) r",
-		quotedTable, quotedTable), correctedData, quarantineID.String()); err != nil {
+		quotedTable,
+		quotedTable,
+	), correctedData, quarantineID.String()); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, fmt.Sprintf("UPDATE %s SET resolved_at = now() WHERE id = $1", quotedQuarantine), quarantineID); err != nil {
+	if _, err := tx.Exec(
+		ctx,
+		fmt.Sprintf("UPDATE %s SET resolved_at = now() WHERE id = $1", quotedQuarantine),
+		quarantineID,
+	); err != nil {
 		return err
 	}
 

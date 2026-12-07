@@ -23,48 +23,54 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	t.Run("a key is issued once, with a prefix, and only for a member of the tenant", func(t *testing.T) {
-		f := newFixture(t)
-		tenant := uuid.New()
-		bot := f.member(tenant)
-		exp := now.Add(24 * time.Hour)
-		token, key, err := f.Create(ctx, tenant, bot, "pipeline", &exp, nil, now)
-		require.NoError(t, err)
-		require.True(t, identity.IsAPIKey(token))
-		require.Contains(t, token, key.Prefix)
-		require.Equal(t, "pipeline", key.Name)
-		require.Equal(t, bot, key.MemberID)
-		require.NotNil(t, key.ExpiresAt)
-		require.Nil(t, key.RevokedAt)
+	t.Run(
+		"a key is issued once, with a prefix, and only for a member of the tenant",
+		func(t *testing.T) {
+			f := newFixture(t)
+			tenant := uuid.New()
+			bot := f.member(tenant)
+			exp := now.Add(24 * time.Hour)
+			token, key, err := f.Create(ctx, tenant, bot, "pipeline", &exp, nil, now)
+			require.NoError(t, err)
+			require.True(t, identity.IsAPIKey(token))
+			require.Contains(t, token, key.Prefix)
+			require.Equal(t, "pipeline", key.Name)
+			require.Equal(t, bot, key.MemberID)
+			require.NotNil(t, key.ExpiresAt)
+			require.Nil(t, key.RevokedAt)
 
-		_, _, err = f.Create(ctx, tenant, uuid.New(), "x", nil, nil, now)
-		require.ErrorIs(t, err, identity.ErrNotFound, "no such member")
-	})
+			_, _, err = f.Create(ctx, tenant, uuid.New(), "x", nil, nil, now)
+			require.ErrorIs(t, err, identity.ErrNotFound, "no such member")
+		},
+	)
 
-	t.Run("a list is the member's own keys, newest first, revoked ones included", func(t *testing.T) {
-		f := newFixture(t)
-		tenant := uuid.New()
-		a, b := f.member(tenant), f.member(tenant)
-		_, first, err := f.Create(ctx, tenant, a, "first", nil, nil, now)
-		require.NoError(t, err)
-		_, second, err := f.Create(ctx, tenant, a, "second", nil, nil, now.Add(time.Minute))
-		require.NoError(t, err)
-		_, _, err = f.Create(ctx, tenant, b, "not a's", nil, nil, now)
-		require.NoError(t, err)
-		require.NoError(t, f.Revoke(ctx, tenant, first.ID, now.Add(2*time.Minute)))
+	t.Run(
+		"a list is the member's own keys, newest first, revoked ones included",
+		func(t *testing.T) {
+			f := newFixture(t)
+			tenant := uuid.New()
+			a, b := f.member(tenant), f.member(tenant)
+			_, first, err := f.Create(ctx, tenant, a, "first", nil, nil, now)
+			require.NoError(t, err)
+			_, second, err := f.Create(ctx, tenant, a, "second", nil, nil, now.Add(time.Minute))
+			require.NoError(t, err)
+			_, _, err = f.Create(ctx, tenant, b, "not a's", nil, nil, now)
+			require.NoError(t, err)
+			require.NoError(t, f.Revoke(ctx, tenant, first.ID, now.Add(2*time.Minute)))
 
-		keys, err := f.List(ctx, tenant, a)
-		require.NoError(t, err)
-		require.Len(t, keys, 2)
-		require.Equal(t, second.ID, keys[0].ID)
-		require.Equal(t, first.ID, keys[1].ID)
-		require.NotNil(t, keys[1].RevokedAt)
+			keys, err := f.List(ctx, tenant, a)
+			require.NoError(t, err)
+			require.Len(t, keys, 2)
+			require.Equal(t, second.ID, keys[0].ID)
+			require.Equal(t, first.ID, keys[1].ID)
+			require.NotNil(t, keys[1].RevokedAt)
 
-		none, err := f.List(ctx, tenant, uuid.New())
-		require.NoError(t, err)
-		require.NotNil(t, none)
-		require.Empty(t, none)
-	})
+			none, err := f.List(ctx, tenant, uuid.New())
+			require.NoError(t, err)
+			require.NotNil(t, none)
+			require.Empty(t, none)
+		},
+	)
 
 	t.Run("a key resolves to its member and an unknown key to nothing", func(t *testing.T) {
 		f := newFixture(t)
@@ -104,6 +110,9 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
-		return fixture{Store: m, member: m.member}
+		return fixture{
+			Store:  m,
+			member: m.member,
+		}
 	})
 }

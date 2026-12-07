@@ -25,7 +25,12 @@ func TestEveryWritableDefaultPassesItsOwnValidator(t *testing.T) {
 		if def.Level == LevelOperator || def.Secret {
 			continue
 		}
-		require.NoError(t, def.Validate(def.Default()), "default for %s fails its own validator", def.Key)
+		require.NoError(
+			t,
+			def.Validate(def.Default()),
+			"default for %s fails its own validator",
+			def.Key,
+		)
 	}
 }
 
@@ -39,7 +44,12 @@ func TestTheSecurityCriticalKeysAreOperatorLevel(t *testing.T) {
 
 func TestOnlyTenantTierKeysAreEverPublic(t *testing.T) {
 	for _, def := range Registry {
-		require.False(t, def.Public && def.Level != LevelTenant, "%s is served unauthenticated but is not a tenant-tier key", def.Key)
+		require.False(
+			t,
+			def.Public && def.Level != LevelTenant,
+			"%s is served unauthenticated but is not a tenant-tier key",
+			def.Key,
+		)
 	}
 }
 
@@ -56,14 +66,26 @@ func TestASecretKeysDefaultIsTheEmptyMarker(t *testing.T) {
 		}
 		var m map[string]any
 		if err := json.Unmarshal(def.Default(), &m); err != nil || len(m) != 0 {
-			require.FailNow(t, fmt.Sprintf("%s's default must be the empty marker, got %s", def.Key, def.Default()))
+			require.FailNow(
+				t,
+				fmt.Sprintf(
+					"%s's default must be the empty marker, got %s",
+					def.Key,
+					def.Default(),
+				),
+			)
 		}
 	}
 }
 
 func TestSecretKeysLiveOnlyAtTheTenantTier(t *testing.T) {
 	for _, def := range Registry {
-		require.False(t, def.Secret && def.Level != LevelTenant, "%s is a secret at the wrong tier", def.Key)
+		require.False(
+			t,
+			def.Secret && def.Level != LevelTenant,
+			"%s is a secret at the wrong tier",
+			def.Key,
+		)
 	}
 }
 

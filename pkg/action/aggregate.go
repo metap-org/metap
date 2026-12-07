@@ -13,7 +13,12 @@ import (
 
 // Permission is the same gate List uses: entity-level Read must be allowed, and the caller's
 // record-level (ABAC) read policies are applied to the rows *before* they are aggregated.
-func (s *Service) AggregateWithInput(ctx context.Context, entityName string, input query.AggregateInput, rc *permission.RequestContext) ([]json.RawMessage, error) {
+func (s *Service) AggregateWithInput(
+	ctx context.Context,
+	entityName string,
+	input query.AggregateInput,
+	rc *permission.RequestContext,
+) ([]json.RawMessage, error) {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return nil, err
@@ -45,7 +50,14 @@ func (s *Service) AggregateWithInput(ctx context.Context, entityName string, inp
 	if access, ok := snapshot.PlanAccess(rc, entity.Name, permission.ActionRead); ok {
 		planOpts = append(planOpts, query.WithAccessPlan(access))
 	}
-	planned, err := query.PlanAggregate(md, s.permissions, entity.Name, input, rc, recordPolicies, planOpts...)
+	planned, err := query.PlanAggregate(
+		md,
+		s.permissions,
+		entity.Name,
+		input,
+		rc,
+		recordPolicies,
+		planOpts...)
 	if err != nil {
 		var invalidAggregate *query.InvalidAggregateError
 		var unknownFilter *query.UnknownFilterError
@@ -57,7 +69,11 @@ func (s *Service) AggregateWithInput(ctx context.Context, entityName string, inp
 		case errors.As(err, &invalidAggregate):
 			return nil, NewError(http.StatusBadRequest, errcode.InvalidAggregate, err.Error())
 		case errors.As(err, &crossRecord), errors.As(err, &unsupportedContains):
-			return nil, NewError(http.StatusInternalServerError, errcode.UnsupportedPolicyCondition, err.Error())
+			return nil, NewError(
+				http.StatusInternalServerError,
+				errcode.UnsupportedPolicyCondition,
+				err.Error(),
+			)
 		}
 		return nil, err
 	}

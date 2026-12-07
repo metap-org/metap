@@ -26,7 +26,10 @@ func listTenants(args []string) error {
 		fmt.Printf("%s  %d rows\n", r.Tenant, r.Rows)
 	}
 	if len(rows) > 1 {
-		fmt.Printf("%d tenants: run keep-tenant on a copy of this database for each one before migration 0064\n", len(rows))
+		fmt.Printf(
+			"%d tenants: run keep-tenant on a copy of this database for each one before migration 0064\n",
+			len(rows),
+		)
 	}
 	return nil
 }
@@ -43,7 +46,10 @@ func keepTenant(args []string) error {
 		}
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(os.Stderr, "Usage: dev-tools keep-tenant <tenantId> [--apply]   (DATABASE_URL: a COPY of the shared database)")
+		fmt.Fprintln(
+			os.Stderr,
+			"Usage: dev-tools keep-tenant <tenantId> [--apply]   (DATABASE_URL: a COPY of the shared database)",
+		)
 		os.Exit(1)
 	}
 	tenant, err := parseUUID(rest[0])

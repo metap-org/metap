@@ -18,7 +18,11 @@ func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid
 	return identity.AccountOf(ctx, s.db, tenant, member)
 }
 
-func (s *PgStore) List(ctx context.Context, accountID uuid.UUID, now time.Time) ([]identity.Session, error) {
+func (s *PgStore) List(
+	ctx context.Context,
+	accountID uuid.UUID,
+	now time.Time,
+) ([]identity.Session, error) {
 	return identity.ListSessions(ctx, s.db, accountID, now)
 }
 
@@ -26,6 +30,10 @@ func (s *PgStore) Revoke(ctx context.Context, accountID, sessionID uuid.UUID, no
 	return identity.RevokeSession(ctx, s.db, accountID, sessionID, now)
 }
 
-func (s *PgStore) RevokeOthers(ctx context.Context, accountID, keep uuid.UUID, now time.Time) (int, error) {
+func (s *PgStore) RevokeOthers(
+	ctx context.Context,
+	accountID, keep uuid.UUID,
+	now time.Time,
+) (int, error) {
 	return identity.RevokeOtherSessions(ctx, s.db, accountID, keep, now)
 }

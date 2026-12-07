@@ -61,7 +61,13 @@ type Config struct {
 const maxIDsPerCall = 200
 
 // forwardedHeaders are the request headers the gateway's own calls carry from the caller's request.
-var forwardedHeaders = []string{"Authorization", "Cookie", "X-CSRF-Token", "X-Request-Id", "Accept-Language"}
+var forwardedHeaders = []string{
+	"Authorization",
+	"Cookie",
+	"X-CSRF-Token",
+	"X-Request-Id",
+	"Accept-Language",
+}
 
 type upstream struct {
 	Upstream
@@ -89,15 +95,34 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.RediscoverAfter == 0 {
 		cfg.RediscoverAfter = 10 * time.Second
 	}
-	g := &Gateway{cfg: cfg, byName: map[string]*upstream{}, owner: map[string]*upstream{}, refs: map[string]map[string]string{}}
+	g := &Gateway{
+		cfg:    cfg,
+		byName: map[string]*upstream{},
+		owner:  map[string]*upstream{},
+		refs:   map[string]map[string]string{},
+	}
 	for _, u := range cfg.Upstreams {
 		base, err := url.Parse(strings.TrimRight(u.BaseURL, "/"))
 		if err != nil || base.Scheme == "" || base.Host == "" {
-			return nil, fmt.Errorf("apigateway: upstream %q: invalid base URL %q", u.Name, u.BaseURL)
+			return nil, fmt.Errorf(
+				"apigateway: upstream %q: invalid base URL %q",
+				u.Name,
+				u.BaseURL,
+			)
 		}
-		up := &upstream{Upstream: u, base: base, proxy: httputil.NewSingleHostReverseProxy(base)}
+		up := &upstream{
+			Upstream: u,
+			base:     base,
+			proxy:    httputil.NewSingleHostReverseProxy(base),
+		}
 		up.proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
-			httpx.ServiceErrorResponse(w, http.StatusBadGateway, "upstream_unavailable", "The service is not reachable right now.", nil)
+			httpx.ServiceErrorResponse(
+				w,
+				http.StatusBadGateway,
+				"upstream_unavailable",
+				"The service is not reachable right now.",
+				nil,
+			)
 		}
 		g.upstreams = append(g.upstreams, up)
 		g.byName[u.Name] = up
@@ -109,10 +134,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if entity, id, ok := entityPath(r.URL.Path); ok {
 		up := g.ownerOf(r, entity)
 		if up == nil {
-			httpx.ServiceErrorResponse(w, http.StatusNotFound, "entity_not_found", "No service serves entity "+entity+".", nil)
+			httpx.ServiceErrorResponse(
+				w,
+				http.StatusNotFound,
+				"entity_not_found",
+				"No service serves entity "+entity+".",
+				nil,
+			)
 			return
 		}
-		if expand := r.URL.Query().Get("expand"); expand != "" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		if expand := r.URL.Query().
+			Get("expand"); expand != "" &&
+			(r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			g.serveExpanded(w, r, up, entity, id, splitList(expand))
 			return
 		}
@@ -189,7 +222,13 @@ func (g *Gateway) discover(r *http.Request) {
 		var body struct {
 			Data []entityDef `json:"data"`
 		}
-		if status, err := g.getJSON(r, up, "/metadata/entities", &body); err != nil || status != http.StatusOK {
+		if status, err := g.getJSON(
+			r,
+			up,
+			"/metadata/entities",
+			&body,
+		); err != nil ||
+			status != http.StatusOK {
 			continue
 		}
 		for _, e := range body.Data {
@@ -219,7 +258,12 @@ func (g *Gateway) discover(r *http.Request) {
 }
 
 // getJSON GETs path on up with the caller's credentials and decodes a JSON body into dst.
-func (g *Gateway) getJSON(r *http.Request, up *upstream, pathAndQuery string, dst any) (int, error) {
+func (g *Gateway) getJSON(
+	r *http.Request,
+	up *upstream,
+	pathAndQuery string,
+	dst any,
+) (int, error) {
 	status, _, body, err := g.get(r.Context(), r, up, pathAndQuery)
 	if err != nil {
 		return 0, err
@@ -232,7 +276,12 @@ func (g *Gateway) getJSON(r *http.Request, up *upstream, pathAndQuery string, ds
 	return status, nil
 }
 
-func (g *Gateway) get(ctx context.Context, r *http.Request, up *upstream, pathAndQuery string) (int, http.Header, []byte, error) {
+func (g *Gateway) get(
+	ctx context.Context,
+	r *http.Request,
+	up *upstream,
+	pathAndQuery string,
+) (int, http.Header, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, up.base.String()+pathAndQuery, nil)
 	if err != nil {
 		return 0, nil, nil, err
@@ -276,7 +325,13 @@ func keepKeys(raw json.RawMessage, keys []string) json.RawMessage {
 
 // serveExpanded answers GET /api/{entity}[/{id}]?expand=... itself: the owning service's answer
 // (without expand), with each record's reference fields resolved under "expanded".
-func (g *Gateway) serveExpanded(w http.ResponseWriter, r *http.Request, up *upstream, entity, id string, fields []string) {
+func (g *Gateway) serveExpanded(
+	w http.ResponseWriter,
+	r *http.Request,
+	up *upstream,
+	entity, id string,
+	fields []string,
+) {
 	g.mu.RLock()
 	refs := g.refs[entity]
 	g.mu.RUnlock()
@@ -321,7 +376,13 @@ func (g *Gateway) serveExpanded(w http.ResponseWriter, r *http.Request, up *upst
 	}
 	status, header, body, err := g.get(r.Context(), r, up, path)
 	if err != nil {
-		httpx.ServiceErrorResponse(w, http.StatusBadGateway, "upstream_unavailable", "The service is not reachable right now.", nil)
+		httpx.ServiceErrorResponse(
+			w,
+			http.StatusBadGateway,
+			"upstream_unavailable",
+			"The service is not reachable right now.",
+			nil,
+		)
 		return
 	}
 	if status != http.StatusOK {
@@ -369,7 +430,13 @@ func (g *Gateway) serveExpanded(w http.ResponseWriter, r *http.Request, up *upst
 	}
 	resolved, err := g.fetchByIDs(r, wanted)
 	if err != nil {
-		httpx.ServiceErrorResponse(w, http.StatusBadGateway, "upstream_unavailable", "A related service is not reachable right now.", nil)
+		httpx.ServiceErrorResponse(
+			w,
+			http.StatusBadGateway,
+			"upstream_unavailable",
+			"A related service is not reachable right now.",
+			nil,
+		)
 		return
 	}
 
@@ -405,7 +472,10 @@ func (g *Gateway) serveExpanded(w http.ResponseWriter, r *http.Request, up *upst
 }
 
 // fetchByIDs gets every wanted record, one batched call per target entity (chunks of 200).
-func (g *Gateway) fetchByIDs(r *http.Request, wanted map[string]map[string]bool) (map[string]map[string]json.RawMessage, error) {
+func (g *Gateway) fetchByIDs(
+	r *http.Request,
+	wanted map[string]map[string]bool,
+) (map[string]map[string]json.RawMessage, error) {
 	out := map[string]map[string]json.RawMessage{}
 	for target, set := range wanted {
 		up := g.ownerOf(r, target)
@@ -423,7 +493,16 @@ func (g *Gateway) fetchByIDs(r *http.Request, wanted map[string]map[string]bool)
 			var body struct {
 				Data []map[string]json.RawMessage `json:"data"`
 			}
-			status, err := g.getJSON(r, up, "/api/"+url.PathEscape(target)+"?ids="+url.QueryEscape(strings.Join(ids[start:end], ",")), &body)
+			status, err := g.getJSON(
+				r,
+				up,
+				"/api/"+url.PathEscape(
+					target,
+				)+"?ids="+url.QueryEscape(
+					strings.Join(ids[start:end], ","),
+				),
+				&body,
+			)
 			if err != nil {
 				return nil, err
 			}

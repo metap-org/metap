@@ -22,23 +22,43 @@ func NewPgStore(deps kernel.Deps) *PgStore {
 
 func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }
 
-func (s *PgStore) CreateGrant(ctx context.Context, tenant, by uuid.UUID, reason, role string, hours int, now time.Time) (*identity.SupportGrant, error) {
+func (s *PgStore) CreateGrant(
+	ctx context.Context,
+	tenant, by uuid.UUID,
+	reason, role string,
+	hours int,
+	now time.Time,
+) (*identity.SupportGrant, error) {
 	return identity.CreateSupportGrant(ctx, s.db(), tenant, by, reason, role, hours, now)
 }
 
-func (s *PgStore) ListGrants(ctx context.Context, tenant uuid.UUID) ([]identity.SupportGrant, error) {
+func (s *PgStore) ListGrants(
+	ctx context.Context,
+	tenant uuid.UUID,
+) ([]identity.SupportGrant, error) {
 	return identity.ListSupportGrants(ctx, s.db(), tenant)
 }
 
-func (s *PgStore) GetGrant(ctx context.Context, tenant, id uuid.UUID) (*identity.SupportGrant, error) {
+func (s *PgStore) GetGrant(
+	ctx context.Context,
+	tenant, id uuid.UUID,
+) (*identity.SupportGrant, error) {
 	return identity.GetSupportGrant(ctx, s.db(), tenant, id)
 }
 
-func (s *PgStore) RevokeGrant(ctx context.Context, tenant, id uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+func (s *PgStore) RevokeGrant(
+	ctx context.Context,
+	tenant, id uuid.UUID,
+	now time.Time,
+) ([]uuid.UUID, error) {
 	return identity.RevokeSupportGrant(ctx, s.db(), tenant, id, now)
 }
 
-func (s *PgStore) ExpireSessions(ctx context.Context, tenant uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+func (s *PgStore) ExpireSessions(
+	ctx context.Context,
+	tenant uuid.UUID,
+	now time.Time,
+) ([]uuid.UUID, error) {
 	return identity.ExpireSupportSessions(ctx, s.db(), tenant, now)
 }
 

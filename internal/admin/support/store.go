@@ -19,7 +19,13 @@ import (
 // (a second connection while the change holds the first), so the service does that work before or
 // after the change.
 type Store interface {
-	CreateGrant(ctx context.Context, tenant, by uuid.UUID, reason, role string, hours int, now time.Time) (*identity.SupportGrant, error)
+	CreateGrant(
+		ctx context.Context,
+		tenant, by uuid.UUID,
+		reason, role string,
+		hours int,
+		now time.Time,
+	) (*identity.SupportGrant, error)
 	ListGrants(ctx context.Context, tenant uuid.UUID) ([]identity.SupportGrant, error)
 	GetGrant(ctx context.Context, tenant, id uuid.UUID) (*identity.SupportGrant, error)
 	// RevokeGrant ends a grant and removes its session members, returning them.

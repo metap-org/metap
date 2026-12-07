@@ -39,7 +39,11 @@ import (
 // text going to an attacker-chosen host (credential forgery, still refused unconditionally); a
 // Secrets value is the tenant's own credential going to a host that already passed the IP and
 // allowlist checks.
-var forbiddenHeaders = map[string]bool{"authorization": true, "cookie": true, "proxy-authorization": true}
+var forbiddenHeaders = map[string]bool{
+	"authorization":       true,
+	"cookie":              true,
+	"proxy-authorization": true,
+}
 
 type WebhookPolicy struct {
 	// AllowedHosts: empty = any public host allowed. An entry starting with "." matches that
@@ -125,7 +129,9 @@ func (p WebhookPolicy) Check(ctx context.Context, rawURL string) (*url.URL, erro
 		if IsBlockedIP(addr.IP) {
 			return nil, fmt.Errorf(
 				"webhook target %s resolves to a blocked address (%s) — set CRON_WEBHOOK_ALLOW_PRIVATE_TARGETS=true if this is intentional",
-				host, addr.IP)
+				host,
+				addr.IP,
+			)
 		}
 	}
 	return u, nil

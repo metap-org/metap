@@ -46,7 +46,11 @@ func (w dbWriter) Audit(entries []audit.Entry) error {
 	return nil
 }
 
-func (s dbSink) Atomic(ctx context.Context, tenantID uuid.UUID, work func(ctx context.Context, w Writer) error) error {
+func (s dbSink) Atomic(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	work func(ctx context.Context, w Writer) error,
+) error {
 	uctx, unit, err := s.router.BeginUnit(ctx, tenantID)
 	if err != nil {
 		return err
@@ -56,14 +60,20 @@ func (s dbSink) Atomic(ctx context.Context, tenantID uuid.UUID, work func(ctx co
 	// is a no-op after Commit; it runs without the request's cancellation so a dropped client still
 	// gets its transaction ended.
 	defer unit.Rollback(context.WithoutCancel(ctx))
-	if err := work(uctx, dbWriter{ctx: uctx, unit: unit}); err != nil {
+	if err := work(uctx, dbWriter{
+		ctx:  uctx,
+		unit: unit,
+	}); err != nil {
 		return err
 	}
 	return unit.Commit(ctx)
 }
 
 // AtomicShared is Atomic on the shared database, for work on identity data (see SharedSink).
-func (s dbSink) AtomicShared(ctx context.Context, work func(ctx context.Context, w Writer) error) error {
+func (s dbSink) AtomicShared(
+	ctx context.Context,
+	work func(ctx context.Context, w Writer) error,
+) error {
 	uctx, unit, err := s.router.BeginSharedUnit(ctx)
 	if err != nil {
 		return err
@@ -73,7 +83,10 @@ func (s dbSink) AtomicShared(ctx context.Context, work func(ctx context.Context,
 	// is a no-op after Commit; it runs without the request's cancellation so a dropped client still
 	// gets its transaction ended.
 	defer unit.Rollback(context.WithoutCancel(ctx))
-	if err := work(uctx, dbWriter{ctx: uctx, unit: unit}); err != nil {
+	if err := work(uctx, dbWriter{
+		ctx:  uctx,
+		unit: unit,
+	}); err != nil {
 		return err
 	}
 	return unit.Commit(ctx)

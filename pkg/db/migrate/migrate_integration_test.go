@@ -36,17 +36,38 @@ func TestRunAppliesEveryMigrationFromScratchAndIsIdempotent(t *testing.T) {
 
 	result, err := migrate.Run(ctx, pool, realMigrationsDir)
 	require.NoError(t, err, "first run failed")
-	require.Len(t, result.Applied, len(migrations), "expected all %d migrations applied, got %d", len(migrations), len(result.Applied))
+	require.Len(
+		t,
+		result.Applied,
+		len(migrations),
+		"expected all %d migrations applied, got %d",
+		len(migrations),
+		len(result.Applied),
+	)
 
 	// Idempotency: a second run against the now-fully-migrated database must apply nothing.
 	result2, err := migrate.Run(ctx, pool, realMigrationsDir)
 	require.NoError(t, err, "second run failed")
-	require.Len(t, result2.Applied, 0, "expected a no-op second run, got %d newly applied", len(result2.Applied))
+	require.Len(
+		t,
+		result2.Applied,
+		0,
+		"expected a no-op second run, got %d newly applied",
+		len(result2.Applied),
+	)
 
 	// Spot-check that real tables from early and late migrations actually exist.
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_users").Scan(&count), "meta_users should exist after migrating")
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_audit_trail_entries").Scan(&count), "meta_audit_trail_entries (a late migration) should exist")
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT count(*) FROM meta_users").Scan(&count),
+		"meta_users should exist after migrating",
+	)
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT count(*) FROM meta_audit_trail_entries").Scan(&count),
+		"meta_audit_trail_entries (a late migration) should exist",
+	)
 }
 
 // TestRunDetectsAnEditedAlreadyAppliedMigration is self-contained: it runs the real migrations
@@ -67,8 +88,12 @@ func TestRunDetectsAnEditedAlreadyAppliedMigration(t *testing.T) {
 		[]byte("0000000000000000000000000000000x"), migrations[0].Version)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "UPDATE metap_go_migrations SET checksum = $1 WHERE version = $2",
-			correctChecksum[:], migrations[0].Version)
+		_, _ = pool.Exec(
+			context.Background(),
+			"UPDATE metap_go_migrations SET checksum = $1 WHERE version = $2",
+			correctChecksum[:],
+			migrations[0].Version,
+		)
 	})
 
 	_, err = migrate.Run(ctx, pool, realMigrationsDir)

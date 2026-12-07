@@ -81,7 +81,10 @@ func aggTestEntity() metadata.EntityDefinition {
 func TestPlanAggregateDefaultsToACountOfEverything(t *testing.T) {
 	reg := qpTestRegistry(t, aggTestEntity())
 	perms := permission.NewPermissionService(nil)
-	q, err := PlanAggregate(reg, perms, "test.events", AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, Limit: DefaultGroups}, qpTestContext(uuid.New()), nil)
+	q, err := PlanAggregate(reg, perms, "test.events", AggregateInput{
+		Metrics: []AggregateMetric{{Func: AggCount}},
+		Limit:   DefaultGroups,
+	}, qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
 	require.Contains(t, q.SQL, "count(*)", "expected count(*), got %q", q.SQL)
 	require.NotContains(t, q.SQL, "tenant_id", "a database holds one tenant, got %q", q.SQL)
@@ -92,7 +95,11 @@ func TestPlanAggregateRejectsGroupingByANonGroupableField(t *testing.T) {
 	perms := permission.NewPermissionService(nil)
 	groupBy := "bytesBlocked" // numeric, not indexed/enum/status/list-view-filter
 	_, err := PlanAggregate(reg, perms, "test.events",
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, GroupBy: &groupBy, Limit: DefaultGroups},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggCount}},
+			GroupBy: &groupBy,
+			Limit:   DefaultGroups,
+		},
 		qpTestContext(uuid.New()), nil)
 	_, ok := err.(*InvalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
@@ -103,7 +110,11 @@ func TestPlanAggregateAllowsGroupingByAnIndexedField(t *testing.T) {
 	perms := permission.NewPermissionService(nil)
 	groupBy := "country"
 	q, err := PlanAggregate(reg, perms, "test.events",
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, GroupBy: &groupBy, Limit: DefaultGroups},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggCount}},
+			GroupBy: &groupBy,
+			Limit:   DefaultGroups,
+		},
 		qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
 	require.Contains(t, q.SQL, "GROUP BY", "expected a GROUP BY clause, got %q", q.SQL)
@@ -114,7 +125,10 @@ func TestPlanAggregateRejectsSumOverANonNumericField(t *testing.T) {
 	perms := permission.NewPermissionService(nil)
 	field := "status"
 	_, err := PlanAggregate(reg, perms, "test.events",
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggSum, Field: &field}}, Limit: DefaultGroups},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggSum, Field: &field}},
+			Limit:   DefaultGroups,
+		},
 		qpTestContext(uuid.New()), nil)
 	_, ok := err.(*InvalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
@@ -125,10 +139,19 @@ func TestPlanAggregateSumOverANumericFieldCastsTheColumnToNumeric(t *testing.T) 
 	perms := permission.NewPermissionService(nil)
 	field := "bytesBlocked"
 	q, err := PlanAggregate(reg, perms, "test.events",
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggSum, Field: &field}}, Limit: DefaultGroups},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggSum, Field: &field}},
+			Limit:   DefaultGroups,
+		},
 		qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
-	require.Contains(t, q.SQL, `sum(("bytesBlocked")::numeric)`, "expected a numeric-cast sum over the column, got %q", q.SQL)
+	require.Contains(
+		t,
+		q.SQL,
+		`sum(("bytesBlocked")::numeric)`,
+		"expected a numeric-cast sum over the column, got %q",
+		q.SQL,
+	)
 }
 
 func TestPlanAggregateRejectsMoreThanTheMetricLimit(t *testing.T) {
@@ -138,7 +161,10 @@ func TestPlanAggregateRejectsMoreThanTheMetricLimit(t *testing.T) {
 	for i := 0; i < 11; i++ {
 		metrics = append(metrics, AggregateMetric{Func: AggCount})
 	}
-	_, err := PlanAggregate(reg, perms, "test.events", AggregateInput{Metrics: metrics, Limit: DefaultGroups}, qpTestContext(uuid.New()), nil)
+	_, err := PlanAggregate(reg, perms, "test.events", AggregateInput{
+		Metrics: metrics,
+		Limit:   DefaultGroups,
+	}, qpTestContext(uuid.New()), nil)
 	_, ok := err.(*InvalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
 }
@@ -147,8 +173,17 @@ func TestPlanAggregateClampsLimitToMaxGroups(t *testing.T) {
 	reg := qpTestRegistry(t, aggTestEntity())
 	perms := permission.NewPermissionService(nil)
 	q, err := PlanAggregate(reg, perms, "test.events",
-		AggregateInput{Metrics: []AggregateMetric{{Func: AggCount}}, Limit: 999999},
+		AggregateInput{
+			Metrics: []AggregateMetric{{Func: AggCount}},
+			Limit:   999999,
+		},
 		qpTestContext(uuid.New()), nil)
 	require.NoError(t, err)
-	require.Contains(t, q.SQL, "LIMIT 500", "expected the limit clamped to MaxGroups=500, got %q", q.SQL)
+	require.Contains(
+		t,
+		q.SQL,
+		"LIMIT 500",
+		"expected the limit clamped to MaxGroups=500, got %q",
+		q.SQL,
+	)
 }

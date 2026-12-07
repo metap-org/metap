@@ -34,7 +34,11 @@ func TestBlocksCloudMetadataAndPrivateRanges(t *testing.T) {
 }
 
 func TestIPv4MappedIPv6DoesNotBypassTheV4Rules(t *testing.T) {
-	assert.True(t, IsBlockedIP(mustParseIP(t, "::ffff:169.254.169.254")), "ipv4-mapped metadata address should be blocked")
+	assert.True(
+		t,
+		IsBlockedIP(mustParseIP(t, "::ffff:169.254.169.254")),
+		"ipv4-mapped metadata address should be blocked",
+	)
 }
 
 func TestAllowsOrdinaryPublicAddresses(t *testing.T) {

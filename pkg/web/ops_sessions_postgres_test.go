@@ -21,13 +21,23 @@ func TestSessionOperationsOverREST(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	member, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "member-password"})
+	member, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    uuid.NewString() + "@example.com",
+		Password: "member-password",
+	})
 	require.NoError(t, err)
 
 	state, _ := newTestState(t, pool, httpTestEntity())
 	base := startTestServer(t, state, nil)
 	login := func() string {
-		res := doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": member.Email, "password": "member-password"})
+		res := doRequest(
+			t,
+			"POST",
+			base+"/auth/login",
+			"",
+			map[string]any{"email": member.Email, "password": "member-password"},
+		)
 		require.Equal(t, 200, res.StatusCode)
 		return decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
 	}
@@ -35,7 +45,12 @@ func TestSessionOperationsOverREST(t *testing.T) {
 
 	res := doRequest(t, "GET", base+"/me/sessions", "", nil)
 	require.Equal(t, 401, res.StatusCode)
-	assert.Equal(t, "unauthorized", decodeJSON(t, res)["error"].(map[string]any)["code"], "the standard envelope")
+	assert.Equal(
+		t,
+		"unauthorized",
+		decodeJSON(t, res)["error"].(map[string]any)["code"],
+		"the standard envelope",
+	)
 
 	res = doRequest(t, "GET", base+"/me/sessions", first, nil)
 	require.Equal(t, 200, res.StatusCode)
@@ -69,9 +84,19 @@ func TestSessionOperationsOverREST(t *testing.T) {
 	require.Equal(t, 200, res.StatusCode)
 	assert.EqualValues(t, 1, decodeJSON(t, res)["count"], "one other session was left")
 	for _, token := range []string{second, third} {
-		assert.Equal(t, 401, doRequest(t, "GET", base+"/auth/me", token, nil).StatusCode, "signed out")
+		assert.Equal(
+			t,
+			401,
+			doRequest(t, "GET", base+"/auth/me", token, nil).StatusCode,
+			"signed out",
+		)
 	}
-	assert.Equal(t, 200, doRequest(t, "GET", base+"/auth/me", first, nil).StatusCode, "this session stays")
+	assert.Equal(
+		t,
+		200,
+		doRequest(t, "GET", base+"/auth/me", first, nil).StatusCode,
+		"this session stays",
+	)
 
 	res, err = http.Get(base + "/metadata/api.json")
 	require.NoError(t, err)
@@ -81,7 +106,13 @@ func TestSessionOperationsOverREST(t *testing.T) {
 	assert.Contains(t, string(doc), `"listMySessions"`)
 
 	// A browser: the session cookie, and the CSRF double-submit on a state-changing call.
-	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": member.Email, "password": "member-password"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/login",
+		"",
+		map[string]any{"email": member.Email, "password": "member-password"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	cookies := res.Cookies()
 	csrf := ""

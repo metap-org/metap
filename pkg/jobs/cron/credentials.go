@@ -48,7 +48,12 @@ func ReferencedCredentials(targetType string, targetConfig json.RawMessage) []uu
 
 // MissingCredential is the first id of ids that is not one of tenantID's credentials; found is false
 // when they all are.
-func MissingCredential(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ids []uuid.UUID) (missing uuid.UUID, found bool, err error) {
+func MissingCredential(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	ids []uuid.UUID,
+) (missing uuid.UUID, found bool, err error) {
 	for _, id := range ids {
 		var exists bool
 		if err := pool.QueryRow(ctx,

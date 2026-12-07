@@ -12,7 +12,11 @@ func strPtr(s string) *string                 { return &s }
 func storagePtr(s FieldStorage) *FieldStorage { return &s }
 
 func plainField(kind FieldKind) EntityField {
-	return EntityField{Name: "f", Label: "F", Kind: kind}
+	return EntityField{
+		Name:  "f",
+		Label: "F",
+		Kind:  kind,
+	}
 }
 
 func TestNoFlagsAndNoOverrideStaysJsonb(t *testing.T) {
@@ -58,9 +62,16 @@ func TestColumnOverrideForcesPromotionWithNoFlagsSet(t *testing.T) {
 
 func TestFieldKindSqlTypeMappingMatchesTheDesignDocTable(t *testing.T) {
 	cases := map[FieldKind]string{
-		KindString: "text", KindEnum: "text", KindNumber: "double precision", KindMoney: "numeric(18,4)",
-		KindBoolean: "boolean", KindDate: "date", KindDatetime: "timestamptz",
-		KindReference: "uuid", KindID: "uuid", KindJSON: "jsonb",
+		KindString:    "text",
+		KindEnum:      "text",
+		KindNumber:    "double precision",
+		KindMoney:     "numeric(18,4)",
+		KindBoolean:   "boolean",
+		KindDate:      "date",
+		KindDatetime:  "timestamptz",
+		KindReference: "uuid",
+		KindID:        "uuid",
+		KindJSON:      "jsonb",
 	}
 	for kind, want := range cases {
 		got := FieldKindSQLType(kind)
@@ -98,7 +109,10 @@ func TestMissingStorageKeyDeserializesToNoneForOldLowCodeDefinitions(t *testing.
 }
 
 func TestEnumTonesRoundTripsThroughJSONCamelCaseWithoutResolveVia(t *testing.T) {
-	hint := FieldDisplayHint{Field: "status", EnumTones: map[string]string{"failed": "destructive"}}
+	hint := FieldDisplayHint{
+		Field:     "status",
+		EnumTones: map[string]string{"failed": "destructive"},
+	}
 	b, _ := json.Marshal(hint)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)

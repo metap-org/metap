@@ -125,7 +125,12 @@ func apiErr(err error) error {
 		return &apiError{body: body}
 	}
 	slog.Error("internal error", standard.LogError, err)
-	return newAPIError(http.StatusInternalServerError, errcode.InternalError, "Internal server error.", nil)
+	return newAPIError(
+		http.StatusInternalServerError,
+		errcode.InternalError,
+		"Internal server error.",
+		nil,
+	)
 }
 
 type requestContextKey struct{}
@@ -172,6 +177,9 @@ func mountTypedAPI(r *router.Router, state *State) {
 	registerConfigOperations(api, state)
 	registerAdminOperations(api, state)
 	if state.Identity != nil {
-		self.Mount("/scim/v2", SCIMHandler(admin.NewUserService(*state.Identity), scimAuthenticate(state)))
+		self.Mount(
+			"/scim/v2",
+			SCIMHandler(admin.NewUserService(*state.Identity), scimAuthenticate(state)),
+		)
 	}
 }

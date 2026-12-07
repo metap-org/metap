@@ -23,11 +23,31 @@ type TxBeginner interface {
 // at all (the tenant's policies, with no record in view). *permission.PermissionService is the
 // production implementation; with a MatrixStore behind it the answer comes from memory.
 type EntityAccess interface {
-	CanReadEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
-	CanCreateEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
-	CanUpdateEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
-	CanDeleteEntity(ctx context.Context, rc *permission.RequestContext, entity string) (permission.PermissionDecision, error)
-	CanTransitionAction(ctx context.Context, rc *permission.RequestContext, entity, action string) (permission.PermissionDecision, error)
+	CanReadEntity(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		entity string,
+	) (permission.PermissionDecision, error)
+	CanCreateEntity(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		entity string,
+	) (permission.PermissionDecision, error)
+	CanUpdateEntity(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		entity string,
+	) (permission.PermissionDecision, error)
+	CanDeleteEntity(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		entity string,
+	) (permission.PermissionDecision, error)
+	CanTransitionAction(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		entity, action string,
+	) (permission.PermissionDecision, error)
 }
 
 // PermissionChecker is the slice of *permission.PermissionService CrudService depends on: the
@@ -35,7 +55,11 @@ type EntityAccess interface {
 type PermissionChecker interface {
 	EntityAccess
 	ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error)
-	LoadSnapshot(ctx context.Context, tenantID uuid.UUID, entity string) (*permission.PermissionSnapshot, error)
+	LoadSnapshot(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity string,
+	) (*permission.PermissionSnapshot, error)
 }
 
 var (

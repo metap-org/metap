@@ -28,7 +28,7 @@ type RequestOwnerRecoveryRequest struct {
 	TenantId string `json:"tenantId" required:"false"`
 	// Becomes admin (if not already) and owner when the recovery completes.
 	NewOwnerMemberId string `json:"newOwnerMemberId" required:"false"`
-	Reason           string `json:"reason" required:"false"`
+	Reason           string `json:"reason"           required:"false"`
 }
 
 type TenantIdOnlyRequest struct {
@@ -36,32 +36,32 @@ type TenantIdOnlyRequest struct {
 }
 
 type OwnerRecovery struct {
-	Id               string `json:"id" required:"false"`
+	Id               string `json:"id"               required:"false"`
 	NewOwnerMemberId string `json:"newOwnerMemberId" required:"false"`
 	RequestedByEmail string `json:"requestedByEmail" required:"false"`
-	Reason           string `json:"reason" required:"false"`
-	EffectiveAt      string `json:"effectiveAt" required:"false"`
-	CreatedAt        string `json:"createdAt" required:"false"`
-	CompletedAt      string `json:"completedAt" required:"false"`
+	Reason           string `json:"reason"           required:"false"`
+	EffectiveAt      string `json:"effectiveAt"      required:"false"`
+	CreatedAt        string `json:"createdAt"        required:"false"`
+	CompletedAt      string `json:"completedAt"      required:"false"`
 }
 
 // TenantPerson is an active person in a tenant: who a platform admin can name as the new owner.
 type TenantPerson struct {
-	Id          string `json:"id" required:"false"`
-	Email       string `json:"email" required:"false"`
+	Id          string `json:"id"          required:"false"`
+	Email       string `json:"email"       required:"false"`
 	DisplayName string `json:"displayName" required:"false"`
-	IsOwner     bool   `json:"isOwner" required:"false"`
+	IsOwner     bool   `json:"isOwner"     required:"false"`
 }
 
 // TenantOwnerView is what a platform admin sees before starting or finishing an owner recovery.
 type TenantOwnerView struct {
-	Owner  *OwnerStatus    `json:"owner" required:"false"`
+	Owner  *OwnerStatus    `json:"owner"  required:"false"`
 	People []*TenantPerson `json:"people" required:"false"`
 }
 
 type OwnerStatus struct {
 	OwnerMemberId string `json:"ownerMemberId" required:"false"`
-	OwnerEmail    string `json:"ownerEmail" required:"false"`
+	OwnerEmail    string `json:"ownerEmail"    required:"false"`
 	// Set while a recovery is pending.
 	PendingRecovery *OwnerRecovery `json:"pendingRecovery" required:"false"`
 }

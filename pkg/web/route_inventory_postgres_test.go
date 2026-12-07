@@ -32,8 +32,20 @@ import (
 func TestRouteInventory(t *testing.T) {
 	pool := httpTestPool(t)
 	state, _ := newTestState(t, pool, httpTestEntity())
-	state.Identity = &admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), PublicURL: "http://portal.test"}
-	handler := web.BuildRouter(state, nil, oauth2routes.Mount, cronroutes.Mount, dashboardroutes.Mount, attachmentroutes.Mount)
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
+	handler := web.BuildRouter(
+		state,
+		nil,
+		oauth2routes.Mount,
+		cronroutes.Mount,
+		dashboardroutes.Mount,
+		attachmentroutes.Mount,
+	)
 
 	r, ok := handler.(*router.Router)
 	require.True(t, ok)
@@ -52,7 +64,14 @@ func TestRouteInventory(t *testing.T) {
 				rule = append(rule, l)
 			}
 		}
-		require.Len(t, rule, 1, "route %q must sit in exactly one access group, has labels %v", route.Pattern, route.Labels)
+		require.Len(
+			t,
+			rule,
+			1,
+			"route %q must sit in exactly one access group, has labels %v",
+			route.Pattern,
+			route.Labels,
+		)
 		suffix := "  [" + rule[0] + "]"
 		method, path, hasMethod := strings.Cut(route.Pattern, " ")
 		if !hasMethod {
@@ -87,5 +106,11 @@ func golden(t *testing.T, name string, got []byte) {
 	}
 	want, err := os.ReadFile(path)
 	require.NoError(t, err, "missing golden file; run with UPDATE_GOLDEN=1")
-	require.Equal(t, string(want), string(got), "%s changed: run with UPDATE_GOLDEN=1 if the change is intended", name)
+	require.Equal(
+		t,
+		string(want),
+		string(got),
+		"%s changed: run with UPDATE_GOLDEN=1 if the change is intended",
+		name,
+	)
 }

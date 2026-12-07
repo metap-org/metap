@@ -22,7 +22,8 @@ func TestAServiceMayWriteAnEntitysRoutesItself(t *testing.T) {
 		authed.Group(web.CanCreate(s, e)).Post("/api/x.things", answer)
 		authed.Group(web.CanUpdate(s, e)).Patch("/api/x.things/{id}", answer)
 		authed.Group(web.CanDelete(s, e)).Delete("/api/x.things/{id}", http.HandlerFunc(answer))
-		authed.Group(web.CanTransition(s, e)).Post("/api/x.things/{id}/transitions/{action}", answer)
+		authed.Group(web.CanTransition(s, e)).
+			Post("/api/x.things/{id}/transitions/{action}", answer)
 		authed.Group(web.CanRunAction(s, e, "poke")).Post("/api/x.things/{id}/actions/poke", answer)
 		authed.Post("/api/x.things/actions/sweep", web.RegisteredAction(s, e, "sweep", "entity"))
 	}

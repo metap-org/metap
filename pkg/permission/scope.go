@@ -68,7 +68,10 @@ func (c *RequestContext) RoleGroups() []RoleGroup {
 	}
 	byScope := map[ScopeRef][]string{}
 	for _, sr := range c.ScopedRoles {
-		ref := ScopeRef{Type: sr.ScopeType, ID: sr.ScopeID}
+		ref := ScopeRef{
+			Type: sr.ScopeType,
+			ID:   sr.ScopeID,
+		}
 		byScope[ref] = append(byScope[ref], sr.Role)
 	}
 	byRoleSet := map[string]*RoleGroup{}

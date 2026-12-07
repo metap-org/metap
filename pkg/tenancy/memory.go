@@ -48,7 +48,11 @@ func (r *MemoryRegistry) List(context.Context) ([]TenantSummary, error) {
 	defer r.mu.RUnlock()
 	out := make([]TenantSummary, 0, len(r.m))
 	for id, t := range r.m {
-		out = append(out, TenantSummary{ID: id, Strategy: t.Strategy, Status: t.Status})
+		out = append(out, TenantSummary{
+			ID:       id,
+			Strategy: t.Strategy,
+			Status:   t.Status,
+		})
 	}
 	return out, nil
 }
@@ -63,7 +67,11 @@ type MemoryLifecycle struct {
 }
 
 func NewMemoryLifecycle() *MemoryLifecycle {
-	return &MemoryLifecycle{names: map[uuid.UUID]string{}, hosts: map[string]uuid.UUID{}, deletion: map[uuid.UUID]time.Time{}}
+	return &MemoryLifecycle{
+		names:    map[uuid.UUID]string{},
+		hosts:    map[string]uuid.UUID{},
+		deletion: map[uuid.UUID]time.Time{},
+	}
 }
 
 // SetName sets a workspace's display name.
@@ -91,7 +99,12 @@ func (l *MemoryLifecycle) DeletionAt(tenant uuid.UUID) (time.Time, bool) {
 var errAlreadyScheduled = errors.New("a deletion is already scheduled")
 var errNotScheduled = errors.New("no deletion is scheduled")
 
-func (l *MemoryLifecycle) RequestDeletion(_ context.Context, tenant uuid.UUID, now time.Time, retention time.Duration) error {
+func (l *MemoryLifecycle) RequestDeletion(
+	_ context.Context,
+	tenant uuid.UUID,
+	now time.Time,
+	retention time.Duration,
+) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, ok := l.deletion[tenant]; ok {
@@ -117,7 +130,10 @@ func (l *MemoryLifecycle) Name(_ context.Context, tenant uuid.UUID) string {
 	return l.names[tenant]
 }
 
-func (l *MemoryLifecycle) TenantForHostname(_ context.Context, host string) (uuid.UUID, bool, error) {
+func (l *MemoryLifecycle) TenantForHostname(
+	_ context.Context,
+	host string,
+) (uuid.UUID, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	id, ok := l.hosts[host]

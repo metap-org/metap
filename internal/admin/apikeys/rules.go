@@ -31,7 +31,11 @@ func expiry(days, tenantMax int, now time.Time) (*time.Time, string) {
 		return nil, "expiresInDays must be between 0 and 3650"
 	}
 	if tenantMax > 0 && (days == 0 || days > tenantMax) {
-		return nil, fmt.Sprintf("This tenant limits API keys to %d days; set expiresInDays between 1 and %d.", tenantMax, tenantMax)
+		return nil, fmt.Sprintf(
+			"This tenant limits API keys to %d days; set expiresInDays between 1 and %d.",
+			tenantMax,
+			tenantMax,
+		)
 	}
 	if days == 0 {
 		return nil, ""
@@ -48,7 +52,14 @@ func formatTime(t *time.Time) string {
 }
 
 func view(k identity.APIKey) *ApiKey {
-	return &ApiKey{Id: k.ID.String(), UserId: k.MemberID.String(), Name: k.Name, Prefix: k.Prefix,
-		ExpiresAt: formatTime(k.ExpiresAt), RevokedAt: formatTime(k.RevokedAt), LastUsedAt: formatTime(k.LastUsedAt),
-		CreatedAt: k.CreatedAt.UTC().Format(time.RFC3339)}
+	return &ApiKey{
+		Id:         k.ID.String(),
+		UserId:     k.MemberID.String(),
+		Name:       k.Name,
+		Prefix:     k.Prefix,
+		ExpiresAt:  formatTime(k.ExpiresAt),
+		RevokedAt:  formatTime(k.RevokedAt),
+		LastUsedAt: formatTime(k.LastUsedAt),
+		CreatedAt:  k.CreatedAt.UTC().Format(time.RFC3339),
+	}
 }

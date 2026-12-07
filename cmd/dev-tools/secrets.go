@@ -71,7 +71,10 @@ func awsSecretsPutDSN(args []string) error {
 
 	ctx := context.Background()
 	store, err := backend.NewAwsSecretsManagerStore(ctx, backend.AwsSecretsManagerStoreConfig{
-		Region: region, AccessKey: accessKey, SecretKey: secretKey, EndpointURL: endpointURL,
+		Region:      region,
+		AccessKey:   accessKey,
+		SecretKey:   secretKey,
+		EndpointURL: endpointURL,
 	})
 	if err != nil {
 		return err
@@ -80,7 +83,11 @@ func awsSecretsPutDSN(args []string) error {
 		return err
 	}
 
-	fmt.Printf("Wrote dsn_secret_ref %q to AWS Secrets Manager in region %s.\n", dsnSecretRef, region)
+	fmt.Printf(
+		"Wrote dsn_secret_ref %q to AWS Secrets Manager in region %s.\n",
+		dsnSecretRef,
+		region,
+	)
 	return nil
 }
 
@@ -108,7 +115,11 @@ func gcpSecretsPutDSN(args []string) error {
 		return err
 	}
 
-	fmt.Printf("Wrote dsn_secret_ref %q to GCP Secret Manager in project %s.\n", dsnSecretRef, projectID)
+	fmt.Printf(
+		"Wrote dsn_secret_ref %q to GCP Secret Manager in project %s.\n",
+		dsnSecretRef,
+		projectID,
+	)
 	return nil
 }
 
@@ -126,7 +137,10 @@ func gcpSecretsPutDSN(args []string) error {
 func putTenantSecret(args []string) error {
 	if len(args) < 5 {
 		fmt.Fprintln(os.Stderr, "Usage: dev-tools put-tenant-secret <tenantId> <configKey> <value>")
-		fmt.Fprintln(os.Stderr, "  e.g. dev-tools put-tenant-secret <uuid> cron.webhookAuthorization 'Bearer sk_live_...'")
+		fmt.Fprintln(
+			os.Stderr,
+			"  e.g. dev-tools put-tenant-secret <uuid> cron.webhookAuthorization 'Bearer sk_live_...'",
+		)
 		os.Exit(1)
 	}
 	_ = godotenv.Load()
@@ -150,8 +164,11 @@ func putTenantSecret(args []string) error {
 		// err already carries the exact variable name on the read-only EnvStore backend, so
 		// repeating the reference here would only duplicate it.
 		fmt.Fprintf(os.Stderr, "Could not store the credential: %v\n", err)
-		fmt.Fprintln(os.Stderr, "On the default environment-variable backend, export that variable in the "+
-			"environment of every process that runs webhooks (cron-scheduler).")
+		fmt.Fprintln(
+			os.Stderr,
+			"On the default environment-variable backend, export that variable in the "+
+				"environment of every process that runs webhooks (cron-scheduler).",
+		)
 		os.Exit(1)
 	}
 

@@ -24,11 +24,17 @@ func withLock(ctx context.Context, pool *pgxpool.Pool, fn func(conn *pgxpool.Con
 		return err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtext('metap.migrate')::bigint)"); err != nil {
+	if _, err := conn.Exec(
+		ctx,
+		"SELECT pg_advisory_lock(hashtext('metap.migrate')::bigint)",
+	); err != nil {
 		return err
 	}
 	defer func() {
-		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock(hashtext('metap.migrate')::bigint)")
+		_, _ = conn.Exec(
+			context.WithoutCancel(ctx),
+			"SELECT pg_advisory_unlock(hashtext('metap.migrate')::bigint)",
+		)
 	}()
 	return fn(conn)
 }
@@ -49,7 +55,12 @@ func inTx(ctx context.Context, conn *pgxpool.Conn, script, ledger string, args .
 	return tx.Commit(ctx)
 }
 
-func appliedChecksums(ctx context.Context, q querier, sql string, args ...any) (map[int64][]byte, error) {
+func appliedChecksums(
+	ctx context.Context,
+	q querier,
+	sql string,
+	args ...any,
+) (map[int64][]byte, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -77,7 +88,11 @@ func sameChecksum(m Migration, applied []byte) error {
 
 // rollbackTargets is the applied versions newer than to, newest first, each with a down script.
 // None when the database is already at to or below it.
-func rollbackTargets(migrations []Migration, applied map[int64][]byte, to int64) ([]Migration, error) {
+func rollbackTargets(
+	migrations []Migration,
+	applied map[int64][]byte,
+	to int64,
+) ([]Migration, error) {
 	if to < 0 {
 		return nil, fmt.Errorf("a rollback names the version to return to (0 or more), got %d", to)
 	}
@@ -96,7 +111,10 @@ func rollbackTargets(migrations []Migration, applied map[int64][]byte, to int64)
 	for _, v := range versions {
 		m, ok := known[v]
 		if !ok {
-			return nil, fmt.Errorf("version %d is applied but this build does not have it: roll back with the build that applied it", v)
+			return nil, fmt.Errorf(
+				"version %d is applied but this build does not have it: roll back with the build that applied it",
+				v,
+			)
 		}
 		if m.Down == "" {
 			return nil, fmt.Errorf("%s has no down script and cannot be rolled back", m.Filename)

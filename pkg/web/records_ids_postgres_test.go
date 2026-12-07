@@ -20,11 +20,22 @@ func TestListByIDs(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID)
+	_, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'",
+		)
+		pool.Exec(
+			context.Background(),
+			fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable),
+			tenantID,
+		)
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 	ensureTestOrdersTable(t, pool)
@@ -35,18 +46,35 @@ func TestListByIDs(t *testing.T) {
 
 	var ids []string
 	for _, name := range []string{"A", "B", "C"} {
-		res := doRequest(t, "POST", base+"/api/test.orders", token, map[string]any{"data": map[string]any{"name": name}})
+		res := doRequest(
+			t,
+			"POST",
+			base+"/api/test.orders",
+			token,
+			map[string]any{"data": map[string]any{"name": name}},
+		)
 		require.Equal(t, 201, res.StatusCode)
 		ids = append(ids, decodeJSON(t, res)["data"].(map[string]any)["id"].(string))
 	}
 
-	res := doRequest(t, "GET", base+"/api/test.orders?ids="+ids[0]+","+ids[2]+","+uuid.NewString(), token, nil)
+	res := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders?ids="+ids[0]+","+ids[2]+","+uuid.NewString(),
+		token,
+		nil,
+	)
 	require.Equal(t, 200, res.StatusCode)
 	got := map[string]bool{}
 	for _, r := range decodeJSON(t, res)["data"].([]any) {
 		got[r.(map[string]any)["id"].(string)] = true
 	}
-	assert.Equal(t, map[string]bool{ids[0]: true, ids[2]: true}, got, "an unknown id is simply absent")
+	assert.Equal(
+		t,
+		map[string]bool{ids[0]: true, ids[2]: true},
+		got,
+		"an unknown id is simply absent",
+	)
 
 	res = doRequest(t, "GET", base+"/api/test.orders?ids=nope", token, nil)
 	require.Equal(t, 400, res.StatusCode)

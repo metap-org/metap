@@ -24,7 +24,11 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	ctx := context.Background()
 	acme := uuid.New()
 	email := uuid.NewString() + "@example.com"
-	a, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: email, Password: "first-password"})
+	a, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: acme,
+		Email:    email,
+		Password: "first-password",
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		pool.Exec(context.Background(), "DELETE FROM meta_users WHERE id = $1", a.AccountID)
@@ -45,20 +49,40 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	require.Equal(t, 200, res.StatusCode)
 	assert.Equal(t, acme.String(), body["data"].(map[string]any)["tenantId"])
 
-	res, body = login(map[string]any{"email": email, "password": "first-password", "tenantId": acme})
+	res, body = login(
+		map[string]any{"email": email, "password": "first-password", "tenantId": acme},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	acmeToken := body["data"].(map[string]any)["token"].(string)
 	me := decodeJSON(t, doRequest(t, "GET", base+"/auth/me", acmeToken, nil))["data"].(map[string]any)
 	assert.Equal(t, a.ID.String(), me["userId"])
 	assert.Equal(t, acme.String(), me["tenantId"])
 
-	res = doRequest(t, "POST", base+"/auth/password", acmeToken, map[string]any{"currentPassword": "nope", "newPassword": "second-password"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password",
+		acmeToken,
+		map[string]any{"currentPassword": "nope", "newPassword": "second-password"},
+	)
 	require.Equal(t, 400, res.StatusCode)
-	res = doRequest(t, "POST", base+"/auth/password", acmeToken, map[string]any{"currentPassword": "first-password", "newPassword": "short"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password",
+		acmeToken,
+		map[string]any{"currentPassword": "first-password", "newPassword": "short"},
+	)
 	require.Equal(t, 400, res.StatusCode)
 	// iat has whole-second precision: make every token so far strictly older than the change.
 	time.Sleep(1100 * time.Millisecond)
-	res = doRequest(t, "POST", base+"/auth/password", acmeToken, map[string]any{"currentPassword": "first-password", "newPassword": "second-password"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/password",
+		acmeToken,
+		map[string]any{"currentPassword": "first-password", "newPassword": "second-password"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	freshToken := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
 
@@ -74,7 +98,10 @@ func TestLoginTenantChoiceSwitchAndPasswordChange(t *testing.T) {
 	assert.Equal(t, 200, res.StatusCode)
 
 	// A disabled membership: its session stops working, and sign-in there is refused.
-	require.NoError(t, identity.SetMemberStatus(ctx, pool, acme, a.ID, identity.StatusDisabled, time.Now()))
+	require.NoError(
+		t,
+		identity.SetMemberStatus(ctx, pool, acme, a.ID, identity.StatusDisabled, time.Now()),
+	)
 	res = doRequest(t, "GET", base+"/auth/me", freshToken, nil)
 	require.Equal(t, 401, res.StatusCode)
 	assert.Equal(t, "account_disabled", decodeJSON(t, res)["error"].(map[string]any)["code"])
@@ -89,7 +116,11 @@ func TestLoginTakesTheTenantFromTheHeader(t *testing.T) {
 	ctx := context.Background()
 	acme := uuid.New()
 	email := uuid.NewString() + "@example.com"
-	b, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: acme, Email: email, Password: "same-password-1"})
+	b, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: acme,
+		Email:    email,
+		Password: "same-password-1",
+	})
 	require.NoError(t, err)
 	state, _ := newTestState(t, pool, httpTestEntity())
 	base := startTestServer(t, state, nil)

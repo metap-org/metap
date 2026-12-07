@@ -24,11 +24,26 @@ type PgStore struct {
 
 // NewPgStore is the store over the shared database. lifecycle is the tenancy service's side of the
 // workspace (cancelling a deletion); nil means none.
-func NewPgStore(pool *pgxpool.Pool, router *tenancy.Router, policy identity.PasswordPolicy, lifecycle tenancy.WorkspaceLifecycle) *PgStore {
-	return &PgStore{pool: pool, router: router, policy: policy, lifecycle: tenancy.LifecycleOrNone(lifecycle)}
+func NewPgStore(
+	pool *pgxpool.Pool,
+	router *tenancy.Router,
+	policy identity.PasswordPolicy,
+	lifecycle tenancy.WorkspaceLifecycle,
+) *PgStore {
+	return &PgStore{
+		pool:      pool,
+		router:    router,
+		policy:    policy,
+		lifecycle: tenancy.LifecycleOrNone(lifecycle),
+	}
 }
 
-func (s *PgStore) Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Account, error) {
+func (s *PgStore) Authenticate(
+	ctx context.Context,
+	email, password string,
+	tenant *uuid.UUID,
+	now time.Time,
+) (*identity.Account, error) {
 	return identity.Authenticate(ctx, s.pool, email, password, tenant, now)
 }
 func (s *PgStore) FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.Account, error) {
@@ -37,7 +52,11 @@ func (s *PgStore) FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.
 func (s *PgStore) FindAccountByEmail(ctx context.Context, email string) (*identity.Account, error) {
 	return identity.FindAccountByEmail(ctx, s.pool, email)
 }
-func (s *PgStore) Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error) {
+
+func (s *PgStore) Memberships(
+	ctx context.Context,
+	person uuid.UUID,
+) ([]identity.Membership, error) {
 	return identity.Memberships(ctx, s.pool, person)
 }
 func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
@@ -60,35 +79,79 @@ func (s *PgStore) UserEmail(ctx context.Context, tenant, member uuid.UUID) strin
 	return user.Email
 }
 
-func (s *PgStore) VerifyCurrentPassword(ctx context.Context, person uuid.UUID, pw string, now time.Time) error {
+func (s *PgStore) VerifyCurrentPassword(
+	ctx context.Context,
+	person uuid.UUID,
+	pw string,
+	now time.Time,
+) error {
 	return identity.VerifyCurrentPassword(ctx, s.pool, person, pw, now)
 }
-func (s *PgStore) CheckPassword(ctx context.Context, person uuid.UUID, pw string, tenant uuid.UUID) error {
+
+func (s *PgStore) CheckPassword(
+	ctx context.Context,
+	person uuid.UUID,
+	pw string,
+	tenant uuid.UUID,
+) error {
 	if tenant == uuid.Nil {
 		return identity.CheckPasswordPolicy(ctx, s.pool, person, pw, s.policy)
 	}
 	return identity.CheckPasswordPolicy(ctx, s.pool, person, pw, s.policy, tenant)
 }
-func (s *PgStore) RequiredPasswordLength(ctx context.Context, person, tenant uuid.UUID) (int, error) {
+
+func (s *PgStore) RequiredPasswordLength(
+	ctx context.Context,
+	person, tenant uuid.UUID,
+) (int, error) {
 	return identity.RequiredPasswordLength(ctx, s.pool, person, s.policy, tenant)
 }
-func (s *PgStore) SetPassword(ctx context.Context, person uuid.UUID, pw string, now time.Time) error {
+
+func (s *PgStore) SetPassword(
+	ctx context.Context,
+	person uuid.UUID,
+	pw string,
+	now time.Time,
+) error {
 	return identity.SetPassword(ctx, s.pool, person, pw, now)
 }
 
 func (s *PgStore) PurgeSessions(ctx context.Context, now time.Time) error {
 	return identity.PurgeSessions(ctx, s.pool, now)
 }
-func (s *PgStore) CreateSession(ctx context.Context, person, member, tenant uuid.UUID, ttl time.Duration, ip, ua string, now time.Time) (uuid.UUID, error) {
+
+func (s *PgStore) CreateSession(
+	ctx context.Context,
+	person, member, tenant uuid.UUID,
+	ttl time.Duration,
+	ip, ua string,
+	now time.Time,
+) (uuid.UUID, error) {
 	return identity.CreateSession(ctx, s.pool, person, member, tenant, ttl, ip, ua, now)
 }
-func (s *PgStore) RevokeSession(ctx context.Context, person, session uuid.UUID, now time.Time) error {
+
+func (s *PgStore) RevokeSession(
+	ctx context.Context,
+	person, session uuid.UUID,
+	now time.Time,
+) error {
 	return identity.RevokeSession(ctx, s.pool, person, session, now)
 }
-func (s *PgStore) ExtendSession(ctx context.Context, session uuid.UUID, ttl time.Duration, now time.Time) error {
+
+func (s *PgStore) ExtendSession(
+	ctx context.Context,
+	session uuid.UUID,
+	ttl time.Duration,
+	now time.Time,
+) error {
 	return identity.ExtendSession(ctx, s.pool, session, ttl, now)
 }
-func (s *PgStore) RecordSignIn(ctx context.Context, person, member, tenant uuid.UUID, now time.Time) error {
+
+func (s *PgStore) RecordSignIn(
+	ctx context.Context,
+	person, member, tenant uuid.UUID,
+	now time.Time,
+) error {
 	return identity.RecordSignIn(ctx, s.pool, person, member, tenant, now)
 }
 
@@ -98,10 +161,22 @@ func (s *PgStore) MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error
 func (s *PgStore) PurgeChallenges(ctx context.Context, now time.Time) error {
 	return identity.PurgeChallenges(ctx, s.pool, now)
 }
-func (s *PgStore) CreateChallenge(ctx context.Context, person uuid.UUID, tenant *uuid.UUID, purpose string, now time.Time) (string, error) {
+
+func (s *PgStore) CreateChallenge(
+	ctx context.Context,
+	person uuid.UUID,
+	tenant *uuid.UUID,
+	purpose string,
+	now time.Time,
+) (string, error) {
 	return identity.CreateChallenge(ctx, s.pool, person, tenant, purpose, now)
 }
-func (s *PgStore) LookupChallenge(ctx context.Context, token, purpose string, now time.Time) (*identity.Challenge, error) {
+
+func (s *PgStore) LookupChallenge(
+	ctx context.Context,
+	token, purpose string,
+	now time.Time,
+) (*identity.Challenge, error) {
 	return identity.LookupChallenge(ctx, s.pool, token, purpose, now)
 }
 func (s *PgStore) FailChallenge(ctx context.Context, token string) error {
@@ -113,7 +188,12 @@ func (s *PgStore) ConsumeChallenge(ctx context.Context, token string) error {
 
 // VerifyMFA runs in its own transaction so a wrong code is counted (committed) although the call fails,
 // while any other failure rolls back.
-func (s *PgStore) VerifyMFA(ctx context.Context, person uuid.UUID, code string, now time.Time) error {
+func (s *PgStore) VerifyMFA(
+	ctx context.Context,
+	person uuid.UUID,
+	code string,
+	now time.Time,
+) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -128,11 +208,21 @@ func (s *PgStore) VerifyMFA(ctx context.Context, person uuid.UUID, code string, 
 	return tx.Commit(ctx)
 }
 
-func (s *PgStore) BeginMFAEnrollment(ctx context.Context, person uuid.UUID, account string, now time.Time) (string, string, error) {
+func (s *PgStore) BeginMFAEnrollment(
+	ctx context.Context,
+	person uuid.UUID,
+	account string,
+	now time.Time,
+) (string, string, error) {
 	return identity.BeginMFAEnrollment(ctx, s.pool, person, account, now)
 }
 
-func (s *PgStore) ConfirmMFAEnrollment(ctx context.Context, person uuid.UUID, code string, now time.Time) ([]string, error) {
+func (s *PgStore) ConfirmMFAEnrollment(
+	ctx context.Context,
+	person uuid.UUID,
+	code string,
+	now time.Time,
+) ([]string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -145,14 +235,28 @@ func (s *PgStore) ConfirmMFAEnrollment(ctx context.Context, person uuid.UUID, co
 	return codes, tx.Commit(ctx)
 }
 
-func (s *PgStore) FindInvitation(ctx context.Context, token string, now time.Time) (*identity.Invitation, error) {
+func (s *PgStore) FindInvitation(
+	ctx context.Context,
+	token string,
+	now time.Time,
+) (*identity.Invitation, error) {
 	return identity.FindInvitation(ctx, s.pool, token, now)
 }
-func (s *PgStore) CanSetPasswordOnAccept(ctx context.Context, person, member uuid.UUID) (bool, error) {
+
+func (s *PgStore) CanSetPasswordOnAccept(
+	ctx context.Context,
+	person, member uuid.UUID,
+) (bool, error) {
 	return identity.CanSetPasswordOnAccept(ctx, s.pool, person, member)
 }
 
-func (s *PgStore) AcceptInvitation(ctx context.Context, inv *identity.Invitation, setPassword bool, password, displayName string, now time.Time) error {
+func (s *PgStore) AcceptInvitation(
+	ctx context.Context,
+	inv *identity.Invitation,
+	setPassword bool,
+	password, displayName string,
+	now time.Time,
+) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -167,22 +271,42 @@ func (s *PgStore) AcceptInvitation(ctx context.Context, inv *identity.Invitation
 		}
 	}
 	if displayName != "" {
-		if err := identity.UpdateMember(ctx, tx, inv.TenantID, inv.MemberID, displayName); err != nil {
+		if err := identity.UpdateMember(
+			ctx,
+			tx,
+			inv.TenantID,
+			inv.MemberID,
+			displayName,
+		); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
 }
 
-func (s *PgStore) CreatePasswordReset(ctx context.Context, person uuid.UUID, now time.Time) (string, error) {
+func (s *PgStore) CreatePasswordReset(
+	ctx context.Context,
+	person uuid.UUID,
+	now time.Time,
+) (string, error) {
 	return identity.CreatePasswordReset(ctx, s.pool, person, now)
 }
-func (s *PgStore) ResetPassword(ctx context.Context, token, password string, now time.Time, validate func(uuid.UUID) error) error {
+
+func (s *PgStore) ResetPassword(
+	ctx context.Context,
+	token, password string,
+	now time.Time,
+	validate func(uuid.UUID) error,
+) error {
 	_, err := identity.ResetPasswordWithToken(ctx, s.pool, token, password, now, validate)
 	return err
 }
 
-func (s *PgStore) ConsumeDeletionCancelToken(ctx context.Context, token string, now time.Time) (uuid.UUID, error) {
+func (s *PgStore) ConsumeDeletionCancelToken(
+	ctx context.Context,
+	token string,
+	now time.Time,
+) (uuid.UUID, error) {
 	return identity.ConsumeDeletionCancelToken(ctx, s.pool, token, now)
 }
 func (s *PgStore) CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error {
@@ -207,27 +331,67 @@ func (s *PgStore) SamlConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.Sam
 func (s *PgStore) ClientSecret(ctx context.Context, ref string) (string, error) {
 	return s.router.Secrets().GetSecret(ctx, ref)
 }
-func (s *PgStore) CreateSSOState(ctx context.Context, tenant uuid.UUID, state, nonce, verifier string, now time.Time) error {
+
+func (s *PgStore) CreateSSOState(
+	ctx context.Context,
+	tenant uuid.UUID,
+	state, nonce, verifier string,
+	now time.Time,
+) error {
 	return sso.CreateSSOState(ctx, s.pool, tenant, state, nonce, verifier, now)
 }
-func (s *PgStore) ConsumeSSOState(ctx context.Context, state string, now time.Time) (*sso.SSOState, error) {
+
+func (s *PgStore) ConsumeSSOState(
+	ctx context.Context,
+	state string,
+	now time.Time,
+) (*sso.SSOState, error) {
 	return sso.ConsumeSSOState(ctx, s.pool, state, now)
 }
-func (s *PgStore) DomainVerifiedFor(ctx context.Context, tenant uuid.UUID, address string) (bool, error) {
+
+func (s *PgStore) DomainVerifiedFor(
+	ctx context.Context,
+	tenant uuid.UUID,
+	address string,
+) (bool, error) {
 	return sso.DomainVerifiedFor(ctx, s.pool, tenant, address)
 }
 
-func (s *PgStore) FindExternalMember(ctx context.Context, tenant uuid.UUID, provider, subject string) (*identity.Member, error) {
+func (s *PgStore) FindExternalMember(
+	ctx context.Context,
+	tenant uuid.UUID,
+	provider, subject string,
+) (*identity.Member, error) {
 	return identity.FindExternalMember(ctx, s.pool, tenant, provider, subject)
 }
-func (s *PgStore) MemberByEmail(ctx context.Context, tenant uuid.UUID, email string) (*identity.Member, error) {
+
+func (s *PgStore) MemberByEmail(
+	ctx context.Context,
+	tenant uuid.UUID,
+	email string,
+) (*identity.Member, error) {
 	return identity.MemberByEmail(ctx, s.pool, tenant, email)
 }
-func (s *PgStore) LinkExternalSubject(ctx context.Context, tenant, member uuid.UUID, provider, subject string) error {
+
+func (s *PgStore) LinkExternalSubject(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+	provider, subject string,
+) error {
 	return identity.LinkExternalSubject(ctx, s.pool, tenant, member, provider, subject)
 }
-func (s *PgStore) AddExternalMember(ctx context.Context, tenant uuid.UUID, email, provider, subject, defaultRole string) (*identity.Member, error) {
-	m, _, err := identity.AddMember(ctx, s.pool, identity.NewMember{TenantID: tenant, Email: email, AuthProvider: provider, ExternalSubject: subject})
+
+func (s *PgStore) AddExternalMember(
+	ctx context.Context,
+	tenant uuid.UUID,
+	email, provider, subject, defaultRole string,
+) (*identity.Member, error) {
+	m, _, err := identity.AddMember(ctx, s.pool, identity.NewMember{
+		TenantID:        tenant,
+		Email:           email,
+		AuthProvider:    provider,
+		ExternalSubject: subject,
+	})
 	if err != nil {
 		return nil, err
 	}

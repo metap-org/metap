@@ -31,22 +31,28 @@ type testIdp struct {
 func startTestIdp(t *testing.T) *testIdp {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	idp := &testIdp{key: key, kid: "test-key"}
+	idp := &testIdp{
+		key: key,
+		kid: "test-key",
+	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		issuer := idp.server.URL
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"issuer":                                issuer,
-			"authorization_endpoint":                issuer + "/authorize",
-			"token_endpoint":                        issuer + "/token",
-			"jwks_uri":                              issuer + "/jwks",
-			"response_types_supported":              []string{"code"},
-			"subject_types_supported":               []string{"public"},
-			"id_token_signing_alg_values_supported": []string{"RS256"},
-		})
-	})
+	mux.HandleFunc(
+		"/.well-known/openid-configuration",
+		func(w http.ResponseWriter, r *http.Request) {
+			issuer := idp.server.URL
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                                issuer,
+				"authorization_endpoint":                issuer + "/authorize",
+				"token_endpoint":                        issuer + "/token",
+				"jwks_uri":                              issuer + "/jwks",
+				"response_types_supported":              []string{"code"},
+				"subject_types_supported":               []string{"public"},
+				"id_token_signing_alg_values_supported": []string{"RS256"},
+			})
+		},
+	)
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
 		n := base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes())
 		e := base64.RawURLEncoding.EncodeToString(bigEndianBytes(key.PublicKey.E))
@@ -134,10 +140,23 @@ func TestAuthorizeAndVerifyCallbackRoundTripRecoversTheIdpIdentity(t *testing.T)
 
 	idp.respondWithIDToken(config.ClientID, "idp-subject-42", "person@example.com", nonce)
 
-	identity, err := OidcVerifyCallback(context.Background(), config, "shhh", "any-code", nonce, pkceVerifier)
+	identity, err := OidcVerifyCallback(
+		context.Background(),
+		config,
+		"shhh",
+		"any-code",
+		nonce,
+		pkceVerifier,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "person@example.com", identity.Email, "got email %q", identity.Email)
-	require.Equal(t, "idp-subject-42", identity.ExternalSubject, "got subject %q", identity.ExternalSubject)
+	require.Equal(
+		t,
+		"idp-subject-42",
+		identity.ExternalSubject,
+		"got subject %q",
+		identity.ExternalSubject,
+	)
 }
 
 // A tampered/mismatched nonce (someone replaying an old id_token, or a CSRF-state mixup) must
@@ -150,7 +169,14 @@ func TestWrongNonceIsRejected(t *testing.T) {
 	require.NoError(t, err)
 	idp.respondWithIDToken(config.ClientID, "idp-subject-42", "person@example.com", "correct-nonce")
 
-	_, err = OidcVerifyCallback(context.Background(), config, "shhh", "any-code", "wrong-nonce", pkceVerifier)
+	_, err = OidcVerifyCallback(
+		context.Background(),
+		config,
+		"shhh",
+		"any-code",
+		"wrong-nonce",
+		pkceVerifier,
+	)
 	require.Error(t, err, "expected a mismatched nonce to fail verification")
 }
 

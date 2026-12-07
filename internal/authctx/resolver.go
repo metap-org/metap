@@ -41,13 +41,21 @@ type Resolver struct {
 //
 // issuedAt is the token's iat: a token for a member who was disabled or removed, or issued before their
 // sessions were revoked, fails with identity.ErrDisabled / identity.ErrSessionRevoked.
-func (r *Resolver) Context(ctx context.Context, tenantID, userID uuid.UUID, functionID string, issuedAt *time.Time) (*permission.RequestContext, error) {
+func (r *Resolver) Context(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	functionID string,
+	issuedAt *time.Time,
+) (*permission.RequestContext, error) {
 	if err := r.Store.CheckSession(ctx, tenantID, userID, issuedAt); err != nil {
 		return nil, err
 	}
 	held, err := r.Roles.get(ctx, tenantID, userID, func(ctx context.Context) (callerRoles, error) {
 		h, err := r.Store.Roles(ctx, tenantID, userID)
-		return callerRoles{roles: h.Roles, scoped: h.Scoped}, err
+		return callerRoles{
+			roles:  h.Roles,
+			scoped: h.Scoped,
+		}, err
 	})
 	if err != nil {
 		return nil, err
@@ -73,22 +81,46 @@ func (r *Resolver) Context(ctx context.Context, tenantID, userID uuid.UUID, func
 // attributes are the member's context attributes: nil when AUTH_CONTEXT_ENTITY is off or the member
 // has no record of it. Anything that keeps them from being read is an error, never "none": a policy
 // that denies on an attribute would not match without it.
-func (r *Resolver) attributes(ctx context.Context, tenantID, userID uuid.UUID) (map[string]json.RawMessage, error) {
+func (r *Resolver) attributes(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+) (map[string]json.RawMessage, error) {
 	if r.AuthContextEntity == "" {
 		return nil, nil
 	}
 	if r.Registry == nil || r.Registry.Load() == nil {
-		return nil, fmt.Errorf("%w: no metadata to resolve %q in", ErrAttributesUnavailable, r.AuthContextEntity)
+		return nil, fmt.Errorf(
+			"%w: no metadata to resolve %q in",
+			ErrAttributesUnavailable,
+			r.AuthContextEntity,
+		)
 	}
 	entity, ok := r.Registry.Load().GetEntity(r.AuthContextEntity)
 	if !ok {
-		return nil, fmt.Errorf("%w: AUTH_CONTEXT_ENTITY %q is not a registered entity", ErrAttributesUnavailable, r.AuthContextEntity)
+		return nil, fmt.Errorf(
+			"%w: AUTH_CONTEXT_ENTITY %q is not a registered entity",
+			ErrAttributesUnavailable,
+			r.AuthContextEntity,
+		)
 	}
-	attrs, err := r.Attributes.GetWith(ctx, tenantID, userID, func(ctx context.Context) (map[string]any, error) {
-		return r.Store.ContextAttributes(ctx, tenantID, entity.TableName, userID)
-	})
+	attrs, err := r.Attributes.GetWith(
+		ctx,
+		tenantID,
+		userID,
+		func(ctx context.Context) (map[string]any, error) {
+			return r.Store.ContextAttributes(ctx, tenantID, entity.TableName, userID)
+		},
+	)
 	if err != nil {
-		slog.Error("failed to resolve context attributes, refusing the request", standard.LogTenantID, tenantID, "user_id", userID, standard.LogError, err)
+		slog.Error(
+			"failed to resolve context attributes, refusing the request",
+			standard.LogTenantID,
+			tenantID,
+			"user_id",
+			userID,
+			standard.LogError,
+			err,
+		)
 		return nil, fmt.Errorf("%w: %w", ErrAttributesUnavailable, err)
 	}
 	return attributesJSON(attrs), nil
@@ -100,7 +132,14 @@ var ErrAttributesUnavailable = errors.New("context attributes are unavailable")
 
 // reservedAttributes are what the platform itself says about a caller. A field of the context record
 // with one of these names is left out: a record someone can edit must not speak for the caller.
-var reservedAttributes = []string{"tenantId", "userId", "roles", "functionId", permission.OAuthScopeAttribute, permission.OAuthClientIDAttribute}
+var reservedAttributes = []string{
+	"tenantId",
+	"userId",
+	"roles",
+	"functionId",
+	permission.OAuthScopeAttribute,
+	permission.OAuthClientIDAttribute,
+}
 
 // attributesJSON is the attributes as raw JSON values; a value that cannot be encoded is left out. Pure.
 func attributesJSON(attrs map[string]any) map[string]json.RawMessage {
@@ -124,7 +163,11 @@ func attributesJSON(attrs map[string]any) map[string]json.RawMessage {
 // APIKey authenticates a presented API key ("mk_...") and resolves the request context of the member it
 // belongs to. The key counts as a session issued when it was created, so "revoke sessions" on the member
 // kills older keys too, and a disabled member's keys stop working.
-func (r *Resolver) APIKey(ctx context.Context, token string, now time.Time) (*permission.RequestContext, error) {
+func (r *Resolver) APIKey(
+	ctx context.Context,
+	token string,
+	now time.Time,
+) (*permission.RequestContext, error) {
 	key, err := r.Store.ResolveAPIKey(ctx, token, now)
 	if err != nil {
 		return nil, err
@@ -136,7 +179,12 @@ func (r *Resolver) APIKey(ctx context.Context, token string, now time.Time) (*pe
 // ApplySession checks the login session behind a token's "sid" claim (roadmap 115 M4): a revoked or unknown
 // session fails with identity.ErrSessionRevoked. A token with no "sid" is not a login session and passes
 // untouched.
-func (r *Resolver) ApplySession(ctx context.Context, rc *permission.RequestContext, sessionID *string, now time.Time) error {
+func (r *Resolver) ApplySession(
+	ctx context.Context,
+	rc *permission.RequestContext,
+	sessionID *string,
+	now time.Time,
+) error {
 	if sessionID == nil {
 		return nil
 	}
@@ -161,26 +209,70 @@ func (r *Resolver) ApplySession(ctx context.Context, rc *permission.RequestConte
 
 // The three functions below are the Resolver over the Postgres store, for callers that hold a router.
 
-func pgResolver(router *tenancy.Router, authContextEntity string, registry *atomic.Pointer[metadata.MetadataRegistry],
-	attrs *ContextAttributesCache, roles *RolesCache) *Resolver {
-	return &Resolver{Store: NewPgStore(router), AuthContextEntity: authContextEntity, Registry: registry, Attributes: attrs, Roles: roles}
+func pgResolver(
+	router *tenancy.Router,
+	authContextEntity string,
+	registry *atomic.Pointer[metadata.MetadataRegistry],
+	attrs *ContextAttributesCache,
+	roles *RolesCache,
+) *Resolver {
+	return &Resolver{
+		Store:             NewPgStore(router),
+		AuthContextEntity: authContextEntity,
+		Registry:          registry,
+		Attributes:        attrs,
+		Roles:             roles,
+	}
 }
 
 // ResolveRequestContext is Resolver.Context over the Postgres store.
-func ResolveRequestContext(ctx context.Context, router *tenancy.Router, tenantID, userID uuid.UUID, functionID string, issuedAt *time.Time,
-	authContextEntity string, metadataRegistry *atomic.Pointer[metadata.MetadataRegistry], contextAttributesCache *ContextAttributesCache,
-	rolesCache *RolesCache) (*permission.RequestContext, error) {
-	return pgResolver(router, authContextEntity, metadataRegistry, contextAttributesCache, rolesCache).Context(ctx, tenantID, userID, functionID, issuedAt)
+func ResolveRequestContext(
+	ctx context.Context,
+	router *tenancy.Router,
+	tenantID, userID uuid.UUID,
+	functionID string,
+	issuedAt *time.Time,
+	authContextEntity string,
+	metadataRegistry *atomic.Pointer[metadata.MetadataRegistry],
+	contextAttributesCache *ContextAttributesCache,
+	rolesCache *RolesCache,
+) (*permission.RequestContext, error) {
+	return pgResolver(
+		router,
+		authContextEntity,
+		metadataRegistry,
+		contextAttributesCache,
+		rolesCache,
+	).Context(ctx, tenantID, userID, functionID, issuedAt)
 }
 
 // ResolveAPIKeyContext is Resolver.APIKey over the Postgres store.
-func ResolveAPIKeyContext(ctx context.Context, router *tenancy.Router, token string, now time.Time,
-	authContextEntity string, metadataRegistry *atomic.Pointer[metadata.MetadataRegistry], contextAttributesCache *ContextAttributesCache,
-	rolesCache *RolesCache) (*permission.RequestContext, error) {
-	return pgResolver(router, authContextEntity, metadataRegistry, contextAttributesCache, rolesCache).APIKey(ctx, token, now)
+func ResolveAPIKeyContext(
+	ctx context.Context,
+	router *tenancy.Router,
+	token string,
+	now time.Time,
+	authContextEntity string,
+	metadataRegistry *atomic.Pointer[metadata.MetadataRegistry],
+	contextAttributesCache *ContextAttributesCache,
+	rolesCache *RolesCache,
+) (*permission.RequestContext, error) {
+	return pgResolver(
+		router,
+		authContextEntity,
+		metadataRegistry,
+		contextAttributesCache,
+		rolesCache,
+	).APIKey(ctx, token, now)
 }
 
 // ApplySessionClaim is Resolver.ApplySession over the Postgres store.
-func ApplySessionClaim(ctx context.Context, router *tenancy.Router, rc *permission.RequestContext, sessionID *string, now time.Time) error {
+func ApplySessionClaim(
+	ctx context.Context,
+	router *tenancy.Router,
+	rc *permission.RequestContext,
+	sessionID *string,
+	now time.Time,
+) error {
 	return pgResolver(router, "", nil, nil, nil).ApplySession(ctx, rc, sessionID, now)
 }

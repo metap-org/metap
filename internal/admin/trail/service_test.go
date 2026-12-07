@@ -23,7 +23,11 @@ type fakeStore struct {
 	report audit.ChainReport
 }
 
-func (f *fakeStore) Search(_ context.Context, tenant uuid.UUID, q audit.SearchQuery) ([]audit.Row, error) {
+func (f *fakeStore) Search(
+	_ context.Context,
+	tenant uuid.UUID,
+	q audit.SearchQuery,
+) ([]audit.Row, error) {
 	f.tenant, f.asked = tenant, q
 	return f.rows, nil
 }
@@ -35,7 +39,11 @@ func (f *fakeStore) VerifyChain(_ context.Context, tenant uuid.UUID) (audit.Chai
 
 func as(tenant uuid.UUID, roles ...string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: tenant.String(), UserID: uuid.NewString(), Roles: roles, HasRoles: true})
+		TenantID: tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    roles,
+		HasRoles: true,
+	})
 }
 
 func status(err error) int {
@@ -49,8 +57,14 @@ func rowsAt(n int) []audit.Row {
 	base := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	out := make([]audit.Row, n)
 	for i := range out {
-		out[i] = audit.Row{ID: uuid.New(), Entity: "meta_users", RecordID: uuid.New(), Action: "update",
-			OccurredAt: base.Add(-time.Duration(i) * time.Minute), Diff: []byte(`{}`)}
+		out[i] = audit.Row{
+			ID:         uuid.New(),
+			Entity:     "meta_users",
+			RecordID:   uuid.New(),
+			Action:     "update",
+			OccurredAt: base.Add(-time.Duration(i) * time.Minute),
+			Diff:       []byte(`{}`),
+		}
 	}
 	return out
 }
@@ -58,8 +72,14 @@ func rowsAt(n int) []audit.Row {
 func TestFiltersBecomeAQuery(t *testing.T) {
 	actor, rec := uuid.New(), uuid.New()
 	q, bad := SearchFromRequest(&SearchAuditRequest{
-		ActorUserId: actor.String(), Entity: "meta_users", RecordId: rec.String(),
-		Actions: []string{" update ", "update", "", "create"}, From: "2026-01-01T00:00:00Z", To: "2026-02-01T00:00:00Z", Limit: 10})
+		ActorUserId: actor.String(),
+		Entity:      "meta_users",
+		RecordId:    rec.String(),
+		Actions:     []string{" update ", "update", "", "create"},
+		From:        "2026-01-01T00:00:00Z",
+		To:          "2026-02-01T00:00:00Z",
+		Limit:       10,
+	})
 	require.Empty(t, bad)
 	require.Equal(t, actor, *q.ActorUserID)
 	require.Equal(t, rec, *q.RecordID)
@@ -103,14 +123,24 @@ func TestAPageHasANextCursorOnlyWhenThereIsMore(t *testing.T) {
 }
 
 func TestViewCarriesTheOptionalFieldsOnlyWhenTheyAreThere(t *testing.T) {
-	bare := View(audit.Row{ID: uuid.New(), Diff: []byte(`{"a":1}`)})
+	bare := View(audit.Row{
+		ID:   uuid.New(),
+		Diff: []byte(`{"a":1}`),
+	})
 	require.Empty(t, bare.TransitionAction)
 	require.Empty(t, bare.ActorUserId)
 	require.Zero(t, bare.Seq)
 	require.Equal(t, `{"a":1}`, bare.DiffJson)
 
 	actor, seq, reason, tr := uuid.New(), int64(9), "because", "zone.verified"
-	full := View(audit.Row{ID: uuid.New(), ActorUserID: &actor, Seq: &seq, Reason: &reason, TransitionAction: &tr, Hash: "ab"})
+	full := View(audit.Row{
+		ID:               uuid.New(),
+		ActorUserID:      &actor,
+		Seq:              &seq,
+		Reason:           &reason,
+		TransitionAction: &tr,
+		Hash:             "ab",
+	})
 	require.Equal(t, actor.String(), full.ActorUserId)
 	require.EqualValues(t, 9, full.Seq)
 	require.Equal(t, "because", full.Reason)
@@ -165,9 +195,23 @@ func TestWithoutATrailNothingIsFoundAndTheChainIsFine(t *testing.T) {
 
 func TestVerifyReportsWhatTheChainSays(t *testing.T) {
 	tenant := uuid.New()
-	store := &fakeStore{report: audit.ChainReport{OK: false, Checked: 12, BrokenSeq: 7, Reason: "hash", HeadSeq: 12, HeadHash: "ff"}}
+	store := &fakeStore{report: audit.ChainReport{
+		OK:        false,
+		Checked:   12,
+		BrokenSeq: 7,
+		Reason:    "hash",
+		HeadSeq:   12,
+		HeadHash:  "ff",
+	}}
 	rep, err := New(store).Verify(as(tenant, "admin"))
 	require.NoError(t, err)
 	require.Equal(t, tenant, store.tenant)
-	require.Equal(t, &AuditChainReport{Ok: false, Checked: 12, BrokenSeq: 7, Reason: "hash", HeadSeq: 12, HeadHash: "ff"}, rep)
+	require.Equal(t, &AuditChainReport{
+		Ok:        false,
+		Checked:   12,
+		BrokenSeq: 7,
+		Reason:    "hash",
+		HeadSeq:   12,
+		HeadHash:  "ff",
+	}, rep)
 }

@@ -22,13 +22,23 @@ func TestDecodeJSONBodyAnswersForTheHandler(t *testing.T) {
 	}{
 		{"valid", `{"A":"x"}`, true, 200, ""},
 		{"malformed", `{`, false, 400, "validation_failed"},
-		{"oversized", `{"A":"` + strings.Repeat("x", 2<<20) + `"}`, false, 413, "payload_too_large"},
+		{
+			"oversized",
+			`{"A":"` + strings.Repeat("x", 2<<20) + `"}`,
+			false,
+			413,
+			"payload_too_large",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			var b body
-			ok := DecodeJSONBody(rec, httptest.NewRequest("POST", "/", strings.NewReader(c.payload)), &b)
+			ok := DecodeJSONBody(
+				rec,
+				httptest.NewRequest("POST", "/", strings.NewReader(c.payload)),
+				&b,
+			)
 			require.Equal(t, c.ok, ok)
 			if c.ok {
 				assert.Equal(t, "x", b.A)

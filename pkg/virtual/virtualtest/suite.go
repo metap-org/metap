@@ -22,7 +22,10 @@ type Seed func(dims map[string]string, rec virtual.Record)
 type Factory func(t *testing.T) (virtual.Repository, Seed)
 
 func rec(kind string) virtual.Record {
-	return virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": kind}}
+	return virtual.Record{
+		ID:   uuid.New(),
+		Data: map[string]any{"kind": kind},
+	}
 }
 
 // Run runs the suite against a store.
@@ -36,7 +39,10 @@ func Run(t *testing.T, newRepo Factory) {
 		seed(map[string]string{"zone": "z2"}, inZ2)
 		s := scope.All().Limit("zone", "z1")
 
-		page, err := repo.Find(ctx, virtual.Query{Scope: s, Limit: 50})
+		page, err := repo.Find(ctx, virtual.Query{
+			Scope: s,
+			Limit: 50,
+		})
 		require.NoError(t, err)
 		require.Len(t, page.Records, 1)
 		assert.Equal(t, inZ1.ID, page.Records[0].ID)
@@ -49,7 +55,11 @@ func Run(t *testing.T, newRepo Factory) {
 		repo, seed := newRepo(t)
 		seed(nil, rec("x"))
 		seed(nil, rec("y"))
-		page, err := repo.Find(ctx, virtual.Query{Scope: scope.All(), Limit: 50, Filters: [][2]string{{"kind", "x"}}})
+		page, err := repo.Find(ctx, virtual.Query{
+			Scope:   scope.All(),
+			Limit:   50,
+			Filters: [][2]string{{"kind", "x"}},
+		})
 		require.NoError(t, err)
 		assert.Len(t, page.Records, 1)
 	})
@@ -68,7 +78,11 @@ func Run(t *testing.T, newRepo Factory) {
 		got := map[uuid.UUID]int{}
 		var cursor *string
 		for pages := 0; pages < 10; pages++ {
-			page, err := repo.Find(ctx, virtual.Query{Scope: scope.All(), Limit: 2, Cursor: cursor})
+			page, err := repo.Find(ctx, virtual.Query{
+				Scope:  scope.All(),
+				Limit:  2,
+				Cursor: cursor,
+			})
 			require.NoError(t, err)
 			for _, r := range page.Records {
 				got[r.ID]++
@@ -93,7 +107,13 @@ func Run(t *testing.T, newRepo Factory) {
 		}
 		s := scope.All()
 		now := time.Now().UTC()
-		in, err := w.Insert(ctx, s, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}, Version: 1, CreatedAt: now, UpdatedAt: now})
+		in, err := w.Insert(ctx, s, virtual.Record{
+			ID:        uuid.New(),
+			Data:      map[string]any{"kind": "a"},
+			Version:   1,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
 		require.NoError(t, err)
 
 		got, err := repo.FindOne(ctx, s, in.ID)
@@ -102,9 +122,19 @@ func Run(t *testing.T, newRepo Factory) {
 
 		elsewhere := scope.All().Limit("zone", "somewhere-else")
 		_, err = w.Update(ctx, elsewhere, in.ID, 1, map[string]any{"kind": "b"})
-		assert.ErrorIs(t, err, virtual.ErrNotFound, "a scope that does not reach the record cannot update it")
+		assert.ErrorIs(
+			t,
+			err,
+			virtual.ErrNotFound,
+			"a scope that does not reach the record cannot update it",
+		)
 		_, err = w.Delete(ctx, elsewhere, in.ID, 1)
-		assert.ErrorIs(t, err, virtual.ErrNotFound, "a scope that does not reach the record cannot delete it")
+		assert.ErrorIs(
+			t,
+			err,
+			virtual.ErrNotFound,
+			"a scope that does not reach the record cannot delete it",
+		)
 
 		_, err = w.Update(ctx, s, in.ID, 9, map[string]any{"kind": "b"})
 		assert.ErrorIs(t, err, virtual.ErrVersionConflict)

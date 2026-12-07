@@ -24,7 +24,10 @@ func NewPgStore(deps kernel.Deps, lookup sso.TXTLookup) *PgStore {
 	if lookup == nil {
 		lookup = net.DefaultResolver.LookupTXT
 	}
-	return &PgStore{deps: deps, lookup: lookup}
+	return &PgStore{
+		deps:   deps,
+		lookup: lookup,
+	}
 }
 
 func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }
@@ -42,14 +45,26 @@ func (s *PgStore) ActiveSaml(ctx context.Context, t uuid.UUID) (*sso.SamlConfig,
 	return sso.SamlConfigFor(ctx, s.db(), t)
 }
 
-func (s *PgStore) SaveOidc(ctx context.Context, t uuid.UUID, cfg *sso.OidcConfig, enabled bool, domains []string) error {
+func (s *PgStore) SaveOidc(
+	ctx context.Context,
+	t uuid.UUID,
+	cfg *sso.OidcConfig,
+	enabled bool,
+	domains []string,
+) error {
 	if err := sso.SaveOidcConfig(ctx, s.db(), t, cfg, enabled); err != nil {
 		return err
 	}
 	return sso.SyncDomains(ctx, s.db(), t, domains)
 }
 
-func (s *PgStore) SaveSaml(ctx context.Context, t uuid.UUID, cfg *sso.SamlConfig, enabled bool, domains []string) error {
+func (s *PgStore) SaveSaml(
+	ctx context.Context,
+	t uuid.UUID,
+	cfg *sso.SamlConfig,
+	enabled bool,
+	domains []string,
+) error {
 	if err := sso.SaveSamlConfig(ctx, s.db(), t, cfg, enabled); err != nil {
 		return err
 	}
@@ -71,7 +86,12 @@ func (s *PgStore) DomainPublished(ctx context.Context, d sso.SSODomain) bool {
 	return sso.DomainRecordPublished(ctx, s.lookup, d)
 }
 
-func (s *PgStore) MarkDomainVerified(ctx context.Context, t uuid.UUID, domain string, now time.Time) (bool, error) {
+func (s *PgStore) MarkDomainVerified(
+	ctx context.Context,
+	t uuid.UUID,
+	domain string,
+	now time.Time,
+) (bool, error) {
 	return sso.MarkDomainVerified(ctx, s.db(), t, domain, now)
 }
 

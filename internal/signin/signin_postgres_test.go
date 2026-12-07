@@ -48,18 +48,32 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	s, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenantA := uuid.New()
-	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenantA, Email: email, Password: "first-password"})
+	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+		TenantID: tenantA,
+		Email:    email,
+		Password: "first-password",
+	})
 	require.NoError(t, err)
-	client := signin.Client{IP: "203.0.113.9", UserAgent: "test"}
+	client := signin.Client{
+		IP:        "203.0.113.9",
+		UserAgent: "test",
+	}
 
 	// A wrong password is the sign-in error, not an internal one.
-	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "nope"}, client)
+	_, err = s.Login(ctx, signin.LoginRequest{
+		Email:    email,
+		Password: "nope",
+	}, client)
 	se := serviceErr(t, err)
 	assert.Equal(t, uint16(http.StatusUnauthorized), se.Status)
 	assert.Equal(t, errcode.InvalidCredentials, se.Code)
 
 	// Naming the tenant gives a session whose token carries its row.
-	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password", TenantID: &tenantA}, client)
+	out, err := s.Login(ctx, signin.LoginRequest{
+		Email:    email,
+		Password: "first-password",
+		TenantID: &tenantA,
+	}, client)
 	require.NoError(t, err)
 	require.NotNil(t, out.Session)
 	assert.Equal(t, tenantA, out.Session.TenantID)
@@ -67,7 +81,10 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 	assert.NotZero(t, out.Session.TTLSeconds)
 
 	// Without one, the database's only account answers (a database holds one tenant).
-	out, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password"}, client)
+	out, err = s.Login(ctx, signin.LoginRequest{
+		Email:    email,
+		Password: "first-password",
+	}, client)
 	require.NoError(t, err)
 	require.NotNil(t, out.Session)
 }
@@ -76,7 +93,11 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 	s, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenant := uuid.New()
-	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
+	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Password: "first-password",
+	})
 	require.NoError(t, err)
 	client := signin.Client{}
 
@@ -88,7 +109,10 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 	require.NoError(t, err)
 
 	// The password alone is not a session any more: a challenge to answer instead.
-	out, err := s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password"}, client)
+	out, err := s.Login(ctx, signin.LoginRequest{
+		Email:    email,
+		Password: "first-password",
+	}, client)
 	require.NoError(t, err)
 	require.NotNil(t, out.MFARequired)
 	assert.Nil(t, out.Session)
@@ -98,7 +122,10 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 	assert.Equal(t, errcode.MFAInvalidCode, serviceErr(t, err).Code)
 
 	// Changing the password checks the current one and ends every other session.
-	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: m.ID.String()}
+	rc := &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   m.ID.String(),
+	}
 	_, err = s.ChangePassword(ctx, rc, "wrong", "a-new-password-1", client)
 	assert.Equal(t, errcode.WrongPassword, serviceErr(t, err).Code)
 	g, err := s.ChangePassword(ctx, rc, "first-password", "a-new-password-1", client)
@@ -112,9 +139,16 @@ func TestChangePasswordGuessesAreLockedOut(t *testing.T) {
 	s, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenant := uuid.New()
-	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{TenantID: tenant, Email: email, Password: "first-password"})
+	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Password: "first-password",
+	})
 	require.NoError(t, err)
-	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: m.ID.String()}
+	rc := &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   m.ID.String(),
+	}
 	client := signin.Client{}
 
 	for range identity.MaxFailedLogins {
@@ -125,6 +159,9 @@ func TestChangePasswordGuessesAreLockedOut(t *testing.T) {
 	// signing in answers as for any wrong password, so the lock says nothing to a guesser.
 	_, err = s.ChangePassword(ctx, rc, "first-password", "a-new-password-1", client)
 	assert.Equal(t, errcode.AccountLocked, serviceErr(t, err).Code)
-	_, err = s.Login(ctx, signin.LoginRequest{Email: email, Password: "first-password"}, client)
+	_, err = s.Login(ctx, signin.LoginRequest{
+		Email:    email,
+		Password: "first-password",
+	}, client)
 	assert.Equal(t, errcode.InvalidCredentials, serviceErr(t, err).Code)
 }

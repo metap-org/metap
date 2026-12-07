@@ -43,10 +43,19 @@ func (f *fakeStore) AccountOf(_ context.Context, _, member uuid.UUID) (uuid.UUID
 	}
 	return f.members[member].AccountID, nil
 }
-func (f *fakeStore) Memberships(_ context.Context, person uuid.UUID) ([]identity.Membership, error) {
+
+func (f *fakeStore) Memberships(
+	_ context.Context,
+	person uuid.UUID,
+) ([]identity.Membership, error) {
 	return f.tenants[person], nil
 }
-func (f *fakeStore) Members(_ context.Context, _ uuid.UUID, q identity.ListQuery) ([]identity.Member, int, error) {
+
+func (f *fakeStore) Members(
+	_ context.Context,
+	_ uuid.UUID,
+	q identity.ListQuery,
+) ([]identity.Member, int, error) {
 	var out []identity.Member
 	for _, m := range f.members {
 		if m.Status == q.Status {
@@ -67,16 +76,32 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: &fakeStore{members: map[uuid.UUID]*identity.Member{}, tenants: map[uuid.UUID][]identity.Membership{}},
-		tenant: uuid.New(), self: uuid.New()}
-	w.store.members[w.self] = &identity.Member{ID: w.self, AccountID: uuid.New(), Email: "me@acme.io", DisplayName: "Me", Status: identity.StatusActive}
+	w := &world{
+		store: &fakeStore{
+			members: map[uuid.UUID]*identity.Member{},
+			tenants: map[uuid.UUID][]identity.Membership{},
+		},
+		tenant: uuid.New(),
+		self:   uuid.New(),
+	}
+	w.store.members[w.self] = &identity.Member{
+		ID:          w.self,
+		AccountID:   uuid.New(),
+		Email:       "me@acme.io",
+		DisplayName: "Me",
+		Status:      identity.StatusActive,
+	}
 	w.svc = New(w.store, kernel.Deps{NowFor: time.Now})
 	return w
 }
 
 func (w *world) ctx() context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: w.self.String(), Roles: []string{"viewer"}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   w.self.String(),
+		Roles:    []string{"viewer"},
+		HasRoles: true,
+	})
 }
 
 func TestAnyoneSignedInMaySeeAndRenameThemselves(t *testing.T) {
@@ -109,7 +134,11 @@ func TestTenantUsersPagesAndHonoursTheLimit(t *testing.T) {
 	w := newWorld()
 	for i := 0; i < identity.MaxListLimit+10; i++ {
 		id := uuid.New()
-		w.store.members[id] = &identity.Member{ID: id, Email: "u@acme.io", Status: identity.StatusActive}
+		w.store.members[id] = &identity.Member{
+			ID:     id,
+			Email:  "u@acme.io",
+			Status: identity.StatusActive,
+		}
 	}
 	all, err := w.svc.ListTenantUsers(w.ctx(), &ListTenantUsersRequest{})
 	require.NoError(t, err)

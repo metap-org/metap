@@ -16,9 +16,16 @@ func RequestContext(next http.Handler) http.Handler {
 		if !ok {
 			// Always present in practice — GenerateRequestIDs runs as the outermost middleware —
 			// but degrade gracefully rather than panic if this is ever used standalone.
-			ids = RequestIDs{RequestID: newUUID(), TraceID: newUUID()}
+			ids = RequestIDs{
+				RequestID: newUUID(),
+				TraceID:   newUUID(),
+			}
 		}
-		rcw := &requestContextWriter{ResponseWriter: w, requestID: ids.RequestID, traceID: ids.TraceID}
+		rcw := &requestContextWriter{
+			ResponseWriter: w,
+			requestID:      ids.RequestID,
+			traceID:        ids.TraceID,
+		}
 		next.ServeHTTP(rcw, r)
 		rcw.finish()
 	})

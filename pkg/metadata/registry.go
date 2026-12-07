@@ -32,7 +32,11 @@ func (e *RegistryError) Error() string {
 	return e.Validation.Error()
 }
 
-func alreadyRegisteredErr(name string) *RegistryError   { return &RegistryError{AlreadyRegistered: name} }
+func alreadyRegisteredErr(
+	name string,
+) *RegistryError {
+	return &RegistryError{AlreadyRegistered: name}
+}
 func validationErr(err *ValidationError) *RegistryError { return &RegistryError{Validation: err} }
 
 // --- Auto-discovery registration, the Go equivalent of submit_entity!/inventory ---
@@ -74,7 +78,10 @@ func SubmitRelatedViews(entity string, factory func() []RelatedView) {
 func SubmitFieldDisplayHints(entity string, factory func() []FieldDisplayHint) {
 	submissionsMu.Lock()
 	defer submissionsMu.Unlock()
-	submittedFieldDisplayHints = append(submittedFieldDisplayHints, fieldDisplayHintsSubmission{entity, factory})
+	submittedFieldDisplayHints = append(
+		submittedFieldDisplayHints,
+		fieldDisplayHintsSubmission{entity, factory},
+	)
 }
 
 // MetadataRegistry is a read-only-after-boot registry populated once by whichever binary
@@ -189,7 +196,10 @@ func (r *MetadataRegistry) ValidateReferences() error {
 			refEntityName := *field.RefEntity
 			target, ok := r.entities[refEntityName]
 			if !ok {
-				issues = append(issues, fmt.Sprintf("field %q references unknown entity %q", field.Name, refEntityName))
+				issues = append(
+					issues,
+					fmt.Sprintf("field %q references unknown entity %q", field.Name, refEntityName),
+				)
 				continue
 			}
 			if field.RefDisplayField != nil {
@@ -202,12 +212,19 @@ func (r *MetadataRegistry) ValidateReferences() error {
 				}
 				if !found {
 					issues = append(issues, fmt.Sprintf(
-						"field %q has refDisplayField %q which does not exist on %q", field.Name, *field.RefDisplayField, refEntityName))
+						"field %q has refDisplayField %q which does not exist on %q",
+						field.Name,
+						*field.RefDisplayField,
+						refEntityName,
+					))
 				}
 			}
 		}
 		if len(issues) > 0 {
-			return &ValidationError{Entity: entity.Name, Issues: issues}
+			return &ValidationError{
+				Entity: entity.Name,
+				Issues: issues,
+			}
 		}
 	}
 	return nil
@@ -237,9 +254,17 @@ func (r *MetadataRegistry) toSummary(entity EntityDefinition) EntitySummary {
 		panic(fmt.Sprintf("hashing entity metadata cannot fail: %v", err))
 	}
 	return EntitySummary{
-		Name: entity.Name, Label: entity.Label, Fields: entity.Fields, ListViews: entity.ListViews,
-		Workflow: entity.Workflow, RelatedViews: r.relatedViews[entity.Name], FieldDisplayHints: r.fieldDisplayHints[entity.Name],
-		UniqueConstraints: entity.UniqueConstraints, Audit: entity.Audit, Actions: entity.Actions, Version: version,
+		Name:              entity.Name,
+		Label:             entity.Label,
+		Fields:            entity.Fields,
+		ListViews:         entity.ListViews,
+		Workflow:          entity.Workflow,
+		RelatedViews:      r.relatedViews[entity.Name],
+		FieldDisplayHints: r.fieldDisplayHints[entity.Name],
+		UniqueConstraints: entity.UniqueConstraints,
+		Audit:             entity.Audit,
+		Actions:           entity.Actions,
+		Version:           version,
 	}
 }
 

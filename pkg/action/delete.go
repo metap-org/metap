@@ -16,7 +16,14 @@ import (
 
 // Delete soft-deletes a record: resolve, authorize the entity, load the record, authorize it,
 // persist (after checking nothing else still points at it).
-func (s *Service) Delete(ctx context.Context, entityName string, id uuid.UUID, expectedVersion int32, rc *permission.RequestContext, reason *string) (Record, error) {
+func (s *Service) Delete(
+	ctx context.Context,
+	entityName string,
+	id uuid.UUID,
+	expectedVersion int32,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	c, err := s.resolve(ctx, rc, entityName)
 	if err != nil {
 		return Record{}, err
@@ -40,10 +47,12 @@ func (s *Service) Delete(ctx context.Context, entityName string, id uuid.UUID, e
 	deleteSQL := fmt.Sprintf(
 		`UPDATE %s AS t SET deleted = true, version = t.version + 1, updated_at = now(), updated_by = $1
 		 WHERE t.id = $2 AND t.version = $3 AND t.deleted = false RETURNING %s`,
-		c.entity.TableName, recordSelectList(c.entity),
+		c.entity.TableName,
+		recordSelectList(c.entity),
 	)
 	return s.persist(ctx, c, snapshot, write{
-		userID: userID, reason: reason,
+		userID:    userID,
+		reason:    reason,
 		sql:       deleteSQL,
 		args:      []any{userID, id, expectedVersion},
 		versioned: true,
@@ -80,5 +89,13 @@ func (s *Service) assertNotReferenced(ctx context.Context, tx pgx.Tx, c call, id
 		key := hit.entity + "." + hit.field
 		fieldErrors[key] = append(fieldErrors[key], hit.id.String())
 	}
-	return NewError(http.StatusConflict, errcode.RecordReferenced, fmt.Sprintf("This record is referenced by %q on %q and cannot be deleted.", first.field, first.entity)).WithFields(fieldErrors)
+	return NewError(
+		http.StatusConflict,
+		errcode.RecordReferenced,
+		fmt.Sprintf(
+			"This record is referenced by %q on %q and cannot be deleted.",
+			first.field,
+			first.entity,
+		),
+	).WithFields(fieldErrors)
 }

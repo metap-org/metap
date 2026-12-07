@@ -43,9 +43,12 @@ type S3ObjectStore struct {
 }
 
 func NewS3ObjectStore(ctx context.Context, cfg S3ObjectStoreConfig) (*S3ObjectStore, error) {
-	awsCfg, err := awsv2config.LoadDefaultConfig(ctx,
+	awsCfg, err := awsv2config.LoadDefaultConfig(
+		ctx,
 		awsv2config.WithRegion(cfg.Region),
-		awsv2config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")),
+		awsv2config.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
+		),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("loading AWS SDK config: %w", err)
@@ -56,7 +59,10 @@ func NewS3ObjectStore(ctx context.Context, cfg S3ObjectStoreConfig) (*S3ObjectSt
 		}
 		o.UsePathStyle = cfg.ForcePathStyle
 	})
-	return &S3ObjectStore{client: client, bucket: cfg.Bucket}, nil
+	return &S3ObjectStore{
+		client: client,
+		bucket: cfg.Bucket,
+	}, nil
 }
 
 func isNotFound(err error) bool {
@@ -97,12 +103,19 @@ func (s *S3ObjectStore) Put(
 // objects needs a streaming API, not a bigger limit.
 const MaxGetBytes = 256 << 20
 
-func (s *S3ObjectStore) Get(ctx context.Context, tenantID uuid.UUID, key string) ([]byte, bool, error) {
+func (s *S3ObjectStore) Get(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	key string,
+) ([]byte, bool, error) {
 	scoped, err := storage.ScopedKey(tenantID, key)
 	if err != nil {
 		return nil, false, err
 	}
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(scoped)})
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(scoped),
+	})
 	if isNotFound(err) {
 		return nil, false, nil
 	}
@@ -111,14 +124,23 @@ func (s *S3ObjectStore) Get(ctx context.Context, tenantID uuid.UUID, key string)
 	}
 	defer out.Body.Close()
 	if out.ContentLength != nil && *out.ContentLength > MaxGetBytes {
-		return nil, false, fmt.Errorf("object %q is %d bytes, over the %d byte limit for a whole-object read", key, *out.ContentLength, int64(MaxGetBytes))
+		return nil, false, fmt.Errorf(
+			"object %q is %d bytes, over the %d byte limit for a whole-object read",
+			key,
+			*out.ContentLength,
+			int64(MaxGetBytes),
+		)
 	}
 	data, err := io.ReadAll(io.LimitReader(out.Body, MaxGetBytes+1))
 	if err != nil {
 		return nil, false, err
 	}
 	if int64(len(data)) > MaxGetBytes {
-		return nil, false, fmt.Errorf("object %q is over the %d byte limit for a whole-object read", key, int64(MaxGetBytes))
+		return nil, false, fmt.Errorf(
+			"object %q is over the %d byte limit for a whole-object read",
+			key,
+			int64(MaxGetBytes),
+		)
 	}
 	return data, true, nil
 }
@@ -128,7 +150,10 @@ func (s *S3ObjectStore) Delete(ctx context.Context, tenantID uuid.UUID, key stri
 	if err != nil {
 		return err
 	}
-	_, err = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(scoped)})
+	_, err = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(scoped),
+	})
 	return err
 }
 
@@ -137,7 +162,10 @@ func (s *S3ObjectStore) Exists(ctx context.Context, tenantID uuid.UUID, key stri
 	if err != nil {
 		return false, err
 	}
-	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(scoped)})
+	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(scoped),
+	})
 	if isNotFound(err) {
 		return false, nil
 	}

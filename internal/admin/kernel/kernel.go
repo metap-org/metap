@@ -71,7 +71,11 @@ func Principal(ctx context.Context) (*permission.RequestContext, error) {
 		return nil, err
 	}
 	if rc == nil {
-		return nil, Err(http.StatusUnauthorized, errcode.Unauthorized, "Missing or invalid authorization header.")
+		return nil, Err(
+			http.StatusUnauthorized,
+			errcode.Unauthorized,
+			"Missing or invalid authorization header.",
+		)
 	}
 	return rc, nil
 }
@@ -100,14 +104,26 @@ func Authenticated(ctx context.Context) (Caller, error) {
 		return Caller{}, err
 	}
 	if rc == nil {
-		return Caller{}, Err(http.StatusUnauthorized, errcode.Unauthorized, "Missing or invalid authorization header.")
+		return Caller{}, Err(
+			http.StatusUnauthorized,
+			errcode.Unauthorized,
+			"Missing or invalid authorization header.",
+		)
 	}
 	tenant, err := uuid.Parse(rc.TenantID)
 	if err != nil {
-		return Caller{}, Err(http.StatusUnauthorized, errcode.Unauthorized, "token is missing required claims")
+		return Caller{}, Err(
+			http.StatusUnauthorized,
+			errcode.Unauthorized,
+			"token is missing required claims",
+		)
 	}
 	self, _ := uuid.Parse(rc.UserID)
-	return Caller{RC: rc, Tenant: tenant, Self: self}, nil
+	return Caller{
+		RC:     rc,
+		Tenant: tenant,
+		Self:   self,
+	}, nil
 }
 
 // At is the authenticated caller, who must also pass level.
@@ -166,10 +182,18 @@ func IdentityErr(err error) error {
 	case errors.Is(err, identity.ErrNotFound):
 		return Err(http.StatusNotFound, errcode.NotFound, "User not found.")
 	case errors.Is(err, identity.ErrAlreadyMember):
-		return Err(http.StatusConflict, errcode.AlreadyMember, "This person is already a member of the tenant.")
+		return Err(
+			http.StatusConflict,
+			errcode.AlreadyMember,
+			"This person is already a member of the tenant.",
+		)
 	case errors.Is(err, identity.ErrWeakPassword):
-		return &action.Error{Status: http.StatusBadRequest, Code: errcode.WeakPassword,
-			Message: err.Error(), FieldErrors: map[string][]string{"password": {err.Error()}}}
+		return &action.Error{
+			Status:      http.StatusBadRequest,
+			Code:        errcode.WeakPassword,
+			Message:     err.Error(),
+			FieldErrors: map[string][]string{"password": {err.Error()}},
+		}
 	case errors.Is(err, identity.ErrMFAInvalidCode):
 		return Err(http.StatusUnauthorized, errcode.MFAInvalidCode, err.Error())
 	case errors.Is(err, identity.ErrMFALocked):
@@ -179,8 +203,12 @@ func IdentityErr(err error) error {
 	case errors.Is(err, identity.ErrMFANotEnrolled), errors.Is(err, identity.ErrMFAEnrollNotRun):
 		return Err(http.StatusConflict, errcode.MFANotEnrolled, err.Error())
 	case errors.Is(err, identity.ErrInvalidEmail):
-		return &action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
-			Message: err.Error(), FieldErrors: map[string][]string{"email": {err.Error()}}}
+		return &action.Error{
+			Status:      http.StatusBadRequest,
+			Code:        errcode.ValidationFailed,
+			Message:     err.Error(),
+			FieldErrors: map[string][]string{"email": {err.Error()}},
+		}
 	}
 	return err
 }
@@ -190,7 +218,14 @@ type Auditor interface {
 	// Record notes that c changed (action) the administered thing (entity, id): a before/after pair
 	// per field. Best-effort: the change has already happened, and a failure to note it must not turn
 	// a successful change into a failed response.
-	Record(ctx context.Context, c Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any)
+	Record(
+		ctx context.Context,
+		c Caller,
+		entity string,
+		id uuid.UUID,
+		verb audit.AuditAction,
+		diff map[string][2]any,
+	)
 }
 
 // StoreAuditor is the Auditor that writes to an audit.Store (nil records nothing).
@@ -199,7 +234,14 @@ type StoreAuditor struct {
 	Now   func() time.Time
 }
 
-func (a StoreAuditor) Record(ctx context.Context, c Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
+func (a StoreAuditor) Record(
+	ctx context.Context,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	verb audit.AuditAction,
+	diff map[string][2]any,
+) {
 	now := time.Now()
 	if a.Now != nil {
 		now = a.Now()
@@ -210,8 +252,16 @@ func (a StoreAuditor) Record(ctx context.Context, c Caller, entity string, id uu
 // WriteAudit records one audit entry for an administrative change: who (actor, uuid.Nil for none),
 // on which administered thing (entity, id), what kind of change, and a before/after pair per field.
 // A nil store records nothing.
-func WriteAudit(ctx context.Context, store audit.Store, tenant, actor uuid.UUID, entity string, id uuid.UUID,
-	verb audit.AuditAction, diff map[string][2]any, now time.Time) {
+func WriteAudit(
+	ctx context.Context,
+	store audit.Store,
+	tenant, actor uuid.UUID,
+	entity string,
+	id uuid.UUID,
+	verb audit.AuditAction,
+	diff map[string][2]any,
+	now time.Time,
+) {
 	if store == nil {
 		return
 	}
@@ -229,7 +279,14 @@ func AuditEntryOf(tenant, actor uuid.UUID, entity string, id uuid.UUID,
 			obj[field] = raw
 		}
 	}
-	entry := audit.Entry{TenantID: tenant, Entity: entity, RecordID: id, Action: verb, Diff: obj, OccurredAt: now}
+	entry := audit.Entry{
+		TenantID:   tenant,
+		Entity:     entity,
+		RecordID:   id,
+		Action:     verb,
+		Diff:       obj,
+		OccurredAt: now,
+	}
 	if actor != uuid.Nil {
 		entry.ActorUserID = &actor
 	}
@@ -270,5 +327,9 @@ func CallerOf(rc *permission.RequestContext) (Caller, error) {
 		return Caller{}, err
 	}
 	self, _ := uuid.Parse(rc.UserID)
-	return Caller{RC: rc, Tenant: tenant, Self: self}, nil
+	return Caller{
+		RC:     rc,
+		Tenant: tenant,
+		Self:   self,
+	}, nil
 }

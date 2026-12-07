@@ -24,9 +24,17 @@ const nativeTable = "entities.test_native_all"
 
 func nativeEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.native_all", Label: "Native", TableName: nativeTable,
+		Name:      "test.native_all",
+		Label:     "Native",
+		TableName: nativeTable,
 		Fields: []metadata.EntityField{
-			{Name: "title", Label: "Title", Kind: metadata.KindString, Required: boolPtr(true), Sortable: boolPtr(true)},
+			{
+				Name:     "title",
+				Label:    "Title",
+				Kind:     metadata.KindString,
+				Required: boolPtr(true),
+				Sortable: boolPtr(true),
+			},
 			{Name: "qty", Label: "Qty", Kind: metadata.KindNumber, Sortable: boolPtr(true)},
 			{Name: "price", Label: "Price", Kind: metadata.KindMoney},
 			{Name: "done", Label: "Done", Kind: metadata.KindBoolean},
@@ -53,7 +61,9 @@ func TestEveryFieldKindIsStoredInItsOwnTypedColumnAndReadsBackAsJSON(t *testing.
 	pool := testPool(t)
 	ctx := context.Background()
 	pool.Exec(ctx, "DROP TABLE IF EXISTS "+nativeTable+" CASCADE")
-	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") })
+	t.Cleanup(
+		func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") },
+	)
 	tenantID := uuid.New()
 	rc := adminContext(tenantID)
 	svc := newCrudService(pool, nativeEntity())
@@ -73,7 +83,12 @@ func TestEveryFieldKindIsStoredInItsOwnTypedColumnAndReadsBackAsJSON(t *testing.
 	require.Equal(t, 12.5, jsonNumber(t, d["price"]))
 	require.JSONEq(t, `true`, string(d["done"]))
 	require.JSONEq(t, `"2026-01-02"`, string(d["due"]))
-	require.JSONEq(t, `{"k":[1,{"z":null}],"s":"x"}`, string(d["meta"]), "a JSON field must keep its contents, nested nulls included")
+	require.JSONEq(
+		t,
+		`{"k":[1,{"z":null}],"s":"x"}`,
+		string(d["meta"]),
+		"a JSON field must keep its contents, nested nulls included",
+	)
 	require.NotContains(t, d, "note", "a field with no value is absent, not null")
 	var at time.Time
 	require.NoError(t, json.Unmarshal(d["at"], &at))
@@ -84,15 +99,20 @@ func TestEveryFieldKindIsStoredInItsOwnTypedColumnAndReadsBackAsJSON(t *testing.
 	var done bool
 	var due time.Time
 	var metaK string
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT qty, done, due, meta -> 'k' ->> 0 FROM `+nativeTable+` WHERE id = $1`, created.ID).Scan(&qty, &done, &due, &metaK))
+	require.NoError(t, pool.QueryRow(
+		ctx,
+		`SELECT qty, done, due, meta -> 'k' ->> 0 FROM `+nativeTable+` WHERE id = $1`,
+		created.ID,
+	).Scan(&qty, &done, &due, &metaK))
 	require.Equal(t, 3.0, qty)
 	require.True(t, done)
 	require.Equal(t, "2026-01-02", due.Format("2006-01-02"))
 	require.Equal(t, "1", metaK)
 	var hasData bool
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = 'test_native_all' AND column_name = 'data')`).Scan(&hasData))
+	require.NoError(t, pool.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = 'test_native_all' AND column_name = 'data')`,
+	).Scan(&hasData))
 	require.False(t, hasData)
 }
 
@@ -100,22 +120,51 @@ func TestUpdateKeepsFieldsNotInThePayloadAndBumpsVersion(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	pool.Exec(ctx, "DROP TABLE IF EXISTS "+nativeTable+" CASCADE")
-	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") })
+	t.Cleanup(
+		func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") },
+	)
 	tenantID := uuid.New()
 	rc := adminContext(tenantID)
 	svc := newCrudService(pool, nativeEntity())
 
-	created, err := svc.Create(ctx, "test.native_all", Object{"title": raw("a"), "qty": raw(7), "note": raw("keep me")}, rc, nil)
+	created, err := svc.Create(
+		ctx,
+		"test.native_all",
+		Object{"title": raw("a"), "qty": raw(7), "note": raw("keep me")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err)
 
-	updated, err := svc.Update(ctx, "test.native_all", created.ID, created.Version, Object{"title": raw("b")}, rc, nil)
+	updated, err := svc.Update(
+		ctx,
+		"test.native_all",
+		created.ID,
+		created.Version,
+		Object{"title": raw("b")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err)
 	require.EqualValues(t, created.Version+1, updated.Version)
 	require.JSONEq(t, `"b"`, string(updated.Data["title"]))
-	require.Equal(t, 7.0, jsonNumber(t, updated.Data["qty"]), "an untouched field must survive an update")
+	require.Equal(
+		t,
+		7.0,
+		jsonNumber(t, updated.Data["qty"]),
+		"an untouched field must survive an update",
+	)
 	require.JSONEq(t, `"keep me"`, string(updated.Data["note"]))
 
-	_, err = svc.Update(ctx, "test.native_all", created.ID, created.Version, Object{"title": raw("c")}, rc, nil)
+	_, err = svc.Update(
+		ctx,
+		"test.native_all",
+		created.ID,
+		created.Version,
+		Object{"title": raw("c")},
+		rc,
+		nil,
+	)
 	var staleErr *Error
 	require.ErrorAs(t, err, &staleErr)
 	require.Equal(t, "version_conflict", staleErr.Code)
@@ -125,14 +174,20 @@ func TestFilterSortAndJqlCompareByColumnType(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	pool.Exec(ctx, "DROP TABLE IF EXISTS "+nativeTable+" CASCADE")
-	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") })
+	t.Cleanup(
+		func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") },
+	)
 	tenantID := uuid.New()
 	rc := adminContext(tenantID)
 	svc := newCrudService(pool, nativeEntity())
 
 	// qty 10 sorts before 9 as text, not as a number: the point of typed columns. One row has no qty.
 	for _, qty := range []any{9, 10, 2, 100, nil} {
-		payload := Object{"title": raw("row"), "done": raw(qty != nil && qty.(int) >= 10), "due": raw("2026-03-01")}
+		payload := Object{
+			"title": raw("row"),
+			"done":  raw(qty != nil && qty.(int) >= 10),
+			"due":   raw("2026-03-01"),
+		}
 		if qty != nil {
 			payload["qty"] = raw(qty)
 		}
@@ -156,7 +211,11 @@ func TestFilterSortAndJqlCompareByColumnType(t *testing.T) {
 	var all []Record
 	var cursor *string
 	for pages := 0; pages < 10; pages++ {
-		res, err := svc.List(ctx, "test.native_all", query.ListInput{Limit: 2, Sort: &sort, Cursor: cursor}, rc)
+		res, err := svc.List(ctx, "test.native_all", query.ListInput{
+			Limit:  2,
+			Sort:   &sort,
+			Cursor: cursor,
+		}, rc)
 		require.NoError(t, err)
 		all = append(all, res.Data...)
 		if res.Page.NextCursor == nil {
@@ -173,19 +232,31 @@ func TestFilterSortAndJqlCompareByColumnType(t *testing.T) {
 	require.Equal(t, []float64{100, 10, 9, 2}, qtys(ListResult{Data: all}))
 
 	// An exact-match filter casts its text value to the column type.
-	byQty, err := svc.List(ctx, "test.native_all", query.ListInput{Limit: 50, Filters: [][2]string{{"qty", "9"}}}, rc)
+	byQty, err := svc.List(ctx, "test.native_all", query.ListInput{
+		Limit:   50,
+		Filters: [][2]string{{"qty", "9"}},
+	}, rc)
 	require.NoError(t, err)
 	require.Equal(t, []float64{9}, qtys(byQty))
-	byDone, err := svc.List(ctx, "test.native_all", query.ListInput{Limit: 50, Filters: [][2]string{{"done", "true"}}}, rc)
+	byDone, err := svc.List(ctx, "test.native_all", query.ListInput{
+		Limit:   50,
+		Filters: [][2]string{{"done", "true"}},
+	}, rc)
 	require.NoError(t, err)
 	require.Len(t, byDone.Data, 2)
-	byDue, err := svc.List(ctx, "test.native_all", query.ListInput{Limit: 50, Filters: [][2]string{{"due", "2026-03-01"}}}, rc)
+	byDue, err := svc.List(ctx, "test.native_all", query.ListInput{
+		Limit:   50,
+		Filters: [][2]string{{"due", "2026-03-01"}},
+	}, rc)
 	require.NoError(t, err)
 	require.Len(t, byDue.Data, 5)
 
 	// JQL compares numerically: qty > 9 is 10 and 100, not "2" (which is > "10" as text).
 	jql := `qty > 9`
-	gt, err := svc.List(ctx, "test.native_all", query.ListInput{Limit: 50, JQL: &jql}, rc)
+	gt, err := svc.List(ctx, "test.native_all", query.ListInput{
+		Limit: 50,
+		JQL:   &jql,
+	}, rc)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []float64{10, 100}, qtys(gt))
 }
@@ -194,18 +265,29 @@ func TestAggregateSumsAMoneyColumnWithoutACastThroughText(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	pool.Exec(ctx, "DROP TABLE IF EXISTS "+nativeTable+" CASCADE")
-	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") })
+	t.Cleanup(
+		func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+nativeTable+" CASCADE") },
+	)
 	tenantID := uuid.New()
 	rc := adminContext(tenantID)
 	svc := newCrudService(pool, nativeEntity())
 
 	for _, price := range []float64{10.25, 4.75} {
-		_, err := svc.Create(ctx, "test.native_all", Object{"title": raw("p"), "price": raw(price)}, rc, nil)
+		_, err := svc.Create(
+			ctx,
+			"test.native_all",
+			Object{"title": raw("p"), "price": raw(price)},
+			rc,
+			nil,
+		)
 		require.NoError(t, err)
 	}
 	field := "price"
 	res, err := svc.AggregateWithInput(ctx, "test.native_all",
-		query.AggregateInput{Metrics: []query.AggregateMetric{{Func: query.AggSum, Field: &field}}, Limit: query.DefaultGroups}, rc)
+		query.AggregateInput{
+			Metrics: []query.AggregateMetric{{Func: query.AggSum, Field: &field}},
+			Limit:   query.DefaultGroups,
+		}, rc)
 	require.NoError(t, err)
 	require.Len(t, res, 1)
 	var row map[string]float64

@@ -53,9 +53,15 @@ func (j PgJournal) Record(ctx context.Context, w Written) error {
 	before, after := toObject(w.Before), toObject(w.After)
 	version := w.Version
 	if err := audit.Enqueue(ctx, tx, audit.Entry{
-		TenantID: w.Tenant, Entity: w.Entity, RecordID: w.Record.ID, Action: w.Action,
-		ActorUserID: w.Actor, Reason: w.Reason, Diff: audit.DiffJSONObjects(before, after),
-		VersionAfter: &version, OccurredAt: time.Now().UTC(),
+		TenantID:     w.Tenant,
+		Entity:       w.Entity,
+		RecordID:     w.Record.ID,
+		Action:       w.Action,
+		ActorUserID:  w.Actor,
+		Reason:       w.Reason,
+		Diff:         audit.DiffJSONObjects(before, after),
+		VersionAfter: &version,
+		OccurredAt:   time.Now().UTC(),
 	}); err != nil {
 		return err
 	}
@@ -64,7 +70,10 @@ func (j PgJournal) Record(ctx context.Context, w Written) error {
 		data = before
 	}
 	if err := events.EmitRecord(ctx, tx, w.Entity, w.Event, events.RecordEvent{
-		TenantID: w.Tenant, RecordID: w.Record.ID, Data: data, RecordVersion: &version,
+		TenantID:      w.Tenant,
+		RecordID:      w.Record.ID,
+		Data:          data,
+		RecordVersion: &version,
 	}); err != nil {
 		return err
 	}
@@ -98,14 +107,23 @@ func fromObject(o action.Object) map[string]any {
 func (b *Backend) writer(e *Entity) (Writer, error) {
 	w, ok := e.Repo.(Writer)
 	if !ok {
-		return nil, action.NewError(http.StatusMethodNotAllowed, errcode.ReadOnly, e.Def.Name+" is read-only")
+		return nil, action.NewError(
+			http.StatusMethodNotAllowed,
+			errcode.ReadOnly,
+			e.Def.Name+" is read-only",
+		)
 	}
 	return w, nil
 }
 
 // prepare finds the entity, its writer and the caller's scope for action, in that order, so a
 // read-only entity answers 405 to everyone and a caller without the right answers 403.
-func (b *Backend) prepare(ctx context.Context, name string, rc *permission.RequestContext, verb permission.EntityAction) (*Entity, Writer, scope.Scope, error) {
+func (b *Backend) prepare(
+	ctx context.Context,
+	name string,
+	rc *permission.RequestContext,
+	verb permission.EntityAction,
+) (*Entity, Writer, scope.Scope, error) {
 	e, err := b.entity(name)
 	if err != nil {
 		return nil, nil, scope.Scope{}, err
@@ -153,7 +171,16 @@ func validate(e *Entity, data map[string]any) (map[string]any, error) {
 	return fromObject(checked), nil
 }
 
-func (b *Backend) log(ctx context.Context, rc *permission.RequestContext, e *Entity, verb audit.AuditAction, ev events.RecordAction, before, after map[string]any, rec Record, reason *string) {
+func (b *Backend) log(
+	ctx context.Context,
+	rc *permission.RequestContext,
+	e *Entity,
+	verb audit.AuditAction,
+	ev events.RecordAction,
+	before, after map[string]any,
+	rec Record,
+	reason *string,
+) {
 	if b.journal == nil {
 		return
 	}
@@ -165,15 +192,39 @@ func (b *Backend) log(ctx context.Context, rc *permission.RequestContext, e *Ent
 	if id, err := uuid.Parse(rc.UserID); err == nil {
 		actor = &id
 	}
-	err = b.journal.Record(ctx, Written{Tenant: tenant, Entity: e.Def.Name, Actor: actor, Reason: reason,
-		Action: verb, Event: ev, Before: before, After: after, Record: rec, Version: rec.Version})
+	err = b.journal.Record(ctx, Written{
+		Tenant:  tenant,
+		Entity:  e.Def.Name,
+		Actor:   actor,
+		Reason:  reason,
+		Action:  verb,
+		Event:   ev,
+		Before:  before,
+		After:   after,
+		Record:  rec,
+		Version: rec.Version,
+	})
 	if err != nil {
 		// The store has already changed; undoing it is not possible, so say what was lost.
-		slog.Error("virtual entity write left no audit entry or event", "entity", e.Def.Name, "record", rec.ID, "error", err)
+		slog.Error(
+			"virtual entity write left no audit entry or event",
+			"entity",
+			e.Def.Name,
+			"record",
+			rec.ID,
+			"error",
+			err,
+		)
 	}
 }
 
-func (b *Backend) Create(ctx context.Context, name string, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (b *Backend) Create(
+	ctx context.Context,
+	name string,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionCreate)
 	if err != nil {
 		return action.Record{}, err
@@ -186,7 +237,13 @@ func (b *Backend) Create(ctx context.Context, name string, data action.Object, r
 		return action.Record{}, err
 	}
 	now := time.Now().UTC()
-	rec, err := w.Insert(ctx, s, Record{ID: uuid.New(), Data: fields, Version: 1, CreatedAt: now, UpdatedAt: now})
+	rec, err := w.Insert(ctx, s, Record{
+		ID:        uuid.New(),
+		Data:      fields,
+		Version:   1,
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
 	if err != nil {
 		return action.Record{}, mapStoreError(err)
 	}
@@ -194,7 +251,15 @@ func (b *Backend) Create(ctx context.Context, name string, data action.Object, r
 	return toDto(e, rec), nil
 }
 
-func (b *Backend) Update(ctx context.Context, name string, id uuid.UUID, expected int32, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (b *Backend) Update(
+	ctx context.Context,
+	name string,
+	id uuid.UUID,
+	expected int32,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionUpdate)
 	if err != nil {
 		return action.Record{}, err
@@ -232,7 +297,14 @@ func (b *Backend) Update(ctx context.Context, name string, id uuid.UUID, expecte
 	return toDto(e, rec), nil
 }
 
-func (b *Backend) Delete(ctx context.Context, name string, id uuid.UUID, expected int32, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (b *Backend) Delete(
+	ctx context.Context,
+	name string,
+	id uuid.UUID,
+	expected int32,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
 	e, w, s, err := b.prepare(ctx, name, rc, permission.ActionDelete)
 	if err != nil {
 		return action.Record{}, err
@@ -246,9 +318,22 @@ func (b *Backend) Delete(ctx context.Context, name string, id uuid.UUID, expecte
 }
 
 // Transition: a virtual entity has no workflow (Declare refuses one).
-func (b *Backend) Transition(_ context.Context, name string, _ uuid.UUID, _ string, _ int32, _ action.Object, _ *permission.RequestContext, _ *string) (action.Record, error) {
+func (b *Backend) Transition(
+	_ context.Context,
+	name string,
+	_ uuid.UUID,
+	_ string,
+	_ int32,
+	_ action.Object,
+	_ *permission.RequestContext,
+	_ *string,
+) (action.Record, error) {
 	if _, err := b.entity(name); err != nil {
 		return action.Record{}, err
 	}
-	return action.Record{}, action.NewError(http.StatusBadRequest, errcode.InvalidTransition, name+" has no workflow")
+	return action.Record{}, action.NewError(
+		http.StatusBadRequest,
+		errcode.InvalidTransition,
+		name+" has no workflow",
+	)
 }

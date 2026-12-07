@@ -14,13 +14,23 @@ const AuditEntity = "meta_support_grants"
 
 // view is a grant as the API shows it, with whether it is active at now. Pure.
 func view(g identity.SupportGrant, now time.Time) *SupportGrant {
-	out := &SupportGrant{Id: g.ID.String(), Reason: g.Reason, Role: g.Role, GrantedBy: g.GrantedBy.String(),
-		ExpiresAt: kernel.FormatTime(&g.ExpiresAt), RevokedAt: kernel.FormatTime(g.RevokedAt), CreatedAt: kernel.FormatTime(&g.CreatedAt),
-		Active: g.Active(now)}
+	out := &SupportGrant{
+		Id:        g.ID.String(),
+		Reason:    g.Reason,
+		Role:      g.Role,
+		GrantedBy: g.GrantedBy.String(),
+		ExpiresAt: kernel.FormatTime(&g.ExpiresAt),
+		RevokedAt: kernel.FormatTime(g.RevokedAt),
+		CreatedAt: kernel.FormatTime(&g.CreatedAt),
+		Active:    g.Active(now),
+	}
 	for _, s := range g.Sessions {
 		started := s.StartedAt
-		out.Sessions = append(out.Sessions, &SupportSessionInfo{MemberId: s.MemberID.String(),
-			StartedByEmail: s.StartedByEmail, StartedAt: kernel.FormatTime(&started)})
+		out.Sessions = append(out.Sessions, &SupportSessionInfo{
+			MemberId:       s.MemberID.String(),
+			StartedByEmail: s.StartedByEmail,
+			StartedAt:      kernel.FormatTime(&started),
+		})
 	}
 	return out
 }
@@ -41,7 +51,11 @@ func mapErr(err error) error {
 	case errors.Is(err, identity.ErrNotFound):
 		return kernel.Err(kernel.StatusNotFound, errcode.NotFound, "Support grant not found.")
 	case errors.Is(err, identity.ErrSupportGrantInactive):
-		return kernel.Err(kernel.StatusConflict, errcode.Forbidden, "The tenant has no active support grant.")
+		return kernel.Err(
+			kernel.StatusConflict,
+			errcode.Forbidden,
+			"The tenant has no active support grant.",
+		)
 	case errors.Is(err, identity.ErrSupportReason):
 		return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, err.Error())
 	}

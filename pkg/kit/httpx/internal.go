@@ -21,7 +21,12 @@ func RequireSecret(expected string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if expected == "" {
-				WriteError(w, http.StatusServiceUnavailable, "not_configured", "The internal secret of this service is not set.")
+				WriteError(
+					w,
+					http.StatusServiceUnavailable,
+					"not_configured",
+					"The internal secret of this service is not set.",
+				)
 				return
 			}
 			if !SecretEqual(r.Header.Get(InternalSecretHeader), expected) {
@@ -43,12 +48,21 @@ type InternalClient struct {
 
 // NewInternalClient returns a client for base with a request timeout.
 func NewInternalClient(base, secret string, timeout time.Duration) *InternalClient {
-	return &InternalClient{Base: strings.TrimRight(base, "/"), Secret: secret, HTTP: NewClient(timeout)}
+	return &InternalClient{
+		Base:   strings.TrimRight(base, "/"),
+		Secret: secret,
+		HTTP:   NewClient(timeout),
+	}
 }
 
 // GetData GETs path (with query) and decodes the envelope's "data" into out. Any status but 200 is
 // an error naming it.
-func (c *InternalClient) GetData(ctx context.Context, path string, query url.Values, out any) error {
+func (c *InternalClient) GetData(
+	ctx context.Context,
+	path string,
+	query url.Values,
+	out any,
+) error {
 	target := c.Base + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()

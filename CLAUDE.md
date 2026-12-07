@@ -460,6 +460,12 @@ their tables through the reconciler (`reconcileEntities` in `pkg/action` tests),
 demo repos still need their own pass (roadmap 106 slices S6, S7).
 
 
+## Code layout
+
+A struct literal with two or more fields has one field per line, nested ones too; a single short
+field stays on one line. Lines are at most 100 characters: `golangci-lint fmt ./...` fixes them and
+`golangci-lint run ./...` (CI) refuses longer ones. The field rule is checked in review only.
+
 ## Architecture
 
 A request goes one way through three layers, and a layer never skips the one below it:

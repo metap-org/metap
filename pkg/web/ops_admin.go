@@ -210,7 +210,12 @@ func gateAccess(state *State, level access.Level) func(huma.Context, func(huma.C
 }
 
 // adminOp registers one operation that answers with a JSON body.
-func adminOp[I, R any](api huma.API, state *State, op huma.Operation, call func(context.Context, *I) (*R, error)) {
+func adminOp[I, R any](
+	api huma.API,
+	state *State,
+	op huma.Operation,
+	call func(context.Context, *I) (*R, error),
+) {
 	op.Middlewares = huma.Middlewares{authed(state), gateAccess(state, accessOf(op.OperationID))}
 	huma.Register(api, op, func(ctx context.Context, in *I) (*adminOut[R], error) {
 		res, err := call(kernel.WithCaller(ctx, callerOf(ctx)), in)
@@ -223,7 +228,12 @@ func adminOp[I, R any](api huma.API, state *State, op huma.Operation, call func(
 }
 
 // adminNoContent registers one operation that answers 204.
-func adminNoContent[I, R any](api huma.API, state *State, op huma.Operation, call func(context.Context, *I) (*R, error)) {
+func adminNoContent[I, R any](
+	api huma.API,
+	state *State,
+	op huma.Operation,
+	call func(context.Context, *I) (*R, error),
+) {
 	op.Middlewares = huma.Middlewares{authed(state), gateAccess(state, accessOf(op.OperationID))}
 	op.DefaultStatus = http.StatusNoContent
 	huma.Register(api, op, func(ctx context.Context, in *I) (*struct{}, error) {
@@ -235,7 +245,13 @@ func adminNoContent[I, R any](api huma.API, state *State, op huma.Operation, cal
 }
 
 func opOf(id, method, path, summary, tag string) huma.Operation {
-	return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: []string{tag}}
+	return huma.Operation{
+		OperationID: id,
+		Method:      method,
+		Path:        path,
+		Summary:     summary,
+		Tags:        []string{tag},
+	}
 }
 
 func registerAdminOperations(api huma.API, state *State) {
@@ -249,7 +265,11 @@ func registerAdminOperations(api huma.API, state *State) {
 	registerAccountOperations(api, state, admin.NewAccountService(cfg))
 	registerWorkspaceOperations(api, state, cfg)
 	credDeps := kernel.Deps{Cfg: cfg}
-	registerCredentialOperations(api, state, credentials.New(credentials.NewPgStore(credDeps), cfg.Credentials, credDeps))
+	registerCredentialOperations(
+		api,
+		state,
+		credentials.New(credentials.NewPgStore(credDeps), cfg.Credentials, credDeps),
+	)
 }
 
 // registerCredentialOperations: the Credentials tab (named tenant credentials, stored encrypted in
@@ -266,39 +286,96 @@ type userIDPath struct {
 // identity database (PermissionService only), so a verify-only service serves them too.
 func registerPolicyOperations(api huma.API, state *State) {
 	const tag = "Policies"
-	deps := kernel.Deps{Cfg: kernel.Config{Audit: state.Audit, Sink: action.NewSink(state.Router)}}
+	deps := kernel.Deps{Cfg: kernel.Config{
+		Audit: state.Audit,
+		Sink:  action.NewSink(state.Router),
+	}}
 	s := policies.New(policies.NewPgStore(state.Permissions), state.ContextAttributesCache, deps)
 
-	adminOp(api, state, opOf("listPolicies", http.MethodGet, "/admin/policies", "The tenant's policies", tag),
+	adminOp(
+		api,
+		state,
+		opOf("listPolicies", http.MethodGet, "/admin/policies", "The tenant's policies", tag),
 		func(ctx context.Context, in *policiesIn) (*policies.PolicyList, error) {
 			return s.List(ctx, &policies.ListPoliciesRequest{Entity: in.Entity})
-		})
+		},
+	)
 	create := opOf("createPolicy", http.MethodPost, "/admin/policies", "Add a policy", tag)
 	create.DefaultStatus = http.StatusCreated
-	adminOp(api, state, create, func(ctx context.Context, in *bodyIn[policies.CreatePolicyRequest]) (*policies.PolicyOne, error) {
-		return s.Create(ctx, &in.Body)
-	})
-	seed := opOf("seedDefaultPolicies", http.MethodPost, "/admin/policies/seed-defaults", "Grant roles every action on an entity", tag)
+	adminOp(
+		api,
+		state,
+		create,
+		func(ctx context.Context, in *bodyIn[policies.CreatePolicyRequest]) (*policies.PolicyOne, error) {
+			return s.Create(ctx, &in.Body)
+		},
+	)
+	seed := opOf(
+		"seedDefaultPolicies",
+		http.MethodPost,
+		"/admin/policies/seed-defaults",
+		"Grant roles every action on an entity",
+		tag,
+	)
 	seed.DefaultStatus = http.StatusCreated
-	adminOp(api, state, seed, func(ctx context.Context, in *bodyIn[policies.SeedDefaultPoliciesRequest]) (*policies.PolicyList, error) {
-		return s.Seed(ctx, &in.Body)
-	})
-	adminOp(api, state, opOf("syncMatrixPolicies", http.MethodPut, "/admin/policies/matrix", "Replace an entity's basic policies with the matrix", tag),
+	adminOp(
+		api,
+		state,
+		seed,
+		func(ctx context.Context, in *bodyIn[policies.SeedDefaultPoliciesRequest]) (*policies.PolicyList, error) {
+			return s.Seed(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"syncMatrixPolicies",
+			http.MethodPut,
+			"/admin/policies/matrix",
+			"Replace an entity's basic policies with the matrix",
+			tag,
+		),
 		func(ctx context.Context, in *bodyIn[policies.SyncMatrixRequest]) (*policies.PolicyList, error) {
 			return s.SyncMatrix(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("explainPolicy", http.MethodPost, "/admin/policies/explain", "Which policies decide an action for the caller", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"explainPolicy",
+			http.MethodPost,
+			"/admin/policies/explain",
+			"Which policies decide an action for the caller",
+			tag,
+		),
 		func(ctx context.Context, in *bodyIn[policies.ExplainPolicyRequest]) (*policies.ExplainResponse, error) {
 			return s.Explain(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("deletePolicy", http.MethodDelete, "/admin/policies/{id}", "Delete a policy", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("deletePolicy", http.MethodDelete, "/admin/policies/{id}", "Delete a policy", tag),
 		func(ctx context.Context, in *idPath) (*admin.Empty, error) {
 			return s.Delete(ctx, &policies.PolicyIDRequest{ID: in.ID})
-		})
-	adminNoContent(api, state, opOf("invalidateUserContext", http.MethodPost, "/admin/users/{userId}/context/invalidate", "Drop a member's cached context attributes", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"invalidateUserContext",
+			http.MethodPost,
+			"/admin/users/{userId}/context/invalidate",
+			"Drop a member's cached context attributes",
+			tag,
+		),
 		func(ctx context.Context, in *userIDPath) (*admin.Empty, error) {
 			return s.InvalidateContext(ctx, &policies.UserIDRequest{UserID: in.UserID})
-		})
+		},
+	)
 }
 
 type configKeyPath struct {
@@ -316,53 +393,161 @@ type configKeyBodyIn struct {
 // caller's own preferences. None needs the identity database.
 func registerConfigOperations(api huma.API, state *State) {
 	const tag = "Configuration"
-	cfgDeps := kernel.Deps{Cfg: kernel.Config{Audit: state.Audit, Sink: action.NewSink(state.Router)}}
-	s := settings.New(settings.NewPgStore(state.Config, state.Router, settings.EffectiveConfigFunc(state.EffectiveConfig)), state.Permissions, cfgDeps)
+	cfgDeps := kernel.Deps{Cfg: kernel.Config{
+		Audit: state.Audit,
+		Sink:  action.NewSink(state.Router),
+	}}
+	s := settings.New(
+		settings.NewPgStore(
+			state.Config,
+			state.Router,
+			settings.EffectiveConfigFunc(state.EffectiveConfig),
+		),
+		state.Permissions,
+		cfgDeps,
+	)
 
-	adminOp(api, state, opOf("listTenantConfig", http.MethodGet, "/admin/config", "The tenant's effective configuration", tag),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listTenantConfig",
+			http.MethodGet,
+			"/admin/config",
+			"The tenant's effective configuration",
+			tag,
+		),
 		func(ctx context.Context, _ *struct{}) (*settings.TenantConfigList, error) {
 			return s.ListTenant(ctx)
-		})
-	adminOp(api, state, opOf("setTenantConfig", http.MethodPut, "/admin/config/{key}", "Set the tenant's own value", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"setTenantConfig",
+			http.MethodPut,
+			"/admin/config/{key}",
+			"Set the tenant's own value",
+			tag,
+		),
 		func(ctx context.Context, in *configKeyBodyIn) (*settings.TenantConfigResult, error) {
-			return s.SetTenant(ctx, &settings.SetConfigRequest{Key: in.Key, Value: in.Body.Value})
-		})
-	adminOp(api, state, opOf("resetTenantConfig", http.MethodDelete, "/admin/config/{key}", "Clear the tenant's own value", tag),
+			return s.SetTenant(ctx, &settings.SetConfigRequest{
+				Key:   in.Key,
+				Value: in.Body.Value,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"resetTenantConfig",
+			http.MethodDelete,
+			"/admin/config/{key}",
+			"Clear the tenant's own value",
+			tag,
+		),
 		func(ctx context.Context, in *configKeyPath) (*settings.TenantConfigResult, error) {
 			return s.ResetTenant(ctx, &settings.ConfigKeyRequest{Key: in.Key})
-		})
+		},
+	)
 
-	prefs := preferences.New(preferences.NewPgStore(kernel.IdentityDB{Pool: state.Pool}), state.Permissions)
-	adminOp(api, state, opOf("getPreferences", http.MethodGet, "/preferences", "The caller's preferences", "Preferences"),
+	prefs := preferences.New(
+		preferences.NewPgStore(kernel.IdentityDB{Pool: state.Pool}),
+		state.Permissions,
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"getPreferences",
+			http.MethodGet,
+			"/preferences",
+			"The caller's preferences",
+			"Preferences",
+		),
 		func(ctx context.Context, _ *struct{}) (*preferences.PreferencesResult, error) {
 			return prefs.Get(ctx)
-		})
-	adminOp(api, state, opOf("updatePreferences", http.MethodPut, "/preferences", "Change the caller's preferences", "Preferences"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"updatePreferences",
+			http.MethodPut,
+			"/preferences",
+			"Change the caller's preferences",
+			"Preferences",
+		),
 		func(ctx context.Context, in *bodyIn[preferences.Preferences]) (*preferences.PreferencesResult, error) {
 			return prefs.Update(ctx, &in.Body)
-		})
+		},
+	)
 }
 
 func registerCredentialOperations(api huma.API, state *State, s *credentials.Service) {
 	const tag = "Credentials"
-	adminOp(api, state, opOf("listCredentials", http.MethodGet, "/admin/credentials", "The tenant's credentials, where they are used, and where this deployment can store them", tag),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listCredentials",
+			http.MethodGet,
+			"/admin/credentials",
+			"The tenant's credentials, where they are used, and where this deployment can store them",
+			tag,
+		),
 		func(ctx context.Context, _ *struct{}) (*credentials.CredentialsView, error) {
 			return s.List(ctx, &admin.Empty{})
-		})
-	create := opOf("createCredential", http.MethodPost, "/admin/credentials", "Add a credential (write-only value)", tag)
+		},
+	)
+	create := opOf(
+		"createCredential",
+		http.MethodPost,
+		"/admin/credentials",
+		"Add a credential (write-only value)",
+		tag,
+	)
 	create.DefaultStatus = http.StatusCreated
-	adminOp(api, state, create, func(ctx context.Context, in *bodyIn[credentials.CreateCredentialRequest]) (*credentials.CredentialsView, error) {
-		return s.Create(ctx, &in.Body)
-	})
-	adminOp(api, state, opOf("updateCredential", http.MethodPatch, "/admin/credentials/{id}", "Rename a credential, replace its value, or move it to the other store", tag),
+	adminOp(
+		api,
+		state,
+		create,
+		func(ctx context.Context, in *bodyIn[credentials.CreateCredentialRequest]) (*credentials.CredentialsView, error) {
+			return s.Create(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"updateCredential",
+			http.MethodPatch,
+			"/admin/credentials/{id}",
+			"Rename a credential, replace its value, or move it to the other store",
+			tag,
+		),
 		func(ctx context.Context, in *idBodyIn[credentials.UpdateCredentialRequest]) (*credentials.CredentialsView, error) {
 			in.Body.Id = in.ID
 			return s.Update(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("deleteCredential", http.MethodDelete, "/admin/credentials/{id}", "Remove a credential no job uses", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"deleteCredential",
+			http.MethodDelete,
+			"/admin/credentials/{id}",
+			"Remove a credential no job uses",
+			tag,
+		),
 		func(ctx context.Context, in *idPath) (*credentials.CredentialsView, error) {
 			return s.Delete(ctx, &credentials.CredentialIdRequest{Id: in.ID})
-		})
+		},
+	)
 }
 
 type listUsersIn struct {
@@ -382,8 +567,8 @@ type roleBody struct {
 type revokeRoleIn struct {
 	ID        string `path:"id"`
 	Role      string `path:"role"`
-	ScopeType string `query:"scopeType"`
-	ScopeID   string `query:"scopeId"`
+	ScopeType string `            query:"scopeType"`
+	ScopeID   string `            query:"scopeId"`
 }
 
 type userAuditIn struct {
@@ -400,87 +585,287 @@ func registerUserOperations(api huma.API, state *State, s *users.Service) {
 	const tag = "Users"
 	id := func(v string) *users.UserIdRequest { return &users.UserIdRequest{Id: v} }
 
-	adminOp(api, state, opOf("listUsers", http.MethodGet, "/admin/users", "Members of the caller's tenant", tag),
+	adminOp(
+		api,
+		state,
+		opOf("listUsers", http.MethodGet, "/admin/users", "Members of the caller's tenant", tag),
 		func(ctx context.Context, in *listUsersIn) (*users.ListUsersResponse, error) {
-			return s.List(ctx, &users.ListUsersRequest{Search: in.Search, Status: in.Status, Role: in.Role, Offset: in.Offset, Limit: in.Limit})
-		})
-	createUser := opOf("createUser", http.MethodPost, "/admin/users", "Add a member with a password", tag)
+			return s.List(ctx, &users.ListUsersRequest{
+				Search: in.Search,
+				Status: in.Status,
+				Role:   in.Role,
+				Offset: in.Offset,
+				Limit:  in.Limit,
+			})
+		},
+	)
+	createUser := opOf(
+		"createUser",
+		http.MethodPost,
+		"/admin/users",
+		"Add a member with a password",
+		tag,
+	)
 	createUser.DefaultStatus = http.StatusCreated
-	adminOp(api, state, createUser, func(ctx context.Context, in *bodyIn[users.CreateUserRequest]) (*users.CreateUserResponse, error) {
-		return s.Create(ctx, &in.Body)
-	})
-	invite := opOf("inviteUser", http.MethodPost, "/admin/invitations", "Invite someone by email", tag)
+	adminOp(
+		api,
+		state,
+		createUser,
+		func(ctx context.Context, in *bodyIn[users.CreateUserRequest]) (*users.CreateUserResponse, error) {
+			return s.Create(ctx, &in.Body)
+		},
+	)
+	invite := opOf(
+		"inviteUser",
+		http.MethodPost,
+		"/admin/invitations",
+		"Invite someone by email",
+		tag,
+	)
 	invite.DefaultStatus = http.StatusCreated
-	adminOp(api, state, invite, func(ctx context.Context, in *bodyIn[users.InviteUserRequest]) (*users.InviteUserResponse, error) {
-		return s.Invite(ctx, &in.Body)
-	})
+	adminOp(
+		api,
+		state,
+		invite,
+		func(ctx context.Context, in *bodyIn[users.InviteUserRequest]) (*users.InviteUserResponse, error) {
+			return s.Invite(ctx, &in.Body)
+		},
+	)
 	adminOp(api, state, opOf("getUser", http.MethodGet, "/admin/users/{id}", "One member", tag),
 		func(ctx context.Context, in *idPath) (*users.User, error) { return s.Get(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("updateUser", http.MethodPatch, "/admin/users/{id}", "Change a member's display name", tag),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"updateUser",
+			http.MethodPatch,
+			"/admin/users/{id}",
+			"Change a member's display name",
+			tag,
+		),
 		func(ctx context.Context, in *idBodyIn[users.UpdateUserRequest]) (*users.User, error) {
 			in.Body.Id = in.ID
 			return s.Update(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("removeUser", http.MethodDelete, "/admin/users/{id}", "Remove a member from the tenant", tag),
-		func(ctx context.Context, in *idPath) (*admin.Empty, error) { return s.Remove(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("disableUser", http.MethodPost, "/admin/users/{id}/disable", "Disable a member", tag),
-		func(ctx context.Context, in *idPath) (*users.User, error) { return s.Disable(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("enableUser", http.MethodPost, "/admin/users/{id}/enable", "Enable a member (also unlocks)", tag),
-		func(ctx context.Context, in *idPath) (*users.User, error) { return s.Enable(ctx, id(in.ID)) })
-	adminNoContent(api, state, opOf("resetUserPassword", http.MethodPost, "/admin/users/{id}/password", "Set a member's password", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"removeUser",
+			http.MethodDelete,
+			"/admin/users/{id}",
+			"Remove a member from the tenant",
+			tag,
+		),
+		func(ctx context.Context, in *idPath) (*admin.Empty, error) { return s.Remove(ctx, id(in.ID)) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf("disableUser", http.MethodPost, "/admin/users/{id}/disable", "Disable a member", tag),
+		func(ctx context.Context, in *idPath) (*users.User, error) { return s.Disable(ctx, id(in.ID)) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"enableUser",
+			http.MethodPost,
+			"/admin/users/{id}/enable",
+			"Enable a member (also unlocks)",
+			tag,
+		),
+		func(ctx context.Context, in *idPath) (*users.User, error) { return s.Enable(ctx, id(in.ID)) },
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"resetUserPassword",
+			http.MethodPost,
+			"/admin/users/{id}/password",
+			"Set a member's password",
+			tag,
+		),
 		func(ctx context.Context, in *idBodyIn[users.ResetPasswordRequest]) (*admin.Empty, error) {
 			in.Body.Id = in.ID
 			return s.ResetPassword(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("resetUserMfa", http.MethodPost, "/admin/users/{id}/mfa/reset", "Turn off a member's two-step sign-in", tag),
-		func(ctx context.Context, in *idPath) (*admin.Empty, error) { return s.ResetMfa(ctx, id(in.ID)) })
-	adminOp(api, state, opOf("resendInvitation", http.MethodPost, "/admin/users/{id}/invitation/resend", "Send an invited member a fresh link", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"resetUserMfa",
+			http.MethodPost,
+			"/admin/users/{id}/mfa/reset",
+			"Turn off a member's two-step sign-in",
+			tag,
+		),
+		func(ctx context.Context, in *idPath) (*admin.Empty, error) { return s.ResetMfa(ctx, id(in.ID)) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"resendInvitation",
+			http.MethodPost,
+			"/admin/users/{id}/invitation/resend",
+			"Send an invited member a fresh link",
+			tag,
+		),
 		func(ctx context.Context, in *idPath) (*users.InviteUserResponse, error) {
 			return s.ResendInvitation(ctx, id(in.ID))
-		})
-	adminOp(api, state, opOf("assignRole", http.MethodPost, "/admin/users/{id}/roles", "Grant a role, tenant-wide or inside a scope", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"assignRole",
+			http.MethodPost,
+			"/admin/users/{id}/roles",
+			"Grant a role, tenant-wide or inside a scope",
+			tag,
+		),
 		func(ctx context.Context, in *idBodyIn[roleBody]) (*users.User, error) {
-			return s.AssignRole(ctx, &users.RoleRequest{Id: in.ID, Role: in.Body.Role, ScopeType: in.Body.ScopeType, ScopeId: in.Body.ScopeID})
-		})
-	adminOp(api, state, opOf("revokeRole", http.MethodDelete, "/admin/users/{id}/roles/{role}", "Take a role away", tag),
+			return s.AssignRole(ctx, &users.RoleRequest{
+				Id:        in.ID,
+				Role:      in.Body.Role,
+				ScopeType: in.Body.ScopeType,
+				ScopeId:   in.Body.ScopeID,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"revokeRole",
+			http.MethodDelete,
+			"/admin/users/{id}/roles/{role}",
+			"Take a role away",
+			tag,
+		),
 		func(ctx context.Context, in *revokeRoleIn) (*users.User, error) {
-			return s.RevokeRole(ctx, &users.RoleRequest{Id: in.ID, Role: in.Role, ScopeType: in.ScopeType, ScopeId: in.ScopeID})
-		})
-	adminOp(api, state, opOf("listUserAudit", http.MethodGet, "/admin/users/{id}/audit", "Changes made to a member", tag),
+			return s.RevokeRole(ctx, &users.RoleRequest{
+				Id:        in.ID,
+				Role:      in.Role,
+				ScopeType: in.ScopeType,
+				ScopeId:   in.ScopeID,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listUserAudit",
+			http.MethodGet,
+			"/admin/users/{id}/audit",
+			"Changes made to a member",
+			tag,
+		),
 		func(ctx context.Context, in *userAuditIn) (*admin.ListUserAuditResponse, error) {
-			return s.ListAudit(ctx, &users.ListUserAuditRequest{Id: in.ID, Cursor: in.Cursor, Limit: in.Limit})
-		})
-	adminOp(api, state, opOf("listScopeMembers", http.MethodGet, "/admin/scope-members", "Who holds a role inside one scope", tag),
+			return s.ListAudit(ctx, &users.ListUserAuditRequest{
+				Id:     in.ID,
+				Cursor: in.Cursor,
+				Limit:  in.Limit,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listScopeMembers",
+			http.MethodGet,
+			"/admin/scope-members",
+			"Who holds a role inside one scope",
+			tag,
+		),
 		func(ctx context.Context, in *scopeMembersIn) (*users.ListScopeMembersResponse, error) {
-			return s.ListScopeMembers(ctx, &users.ScopeRequest{ScopeType: in.ScopeType, ScopeId: in.ScopeID})
-		})
+			return s.ListScopeMembers(ctx, &users.ScopeRequest{
+				ScopeType: in.ScopeType,
+				ScopeId:   in.ScopeID,
+			})
+		},
+	)
 
 	// Service accounts and API keys (roadmap 115 M5).
-	adminOp(api, state, opOf("listServiceAccounts", http.MethodGet, "/admin/service-accounts", "The tenant's service accounts", tag),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listServiceAccounts",
+			http.MethodGet,
+			"/admin/service-accounts",
+			"The tenant's service accounts",
+			tag,
+		),
 		func(ctx context.Context, _ *struct{}) (*users.ListUsersResponse, error) {
 			return s.ListServiceAccounts(ctx, &admin.Empty{})
-		})
-	createSA := opOf("createServiceAccount", http.MethodPost, "/admin/service-accounts", "Add a service account", tag)
+		},
+	)
+	createSA := opOf(
+		"createServiceAccount",
+		http.MethodPost,
+		"/admin/service-accounts",
+		"Add a service account",
+		tag,
+	)
 	createSA.DefaultStatus = http.StatusCreated
-	adminOp(api, state, createSA, func(ctx context.Context, in *bodyIn[users.CreateServiceAccountRequest]) (*users.User, error) {
-		return s.CreateServiceAccount(ctx, &in.Body)
-	})
+	adminOp(
+		api,
+		state,
+		createSA,
+		func(ctx context.Context, in *bodyIn[users.CreateServiceAccountRequest]) (*users.User, error) {
+			return s.CreateServiceAccount(ctx, &in.Body)
+		},
+	)
 	cfg := state.Identity
-	keys := apikeys.New(apikeys.NewPgStore(kernel.IdentityDB{Pool: cfg.Shared}), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil).WithSink(action.NewSink(state.Router))
-	adminOp(api, state, opOf("listApiKeys", http.MethodGet, "/admin/users/{id}/api-keys", "A member's API keys", tag),
+	keys := apikeys.New(apikeys.NewPgStore(kernel.IdentityDB{Pool: cfg.Shared}), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil).
+		WithSink(action.NewSink(state.Router))
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listApiKeys",
+			http.MethodGet,
+			"/admin/users/{id}/api-keys",
+			"A member's API keys",
+			tag,
+		),
 		func(ctx context.Context, in *idPath) (*apikeys.ListApiKeysResponse, error) {
 			return keys.List(ctx, in.ID)
-		})
-	createKey := opOf("createApiKey", http.MethodPost, "/admin/users/{id}/api-keys", "Issue an API key (the secret is shown once)", tag)
+		},
+	)
+	createKey := opOf(
+		"createApiKey",
+		http.MethodPost,
+		"/admin/users/{id}/api-keys",
+		"Issue an API key (the secret is shown once)",
+		tag,
+	)
 	createKey.DefaultStatus = http.StatusCreated
-	adminOp(api, state, createKey, func(ctx context.Context, in *idBodyIn[apikeys.CreateApiKeyRequest]) (*apikeys.CreateApiKeyResponse, error) {
-		in.Body.UserId = in.ID
-		return keys.Create(ctx, &in.Body)
-	})
-	adminNoContent(api, state, opOf("revokeApiKey", http.MethodDelete, "/admin/api-keys/{id}", "Revoke an API key", tag),
+	adminOp(
+		api,
+		state,
+		createKey,
+		func(ctx context.Context, in *idBodyIn[apikeys.CreateApiKeyRequest]) (*apikeys.CreateApiKeyResponse, error) {
+			in.Body.UserId = in.ID
+			return keys.Create(ctx, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("revokeApiKey", http.MethodDelete, "/admin/api-keys/{id}", "Revoke an API key", tag),
 		func(ctx context.Context, in *idPath) (*admin.Empty, error) {
 			return &admin.Empty{}, keys.Revoke(ctx, in.ID)
-		})
+		},
+	)
 }
 
 type listRolesIn struct {
@@ -500,42 +885,122 @@ func registerRoleOperations(api huma.API, state *State, s *roles.Service) {
 	const tag = "Roles"
 	name := func(v string) *roles.RoleNameRequest { return &roles.RoleNameRequest{Name: v} }
 
-	adminOp(api, state, opOf("listRoles", http.MethodGet, "/admin/roles", "The tenant's roles", tag),
+	adminOp(
+		api,
+		state,
+		opOf("listRoles", http.MethodGet, "/admin/roles", "The tenant's roles", tag),
 		func(ctx context.Context, in *listRolesIn) (*roles.ListRolesResponse, error) {
 			return s.List(ctx, &roles.ListRolesRequest{Search: in.Search})
-		})
-	create := opOf("createRole", http.MethodPost, "/admin/roles", "Add a role (optionally copying another's permissions)", tag)
+		},
+	)
+	create := opOf(
+		"createRole",
+		http.MethodPost,
+		"/admin/roles",
+		"Add a role (optionally copying another's permissions)",
+		tag,
+	)
 	create.DefaultStatus = http.StatusCreated
-	adminOp(api, state, create, func(ctx context.Context, in *bodyIn[roles.CreateRoleRequest]) (*roles.Role, error) {
-		return s.Create(ctx, &in.Body)
-	})
-	adminOp(api, state, opOf("getRole", http.MethodGet, "/admin/roles/{name}", "One role", tag),
-		func(ctx context.Context, in *namePath) (*roles.Role, error) { return s.Get(ctx, name(in.Name)) })
-	adminOp(api, state, opOf("updateRole", http.MethodPatch, "/admin/roles/{name}", "Change a role's label or description", tag),
+	adminOp(
+		api,
+		state,
+		create,
+		func(ctx context.Context, in *bodyIn[roles.CreateRoleRequest]) (*roles.Role, error) {
+			return s.Create(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf("getRole", http.MethodGet, "/admin/roles/{name}", "One role", tag),
+		func(ctx context.Context, in *namePath) (*roles.Role, error) { return s.Get(ctx, name(in.Name)) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"updateRole",
+			http.MethodPatch,
+			"/admin/roles/{name}",
+			"Change a role's label or description",
+			tag,
+		),
 		func(ctx context.Context, in *nameBodyIn[roles.UpdateRoleRequest]) (*roles.Role, error) {
 			in.Body.Name = in.Name
 			return s.Update(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("deleteRole", http.MethodDelete, "/admin/roles/{name}", "Delete a role", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("deleteRole", http.MethodDelete, "/admin/roles/{name}", "Delete a role", tag),
 		func(ctx context.Context, in *namePath) (*admin.Empty, error) {
 			return s.Delete(ctx, name(in.Name))
-		})
-	adminOp(api, state, opOf("getRolePermissions", http.MethodGet, "/admin/roles/{name}/permissions", "What a role may do", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"getRolePermissions",
+			http.MethodGet,
+			"/admin/roles/{name}/permissions",
+			"What a role may do",
+			tag,
+		),
 		func(ctx context.Context, in *namePath) (*roles.RolePermissions, error) {
 			return s.GetPermissions(ctx, name(in.Name))
-		})
-	adminOp(api, state, opOf("setRolePermissions", http.MethodPut, "/admin/roles/{name}/permissions", "Replace what a role may do", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"setRolePermissions",
+			http.MethodPut,
+			"/admin/roles/{name}/permissions",
+			"Replace what a role may do",
+			tag,
+		),
 		func(ctx context.Context, in *nameBodyIn[grantsBody]) (*roles.RolePermissions, error) {
-			return s.SetPermissions(ctx, &roles.SetRolePermissionsRequest{Role: in.Name, Grants: in.Body.Grants})
-		})
-	adminOp(api, state, opOf("listRoleAudit", http.MethodGet, "/admin/roles/{name}/audit", "Changes made to a role", tag),
+			return s.SetPermissions(ctx, &roles.SetRolePermissionsRequest{
+				Role:   in.Name,
+				Grants: in.Body.Grants,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listRoleAudit",
+			http.MethodGet,
+			"/admin/roles/{name}/audit",
+			"Changes made to a role",
+			tag,
+		),
 		func(ctx context.Context, in *roleAuditIn) (*admin.ListUserAuditResponse, error) {
-			return s.ListAudit(ctx, &roles.ListRoleAuditRequest{Name: in.Name, Cursor: in.Cursor, Limit: in.Limit})
-		})
-	adminOp(api, state, opOf("listPermissionResources", http.MethodGet, "/admin/permission-resources", "Everything a role can be granted", tag),
+			return s.ListAudit(ctx, &roles.ListRoleAuditRequest{
+				Name:   in.Name,
+				Cursor: in.Cursor,
+				Limit:  in.Limit,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listPermissionResources",
+			http.MethodGet,
+			"/admin/permission-resources",
+			"Everything a role can be granted",
+			tag,
+		),
 		func(ctx context.Context, _ *struct{}) (*roles.ListPermissionResourcesResponse, error) {
 			return s.ListResources(ctx, &admin.Empty{})
-		})
+		},
+	)
 }
 
 type tenantUsersIn struct {
@@ -549,31 +1014,87 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 
 	adminOp(api, state, opOf("getMe", http.MethodGet, "/me", "The caller", tag),
 		func(ctx context.Context, _ *struct{}) (*account.Me, error) { return s.Get(ctx, empty) })
-	adminOp(api, state, opOf("updateMyProfile", http.MethodPatch, "/me", "Change the caller's display name", tag),
+	adminOp(
+		api,
+		state,
+		opOf("updateMyProfile", http.MethodPatch, "/me", "Change the caller's display name", tag),
 		func(ctx context.Context, in *bodyIn[account.UpdateProfileRequest]) (*account.Me, error) {
 			return s.UpdateProfile(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("listTenantUsers", http.MethodGet, "/tenant-users", "Active members of the caller's tenant (for pickers)", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listTenantUsers",
+			http.MethodGet,
+			"/tenant-users",
+			"Active members of the caller's tenant (for pickers)",
+			tag,
+		),
 		func(ctx context.Context, in *tenantUsersIn) (*account.ListTenantUsersResponse, error) {
-			return s.ListTenantUsers(ctx, &account.ListTenantUsersRequest{Search: in.Search, Limit: in.Limit})
-		})
-	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).WithSink(action.NewSink(state.Router))
-	adminOp(api, state, opOf("getMyMfa", http.MethodGet, "/me/mfa", "The caller's two-step sign-in status", tag),
-		func(ctx context.Context, _ *struct{}) (*mfa.MfaStatus, error) { return mfaSvc.Status(ctx) })
-	adminOp(api, state, opOf("beginMfaEnrollment", http.MethodPost, "/me/mfa/enrollment", "Start turning on two-step sign-in", tag),
-		func(ctx context.Context, _ *struct{}) (*mfa.MfaEnrollment, error) { return mfaSvc.Begin(ctx) })
-	adminOp(api, state, opOf("confirmMfaEnrollment", http.MethodPost, "/me/mfa/enrollment/confirm", "Finish turning on two-step sign-in", tag),
+			return s.ListTenantUsers(ctx, &account.ListTenantUsersRequest{
+				Search: in.Search,
+				Limit:  in.Limit,
+			})
+		},
+	)
+	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
+		WithSink(action.NewSink(state.Router))
+	adminOp(
+		api,
+		state,
+		opOf("getMyMfa", http.MethodGet, "/me/mfa", "The caller's two-step sign-in status", tag),
+		func(ctx context.Context, _ *struct{}) (*mfa.MfaStatus, error) { return mfaSvc.Status(ctx) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"beginMfaEnrollment",
+			http.MethodPost,
+			"/me/mfa/enrollment",
+			"Start turning on two-step sign-in",
+			tag,
+		),
+		func(ctx context.Context, _ *struct{}) (*mfa.MfaEnrollment, error) { return mfaSvc.Begin(ctx) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"confirmMfaEnrollment",
+			http.MethodPost,
+			"/me/mfa/enrollment/confirm",
+			"Finish turning on two-step sign-in",
+			tag,
+		),
 		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*mfa.MfaRecoveryCodes, error) {
 			return mfaSvc.Confirm(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("disableMyMfa", http.MethodPost, "/me/mfa/disable", "Turn off two-step sign-in", tag),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("disableMyMfa", http.MethodPost, "/me/mfa/disable", "Turn off two-step sign-in", tag),
 		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*admin.Empty, error) {
 			return &admin.Empty{}, mfaSvc.Disable(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("regenerateRecoveryCodes", http.MethodPost, "/me/mfa/recovery-codes", "Replace the caller's recovery codes", tag),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"regenerateRecoveryCodes",
+			http.MethodPost,
+			"/me/mfa/recovery-codes",
+			"Replace the caller's recovery codes",
+			tag,
+		),
 		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*mfa.MfaRecoveryCodes, error) {
 			return mfaSvc.RegenerateRecoveryCodes(ctx, &in.Body)
-		})
+		},
+	)
 }
 
 type listTenantsIn struct {
@@ -603,77 +1124,234 @@ func registerWorkspaceOperations(api huma.API, state *State, cfg admin.IdentityC
 	sso := admin.NewSsoService(cfg)
 	empty := &admin.Empty{}
 
-	adminOp(api, state, opOf("searchAudit", http.MethodGet, "/admin/audit", "Search the tenant's audit trail", "Audit"),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"searchAudit",
+			http.MethodGet,
+			"/admin/audit",
+			"Search the tenant's audit trail",
+			"Audit",
+		),
 		func(ctx context.Context, in *searchAuditIn) (*trail.SearchAuditResponse, error) {
-			return trailSvc.Search(ctx, &trail.SearchAuditRequest{ActorUserId: in.Actor, Entity: in.Entity, RecordId: in.Record,
-				Actions: in.Actions, From: in.From, To: in.To, Cursor: in.Cursor, Limit: in.Limit})
-		})
-	adminOp(api, state, opOf("verifyAuditChain", http.MethodPost, "/admin/audit/verify", "Check the audit trail's hash chain", "Audit"),
+			return trailSvc.Search(ctx, &trail.SearchAuditRequest{
+				ActorUserId: in.Actor,
+				Entity:      in.Entity,
+				RecordId:    in.Record,
+				Actions:     in.Actions,
+				From:        in.From,
+				To:          in.To,
+				Cursor:      in.Cursor,
+				Limit:       in.Limit,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"verifyAuditChain",
+			http.MethodPost,
+			"/admin/audit/verify",
+			"Check the audit trail's hash chain",
+			"Audit",
+		),
 		func(ctx context.Context, _ *struct{}) (*trail.AuditChainReport, error) {
 			return trailSvc.Verify(ctx)
-		})
+		},
+	)
 
-	adminOp(api, state, opOf("listSupportGrants", http.MethodGet, "/admin/support-grants", "Support access the tenant granted", "Support"),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listSupportGrants",
+			http.MethodGet,
+			"/admin/support-grants",
+			"Support access the tenant granted",
+			"Support",
+		),
 		func(ctx context.Context, _ *struct{}) (*support.ListSupportGrantsResponse, error) {
 			return supportSvc.List(ctx)
-		})
-	grant := opOf("grantSupportAccess", http.MethodPost, "/admin/support-grants", "Let platform support in, for a while", "Support")
+		},
+	)
+	grant := opOf(
+		"grantSupportAccess",
+		http.MethodPost,
+		"/admin/support-grants",
+		"Let platform support in, for a while",
+		"Support",
+	)
 	grant.DefaultStatus = http.StatusCreated
-	adminOp(api, state, grant, func(ctx context.Context, in *bodyIn[support.GrantSupportAccessRequest]) (*support.SupportGrant, error) {
-		return supportSvc.Grant(ctx, &in.Body)
-	})
-	adminOp(api, state, opOf("revokeSupportGrant", http.MethodPost, "/admin/support-grants/{id}/revoke", "End a support grant early", "Support"),
+	adminOp(
+		api,
+		state,
+		grant,
+		func(ctx context.Context, in *bodyIn[support.GrantSupportAccessRequest]) (*support.SupportGrant, error) {
+			return supportSvc.Grant(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"revokeSupportGrant",
+			http.MethodPost,
+			"/admin/support-grants/{id}/revoke",
+			"End a support grant early",
+			"Support",
+		),
 		func(ctx context.Context, in *idPath) (*support.SupportGrant, error) {
 			return supportSvc.Revoke(ctx, &support.SupportGrantIdRequest{Id: in.ID})
-		})
+		},
+	)
 
-	adminOp(api, state, opOf("getOwnerStatus", http.MethodGet, "/admin/owner", "Who owns the tenant, and any open recovery", "Owner"),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"getOwnerStatus",
+			http.MethodGet,
+			"/admin/owner",
+			"Who owns the tenant, and any open recovery",
+			"Owner",
+		),
 		func(ctx context.Context, _ *struct{}) (*adminowner.OwnerStatus, error) {
 			return owner.GetStatus(ctx, empty)
-		})
-	adminOp(api, state, opOf("transferOwnership", http.MethodPost, "/admin/owner/transfer", "Hand ownership to another member", "Owner"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"transferOwnership",
+			http.MethodPost,
+			"/admin/owner/transfer",
+			"Hand ownership to another member",
+			"Owner",
+		),
 		func(ctx context.Context, in *bodyIn[adminowner.TransferOwnershipRequest]) (*adminowner.OwnerStatus, error) {
 			return owner.Transfer(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("requestWorkspaceDeletion", http.MethodPost, "/admin/workspace/deletion", "Delete the workspace after the retention period (the owner)", "Owner"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"requestWorkspaceDeletion",
+			http.MethodPost,
+			"/admin/workspace/deletion",
+			"Delete the workspace after the retention period (the owner)",
+			"Owner",
+		),
 		func(ctx context.Context, in *bodyIn[adminowner.RequestWorkspaceDeletionRequest]) (*adminowner.WorkspaceDeletion, error) {
 			return owner.RequestWorkspaceDeletion(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("cancelOwnerRecovery", http.MethodPost, "/admin/owner/recovery/cancel", "Stop an owner recovery (the owner)", "Owner"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"cancelOwnerRecovery",
+			http.MethodPost,
+			"/admin/owner/recovery/cancel",
+			"Stop an owner recovery (the owner)",
+			"Owner",
+		),
 		func(ctx context.Context, _ *struct{}) (*adminowner.OwnerStatus, error) {
 			return owner.CancelRecovery(ctx, empty)
-		})
+		},
+	)
 
-	adminOp(api, state, opOf("getSsoConfig", http.MethodGet, "/admin/sso", "The tenant's single sign-on setup", "SSO"),
+	adminOp(
+		api,
+		state,
+		opOf(
+			"getSsoConfig",
+			http.MethodGet,
+			"/admin/sso",
+			"The tenant's single sign-on setup",
+			"SSO",
+		),
 		func(ctx context.Context, _ *struct{}) (*ssoconfig.SsoConfig, error) {
 			return sso.GetOidc(ctx, empty)
-		})
-	adminOp(api, state, opOf("setSsoConfig", http.MethodPut, "/admin/sso", "Set up single sign-on", "SSO"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf("setSsoConfig", http.MethodPut, "/admin/sso", "Set up single sign-on", "SSO"),
 		func(ctx context.Context, in *bodyIn[ssoconfig.SetSsoConfigRequest]) (*ssoconfig.SsoConfig, error) {
 			return sso.SetOidc(ctx, &in.Body)
-		})
-	adminOp(api, state, opOf("getSamlConfig", http.MethodGet, "/admin/sso/saml", "The tenant's SAML single sign-on setup", "SSO"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"getSamlConfig",
+			http.MethodGet,
+			"/admin/sso/saml",
+			"The tenant's SAML single sign-on setup",
+			"SSO",
+		),
 		func(ctx context.Context, _ *struct{}) (*ssoconfig.SamlConfig, error) {
 			return sso.GetSaml(ctx, empty)
-		})
-	adminOp(api, state, opOf("setSamlConfig", http.MethodPut, "/admin/sso/saml", "Set up SAML single sign-on", "SSO"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"setSamlConfig",
+			http.MethodPut,
+			"/admin/sso/saml",
+			"Set up SAML single sign-on",
+			"SSO",
+		),
 		func(ctx context.Context, in *bodyIn[ssoconfig.SetSamlConfigRequest]) (*ssoconfig.SamlConfig, error) {
 			return sso.SetSaml(ctx, &in.Body)
-		})
-	adminNoContent(api, state, opOf("deleteSamlConfig", http.MethodDelete, "/admin/sso/saml", "Remove SAML single sign-on", "SSO"),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"deleteSamlConfig",
+			http.MethodDelete,
+			"/admin/sso/saml",
+			"Remove SAML single sign-on",
+			"SSO",
+		),
 		func(ctx context.Context, _ *struct{}) (*admin.Empty, error) {
 			return sso.DeleteSaml(ctx, empty)
-		})
-	adminOp(api, state, opOf("verifySsoDomain", http.MethodPost, "/admin/sso/domains/{domain}/verify", "Check the DNS record that proves a domain is owned", "SSO"),
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"verifySsoDomain",
+			http.MethodPost,
+			"/admin/sso/domains/{domain}/verify",
+			"Check the DNS record that proves a domain is owned",
+			"SSO",
+		),
 		func(ctx context.Context, in *struct {
 			Domain string `path:"domain"`
 		}) (*ssoconfig.SsoConfig, error) {
 			return sso.VerifyDomain(ctx, &ssoconfig.VerifySsoDomainRequest{Domain: in.Domain})
-		})
-	adminNoContent(api, state, opOf("deleteSsoConfig", http.MethodDelete, "/admin/sso", "Remove single sign-on", "SSO"),
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("deleteSsoConfig", http.MethodDelete, "/admin/sso", "Remove single sign-on", "SSO"),
 		func(ctx context.Context, _ *struct{}) (*admin.Empty, error) {
 			return sso.DeleteOidc(ctx, empty)
-		})
+		},
+	)
 }
 
 // scimAuthenticate is SCIM's bearer-token check: the same authentication every route uses.

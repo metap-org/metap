@@ -74,7 +74,13 @@ func LoadKeyDir(dir string) (*JwksKeyStore, error) {
 		}
 	}
 	if signing == nil {
-		return nil, fmt.Errorf("JWKS key dir %s: %s names %q, which has no %s file", dir, signingKidFile, signingKid, keyFileSuffix)
+		return nil, fmt.Errorf(
+			"JWKS key dir %s: %s names %q, which has no %s file",
+			dir,
+			signingKidFile,
+			signingKid,
+			keyFileSuffix,
+		)
 	}
 	store := NewJwksKeyStore(signing)
 	for _, k := range keys {
@@ -128,7 +134,13 @@ func WatchKeyDir(ctx context.Context, dir string, shared *SharedKeyStore, interv
 			case <-ticker.C:
 				store, err := LoadKeyDir(dir)
 				if err != nil {
-					slog.Warn("JWKS key dir reload failed; keeping the current key set", "dir", dir, standard.LogError, err)
+					slog.Warn(
+						"JWKS key dir reload failed; keeping the current key set",
+						"dir",
+						dir,
+						standard.LogError,
+						err,
+					)
 					continue
 				}
 				before := shared.SigningKey().Kid

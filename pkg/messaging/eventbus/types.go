@@ -57,14 +57,28 @@ func (e *ConsumedEvent) Nack(requeue bool) error {
 // visible, because it is the sign of duplicate deliveries a handler should be idempotent against.
 func (e *ConsumedEvent) AckLogged() {
 	if err := e.Ack(); err != nil {
-		slog.Warn("event ack failed; the broker will redeliver it", standard.LogRoutingKey, e.RoutingKey, standard.LogError, err)
+		slog.Warn(
+			"event ack failed; the broker will redeliver it",
+			standard.LogRoutingKey,
+			e.RoutingKey,
+			standard.LogError,
+			err,
+		)
 	}
 }
 
 // NackLogged is Nack with the same failure logging as AckLogged.
 func (e *ConsumedEvent) NackLogged(requeue bool) {
 	if err := e.Nack(requeue); err != nil {
-		slog.Warn("event nack failed; the broker will redeliver it", standard.LogRoutingKey, e.RoutingKey, "requeue", requeue, standard.LogError, err)
+		slog.Warn(
+			"event nack failed; the broker will redeliver it",
+			standard.LogRoutingKey,
+			e.RoutingKey,
+			"requeue",
+			requeue,
+			standard.LogError,
+			err,
+		)
 	}
 }
 
@@ -84,7 +98,13 @@ func (e *ConsumedEvent) RetryCount() uint32 {
 func (e *ConsumedEvent) RetryOrGiveUp(ctx context.Context, policy *RetryPolicy) error {
 	attempt := int(e.RetryCount())
 	if attempt >= len(policy.Delays) {
-		slog.Warn("retry attempts exhausted, routed to dead-letter queue", standard.LogQueue, e.queue, standard.LogAttempt, attempt)
+		slog.Warn(
+			"retry attempts exhausted, routed to dead-letter queue",
+			standard.LogQueue,
+			e.queue,
+			standard.LogAttempt,
+			attempt,
+		)
 		return e.Nack(false)
 	}
 
@@ -128,6 +148,10 @@ type EventBus interface {
 	// Subscribe declares a durable queue named queue, binds it to the shared topic exchange
 	// with routingKey (AMQP wildcards */# allowed), and returns a channel of deliveries.
 	// retryPolicy, when non-nil, additionally declares one retry-tier queue per Delays entry.
-	Subscribe(ctx context.Context, queue, routingKey string, retryPolicy *RetryPolicy) (<-chan *ConsumedEvent, error)
+	Subscribe(
+		ctx context.Context,
+		queue, routingKey string,
+		retryPolicy *RetryPolicy,
+	) (<-chan *ConsumedEvent, error)
 	Close() error
 }

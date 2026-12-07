@@ -31,7 +31,10 @@ type RegistryCache struct {
 }
 
 func NewRegistryCache(registry TenantRegistry) *RegistryCache {
-	return &RegistryCache{registry: registry, cache: gocache.New(registryCacheTTL, registryCacheTTL)}
+	return &RegistryCache{
+		registry: registry,
+		cache:    gocache.New(registryCacheTTL, registryCacheTTL),
+	}
 }
 
 // Get is cache-first; on a miss it looks up the registry and caches the result — "no row" (nil)

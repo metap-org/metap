@@ -27,7 +27,10 @@ type slowTarget struct {
 }
 
 func newSlowTarget(t *testing.T) *slowTarget {
-	s := &slowTarget{started: make(chan struct{}, 100), release: make(chan struct{})}
+	s := &slowTarget{
+		started: make(chan struct{}, 100),
+		release: make(chan struct{}),
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.calls.Add(1)
 		s.started <- struct{}{}
@@ -53,7 +56,12 @@ func (s *slowTarget) waitStarted(t *testing.T) {
 }
 
 // enqueuedRun is one firing of a webhook job to url, as cron.job.due carries it.
-func enqueuedRun(t *testing.T, pool *pgxpool.Pool, url string, maxAttempts int32) *cron.CronJobDuePayload {
+func enqueuedRun(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	url string,
+	maxAttempts int32,
+) *cron.CronJobDuePayload {
 	t.Helper()
 	ctx := context.Background()
 	tenantID := uuid.New()
@@ -63,11 +71,25 @@ func enqueuedRun(t *testing.T, pool *pgxpool.Pool, url string, maxAttempts int32
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cron.DeleteJob(context.Background(), pool, tenantID, job.ID) })
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
-		runID, job.ID, string(cron.RunEnqueued))
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, now())",
+		runID,
+		job.ID,
+		string(cron.RunEnqueued),
+	)
 	require.NoError(t, err)
-	return &cron.CronJobDuePayload{RunID: runID, JobID: job.ID, TenantID: tenantID, TargetType: job.TargetType,
-		TargetConfig: job.TargetConfig, Attempt: 1, MaxAttempts: maxAttempts, RetryBackoffSeconds: 30, DispatchMode: job.DispatchMode}
+	return &cron.CronJobDuePayload{
+		RunID:               runID,
+		JobID:               job.ID,
+		TenantID:            tenantID,
+		TargetType:          job.TargetType,
+		TargetConfig:        job.TargetConfig,
+		Attempt:             1,
+		MaxAttempts:         maxAttempts,
+		RetryBackoffSeconds: 30,
+		DispatchMode:        job.DispatchMode,
+	}
 }
 
 func statusOf(t *testing.T, pool *pgxpool.Pool, runID uuid.UUID) cron.RunStatus {
@@ -99,7 +121,12 @@ func TestAFiringDeliveredToManyWorkersRunsOnce(t *testing.T) {
 	assert.Equal(t, ExecuteRan, <-results)
 	assert.EqualValues(t, 1, target.calls.Load())
 	assert.Equal(t, cron.RunSuccess, statusOf(t, pool, payload.RunID))
-	assert.Equal(t, ExecuteSkipped, Execute(context.Background(), pool, config, payload), "a later delivery is a duplicate")
+	assert.Equal(
+		t,
+		ExecuteSkipped,
+		Execute(context.Background(), pool, config, payload),
+		"a later delivery is a duplicate",
+	)
 }
 
 // A job longer than the lease stays its worker's, because the lease is renewed while it runs.
@@ -131,12 +158,21 @@ func TestTheRunOfADeadWorkerIsRunAgain(t *testing.T) {
 	close(target.release)
 	payload := enqueuedRun(t, pool, target.url, 1)
 
-	_, outcome, err := cron.ClaimRun(ctx, pool, payload.RunID, time.Second) // and nothing more: it died
+	_, outcome, err := cron.ClaimRun(
+		ctx,
+		pool,
+		payload.RunID,
+		time.Second,
+	) // and nothing more: it died
 	require.NoError(t, err)
 	require.Equal(t, cron.ClaimWon, outcome)
 	assert.Equal(t, ExecuteDeferred, Execute(ctx, pool, testExecutorConfig(), payload))
-	require.Eventually(t, func() bool { return Execute(ctx, pool, testExecutorConfig(), payload) == ExecuteRan },
-		10*time.Second, 200*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return Execute(ctx, pool, testExecutorConfig(), payload) == ExecuteRan },
+		10*time.Second,
+		200*time.Millisecond,
+	)
 	assert.EqualValues(t, 1, target.calls.Load())
 	assert.Equal(t, cron.RunSuccess, statusOf(t, pool, payload.RunID))
 }
@@ -156,8 +192,12 @@ func TestAWorkerThatLostItsRunRecordsNothing(t *testing.T) {
 	go func() { first <- Execute(ctx, pool, config, payload) }()
 	target.waitStarted(t)
 	successor := uuid.New()
-	_, err := pool.Exec(ctx, "UPDATE meta_cron_job_runs SET lease_token = $2, lease_expires_at = now() + interval '1 minute' WHERE id = $1",
-		payload.RunID, successor)
+	_, err := pool.Exec(
+		ctx,
+		"UPDATE meta_cron_job_runs SET lease_token = $2, lease_expires_at = now() + interval '1 minute' WHERE id = $1",
+		payload.RunID,
+		successor,
+	)
 	require.NoError(t, err)
 
 	select {
@@ -168,7 +208,11 @@ func TestAWorkerThatLostItsRunRecordsNothing(t *testing.T) {
 	}
 	assert.Equal(t, cron.RunEnqueued, statusOf(t, pool, payload.RunID))
 	var runs int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_cron_job_runs WHERE job_id = $1", payload.JobID).Scan(&runs))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT count(*) FROM meta_cron_job_runs WHERE job_id = $1", payload.JobID).
+			Scan(&runs),
+	)
 	assert.Equal(t, 1, runs, "no retry was scheduled")
 
 	recorded, err := cron.FinishClaimedRun(ctx, pool, payload, uuid.New(), cron.RunFailed, nil, nil)
@@ -182,19 +226,31 @@ func TestARunningRetryIsNotReclaimed(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	payload := enqueuedRun(t, pool, "http://127.0.0.1:1", 3)
-	_, err := pool.Exec(ctx, "UPDATE meta_cron_job_runs SET attempt = 2 WHERE id = $1", payload.RunID)
+	_, err := pool.Exec(
+		ctx,
+		"UPDATE meta_cron_job_runs SET attempt = 2 WHERE id = $1",
+		payload.RunID,
+	)
 	require.NoError(t, err)
 	_, outcome, err := cron.ClaimRun(ctx, pool, payload.RunID, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, cron.ClaimWon, outcome)
-	_, err = pool.Exec(ctx, "UPDATE meta_cron_job_runs SET started_at = now() - interval '1 hour' WHERE id = $1", payload.RunID)
+	_, err = pool.Exec(
+		ctx,
+		"UPDATE meta_cron_job_runs SET started_at = now() - interval '1 hour' WHERE id = $1",
+		payload.RunID,
+	)
 	require.NoError(t, err)
 
 	claimed, err := cron.ClaimDueRetries(ctx, pool, time.Now().UTC().Add(time.Second), 10)
 	require.NoError(t, err)
 	assert.Zero(t, claimed.Claimed)
 
-	_, err = pool.Exec(ctx, "UPDATE meta_cron_job_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1", payload.RunID)
+	_, err = pool.Exec(
+		ctx,
+		"UPDATE meta_cron_job_runs SET lease_expires_at = now() - interval '1 second' WHERE id = $1",
+		payload.RunID,
+	)
 	require.NoError(t, err)
 	claimed, err = cron.ClaimDueRetries(ctx, pool, time.Now().UTC().Add(time.Second), 10)
 	require.NoError(t, err)
@@ -216,8 +272,17 @@ func TestDirectJobsRunInTheBackgroundUpToTheBound(t *testing.T) {
 	for range 3 {
 		p := enqueuedRun(t, pool, target.url, 1)
 		runs = append(runs, p.RunID)
-		jobs = append(jobs, cron.ClaimedDirectJob{RunID: p.RunID, JobID: p.JobID, TenantID: p.TenantID, TargetType: p.TargetType,
-			TargetConfig: p.TargetConfig, Attempt: 1, MaxAttempts: 1, RetryBackoffSeconds: 30, DispatchMode: string(cron.DispatchDirect)})
+		jobs = append(jobs, cron.ClaimedDirectJob{
+			RunID:               p.RunID,
+			JobID:               p.JobID,
+			TenantID:            p.TenantID,
+			TargetType:          p.TargetType,
+			TargetConfig:        p.TargetConfig,
+			Attempt:             1,
+			MaxAttempts:         1,
+			RetryBackoffSeconds: 30,
+			DispatchMode:        string(cron.DispatchDirect),
+		})
 	}
 
 	returned := make(chan struct{})

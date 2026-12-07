@@ -30,7 +30,16 @@ type DownstreamToken struct {
 // ErrDownstream is returned for a token that cannot be minted as described.
 var ErrDownstream = errors.New("jwks: invalid downstream token")
 
-var reservedClaims = map[string]bool{"iss": true, "aud": true, "sub": true, "exp": true, "iat": true, "nbf": true, "jti": true, "tenantId": true}
+var reservedClaims = map[string]bool{
+	"iss":      true,
+	"aud":      true,
+	"sub":      true,
+	"exp":      true,
+	"iat":      true,
+	"nbf":      true,
+	"jti":      true,
+	"tenantId": true,
+}
 
 // MintDownstream signs t with the issuer's current key. Only the key-based signers (JWKS and the
 // shared key store) can: a static RSA key has no kid for a downstream service to look up.
@@ -43,7 +52,10 @@ func MintDownstream(signer *TokenSigner, t DownstreamToken) (string, error) {
 		return "", fmt.Errorf("%w: the signer has no signing key", ErrDownstream)
 	}
 	if t.Audience == "" || t.TTL <= 0 || t.TenantID == uuid.Nil {
-		return "", fmt.Errorf("%w: an audience, a tenant and a positive ttl are required", ErrDownstream)
+		return "", fmt.Errorf(
+			"%w: an audience, a tenant and a positive ttl are required",
+			ErrDownstream,
+		)
 	}
 	now := time.Now().UTC()
 	claims := jwt.MapClaims{

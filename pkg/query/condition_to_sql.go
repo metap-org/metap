@@ -100,7 +100,10 @@ func fieldExpression(fieldName string, params *ParamBuilder) (string, colType, e
 	}
 }
 
-func resolveValue(value permission.PolicyValue, context *permission.RequestContext) json.RawMessage {
+func resolveValue(
+	value permission.PolicyValue,
+	context *permission.RequestContext,
+) json.RawMessage {
 	if value.IsFromContext() {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(context.ToValue(), &obj); err == nil {
@@ -126,7 +129,10 @@ func jsonScalarToText(value json.RawMessage) (string, error) {
 	if err := json.Unmarshal(value, &n); err == nil {
 		return n.String(), nil
 	}
-	return "", fmt.Errorf("policy condition value must be a string, bool, or number, got %s", string(value))
+	return "", fmt.Errorf(
+		"policy condition value must be a string, bool, or number, got %s",
+		string(value),
+	)
 }
 
 func bindScalar(ct colType, value json.RawMessage, params *ParamBuilder) (string, error) {
@@ -152,7 +158,9 @@ func bindScalar(ct colType, value json.RawMessage, params *ParamBuilder) (string
 		if err != nil {
 			return "", err
 		}
-		return params.Push(TextBind(text)) + map[colType]string{colNumber: "::numeric", colBool: "::boolean", colDate: "::date"}[ct], nil
+		return params.Push(
+			TextBind(text),
+		) + map[colType]string{colNumber: "::numeric", colBool: "::boolean", colDate: "::date"}[ct], nil
 	default:
 		text, err := jsonScalarToText(value)
 		if err != nil {
@@ -167,7 +175,12 @@ func bindScalar(ct colType, value json.RawMessage, params *ParamBuilder) (string
 // sort "9" after "10"), so the cast is chosen from the value being compared against. A
 // Timestamptz field always casts the bound side to match its own real column type; a Uuid field
 // has no meaningful ordering for this use case and is rejected outright.
-func comparableExprAndValue(expr string, ct colType, expected json.RawMessage, params *ParamBuilder) (string, string, error) {
+func comparableExprAndValue(
+	expr string,
+	ct colType,
+	expected json.RawMessage,
+	params *ParamBuilder,
+) (string, string, error) {
 	switch ct {
 	case colUUID:
 		return "", "", fmt.Errorf("gt/gte/lt/lte is not supported on a UUID-typed field")
@@ -208,7 +221,11 @@ func comparableExprAndValue(expr string, ct colType, expected json.RawMessage, p
 	}
 }
 
-func ConditionToSQL(condition *permission.PolicyCondition, context *permission.RequestContext, params *ParamBuilder) (string, error) {
+func ConditionToSQL(
+	condition *permission.PolicyCondition,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+) (string, error) {
 	switch {
 	case condition.All != nil:
 		if len(condition.All) == 0 {
@@ -246,7 +263,10 @@ func ConditionToSQL(condition *permission.PolicyCondition, context *permission.R
 			return "false", nil
 		}
 		if strings.HasPrefix(condition.Attribute, permission.WorkflowAttributePrefix) {
-			return "", fmt.Errorf("%s attributes are only available to workflow guards and validators, not to record policies", permission.WorkflowAttributePrefix)
+			return "", fmt.Errorf(
+				"%s attributes are only available to workflow guards and validators, not to record policies",
+				permission.WorkflowAttributePrefix,
+			)
 		}
 		expr, ct, err := fieldExpression(condition.Attribute, params)
 		if err != nil {
@@ -343,7 +363,11 @@ func joinSQL(parts []string, sep string) string {
 // SQL fragments: (allow1 OR allow2 OR ...) AND NOT (deny1 OR deny2 OR ...).
 //
 // Returns ("", false) for "no restriction" (admin, or no rows at all).
-func RecordPolicyWhereClause(rows []permission.PolicyRow, context *permission.RequestContext, params *ParamBuilder) (string, bool, error) {
+func RecordPolicyWhereClause(
+	rows []permission.PolicyRow,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+) (string, bool, error) {
 	if len(rows) == 0 || context.IsAdmin() {
 		return "", false, nil
 	}

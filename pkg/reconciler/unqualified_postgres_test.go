@@ -48,9 +48,11 @@ func schemaPoolFor(t *testing.T, pool *pgxpool.Pool, schema string) *pgxpool.Poo
 func schemasHolding(t *testing.T, pool *pgxpool.Pool, table string) []string {
 	t.Helper()
 	var schemas []string
-	require.NoError(t, pool.QueryRow(context.Background(),
+	require.NoError(t, pool.QueryRow(
+		context.Background(),
 		`SELECT coalesce(array_agg(table_schema::text ORDER BY table_schema), '{}') FROM information_schema.tables WHERE table_name = $1`,
-		table).Scan(&schemas))
+		table,
+	).Scan(&schemas))
 	return schemas
 }
 
@@ -81,16 +83,20 @@ func TestUnqualifiedTableNameLivesInTheCurrentSchema(t *testing.T) {
 	require.Equal(t, []string{"public", "tenant_b"}, schemasHolding(t, pool, "test_bare_children"))
 
 	var referenced string
-	require.NoError(t, pool.QueryRow(ctx,
+	require.NoError(t, pool.QueryRow(
+		ctx,
 		`SELECT n.nspname FROM pg_constraint c JOIN pg_class t ON t.oid = c.confrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-		 WHERE c.conname = 'fk_test_bare_children_parentId' AND c.conrelid = 'tenant_b.test_bare_children'::regclass`).Scan(&referenced))
+		 WHERE c.conname = 'fk_test_bare_children_parentId' AND c.conrelid = 'tenant_b.test_bare_children'::regclass`,
+	).Scan(&referenced))
 	require.Equal(t, "tenant_b", referenced, "a reference stays inside its own schema")
 
 	// Dropping an index in one schema leaves the other's alone.
 	requireConverges(t, other, bareEntities(false))
 	var holders []string
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT array_agg(schemaname::text) FROM pg_indexes WHERE indexname = 'idx_test_bare_children_title'`).Scan(&holders))
+	require.NoError(t, pool.QueryRow(
+		ctx,
+		`SELECT array_agg(schemaname::text) FROM pg_indexes WHERE indexname = 'idx_test_bare_children_title'`,
+	).Scan(&holders))
 	require.Equal(t, []string{"public"}, holders)
 }
 
@@ -115,7 +121,13 @@ func TestGeneratedMigrationForUnqualifiedTablesAppliesToAnySchema(t *testing.T) 
 	// A rename and the way back run too.
 	renamed := bareEntities(true)
 	renamed[1].Fields[1].Name = "label"
-	change, err := Generate(renamed, script.Next, GenerateOptions{Renames: []Rename{{Table: "test_bare_children", From: "title", To: "label"}}})
+	change, err := Generate(
+		renamed,
+		script.Next,
+		GenerateOptions{
+			Renames: []Rename{{Table: "test_bare_children", From: "title", To: "label"}},
+		},
+	)
 	require.NoError(t, err)
 	for _, statements := range [][]string{change.Up, change.Down, script.Down} {
 		for _, statement := range statements {

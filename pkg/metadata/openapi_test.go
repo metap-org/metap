@@ -28,7 +28,22 @@ func TestMetadataAndGenericEntityPathsAreGenerated(t *testing.T) {
 	for _, raw := range paths["/api/{entity}"].(map[string]any)["get"].(map[string]any)["parameters"].([]any) {
 		names = append(names, raw.(map[string]any)["name"].(string))
 	}
-	require.Subset(t, names, []string{"limit", "sort", "cursor", "offset", "search", "listView", "jql", "ids", "fields", "expand"})
+	require.Subset(
+		t,
+		names,
+		[]string{
+			"limit",
+			"sort",
+			"cursor",
+			"offset",
+			"search",
+			"listView",
+			"jql",
+			"ids",
+			"fields",
+			"expand",
+		},
+	)
 }
 
 // A generated client (openapi-typescript for platform-ui) cannot resolve a $ref to a schema the document

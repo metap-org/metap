@@ -20,16 +20,31 @@ func zoneLike() *metadata.EntityDefinition {
 
 func activateGuard() permission.PolicyCondition {
 	return permission.AllCondition(
-		permission.AttributeCondition("hasConfig", permission.OpEq, permission.LiteralValue(json.RawMessage("true"))),
-		permission.AttributeCondition("verificationStatus", permission.OpEq, permission.LiteralValue(json.RawMessage(`"verified"`))),
+		permission.AttributeCondition(
+			"hasConfig",
+			permission.OpEq,
+			permission.LiteralValue(json.RawMessage("true")),
+		),
+		permission.AttributeCondition(
+			"verificationStatus",
+			permission.OpEq,
+			permission.LiteralValue(json.RawMessage(`"verified"`)),
+		),
 	)
 }
 
 // No message declared anywhere: the sentence uses the field's label and says "empty" for null.
 func TestExplainBuildsAReadableDefault(t *testing.T) {
 	guard := activateGuard()
-	transition := metadata.WorkflowTransition{Action: "activate", Guard: &guard}
-	err := RunGuard(&transition, JSONObject{"hasConfig": json.RawMessage("true")}, &permission.RequestContext{})
+	transition := metadata.WorkflowTransition{
+		Action: "activate",
+		Guard:  &guard,
+	}
+	err := RunGuard(
+		&transition,
+		JSONObject{"hasConfig": json.RawMessage("true")},
+		&permission.RequestContext{},
+	)
 	require.Error(t, err)
 
 	message, details := Explain(err, zoneLike())
@@ -49,7 +64,10 @@ func TestExplainUsesTheFailingConditionsOwnMessage(t *testing.T) {
 		permission.AttributeCondition("verificationStatus", permission.OpEq, permission.LiteralValue(json.RawMessage(`"verified"`))).
 			WithMessage("The zone's domain is not verified yet."),
 	)
-	transition := metadata.WorkflowTransition{Action: "activate", Guard: &guard}
+	transition := metadata.WorkflowTransition{
+		Action: "activate",
+		Guard:  &guard,
+	}
 	ctx := &permission.RequestContext{}
 
 	err := RunGuard(&transition, JSONObject{"hasConfig": json.RawMessage("true")}, ctx)
@@ -71,7 +89,10 @@ func TestExplainUsesTheFailingConditionsOwnMessage(t *testing.T) {
 // A group's message covers whichever member failed.
 func TestExplainGroupMessage(t *testing.T) {
 	guard := activateGuard().WithMessage("Verify the domain and add a policy first.")
-	transition := metadata.WorkflowTransition{Action: "activate", Guard: &guard}
+	transition := metadata.WorkflowTransition{
+		Action: "activate",
+		Guard:  &guard,
+	}
 	err := RunGuard(&transition, JSONObject{}, &permission.RequestContext{})
 	message, details := Explain(err, zoneLike())
 	assert.Equal(t, "Verify the domain and add a policy first.", message)
@@ -83,11 +104,15 @@ func TestExplainGroupMessage(t *testing.T) {
 func TestExplainCarriesTheMessageKey(t *testing.T) {
 	guard := permission.AllCondition(
 		permission.AttributeCondition("verificationStatus", permission.OpEq, permission.LiteralValue(json.RawMessage(`"verified"`))).
-			WithMessage("The zone's domain is not verified yet.").WithMessageKey("waf.zones.domainNotVerified"),
+			WithMessage("The zone's domain is not verified yet.").
+			WithMessageKey("waf.zones.domainNotVerified"),
 		permission.AttributeCondition("hasConfig", permission.OpEq, permission.LiteralValue(json.RawMessage("true"))).
 			WithMessage("The zone has no protection config yet."),
 	)
-	transition := metadata.WorkflowTransition{Action: "activate", Guard: &guard}
+	transition := metadata.WorkflowTransition{
+		Action: "activate",
+		Guard:  &guard,
+	}
 	ctx := &permission.RequestContext{}
 
 	err := RunGuard(&transition, JSONObject{"hasConfig": json.RawMessage("true")}, ctx)
@@ -95,7 +120,11 @@ func TestExplainCarriesTheMessageKey(t *testing.T) {
 	assert.Equal(t, "The zone's domain is not verified yet.", message)
 	assert.Equal(t, "waf.zones.domainNotVerified", details["messageKey"])
 
-	err = RunGuard(&transition, JSONObject{"verificationStatus": json.RawMessage(`"verified"`)}, ctx)
+	err = RunGuard(
+		&transition,
+		JSONObject{"verificationStatus": json.RawMessage(`"verified"`)},
+		ctx,
+	)
 	_, details = Explain(err, zoneLike())
 	assert.NotContains(t, details, "messageKey", "a message with no key sends none")
 

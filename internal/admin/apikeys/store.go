@@ -14,7 +14,14 @@ import (
 type Store interface {
 	// Create issues a key for the member and returns the secret once. identity.ErrNotFound when the
 	// member is not in the tenant.
-	Create(ctx context.Context, tenant, member uuid.UUID, name string, expires *time.Time, createdBy *uuid.UUID, now time.Time) (string, *identity.APIKey, error)
+	Create(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		name string,
+		expires *time.Time,
+		createdBy *uuid.UUID,
+		now time.Time,
+	) (string, *identity.APIKey, error)
 	// List is the member's keys, newest first, revoked ones included.
 	List(ctx context.Context, tenant, member uuid.UUID) ([]identity.APIKey, error)
 	// KeyMember is the member a key belongs to; identity.ErrNotFound when the key is not the tenant's.

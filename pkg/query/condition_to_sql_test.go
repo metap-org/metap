@@ -19,11 +19,20 @@ func condTestContext(roles []string, hasRoles bool) *permission.RequestContext {
 	}
 }
 
-func condTestPolicy(roles []string, hasRoles bool, condition *permission.PolicyCondition) permission.PolicyRow {
+func condTestPolicy(
+	roles []string,
+	hasRoles bool,
+	condition *permission.PolicyCondition,
+) permission.PolicyRow {
 	return condTestPolicyWithEffect(roles, hasRoles, condition, permission.EffectAllow)
 }
 
-func condTestPolicyWithEffect(roles []string, hasRoles bool, condition *permission.PolicyCondition, effect permission.PolicyEffect) permission.PolicyRow {
+func condTestPolicyWithEffect(
+	roles []string,
+	hasRoles bool,
+	condition *permission.PolicyCondition,
+	effect permission.PolicyEffect,
+) permission.PolicyRow {
 	return permission.PolicyRow{
 		ID:        uuid.New(),
 		TenantID:  uuid.New(),
@@ -37,7 +46,11 @@ func condTestPolicyWithEffect(roles []string, hasRoles bool, condition *permissi
 	}
 }
 
-func literalCondition(attribute string, op permission.ConditionOp, literal any) *permission.PolicyCondition {
+func literalCondition(
+	attribute string,
+	op permission.ConditionOp,
+	literal any,
+) *permission.PolicyCondition {
 	b, _ := json.Marshal(literal)
 	c := permission.AttributeCondition(attribute, op, permission.LiteralValue(b))
 	return &c
@@ -74,11 +87,14 @@ func TestRoleGateFailureYieldsFalse(t *testing.T) {
 // would after SetEntity.
 func condTestParams() *ParamBuilder {
 	params := NewParamBuilder()
-	params.SetEntity(metadata.EntityDefinition{Name: "test.cond", Fields: []metadata.EntityField{
-		{Name: "ownerId", Kind: metadata.KindString},
-		{Name: "amount", Kind: metadata.KindMoney},
-		{Name: "name", Kind: metadata.KindString},
-	}})
+	params.SetEntity(metadata.EntityDefinition{
+		Name: "test.cond",
+		Fields: []metadata.EntityField{
+			{Name: "ownerId", Kind: metadata.KindString},
+			{Name: "amount", Kind: metadata.KindMoney},
+			{Name: "name", Kind: metadata.KindString},
+		},
+	})
 	return params
 }
 
@@ -94,7 +110,11 @@ func TestEqConditionOnAFieldProducesItsTypedColumn(t *testing.T) {
 
 func TestConditionOnAnUndeclaredFieldNeverMatches(t *testing.T) {
 	ctx := condTestContext(nil, false)
-	sql, err := ConditionToSQL(literalCondition("ghost", permission.OpEq, "x"), ctx, condTestParams())
+	sql, err := ConditionToSQL(
+		literalCondition("ghost", permission.OpEq, "x"),
+		ctx,
+		condTestParams(),
+	)
 	require.NoError(t, err)
 	require.Equal(t, "NULL::text = $1", sql)
 }
@@ -187,7 +207,12 @@ func TestDenyRowNarrowsTheWhereClauseWithAndNotInsteadOfWideningItViaOr(t *testi
 	ctx := condTestContext(nil, false)
 	params := NewParamBuilder()
 	allow := condTestPolicy(nil, false, nil) // unconditional allow
-	deny := condTestPolicyWithEffect(nil, false, literalCondition("status", permission.OpEq, "archived"), permission.EffectDeny)
+	deny := condTestPolicyWithEffect(
+		nil,
+		false,
+		literalCondition("status", permission.OpEq, "archived"),
+		permission.EffectDeny,
+	)
 	sql, ok, err := RecordPolicyWhereClause([]permission.PolicyRow{allow, deny}, ctx, params)
 	require.NoError(t, err, "err=%v ok=%v", err, ok)
 	require.True(t, ok, "err=%v ok=%v", err, ok)
@@ -206,13 +231,23 @@ func TestDenyOnlyRowsWithNoAllowStillYieldFalseNotUnrestricted(t *testing.T) {
 }
 
 func TestContextAttributeFoldsToAConstant(t *testing.T) {
-	approver := &permission.RequestContext{TenantID: uuid.NewString(), UserID: "u1", Roles: []string{"approver"}, HasRoles: true}
+	approver := &permission.RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   "u1",
+		Roles:    []string{"approver"},
+		HasRoles: true,
+	}
 	cond := literalCondition("$ctx.roles", permission.OpContains, "approver")
 	params := NewParamBuilder()
 	sql, err := ConditionToSQL(cond, approver, params)
 	require.NoError(t, err, "got %q, %v; want true", sql, err)
 	require.Equal(t, "true", sql, "got %q, %v; want true", sql, err)
-	other := &permission.RequestContext{TenantID: uuid.NewString(), UserID: "u2", Roles: []string{"author"}, HasRoles: true}
+	other := &permission.RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   "u2",
+		Roles:    []string{"author"},
+		HasRoles: true,
+	}
 	sql, err = ConditionToSQL(cond, other, NewParamBuilder())
 	require.NoError(t, err, "got %q, %v; want false", sql, err)
 	require.Equal(t, "false", sql, "got %q, %v; want false", sql, err)

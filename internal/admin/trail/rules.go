@@ -20,7 +20,11 @@ const defaultLimit = 50
 // error text of the first malformed filter ("" when all are fine). Exported for the REST export,
 // which takes the same filters from the query string. Pure: no I/O.
 func SearchFromRequest(req *SearchAuditRequest) (audit.SearchQuery, string) {
-	q := audit.SearchQuery{Entity: req.Entity, Actions: kernel.Dedupe(req.Actions), Limit: int(req.Limit)}
+	q := audit.SearchQuery{
+		Entity:  req.Entity,
+		Actions: kernel.Dedupe(req.Actions),
+		Limit:   int(req.Limit),
+	}
 	if raw := req.ActorUserId; raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
@@ -75,13 +79,23 @@ func page(rows []audit.Row, limit int) ([]audit.Row, string) {
 	}
 	rows = rows[:limit]
 	last := rows[len(rows)-1]
-	return rows, audit.EncodeCursor(audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID})
+	return rows, audit.EncodeCursor(audit.Cursor{
+		OccurredAt: last.OccurredAt,
+		ID:         last.ID,
+	})
 }
 
 // View is the wire form of a stored row.
 func View(r audit.Row) *AuditEntry {
-	e := &AuditEntry{Id: r.ID.String(), Entity: r.Entity, RecordId: r.RecordID.String(), Action: r.Action,
-		OccurredAt: kernel.FormatTime(&r.OccurredAt), DiffJson: string(r.Diff), Hash: r.Hash}
+	e := &AuditEntry{
+		Id:         r.ID.String(),
+		Entity:     r.Entity,
+		RecordId:   r.RecordID.String(),
+		Action:     r.Action,
+		OccurredAt: kernel.FormatTime(&r.OccurredAt),
+		DiffJson:   string(r.Diff),
+		Hash:       r.Hash,
+	}
 	if r.TransitionAction != nil {
 		e.TransitionAction = *r.TransitionAction
 	}

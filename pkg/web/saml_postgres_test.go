@@ -43,9 +43,14 @@ type testSAMLIdP struct {
 func newSAMLKey(t *testing.T) (*rsa.PrivateKey, *x509.Certificate) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test idp"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test idp"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(der)
@@ -75,8 +80,15 @@ func startSAMLIdP(t *testing.T, entityBase string) *testSAMLIdP {
 		sso = *u
 		sso.Path = "/sso"
 	}
-	p.idp = &saml.IdentityProvider{Key: key, Signer: key, Certificate: cert, MetadataURL: meta, SSOURL: sso,
-		ServiceProviderProvider: spProvider{p}, SessionProvider: sessionFunc(func() *saml.Session { return p.session })}
+	p.idp = &saml.IdentityProvider{
+		Key:                     key,
+		Signer:                  key,
+		Certificate:             cert,
+		MetadataURL:             meta,
+		SSOURL:                  sso,
+		ServiceProviderProvider: spProvider{p},
+		SessionProvider:         sessionFunc(func() *saml.Session { return p.session }),
+	}
 	mux.HandleFunc("/metadata", p.idp.ServeMetadata)
 	mux.HandleFunc("/sso", p.idp.ServeSSO)
 	return p
@@ -100,7 +112,11 @@ func (s spProvider) GetServiceProvider(_ *http.Request, _ string) (*saml.EntityD
 
 type sessionFunc func() *saml.Session
 
-func (f sessionFunc) GetSession(http.ResponseWriter, *http.Request, *saml.IdpAuthnRequest) *saml.Session {
+func (f sessionFunc) GetSession(
+	http.ResponseWriter,
+	*http.Request,
+	*saml.IdpAuthnRequest,
+) *saml.Session {
 	return f()
 }
 
@@ -110,12 +126,27 @@ func (p *testSAMLIdP) signIn(email string, groups ...string) {
 	if len(groups) > 0 {
 		var values []saml.AttributeValue
 		for _, g := range groups {
-			values = append(values, saml.AttributeValue{Type: "xs:string", Value: g})
+			values = append(values, saml.AttributeValue{
+				Type:  "xs:string",
+				Value: g,
+			})
 		}
-		attrs = append(attrs, saml.Attribute{Name: "groups", NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic", Values: values})
+		attrs = append(attrs, saml.Attribute{
+			Name:       "groups",
+			NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
+			Values:     values,
+		})
 	}
-	p.session = &saml.Session{ID: uuid.NewString(), CreateTime: time.Now(), ExpireTime: time.Now().Add(time.Hour), Index: "1",
-		NameID: email, NameIDFormat: string(saml.EmailAddressNameIDFormat), UserEmail: email, CustomAttributes: attrs}
+	p.session = &saml.Session{
+		ID:               uuid.NewString(),
+		CreateTime:       time.Now(),
+		ExpireTime:       time.Now().Add(time.Hour),
+		Index:            "1",
+		NameID:           email,
+		NameIDFormat:     string(saml.EmailAddressNameIDFormat),
+		UserEmail:        email,
+		CustomAttributes: attrs,
+	}
 }
 
 func (p *testSAMLIdP) metadataXML(t *testing.T) string {
@@ -132,7 +163,12 @@ var (
 // samlRound walks the browser flow up to the provider's answer: start on our service, the
 // provider's sign-in page, and the auto-post form it returns. It hands back what the browser
 // would post to the ACS. The cookies the start set are remembered as the browser's.
-func samlRound(t *testing.T, base string, tenant uuid.UUID, idp *testSAMLIdP) (acsURL string, form url.Values) {
+func samlRound(
+	t *testing.T,
+	base string,
+	tenant uuid.UUID,
+	idp *testSAMLIdP,
+) (acsURL string, form url.Values) {
 	t.Helper()
 	start := get(t, base+"/auth/saml/"+tenant.String()+"/start")
 	require.Equal(t, 302, start.StatusCode)
@@ -167,7 +203,12 @@ func postACS(t *testing.T, acsURL string, form url.Values) *http.Response {
 	return postACSWith(t, acsURL, form, samlBrowsers[form.Get("RelayState")])
 }
 
-func postACSWith(t *testing.T, acsURL string, form url.Values, cookies []*http.Cookie) *http.Response {
+func postACSWith(
+	t *testing.T,
+	acsURL string,
+	form url.Values,
+	cookies []*http.Cookie,
+) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest("POST", acsURL, strings.NewReader(form.Encode()))
 	require.NoError(t, err)
@@ -181,7 +222,11 @@ func postACSWith(t *testing.T, acsURL string, form url.Values, cookies []*http.C
 }
 
 // setupSAMLTenant registers a tenant against idp (which learns the service provider's metadata URL).
-func setupSAMLTenant(t *testing.T, idp *testSAMLIdP, mutate func(*sso.SamlConfig)) (base string, tenant uuid.UUID, cfg *sso.SamlConfig, pool identity.DBTX) {
+func setupSAMLTenant(
+	t *testing.T,
+	idp *testSAMLIdP,
+	mutate func(*sso.SamlConfig),
+) (base string, tenant uuid.UUID, cfg *sso.SamlConfig, pool identity.DBTX) {
 	t.Helper()
 	p := httpTestPool(t)
 	tenant = uuid.New()
@@ -189,7 +234,11 @@ func setupSAMLTenant(t *testing.T, idp *testSAMLIdP, mutate func(*sso.SamlConfig
 	state.DefaultTenant = tenant
 	base = startTestServerWithPublicURL(t, state)
 	idp.spMetadataURL = base + "/auth/saml/" + tenant.String() + "/metadata"
-	cfg = &sso.SamlConfig{IdpMetadataXML: idp.metadataXML(t), EmailDomains: []string{"acme.io"}, PostLoginRedirect: base + "/home"}
+	cfg = &sso.SamlConfig{
+		IdpMetadataXML:    idp.metadataXML(t),
+		EmailDomains:      []string{"acme.io"},
+		PostLoginRedirect: base + "/home",
+	}
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -289,9 +338,17 @@ func TestSAMLRefusesForgedReplayedAndUnsolicitedResponses(t *testing.T) {
 	idp.signIn("dana@acme.io")
 	acs, a := samlRound(t, base, tenant, idp)
 	_, b := samlRound(t, base, tenant, idp)
-	mixed := url.Values{"SAMLResponse": {a.Get("SAMLResponse")}, "RelayState": {b.Get("RelayState")}}
+	mixed := url.Values{
+		"SAMLResponse": {a.Get("SAMLResponse")},
+		"RelayState":   {b.Get("RelayState")},
+	}
 	res = postACS(t, acs, mixed)
-	assert.Equal(t, 403, res.StatusCode, "InResponseTo must match the request behind the relay state")
+	assert.Equal(
+		t,
+		403,
+		res.StatusCode,
+		"InResponseTo must match the request behind the relay state",
+	)
 	res.Body.Close()
 
 	// No relay state at all: unsolicited (provider-initiated) responses are not accepted.
@@ -327,16 +384,30 @@ func TestSAMLDomainProofAndDiscoveryAndEnforcement(t *testing.T) {
 	assert.Equal(t, "/auth/saml/"+tenant.String()+"/start", data["startUrl"])
 
 	// Enforced: passwords stop working for everyone but the owner.
-	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "owner@acme.io", Password: "Owner-Passw0rd!"})
+	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "owner@acme.io",
+		Password: "Owner-Passw0rd!",
+	})
 	require.NoError(t, err)
 	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
-	other, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "member@acme.io", Password: "Member-Passw0rd!"})
+	other, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "member@acme.io",
+		Password: "Member-Passw0rd!",
+	})
 	require.NoError(t, err)
 	_ = other
 	cfg.Enforced = true
 	require.NoError(t, sso.SaveSamlConfig(ctx, pool, tenant, cfg, true))
 	login := func(email, password string) *http.Response {
-		return doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": email, "password": password, "tenantId": tenant.String()})
+		return doRequest(
+			t,
+			"POST",
+			base+"/auth/login",
+			"",
+			map[string]any{"email": email, "password": password, "tenantId": tenant.String()},
+		)
 	}
 	res = login("member@acme.io", "Member-Passw0rd!")
 	assert.Equal(t, 403, res.StatusCode)
@@ -371,8 +442,10 @@ func TestSAMLPersistentNameIDKeepsTheAccountWhenTheAddressChanges(t *testing.T) 
 		idp.signIn(email)
 		idp.session.NameID = "opaque-7f3a"
 		idp.session.NameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
-		idp.session.CustomAttributes = []saml.Attribute{{Name: "mail", NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
-			Values: []saml.AttributeValue{{Type: "xs:string", Value: email}}}}
+		idp.session.CustomAttributes = []saml.Attribute{
+			{Name: "mail", NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic",
+				Values: []saml.AttributeValue{{Type: "xs:string", Value: email}}},
+		}
 		acs, form := samlRound(t, base, tenant, idp)
 		cb := postACS(t, acs, form)
 		cb.Body.Close()
@@ -387,7 +460,12 @@ func TestSAMLPersistentNameIDKeepsTheAccountWhenTheAddressChanges(t *testing.T) 
 	signInAs("ada.lovelace@acme.io")
 	again, err := identity.FindExternalMember(ctx, pool, tenant, "saml", "opaque-7f3a")
 	require.NoError(t, err)
-	assert.Equal(t, ada.ID, again.ID, "an address change at the provider does not make a second account")
+	assert.Equal(
+		t,
+		ada.ID,
+		again.ID,
+		"an address change at the provider does not make a second account",
+	)
 }
 
 // A SAML answer signs in only the browser that started the sign-in: otherwise somebody can start
@@ -395,7 +473,11 @@ func TestSAMLPersistentNameIDKeepsTheAccountWhenTheAddressChanges(t *testing.T) 
 // first one's account (login CSRF).
 func TestSAMLAnswerOnlySignsInTheBrowserThatStarted(t *testing.T) {
 	idp := startSAMLIdP(t, "")
-	base, tenant, _, _ := setupSAMLTenant(t, idp, func(c *sso.SamlConfig) { c.DefaultRole = "viewer" })
+	base, tenant, _, _ := setupSAMLTenant(
+		t,
+		idp,
+		func(c *sso.SamlConfig) { c.DefaultRole = "viewer" },
+	)
 	idp.signIn("dana@acme.io")
 
 	start := get(t, base+"/auth/saml/"+tenant.String()+"/start")

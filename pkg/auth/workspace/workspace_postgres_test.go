@@ -23,7 +23,10 @@ func TestCreateFirstAdminMakesAnOwnerWithTheAdminRole(t *testing.T) {
 	tenant := uuid.New()
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	m, err := workspace.CreateFirstAdmin(ctx, tx, tenant, identity.NewMember{Email: "boss@example.com", Password: "long-enough-pw"})
+	m, err := workspace.CreateFirstAdmin(ctx, tx, tenant, identity.NewMember{
+		Email:    "boss@example.com",
+		Password: "long-enough-pw",
+	})
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
@@ -33,6 +36,13 @@ func TestCreateFirstAdminMakesAnOwnerWithTheAdminRole(t *testing.T) {
 	owner, err := identity.OwnerID(ctx, pool, tenant)
 	require.NoError(t, err)
 	assert.Equal(t, m.ID, owner)
-	_, err = identity.Authenticate(ctx, pool, "boss@example.com", "long-enough-pw", &tenant, time.Now())
+	_, err = identity.Authenticate(
+		ctx,
+		pool,
+		"boss@example.com",
+		"long-enough-pw",
+		&tenant,
+		time.Now(),
+	)
 	assert.NoError(t, err)
 }

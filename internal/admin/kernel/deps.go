@@ -124,7 +124,11 @@ func (d Deps) AdminDurable(ctx context.Context) (Caller, error) {
 // SupportSessionRefusal says why rc may not use an access.Durable operation because it is a
 // vendor's support session ("" when it may). It needs the database, so it is not part of
 // access.Refusal; the route gate and AdminDurable both ask it.
-func SupportSessionRefusal(ctx context.Context, cfg Config, rc *permission.RequestContext) (string, error) {
+func SupportSessionRefusal(
+	ctx context.Context,
+	cfg Config,
+	rc *permission.RequestContext,
+) (string, error) {
 	tenant, err := uuid.Parse(rc.TenantID)
 	if err != nil {
 		return "", nil
@@ -144,7 +148,11 @@ func SupportSessionRefusal(ctx context.Context, cfg Config, rc *permission.Reque
 }
 
 // WithTenantTx runs fn in a transaction on tenant's own database (where user_roles live).
-func (d Deps) WithTenantTx(ctx context.Context, tenant uuid.UUID, fn func(db rolestore.DBTX) error) error {
+func (d Deps) WithTenantTx(
+	ctx context.Context,
+	tenant uuid.UUID,
+	fn func(db rolestore.DBTX) error,
+) error {
 	tx, err := d.Cfg.Router.Begin(ctx, tenant)
 	if err != nil {
 		return err
@@ -185,8 +193,12 @@ func (d Deps) CheckRoles(ctx context.Context, tenant uuid.UUID, roles []string) 
 func UnknownRoles(known, roles []string) error {
 	for _, r := range roles {
 		if !slices.Contains(known, r) {
-			return &action.Error{Status: http.StatusBadRequest, Code: errcode.ValidationFailed,
-				Message: "Unknown role " + r + ".", FieldErrors: map[string][]string{"roles": {"unknown role " + r}}}
+			return &action.Error{
+				Status:      http.StatusBadRequest,
+				Code:        errcode.ValidationFailed,
+				Message:     "Unknown role " + r + ".",
+				FieldErrors: map[string][]string{"roles": {"unknown role " + r}},
+			}
 		}
 	}
 	return nil
@@ -195,7 +207,11 @@ func UnknownRoles(known, roles []string) error {
 // TenantErr maps the errors of the workspace lifecycle (and identity's) onto the platform envelope.
 func TenantErr(err error) error {
 	if errors.Is(err, tenancy.ErrNoLifecycle) {
-		return Err(http.StatusNotImplemented, errcode.NotSupported, "This deployment does not manage workspaces.")
+		return Err(
+			http.StatusNotImplemented,
+			errcode.NotSupported,
+			"This deployment does not manage workspaces.",
+		)
 	}
 	return IdentityErr(err)
 }
@@ -226,15 +242,28 @@ func (d Deps) Auditor() Auditor { return deps{d} }
 
 type deps struct{ d Deps }
 
-func (a deps) Record(ctx context.Context, c Caller, entity string, id uuid.UUID, act audit.AuditAction, diff map[string][2]any) {
+func (a deps) Record(
+	ctx context.Context,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	act audit.AuditAction,
+	diff map[string][2]any,
+) {
 	WriteAudit(ctx, a.d.Cfg.Audit, c.Tenant, c.Self, entity, id, act, diff, a.d.Now())
 }
 
 // Change runs one administrative change and records it as one transaction when a Sink is configured.
 // Nothing inside fn may open the tenant's own database: it would take a second connection while the
 // change holds the first, so work on user_roles goes before or after.
-func (d Deps) Change(ctx context.Context, c Caller, entity string, id uuid.UUID, act audit.AuditAction,
-	fn func(ctx context.Context) (map[string][2]any, error)) error {
+func (d Deps) Change(
+	ctx context.Context,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
 	return Change(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, id, act, fn)
 }
 
@@ -246,8 +275,14 @@ func (d Deps) ChangeNew(ctx context.Context, c Caller, entity string, act audit.
 
 // ChangeInTenant is Change for work on the tenant's own database (its roles, its policies): the work
 // and the entry are one transaction there, and what opens a transaction through the router joins it.
-func (d Deps) ChangeInTenant(ctx context.Context, c Caller, entity string, id uuid.UUID, act audit.AuditAction,
-	fn func(ctx context.Context) (map[string][2]any, error)) error {
+func (d Deps) ChangeInTenant(
+	ctx context.Context,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	act audit.AuditAction,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
 	return ChangeInTenant(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, id, act, fn)
 }
 
@@ -266,7 +301,14 @@ func JSONOr(raw []byte, fallback string) json.RawMessage {
 }
 
 // ListAudit pages the audit trail of one record of entity in the caller's tenant, newest first.
-func (d Deps) ListAudit(ctx context.Context, c Caller, entity string, id uuid.UUID, cursor string, limit32 int32) (*ListUserAuditResponse, error) {
+func (d Deps) ListAudit(
+	ctx context.Context,
+	c Caller,
+	entity string,
+	id uuid.UUID,
+	cursor string,
+	limit32 int32,
+) (*ListUserAuditResponse, error) {
 	if d.Cfg.Audit == nil {
 		return &ListUserAuditResponse{}, nil
 	}
@@ -274,7 +316,11 @@ func (d Deps) ListAudit(ctx context.Context, c Caller, entity string, id uuid.UU
 	if limit <= 0 || limit > audit.MaxPageSize {
 		limit = 50
 	}
-	q := audit.Query{Entity: entity, RecordID: id, Limit: limit}
+	q := audit.Query{
+		Entity:   entity,
+		RecordID: id,
+		Limit:    limit,
+	}
 	if cursor != "" {
 		cur, ok := audit.DecodeCursor(cursor)
 		if !ok {
@@ -290,10 +336,18 @@ func (d Deps) ListAudit(ctx context.Context, c Caller, entity string, id uuid.UU
 	if len(rows) > limit {
 		rows = rows[:limit]
 		last := rows[len(rows)-1]
-		resp.NextCursor = audit.EncodeCursor(audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID})
+		resp.NextCursor = audit.EncodeCursor(audit.Cursor{
+			OccurredAt: last.OccurredAt,
+			ID:         last.ID,
+		})
 	}
 	for _, r := range rows {
-		ev := &AuditEvent{Id: r.ID.String(), Action: r.Action, OccurredAt: FormatTime(&r.OccurredAt), Diff: JSONOr(r.Diff, "{}")}
+		ev := &AuditEvent{
+			Id:         r.ID.String(),
+			Action:     r.Action,
+			OccurredAt: FormatTime(&r.OccurredAt),
+			Diff:       JSONOr(r.Diff, "{}"),
+		}
 		if r.ActorUserID != nil {
 			ev.ActorUserId = r.ActorUserID.String()
 		}

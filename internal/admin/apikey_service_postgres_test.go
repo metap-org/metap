@@ -26,7 +26,10 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	asAdmin := h.as(tenant, admin.ID)
 
 	// A service account: listed apart from people, with its roles, no password.
-	sa, err := h.client.Admin.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: "ci-bot", Roles: []string{"admin"}})
+	sa, err := h.client.Admin.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{
+		Name:  "ci-bot",
+		Roles: []string{"admin"},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "ci-bot", sa.DisplayName)
 	assert.Equal(t, identity.ServiceAccountProvider, sa.AuthProvider)
@@ -40,11 +43,18 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	for _, u := range people.Users {
 		assert.NotEqual(t, sa.Id, u.Id, "service accounts are not listed among users")
 	}
-	_, err = h.client.Admin.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: ""})
+	_, err = h.client.Admin.CreateServiceAccount(
+		asAdmin,
+		&users.CreateServiceAccountRequest{Name: ""},
+	)
 	require.Error(t, err, "a name is required")
 
 	// A key authenticates as the account, with its roles, and the secret is only in the response.
-	created, err := h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "pipeline", ExpiresInDays: 30})
+	created, err := h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+		UserId:        sa.Id,
+		Name:          "pipeline",
+		ExpiresInDays: 30,
+	})
 	require.NoError(t, err)
 	require.True(t, identity.IsAPIKey(created.Token))
 	assert.NotEmpty(t, created.ApiKey.ExpiresAt)
@@ -67,13 +77,20 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, statusOf(err))
 
 	// A non-admin cannot manage keys.
-	_, err = h.client.Keys.Create(h.as(tenant, bob.ID), &apikeys.CreateApiKeyRequest{UserId: bob.ID.String(), Name: "mine"})
+	_, err = h.client.Keys.Create(h.as(tenant, bob.ID), &apikeys.CreateApiKeyRequest{
+		UserId: bob.ID.String(),
+		Name:   "mine",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 
 	// Disabling the account stops its keys at once, and enabling it again does not bring them back:
 	// a key issued before the disable stays dead (the comparison is to the second, so the key is
 	// backdated to keep the test off a second boundary). A key made afterwards works.
-	_, err = h.pool.Exec(context.Background(), `UPDATE meta_api_keys SET created_at = now() - interval '1 hour' WHERE id = $1`, created.ApiKey.Id)
+	_, err = h.pool.Exec(
+		context.Background(),
+		`UPDATE meta_api_keys SET created_at = now() - interval '1 hour' WHERE id = $1`,
+		created.ApiKey.Id,
+	)
 	require.NoError(t, err)
 	_, err = h.client.Admin.Disable(asAdmin, &users.UserIdRequest{Id: sa.Id})
 	require.NoError(t, err)
@@ -82,8 +99,15 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	_, err = h.client.Admin.Enable(asAdmin, &users.UserIdRequest{Id: sa.Id})
 	require.NoError(t, err)
 	_, err = h.client.Account.Get(asKey, &Empty{})
-	assert.Error(t, err, "a key issued before the disable stays revoked after the account is enabled again")
-	fresh, err := h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "after"})
+	assert.Error(
+		t,
+		err,
+		"a key issued before the disable stays revoked after the account is enabled again",
+	)
+	fresh, err := h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+		UserId: sa.Id,
+		Name:   "after",
+	})
 	require.NoError(t, err)
 	_, err = h.client.Account.Get(CallContext(context.Background(), fresh.Token), &Empty{})
 	require.NoError(t, err)
@@ -98,7 +122,16 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 
 	// An expired key is refused.
 	past := time.Now().Add(-time.Hour)
-	tok, _, err := identity.CreateAPIKey(context.Background(), h.pool, tenant, uuid.MustParse(sa.Id), "old", &past, nil, past.Add(-time.Hour))
+	tok, _, err := identity.CreateAPIKey(
+		context.Background(),
+		h.pool,
+		tenant,
+		uuid.MustParse(sa.Id),
+		"old",
+		&past,
+		nil,
+		past.Add(-time.Hour),
+	)
 	require.NoError(t, err)
 	_, err = h.client.Account.Get(CallContext(context.Background(), tok), &Empty{})
 	assert.Equal(t, http.StatusUnauthorized, statusOf(err))
@@ -110,20 +143,34 @@ func TestAPIKeyLifetimeIsCappedByTheTenant(t *testing.T) {
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
 	asAdmin := h.as(tenant, admin.ID)
-	sa, err := h.client.Admin.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: "ci"})
+	sa, err := h.client.Admin.CreateServiceAccount(
+		asAdmin,
+		&users.CreateServiceAccountRequest{Name: "ci"},
+	)
 	require.NoError(t, err)
 
 	// No cap: a key that never expires is fine.
-	_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "forever"})
+	_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+		UserId: sa.Id,
+		Name:   "forever",
+	})
 	require.NoError(t, err)
 
 	_, err = h.pool.Exec(context.Background(),
 		`INSERT INTO meta_tenant_configs (key, value) VALUES ('auth.apiKeyMaxLifetimeDays', '90')`)
 	require.NoError(t, err)
 	for _, days := range []int32{0, 91, 3650} {
-		_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "too long", ExpiresInDays: days})
+		_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+			UserId:        sa.Id,
+			Name:          "too long",
+			ExpiresInDays: days,
+		})
 		assert.Equal(t, http.StatusBadRequest, statusOf(err), "expiresInDays=%d", days)
 	}
-	_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{UserId: sa.Id, Name: "ok", ExpiresInDays: 90})
+	_, err = h.client.Keys.Create(asAdmin, &apikeys.CreateApiKeyRequest{
+		UserId:        sa.Id,
+		Name:          "ok",
+		ExpiresInDays: 90,
+	})
 	require.NoError(t, err)
 }

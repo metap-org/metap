@@ -80,13 +80,20 @@ func ParseAggregateMetric(raw string) (AggregateMetric, error) {
 		return AggregateMetric{}, invalidAggregate("Unknown aggregate function: %s", funcRaw)
 	}
 	if fn != AggCount && !hasField {
-		return AggregateMetric{}, invalidAggregate("`%s` needs a field — write it as `%s:<field>`.", fn.sqlName(), fn.sqlName())
+		return AggregateMetric{}, invalidAggregate(
+			"`%s` needs a field — write it as `%s:<field>`.",
+			fn.sqlName(),
+			fn.sqlName(),
+		)
 	}
 	var fieldPtr *string
 	if hasField {
 		fieldPtr = &field
 	}
-	return AggregateMetric{Func: fn, Field: fieldPtr}, nil
+	return AggregateMetric{
+		Func:  fn,
+		Field: fieldPtr,
+	}, nil
 }
 
 // Alias is the key this metric appears under in each result row. count stays count; everything
@@ -232,7 +239,11 @@ func numericExpression(field metadata.EntityField, params *ParamBuilder) string 
 
 // timestampExpression: createdAt/updatedAt are real columns on every table (platform columns,
 // not metadata fields), so they never need a metadata lookup.
-func timestampExpression(fieldName string, entity metadata.EntityDefinition, params *ParamBuilder) (string, error) {
+func timestampExpression(
+	fieldName string,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
 	switch fieldName {
 	case "createdAt":
 		return "created_at", nil
@@ -250,7 +261,10 @@ func timestampExpression(fieldName string, entity metadata.EntityDefinition, par
 		return "", invalidAggregate("Unknown field: %s", fieldName)
 	}
 	if field.Kind != metadata.KindDate && field.Kind != metadata.KindDatetime {
-		return "", invalidAggregate("`%s` is not a date field and cannot be used as a time axis.", fieldName)
+		return "", invalidAggregate(
+			"`%s` is not a date field and cannot be used as a time axis.",
+			fieldName,
+		)
 	}
 	return "(" + valueExpression(*field, params) + ")::timestamptz", nil
 }
@@ -268,10 +282,14 @@ func assertGroupable(field metadata.EntityField, entity metadata.EntityDefinitio
 			}
 		}
 	}
-	groupable := field.Name == "status" || boolOrFalse(field.Indexed) || field.EnumValues != nil || inListViewFilters
+	groupable := field.Name == "status" || boolOrFalse(field.Indexed) || field.EnumValues != nil ||
+		inListViewFilters
 	if !groupable {
-		return invalidAggregate("`%s` cannot be grouped by — mark it `indexed`, give it `enum_values`, or add it to a "+
-			"list view's filters first.", field.Name)
+		return invalidAggregate(
+			"`%s` cannot be grouped by — mark it `indexed`, give it `enum_values`, or add it to a "+
+				"list view's filters first.",
+			field.Name,
+		)
 	}
 	return nil
 }
@@ -289,7 +307,15 @@ func clampInt64(v, lo, hi int64) int64 {
 
 // PlanAggregate has the same signature shape as PlanList (metadata + permissions injected,
 // record read policies passed in by the caller that already loaded the snapshot).
-func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions TenantScoper, entityName string, input AggregateInput, context *permission.RequestContext, recordReadPolicies []permission.PolicyRow, opts ...PlanOption) (*PlannedAggregateQuery, error) {
+func PlanAggregate(
+	metadataRegistry *metadata.MetadataRegistry,
+	permissions TenantScoper,
+	entityName string,
+	input AggregateInput,
+	context *permission.RequestContext,
+	recordReadPolicies []permission.PolicyRow,
+	opts ...PlanOption,
+) (*PlannedAggregateQuery, error) {
 	entity, ok := metadataRegistry.GetEntity(entityName)
 	if !ok {
 		return nil, fmt.Errorf("Entity not found: %s", entityName)
@@ -317,7 +343,13 @@ func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions Tena
 	var conditions []string
 	conditions = append(conditions, "deleted = false")
 
-	if recordCondition, ok, err := recordVisibility(entity, recordReadPolicies, context, params, opts); err != nil {
+	if recordCondition, ok, err := recordVisibility(
+		entity,
+		recordReadPolicies,
+		context,
+		params,
+		opts,
+	); err != nil {
 		return nil, err
 	} else if ok {
 		conditions = append(conditions, recordCondition)
@@ -409,7 +441,11 @@ func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions Tena
 				expr = "count(" + valueExpression(*field, params) + ")"
 			} else {
 				if field.Kind != metadata.KindNumber && field.Kind != metadata.KindMoney {
-					return nil, invalidAggregate("`%s` is not a numeric field — `%s` needs Number or Money.", field.Name, metric.Func.sqlName())
+					return nil, invalidAggregate(
+						"`%s` is not a numeric field — `%s` needs Number or Money.",
+						field.Name,
+						metric.Func.sqlName(),
+					)
 				}
 				expr = metric.Func.sqlName() + "(" + numericExpression(*field, params) + ")"
 			}
@@ -444,5 +480,8 @@ func PlanAggregate(metadataRegistry *metadata.MetadataRegistry, permissions Tena
 		groupBySQL + orderBySQL + " LIMIT " + strconv.FormatInt(limit, 10)
 	sql := "SELECT to_jsonb(agg) AS row FROM (" + inner + ") agg"
 
-	return &PlannedAggregateQuery{SQL: sql, Params: params.Params}, nil
+	return &PlannedAggregateQuery{
+		SQL:    sql,
+		Params: params.Params,
+	}, nil
 }

@@ -48,7 +48,11 @@ func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-		"ssoAvailable": true, "tenantId": d.TenantID, "protocol": d.Protocol, "startUrl": d.StartURL}})
+		"ssoAvailable": true,
+		"tenantId":     d.TenantID,
+		"protocol":     d.Protocol,
+		"startUrl":     d.StartURL,
+	}})
 }
 
 func ssoStart(w http.ResponseWriter, r *http.Request, state *State) {
@@ -77,7 +81,10 @@ func ssoCallback(w http.ResponseWriter, r *http.Request, state *State) {
 	// The state is spent whatever happens, so the binding cookie goes with it.
 	http.SetCookie(w, clearSSOBindCookie(state.CookieSecure))
 	res, err := state.Signin().OIDCCallback(r.Context(), signin.OIDCCallbackRequest{
-		Code: q.Get("code"), State: q.Get("state"), IdPError: q.Get("error") != "", SameBrowser: ssoBoundToBrowser(r, q.Get("state")),
+		Code:        q.Get("code"),
+		State:       q.Get("state"),
+		IdPError:    q.Get("error") != "",
+		SameBrowser: ssoBoundToBrowser(r, q.Get("state")),
 	}, clientOf(r, state))
 	finishSSO(w, state, res, err)
 }
@@ -98,12 +105,30 @@ func finishSSO(w http.ResponseWriter, state *State, res *signin.SSOResult, err e
 func mountSSO(r *router.Router, state *State, guard router.Middleware) {
 	acc := AccessGroups(r, state)
 	guarded := r.Labelled(LabelPublic, guard)
-	acc.Public.Get("/auth/saml/{tenant}/metadata", func(w http.ResponseWriter, r *http.Request) { samlMetadata(w, r, state) })
-	guarded.Get("/auth/saml/{tenant}/start", func(w http.ResponseWriter, r *http.Request) { samlStart(w, r, state) })
-	acc.Public.Post("/auth/saml/{tenant}/acs", func(w http.ResponseWriter, r *http.Request) { samlACS(w, r, state) })
-	guarded.Get("/auth/sso/discover", func(w http.ResponseWriter, r *http.Request) { ssoDiscover(w, r, state) })
-	guarded.Get("/auth/sso/start", func(w http.ResponseWriter, r *http.Request) { ssoStart(w, r, state) })
-	acc.Public.Get("/auth/sso/callback", func(w http.ResponseWriter, r *http.Request) { ssoCallback(w, r, state) })
+	acc.Public.Get(
+		"/auth/saml/{tenant}/metadata",
+		func(w http.ResponseWriter, r *http.Request) { samlMetadata(w, r, state) },
+	)
+	guarded.Get(
+		"/auth/saml/{tenant}/start",
+		func(w http.ResponseWriter, r *http.Request) { samlStart(w, r, state) },
+	)
+	acc.Public.Post(
+		"/auth/saml/{tenant}/acs",
+		func(w http.ResponseWriter, r *http.Request) { samlACS(w, r, state) },
+	)
+	guarded.Get(
+		"/auth/sso/discover",
+		func(w http.ResponseWriter, r *http.Request) { ssoDiscover(w, r, state) },
+	)
+	guarded.Get(
+		"/auth/sso/start",
+		func(w http.ResponseWriter, r *http.Request) { ssoStart(w, r, state) },
+	)
+	acc.Public.Get(
+		"/auth/sso/callback",
+		func(w http.ResponseWriter, r *http.Request) { ssoCallback(w, r, state) },
+	)
 }
 
 // samlTenant is the tenant in the path of a SAML route; a service that issues no tokens answers 501.

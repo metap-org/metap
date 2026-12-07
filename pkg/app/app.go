@@ -132,7 +132,12 @@ type Options struct {
 // DefaultModules is every optional route group: the OAuth2 authorization server, cron job
 // admin, dashboards, and record attachments (which answers 503 until state.ObjectStore is set).
 func DefaultModules() []web.Mount {
-	return []web.Mount{oauth2routes.Mount, cronroutes.Mount, dashboardroutes.Mount, attachmentroutes.Mount}
+	return []web.Mount{
+		oauth2routes.Mount,
+		cronroutes.Mount,
+		dashboardroutes.Mount,
+		attachmentroutes.Mount,
+	}
 }
 
 // Main runs the service and exits the process with status 1 on any error.
@@ -185,7 +190,11 @@ func Run(ctx context.Context, opts Options) error {
 	// The entity-level checks read a tenant's policies from memory for POLICY_CACHE_TTL_SECONDS
 	// (default 45, 0 turns it off); a policy changed through this process applies at once, any
 	// other change within the TTL (roadmap 120).
-	policyStore := permission.NewMatrixStore(policies, policies.LoadContextPolicies, env.Seconds("POLICY_CACHE_TTL_SECONDS", 45*time.Second))
+	policyStore := permission.NewMatrixStore(
+		policies,
+		policies.LoadContextPolicies,
+		env.Seconds("POLICY_CACHE_TTL_SECONDS", 45*time.Second),
+	)
 	permissions := permission.NewPermissionService(policyStore)
 
 	tokens, err := BuildTokenAuth(ctx, appCfg)
@@ -230,7 +239,16 @@ func Run(ctx context.Context, opts Options) error {
 		if err != nil {
 			return fmt.Errorf("bootstrap on boot: %w", err)
 		}
-		if err := ApplyBootstrap(ctx, registry, permissions, router, tenants, decl, appCfg.NodeEnv == config.NodeEnvProduction, opts.Name+" bootstrap"); err != nil {
+		if err := ApplyBootstrap(
+			ctx,
+			registry,
+			permissions,
+			router,
+			tenants,
+			decl,
+			appCfg.NodeEnv == config.NodeEnvProduction,
+			opts.Name+" bootstrap",
+		); err != nil {
 			return fmt.Errorf("bootstrap on boot: %w", err)
 		}
 	}
@@ -242,7 +260,15 @@ func Run(ctx context.Context, opts Options) error {
 	if tokens.PublicKey != nil {
 		publicKey = tokens.PublicKey
 	}
-	state := web.NewState(pool, registry, &mdPtr, permissions, tokens.PrivateKeyPEM, publicKey, router)
+	state := web.NewState(
+		pool,
+		registry,
+		&mdPtr,
+		permissions,
+		tokens.PrivateKeyPEM,
+		publicKey,
+		router,
+	)
 	state.TokenSigner, state.TokenVerifier, state.JwksKeys = tokens.Signer, tokens.Verifier, tokens.Keys
 	// A role change or revocation applies within this TTL (roadmap 120); a session revocation is
 	// checked on every request regardless. 0 turns the cache off.
@@ -260,15 +286,23 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	state.CookieSecure = appCfg.CookieSecure
 	if !state.CookieSecure {
-		slog.Warn("COOKIE_SECURE=false: session cookies are sent without the Secure attribute, only for development over plain http")
+		slog.Warn(
+			"COOKIE_SECURE=false: session cookies are sent without the Secure attribute, only for development over plain http",
+		)
 	}
 	state.Mailer = mail.New(mail.Config{
-		Host: appCfg.SMTPHost, Port: appCfg.SMTPPort, User: appCfg.SMTPUser, Password: appCfg.SMTPPassword,
-		From: appCfg.SMTPFrom, PublicURL: appCfg.PublicAppURL,
+		Host:      appCfg.SMTPHost,
+		Port:      appCfg.SMTPPort,
+		User:      appCfg.SMTPUser,
+		Password:  appCfg.SMTPPassword,
+		From:      appCfg.SMTPFrom,
+		PublicURL: appCfg.PublicAppURL,
 	})
 	if state.CanIssueTokens() && !state.Mailer.Configured() {
-		slog.Warn("SMTP_HOST/SMTP_FROM not set: invitation and password-reset emails are not sent " +
-			"(an invitation's link is returned to the inviting admin instead)")
+		slog.Warn(
+			"SMTP_HOST/SMTP_FROM not set: invitation and password-reset emails are not sent " +
+				"(an invitation's link is returned to the inviting admin instead)",
+		)
 	}
 	if opts.Configure != nil {
 		if err := opts.Configure(state); err != nil {
@@ -327,7 +361,11 @@ func Run(ctx context.Context, opts Options) error {
 		for _, def := range registry.Definitions() {
 			for _, a := range def.Actions {
 				if !actions.Has(def.Name, a.Name) && !state.ActionRouted(def.Name, a.Name) {
-					return fmt.Errorf("entity %s declares action %s but no handler is registered", def.Name, a.Name)
+					return fmt.Errorf(
+						"entity %s declares action %s but no handler is registered",
+						def.Name,
+						a.Name,
+					)
 				}
 			}
 		}
@@ -336,34 +374,61 @@ func Run(ctx context.Context, opts Options) error {
 	slog.Info(opts.Name+" listening", "addr", addr)
 	serveCtx, stop := shutdown.Context(ctx)
 	defer stop()
-	return httpx.ServeContext(serveCtx, &http.Server{Addr: addr, Handler: handler}, httpx.DefaultShutdownTimeout)
+	return httpx.ServeContext(serveCtx, &http.Server{
+		Addr:    addr,
+		Handler: handler,
+	}, httpx.DefaultShutdownTimeout)
 }
 
 // buildHandler is the router the service serves. It refuses one with a route outside the access
 // groups: such a route answers anyone, and a service that has no test of its own for it would
 // otherwise ship it.
-func buildHandler(state *web.State, corsOrigins []string, mounts []web.Mount) (http.Handler, error) {
+func buildHandler(
+	state *web.State,
+	corsOrigins []string,
+	mounts []web.Mount,
+) (http.Handler, error) {
 	handler := web.BuildRouter(state, corsOrigins, mounts...)
 	r, ok := handler.(*router.Router)
 	if !ok {
-		return nil, fmt.Errorf("checking route access: BuildRouter returned %T, not a router", handler)
+		return nil, fmt.Errorf(
+			"checking route access: BuildRouter returned %T, not a router",
+			handler,
+		)
 	}
 	if bad := web.RoutesWithoutOneAccessRule(r); len(bad) > 0 {
-		return nil, fmt.Errorf("routes outside the access groups (register each through one of web.Public, "+
-			"web.Authenticated, web.Admin, web.SelfAuth): %s", strings.Join(bad, "; "))
+		return nil, fmt.Errorf(
+			"routes outside the access groups (register each through one of web.Public, "+
+				"web.Authenticated, web.Admin, web.SelfAuth): %s",
+			strings.Join(bad, "; "),
+		)
 	}
 	return r, nil
 }
 
 // identityConfig serves user administration on the token issuer only (it owns identities); a
 // verify-only service returns nil.
-func identityConfig(state *web.State, auditStore audit.Store, manager *backend.Manager) *admin.IdentityConfig {
+func identityConfig(
+	state *web.State,
+	auditStore audit.Store,
+	manager *backend.Manager,
+) *admin.IdentityConfig {
 	if !state.CanIssueTokens() {
 		return nil
 	}
-	return &admin.IdentityConfig{Shared: state.Pool, Router: state.Router, Lifecycle: state.Lifecycle, Audit: auditStore, Sink: action.NewSink(state.Router),
-		Mailer: state.Mailer, PasswordPolicy: state.PasswordPolicy(), APIKeyMaxDays: state.APIKeyMaxDays, PublicURL: state.PublicAppURL,
-		Credentials: credentialAdapter{manager}, HTTPClient: metadataHTTPClient()}
+	return &admin.IdentityConfig{
+		Shared:         state.Pool,
+		Router:         state.Router,
+		Lifecycle:      state.Lifecycle,
+		Audit:          auditStore,
+		Sink:           action.NewSink(state.Router),
+		Mailer:         state.Mailer,
+		PasswordPolicy: state.PasswordPolicy(),
+		APIKeyMaxDays:  state.APIKeyMaxDays,
+		PublicURL:      state.PublicAppURL,
+		Credentials:    credentialAdapter{manager},
+		HTTPClient:     metadataHTTPClient(),
+	}
 }
 
 // metadataHTTPClient fetches a SAML provider's metadata from a URL a tenant admin typed in. It
@@ -375,17 +440,23 @@ func metadataHTTPClient() *http.Client {
 	if allow == "true" {
 		return &http.Client{Timeout: 15 * time.Second}
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		if ip := net.ParseIP(host); ip == nil || scheduler.IsBlockedIP(ip) {
-			return fmt.Errorf("metadata fetches may not connect to %s", host)
-		}
-		return nil
-	}}
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DialContext: dialer.DialContext}}
+	dialer := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if ip := net.ParseIP(host); ip == nil || scheduler.IsBlockedIP(ip) {
+				return fmt.Errorf("metadata fetches may not connect to %s", host)
+			}
+			return nil
+		},
+	}
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: &http.Transport{DialContext: dialer.DialContext},
+	}
 }
 
 // ReadPublicKey loads a PEM public key: PKIX ("PUBLIC KEY", any algorithm) first, falling back to
@@ -411,14 +482,23 @@ type credentialAdapter struct{ m *backend.Manager }
 
 func (a credentialAdapter) Capabilities() admin.CredentialCapabilities {
 	c := a.m.Capabilities()
-	return admin.CredentialCapabilities{Database: c.Database, External: c.External, ExternalKind: c.Kind}
+	return admin.CredentialCapabilities{
+		Database:     c.Database,
+		External:     c.External,
+		ExternalKind: c.Kind,
+	}
 }
 
 func (a credentialAdapter) Put(ctx context.Context, ref, source, value string) error {
 	return a.m.Put(ctx, ref, source, value)
 }
 
-func (a credentialAdapter) Remove(ctx context.Context, ref string) error { return a.m.Remove(ctx, ref) }
+func (a credentialAdapter) Remove(
+	ctx context.Context,
+	ref string,
+) error {
+	return a.m.Remove(ctx, ref)
+}
 
 func (a credentialAdapter) Get(ctx context.Context, ref string) (string, error) {
 	return a.m.GetSecret(ctx, ref)
@@ -426,7 +506,12 @@ func (a credentialAdapter) Get(ctx context.Context, ref string) (string, error) 
 
 // newTenancyRouter is the one place a service's Router is built, so every binary (the service,
 // bootstrap) agrees on where a tenant's data lives.
-func newTenancyRouter(single bool, registry tenancy.TenantRegistry, pool *pgxpool.Pool, secretStore secrets.Store) *tenancy.Router {
+func newTenancyRouter(
+	single bool,
+	registry tenancy.TenantRegistry,
+	pool *pgxpool.Pool,
+	secretStore secrets.Store,
+) *tenancy.Router {
 	if single || registry == nil || os.Getenv("TENANCY_MODE") == "single" {
 		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
 	}

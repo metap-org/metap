@@ -112,7 +112,12 @@ func RoleGatePassed(policyRoles []string, hasPolicyRoles bool, callerRoles []str
 	return false
 }
 
-func EvaluatePolicyRow(policy PolicyRow, ctx *RequestContext, recordSubject json.RawMessage, hasRecordSubject bool) bool {
+func EvaluatePolicyRow(
+	policy PolicyRow,
+	ctx *RequestContext,
+	recordSubject json.RawMessage,
+	hasRecordSubject bool,
+) bool {
 	if !RoleGatePassed(policy.Roles, policy.HasRoles, ctx.Roles) {
 		return false
 	}
@@ -145,7 +150,12 @@ func (v PolicyVerdict) IsAllowed() bool { return v == VerdictAllow }
 
 // EvaluatePolicies aggregates every policy that matches ctx/recordSubject into one verdict: any
 // matching Deny wins outright; otherwise Allow if at least one matching Allow; otherwise NoMatch.
-func EvaluatePolicies(policies []PolicyRow, ctx *RequestContext, recordSubject json.RawMessage, hasRecordSubject bool) PolicyVerdict {
+func EvaluatePolicies(
+	policies []PolicyRow,
+	ctx *RequestContext,
+	recordSubject json.RawMessage,
+	hasRecordSubject bool,
+) PolicyVerdict {
 	anyAllow := false
 	for _, policy := range policies {
 		if EvaluatePolicyRow(policy, ctx, recordSubject, hasRecordSubject) {
@@ -182,8 +192,13 @@ type ConditionFailure struct {
 	MessageKey string
 }
 
-func passed() ConditionResult              { return ConditionResult{passed: true} }
-func failed(reason string) ConditionResult { return ConditionResult{passed: false, reason: reason} }
+func passed() ConditionResult { return ConditionResult{passed: true} }
+func failed(reason string) ConditionResult {
+	return ConditionResult{
+		passed: false,
+		reason: reason,
+	}
+}
 
 // withMessage: a group's own message replaces whatever its failing member reported.
 func (r ConditionResult) withMessage(message, key string) ConditionResult {
@@ -218,7 +233,11 @@ func (r ConditionResult) Reason() (string, bool) {
 
 func opString(op ConditionOp) string { return string(op) }
 
-func EvaluateCondition(condition PolicyCondition, subject json.RawMessage, ctx *RequestContext) ConditionResult {
+func EvaluateCondition(
+	condition PolicyCondition,
+	subject json.RawMessage,
+	ctx *RequestContext,
+) ConditionResult {
 	switch {
 	case condition.All != nil:
 		for _, inner := range condition.All {
@@ -246,12 +265,26 @@ func EvaluateCondition(condition PolicyCondition, subject json.RawMessage, ctx *
 		}
 		reason := condition.Message
 		if reason == "" {
-			reason = "condition failed: " + condition.Attribute + " " + opString(condition.Op) + " " +
-				string(expected) + " (got " + string(actual) + ")"
+			reason = "condition failed: " + condition.Attribute + " " + opString(
+				condition.Op,
+			) + " " +
+				string(
+					expected,
+				) + " (got " + string(
+				actual,
+			) + ")"
 		}
-		return ConditionResult{passed: false, reason: reason, failure: &ConditionFailure{
-			Attribute: condition.Attribute, Op: condition.Op, Expected: expected, Actual: actual,
-			Message: condition.Message, MessageKey: condition.MessageKey,
-		}}
+		return ConditionResult{
+			passed: false,
+			reason: reason,
+			failure: &ConditionFailure{
+				Attribute:  condition.Attribute,
+				Op:         condition.Op,
+				Expected:   expected,
+				Actual:     actual,
+				Message:    condition.Message,
+				MessageKey: condition.MessageKey,
+			},
+		}
 	}
 }

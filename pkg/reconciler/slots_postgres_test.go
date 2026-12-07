@@ -63,7 +63,10 @@ func TestReconcileNeedsAPoolOfAtLeastTwo(t *testing.T) {
 	table := "test_reconciler_slots_one"
 	dropReconcilerTableIfExists(t, base, table)
 	t.Cleanup(func() { dropReconcilerTableIfExists(t, base, table) })
-	def := testEntity("test.reconciler_slots_one", []metadata.EntityField{plainField("title", metadata.KindString)})
+	def := testEntity(
+		"test.reconciler_slots_one",
+		[]metadata.EntityField{plainField("title", metadata.KindString)},
+	)
 	_, err = Reconcile(context.Background(), pool, uuid.New(), def, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "pool of at least 2")

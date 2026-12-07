@@ -36,25 +36,65 @@ func TestIdentityErrorMapping(t *testing.T) {
 	}
 	boom := errors.New("boom")
 	assert.Same(t, boom, IdentityError(boom), "anything else is internal")
-	assert.Contains(t, asServiceError(t, IdentityError(identity.ErrWeakPassword)).FieldErrors, "password")
+	assert.Contains(
+		t,
+		asServiceError(t, IdentityError(identity.ErrWeakPassword)).FieldErrors,
+		"password",
+	)
 }
 
 func TestMFAErrorMapping(t *testing.T) {
-	assert.EqualValues(t, http.StatusUnauthorized, asServiceError(t, MFAError(identity.ErrMFAChallenge)).Status)
-	assert.EqualValues(t, http.StatusUnauthorized, asServiceError(t, MFAError(identity.ErrMFAInvalidCode)).Status)
-	assert.EqualValues(t, http.StatusTooManyRequests, asServiceError(t, MFAError(identity.ErrMFALocked)).Status)
-	assert.EqualValues(t, http.StatusConflict, asServiceError(t, MFAError(identity.ErrMFAAlreadyOn)).Status)
-	assert.EqualValues(t, http.StatusConflict, asServiceError(t, MFAError(identity.ErrMFANotEnrolled)).Status)
+	assert.EqualValues(
+		t,
+		http.StatusUnauthorized,
+		asServiceError(t, MFAError(identity.ErrMFAChallenge)).Status,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusUnauthorized,
+		asServiceError(t, MFAError(identity.ErrMFAInvalidCode)).Status,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusTooManyRequests,
+		asServiceError(t, MFAError(identity.ErrMFALocked)).Status,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusConflict,
+		asServiceError(t, MFAError(identity.ErrMFAAlreadyOn)).Status,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusConflict,
+		asServiceError(t, MFAError(identity.ErrMFANotEnrolled)).Status,
+	)
 	boom := errors.New("boom")
 	assert.Same(t, boom, MFAError(boom))
 }
 
 func TestInvitationErrorMapping(t *testing.T) {
-	assert.Equal(t, errcode.InvitationInvalid, asServiceError(t, InvitationError(identity.ErrInvitationInvalid)).Code)
-	assert.EqualValues(t, http.StatusConflict, asServiceError(t, InvitationError(identity.ErrInvitationNeedsSignIn)).Status)
-	assert.Equal(t, errcode.ResetTokenInvalid, asServiceError(t, InvitationError(identity.ErrResetInvalid)).Code)
-	assert.EqualValues(t, http.StatusUnauthorized, asServiceError(t, InvitationError(identity.ErrInvalidCredentials)).Status,
-		"the sign-in errors fall through to IdentityError")
+	assert.Equal(
+		t,
+		errcode.InvitationInvalid,
+		asServiceError(t, InvitationError(identity.ErrInvitationInvalid)).Code,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusConflict,
+		asServiceError(t, InvitationError(identity.ErrInvitationNeedsSignIn)).Status,
+	)
+	assert.Equal(
+		t,
+		errcode.ResetTokenInvalid,
+		asServiceError(t, InvitationError(identity.ErrResetInvalid)).Code,
+	)
+	assert.EqualValues(
+		t,
+		http.StatusUnauthorized,
+		asServiceError(t, InvitationError(identity.ErrInvalidCredentials)).Status,
+		"the sign-in errors fall through to IdentityError",
+	)
 }
 
 func TestPasswordMode(t *testing.T) {

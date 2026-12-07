@@ -14,7 +14,14 @@ type PgStore struct{ db identity.DBTX }
 
 func NewPgStore(db identity.DBTX) *PgStore { return &PgStore{db: db} }
 
-func (s *PgStore) Create(ctx context.Context, tenant, member uuid.UUID, name string, expires *time.Time, createdBy *uuid.UUID, now time.Time) (string, *identity.APIKey, error) {
+func (s *PgStore) Create(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+	name string,
+	expires *time.Time,
+	createdBy *uuid.UUID,
+	now time.Time,
+) (string, *identity.APIKey, error) {
 	return identity.CreateAPIKey(ctx, s.db, tenant, member, name, expires, createdBy, now)
 }
 

@@ -88,7 +88,10 @@ func parseSort(candidate *string, sortableFields map[string]bool) *ResolvedSort 
 	descending := strings.HasPrefix(*candidate, "-")
 	field := strings.TrimPrefix(*candidate, "-")
 	if sortableFields[field] {
-		return &ResolvedSort{Field: field, Descending: descending}
+		return &ResolvedSort{
+			Field:      field,
+			Descending: descending,
+		}
 	}
 	return nil
 }
@@ -154,7 +157,11 @@ func sortColForKind(kind metadata.FieldKind) sortColType {
 // sortFieldExpression resolves a field name to the column expression holding its value and the
 // type that column has. A name that is not a declared field resolves to a NULL literal: every
 // comparison against it is false, which is what filtering on a key no record has always meant.
-func sortFieldExpression(fieldName string, fieldDef *metadata.EntityField, params *ParamBuilder) (string, sortColType) {
+func sortFieldExpression(
+	fieldName string,
+	fieldDef *metadata.EntityField,
+	params *ParamBuilder,
+) (string, sortColType) {
 	switch fieldName {
 	case "createdAt":
 		return "created_at", sortColTimestamptz
@@ -190,9 +197,24 @@ func bindCursorValue(ct sortColType, value string, params *ParamBuilder) string 
 func cursorCondition(sortExpr string, descending bool, valuePh *string, idPh string) string {
 	switch {
 	case !descending && valuePh != nil:
-		return fmt.Sprintf("((%s > %s) OR (%s = %s AND id > %s) OR %s IS NULL)", sortExpr, *valuePh, sortExpr, *valuePh, idPh, sortExpr)
+		return fmt.Sprintf(
+			"((%s > %s) OR (%s = %s AND id > %s) OR %s IS NULL)",
+			sortExpr,
+			*valuePh,
+			sortExpr,
+			*valuePh,
+			idPh,
+			sortExpr,
+		)
 	case descending && valuePh != nil:
-		return fmt.Sprintf("((%s < %s) OR (%s = %s AND id > %s))", sortExpr, *valuePh, sortExpr, *valuePh, idPh)
+		return fmt.Sprintf(
+			"((%s < %s) OR (%s = %s AND id > %s))",
+			sortExpr,
+			*valuePh,
+			sortExpr,
+			*valuePh,
+			idPh,
+		)
 	case !descending:
 		return fmt.Sprintf("(%s IS NULL AND id > %s)", sortExpr, idPh)
 	default:
@@ -206,7 +228,15 @@ type TenantScoper interface {
 	ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error)
 }
 
-func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantScoper, entityName string, input ListInput, context *permission.RequestContext, recordReadPolicies []permission.PolicyRow, opts ...PlanOption) (*PlannedListQuery, error) {
+func PlanList(
+	metadataRegistry *metadata.MetadataRegistry,
+	permissions TenantScoper,
+	entityName string,
+	input ListInput,
+	context *permission.RequestContext,
+	recordReadPolicies []permission.PolicyRow,
+	opts ...PlanOption,
+) (*PlannedListQuery, error) {
 	entity, ok := metadataRegistry.GetEntity(entityName)
 	if !ok {
 		return nil, fmt.Errorf("Entity not found: %s", entityName)
@@ -243,7 +273,9 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 	}
 
 	if input.Offset < 0 || input.Offset > MaxListOffset {
-		return nil, &InvalidOffsetError{Message: fmt.Sprintf("`offset` must be between 0 and %d.", MaxListOffset)}
+		return nil, &InvalidOffsetError{
+			Message: fmt.Sprintf("`offset` must be between 0 and %d.", MaxListOffset),
+		}
 	}
 	if input.Offset > 0 && input.Cursor != nil {
 		return nil, &InvalidOffsetError{Message: "`offset` and `cursor` cannot be combined."}
@@ -255,7 +287,13 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 
 	conditions = append(conditions, "deleted = false")
 
-	if recordCondition, ok, err := recordVisibility(entity, recordReadPolicies, context, params, opts); err != nil {
+	if recordCondition, ok, err := recordVisibility(
+		entity,
+		recordReadPolicies,
+		context,
+		params,
+		opts,
+	); err != nil {
 		return nil, err
 	} else if ok {
 		conditions = append(conditions, recordCondition)
@@ -281,13 +319,18 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 		fieldDef := fieldsByName[field]
 		fieldExpr, fieldColType := sortFieldExpression(field, fieldDef, params)
 
-		isFTS := fieldDef != nil && boolOrFalse(fieldDef.Searchable) && fieldDef.SearchMode != nil && *fieldDef.SearchMode == "fts"
+		isFTS := fieldDef != nil && boolOrFalse(fieldDef.Searchable) &&
+			fieldDef.SearchMode != nil &&
+			*fieldDef.SearchMode == "fts"
 		isSubstringSearch := fieldDef != nil && boolOrFalse(fieldDef.Searchable) && !isFTS
 
 		switch {
 		case isFTS:
 			ph := params.Push(TextBind(value))
-			conditions = append(conditions, "to_tsvector('simple', "+fieldExpr+") @@ plainto_tsquery('simple', "+ph+")")
+			conditions = append(
+				conditions,
+				"to_tsvector('simple', "+fieldExpr+") @@ plainto_tsquery('simple', "+ph+")",
+			)
 		case isSubstringSearch:
 			ph := params.Push(TextBind(ilikeEscape(value)))
 			conditions = append(conditions, fieldExpr+" ILIKE "+ph)
@@ -313,7 +356,11 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 	var jqlOrderField string
 	var jqlOrderDesc, hasJqlOrder bool
 	if input.JQL != nil {
-		whereSQL, hasWhere, orderField, orderDesc, hasOrder, err := ParseAndCompileJQL(*input.JQL, entity, params)
+		whereSQL, hasWhere, orderField, orderDesc, hasOrder, err := ParseAndCompileJQL(
+			*input.JQL,
+			entity,
+			params,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -351,7 +398,10 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 	if resolvedSortPtr != nil {
 		resolvedSort = *resolvedSortPtr
 	} else {
-		resolvedSort = ResolvedSort{Field: "createdAt", Descending: true}
+		resolvedSort = ResolvedSort{
+			Field:      "createdAt",
+			Descending: true,
+		}
 	}
 
 	sortFieldDef := fieldsByName[resolvedSort.Field]
@@ -384,7 +434,10 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 		}
 		idPh := params.Push(UUIDBind(cursorID))
 
-		conditions = append(conditions, cursorCondition(sortExpr, resolvedSort.Descending, valuePh, idPh))
+		conditions = append(
+			conditions,
+			cursorCondition(sortExpr, resolvedSort.Descending, valuePh, idPh),
+		)
 	}
 
 	direction := "ASC"
@@ -408,12 +461,17 @@ func PlanList(metadataRegistry *metadata.MetadataRegistry, permissions TenantSco
 
 // searchCondition ORs a match on every searchable string/enum field: ILIKE substring, or the
 // tsvector match for a field declared with fts search mode. ok=false when no field qualifies.
-func searchCondition(entity metadata.EntityDefinition, term string, params *ParamBuilder) (string, bool) {
+func searchCondition(
+	entity metadata.EntityDefinition,
+	term string,
+	params *ParamBuilder,
+) (string, bool) {
 	var parts []string
 	var likePh, ftsPh string
 	for i := range entity.Fields {
 		f := &entity.Fields[i]
-		if !boolOrFalse(f.Searchable) || (f.Kind != metadata.KindString && f.Kind != metadata.KindEnum) {
+		if !boolOrFalse(f.Searchable) ||
+			(f.Kind != metadata.KindString && f.Kind != metadata.KindEnum) {
 			continue
 		}
 		expr := `"` + f.Name + `"`
@@ -421,7 +479,10 @@ func searchCondition(entity metadata.EntityDefinition, term string, params *Para
 			if ftsPh == "" {
 				ftsPh = params.Push(TextBind(term))
 			}
-			parts = append(parts, "to_tsvector('simple', "+expr+") @@ plainto_tsquery('simple', "+ftsPh+")")
+			parts = append(
+				parts,
+				"to_tsvector('simple', "+expr+") @@ plainto_tsquery('simple', "+ftsPh+")",
+			)
 			continue
 		}
 		if likePh == "" {

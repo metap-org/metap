@@ -48,7 +48,10 @@ type OAuth2LoginConfig struct {
 
 func (c *OAuth2LoginConfig) UnmarshalJSON(data []byte) error {
 	type raw OAuth2LoginConfig
-	aux := raw{SubjectField: "id", EmailField: "email"}
+	aux := raw{
+		SubjectField: "id",
+		EmailField:   "email",
+	}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
@@ -56,10 +59,16 @@ func (c *OAuth2LoginConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func OAuth2LoginConfigFor(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OAuth2LoginConfig, error) {
+func OAuth2LoginConfigFor(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+) (*OAuth2LoginConfig, error) {
 	var raw []byte
-	err := db.QueryRow(ctx,
-		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oauth2' AND enabled = true").Scan(&raw)
+	err := db.QueryRow(
+		ctx,
+		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oauth2' AND enabled = true",
+	).Scan(&raw)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -77,9 +86,12 @@ func oauth2LoginClient(config *OAuth2LoginConfig, clientSecret string) *oauth2.C
 	return &oauth2.Config{
 		ClientID:     config.ClientID,
 		ClientSecret: clientSecret,
-		Endpoint:     oauth2.Endpoint{AuthURL: config.AuthorizeURL, TokenURL: config.TokenURL},
-		RedirectURL:  config.RedirectURI,
-		Scopes:       config.Scopes,
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  config.AuthorizeURL,
+			TokenURL: config.TokenURL,
+		},
+		RedirectURL: config.RedirectURI,
+		Scopes:      config.Scopes,
 	}
 }
 
@@ -173,7 +185,10 @@ func OAuth2LoginVerifyCallback(
 		return nil, fmt.Errorf("userinfo response has no %q string field", config.EmailField)
 	}
 
-	return &VerifiedIdentity{Email: email, ExternalSubject: externalSubject}, nil
+	return &VerifiedIdentity{
+		Email:           email,
+		ExternalSubject: externalSubject,
+	}, nil
 }
 
 func jsonScalarToString(v any) string {

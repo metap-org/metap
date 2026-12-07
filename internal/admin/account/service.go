@@ -17,10 +17,19 @@ type Service struct {
 	deps  kernel.Deps
 }
 
-func New(store Store, deps kernel.Deps) *Service { return &Service{store: store, deps: deps} }
+func New(store Store, deps kernel.Deps) *Service {
+	return &Service{
+		store: store,
+		deps:  deps,
+	}
+}
 
 func (s *Service) me(ctx context.Context, c kernel.Caller) (*Me, error) {
-	me := &Me{UserId: c.RC.UserID, TenantId: c.RC.TenantID, Roles: c.RC.Roles}
+	me := &Me{
+		UserId:   c.RC.UserID,
+		TenantId: c.RC.TenantID,
+		Roles:    c.RC.Roles,
+	}
 	if me.Roles == nil {
 		me.Roles = []string{}
 	}
@@ -53,7 +62,10 @@ func (s *Service) UpdateProfile(ctx context.Context, req *UpdateProfileRequest) 
 }
 
 // ListTenantUsers is the active members of the caller's tenant (for pickers), up to req.Limit.
-func (s *Service) ListTenantUsers(ctx context.Context, req *ListTenantUsersRequest) (*ListTenantUsersResponse, error) {
+func (s *Service) ListTenantUsers(
+	ctx context.Context,
+	req *ListTenantUsersRequest,
+) (*ListTenantUsersResponse, error) {
 	c, err := s.deps.Caller(ctx)
 	if err != nil {
 		return nil, err
@@ -62,7 +74,10 @@ func (s *Service) ListTenantUsers(ctx context.Context, req *ListTenantUsersReque
 	want := int(req.Limit)
 	for offset := 0; ; offset += identity.MaxListLimit {
 		page, total, err := s.store.Members(ctx, c.Tenant, identity.ListQuery{
-			Search: req.Search, Status: identity.StatusActive, Offset: offset, Limit: identity.MaxListLimit,
+			Search: req.Search,
+			Status: identity.StatusActive,
+			Offset: offset,
+			Limit:  identity.MaxListLimit,
 		})
 		if err != nil {
 			return nil, err
@@ -71,7 +86,11 @@ func (s *Service) ListTenantUsers(ctx context.Context, req *ListTenantUsersReque
 			if want > 0 && len(out.Users) == want {
 				return out, nil
 			}
-			out.Users = append(out.Users, &TenantUser{Id: m.ID.String(), Email: m.Email, DisplayName: m.DisplayName})
+			out.Users = append(out.Users, &TenantUser{
+				Id:          m.ID.String(),
+				Email:       m.Email,
+				DisplayName: m.DisplayName,
+			})
 		}
 		if len(page) == 0 || offset+len(page) >= total {
 			return out, nil

@@ -25,7 +25,12 @@ type Service struct {
 	deps  kernel.Deps
 }
 
-func New(store Store, deps kernel.Deps) *Service { return &Service{store: store, deps: deps} }
+func New(store Store, deps kernel.Deps) *Service {
+	return &Service{
+		store: store,
+		deps:  deps,
+	}
+}
 
 func (s *Service) List(ctx context.Context, req *ListRolesRequest) (*ListRolesResponse, error) {
 	c, err := s.deps.Admin(ctx)
@@ -84,18 +89,36 @@ func (s *Service) Create(ctx context.Context, req *CreateRoleRequest) (*Role, er
 	copyFrom := strings.TrimSpace(req.CopyFrom)
 	var created rolestore.Role
 	var copied int
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionCreate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		var err error
-		created, copied, err = s.store.Create(ctx, c.Tenant, name, label, description, copyFrom, c.SelfPtr())
-		if err != nil {
-			return uuid.Nil, nil, err
-		}
-		diff := map[string][2]any{"name": {nil, name}, "label": {nil, label}, "description": {nil, description}}
-		if copyFrom != "" {
-			diff["copiedFrom"] = [2]any{nil, copyFrom}
-		}
-		return created.ID, diff, nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionCreate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			var err error
+			created, copied, err = s.store.Create(
+				ctx,
+				c.Tenant,
+				name,
+				label,
+				description,
+				copyFrom,
+				c.SelfPtr(),
+			)
+			if err != nil {
+				return uuid.Nil, nil, err
+			}
+			diff := map[string][2]any{
+				"name":        {nil, name},
+				"label":       {nil, label},
+				"description": {nil, description},
+			}
+			if copyFrom != "" {
+				diff["copiedFrom"] = [2]any{nil, copyFrom}
+			}
+			return created.ID, diff, nil
+		},
+	)
 	if err != nil {
 		if copyFrom != "" && errors.Is(err, rolestore.ErrRoleNotFound) {
 			return nil, storeErr(err, copyFrom)
@@ -112,23 +135,29 @@ func (s *Service) Update(ctx context.Context, req *UpdateRoleRequest) (*Role, er
 	}
 	name := strings.TrimSpace(req.Name)
 	label, description := strings.TrimSpace(req.Label), strings.TrimSpace(req.Description)
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionUpdate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		before, after, err := s.store.Update(ctx, c.Tenant, name, label, description)
-		if err != nil {
-			return uuid.Nil, nil, err
-		}
-		diff := map[string][2]any{}
-		if before.Label != after.Label {
-			diff["label"] = [2]any{before.Label, after.Label}
-		}
-		if before.Description != after.Description {
-			diff["description"] = [2]any{before.Description, after.Description}
-		}
-		if len(diff) == 0 {
-			return after.ID, nil, nil
-		}
-		return after.ID, diff, nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionUpdate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			before, after, err := s.store.Update(ctx, c.Tenant, name, label, description)
+			if err != nil {
+				return uuid.Nil, nil, err
+			}
+			diff := map[string][2]any{}
+			if before.Label != after.Label {
+				diff["label"] = [2]any{before.Label, after.Label}
+			}
+			if before.Description != after.Description {
+				diff["description"] = [2]any{before.Description, after.Description}
+			}
+			if len(diff) == 0 {
+				return after.ID, nil, nil
+			}
+			return after.ID, diff, nil
+		},
+	)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
@@ -148,7 +177,11 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		return nil, storeErr(err, name)
 	}
 	if r.Builtin {
-		return nil, kernel.Err(http.StatusConflict, errcode.RoleInUse, "Role "+name+" is built in and can't be deleted.")
+		return nil, kernel.Err(
+			http.StatusConflict,
+			errcode.RoleInUse,
+			"Role "+name+" is built in and can't be deleted.",
+		)
 	}
 	if len(holders) > 0 || len(policies) > 0 {
 		sample := holders
@@ -157,23 +190,42 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		}
 		var emails []string
 		if len(sample) > 0 {
-			if emails, err = s.store.HolderEmails(ctx, c.Tenant, sample, usageSampleSize); err != nil {
+			if emails, err = s.store.HolderEmails(
+				ctx,
+				c.Tenant,
+				sample,
+				usageSampleSize,
+			); err != nil {
 				return nil, err
 			}
 		}
 		return nil, inUseError(name, len(holders), emails, policies)
 	}
-	err = s.deps.ChangeInTenant(ctx, c, AuditEntity, r.ID, audit.ActionDelete, func(ctx context.Context) (map[string][2]any, error) {
-		err := s.store.Delete(ctx, c.Tenant, name)
-		return map[string][2]any{"name": {name, nil}, "label": {r.Label, nil}, "description": {r.Description, nil}}, err
-	})
+	err = s.deps.ChangeInTenant(
+		ctx,
+		c,
+		AuditEntity,
+		r.ID,
+		audit.ActionDelete,
+		func(ctx context.Context) (map[string][2]any, error) {
+			err := s.store.Delete(ctx, c.Tenant, name)
+			return map[string][2]any{
+				"name":        {name, nil},
+				"label":       {r.Label, nil},
+				"description": {r.Description, nil},
+			}, err
+		},
+	)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
 	return &kernel.Empty{}, nil
 }
 
-func (s *Service) ListAudit(ctx context.Context, req *ListRoleAuditRequest) (*kernel.ListUserAuditResponse, error) {
+func (s *Service) ListAudit(
+	ctx context.Context,
+	req *ListRoleAuditRequest,
+) (*kernel.ListUserAuditResponse, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -186,7 +238,11 @@ func (s *Service) ListAudit(ctx context.Context, req *ListRoleAuditRequest) (*ke
 	return s.deps.ListAudit(ctx, c, AuditEntity, r.ID, req.Cursor, req.Limit)
 }
 
-func (s *Service) permissions(ctx context.Context, tenant uuid.UUID, name string) (*RolePermissions, error) {
+func (s *Service) permissions(
+	ctx context.Context,
+	tenant uuid.UUID,
+	name string,
+) (*RolePermissions, error) {
 	grants, advanced, err := s.store.Permissions(ctx, tenant, name)
 	if err != nil {
 		return nil, err
@@ -194,7 +250,10 @@ func (s *Service) permissions(ctx context.Context, tenant uuid.UUID, name string
 	return permissionsView(name, grants, advanced), nil
 }
 
-func (s *Service) GetPermissions(ctx context.Context, req *RoleNameRequest) (*RolePermissions, error) {
+func (s *Service) GetPermissions(
+	ctx context.Context,
+	req *RoleNameRequest,
+) (*RolePermissions, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -208,7 +267,10 @@ func (s *Service) GetPermissions(ctx context.Context, req *RoleNameRequest) (*Ro
 }
 
 // SetPermissions replaces the role's basic grants as one change with its audit entry.
-func (s *Service) SetPermissions(ctx context.Context, req *SetRolePermissionsRequest) (*RolePermissions, error) {
+func (s *Service) SetPermissions(
+	ctx context.Context,
+	req *SetRolePermissionsRequest,
+) (*RolePermissions, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
@@ -219,30 +281,36 @@ func (s *Service) SetPermissions(ctx context.Context, req *SetRolePermissionsReq
 		return nil, err
 	}
 	var out *RolePermissions
-	err = s.deps.ChangeInTenantNew(ctx, c, AuditEntity, audit.ActionUpdate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		role, before, err := s.store.ReplaceGrants(ctx, c.Tenant, name, grants, c.SelfPtr())
-		if err != nil {
-			return uuid.Nil, nil, err
-		}
-		var after []rolestore.RoleGrant
-		var advanced []rolestore.AdvancedPolicy
-		if after, advanced, err = s.store.Permissions(ctx, c.Tenant, name); err != nil {
-			return uuid.Nil, nil, err
-		}
-		out = permissionsView(name, after, advanced)
-		added, removed := grantDiff(before, after)
-		if len(added)+len(removed) == 0 {
-			return role.ID, nil, nil
-		}
-		diff := map[string][2]any{}
-		if len(added) > 0 {
-			diff["granted"] = [2]any{nil, added}
-		}
-		if len(removed) > 0 {
-			diff["revoked"] = [2]any{removed, nil}
-		}
-		return role.ID, diff, nil
-	})
+	err = s.deps.ChangeInTenantNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionUpdate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			role, before, err := s.store.ReplaceGrants(ctx, c.Tenant, name, grants, c.SelfPtr())
+			if err != nil {
+				return uuid.Nil, nil, err
+			}
+			var after []rolestore.RoleGrant
+			var advanced []rolestore.AdvancedPolicy
+			if after, advanced, err = s.store.Permissions(ctx, c.Tenant, name); err != nil {
+				return uuid.Nil, nil, err
+			}
+			out = permissionsView(name, after, advanced)
+			added, removed := grantDiff(before, after)
+			if len(added)+len(removed) == 0 {
+				return role.ID, nil, nil
+			}
+			diff := map[string][2]any{}
+			if len(added) > 0 {
+				diff["granted"] = [2]any{nil, added}
+			}
+			if len(removed) > 0 {
+				diff["revoked"] = [2]any{removed, nil}
+			}
+			return role.ID, diff, nil
+		},
+	)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
@@ -251,15 +319,25 @@ func (s *Service) SetPermissions(ctx context.Context, req *SetRolePermissionsReq
 
 // ListResources is what an admin UI can grant besides entity actions: the virtual resources a
 // product declares (roadmap 115 M6).
-func (s *Service) ListResources(ctx context.Context, _ *kernel.Empty) (*ListPermissionResourcesResponse, error) {
+func (s *Service) ListResources(
+	ctx context.Context,
+	_ *kernel.Empty,
+) (*ListPermissionResourcesResponse, error) {
 	if _, err := s.deps.Admin(ctx); err != nil {
 		return nil, err
 	}
 	out := &ListPermissionResourcesResponse{Resources: []*PermissionResource{}}
 	for _, r := range permission.Resources() {
-		pr := &PermissionResource{Name: r.Name, Description: r.Description, Key: permission.ResourceKey(r.Name)}
+		pr := &PermissionResource{
+			Name:        r.Name,
+			Description: r.Description,
+			Key:         permission.ResourceKey(r.Name),
+		}
 		for _, a := range r.Actions {
-			pr.Actions = append(pr.Actions, &PermissionResourceAction{Name: a.Name, Description: a.Description})
+			pr.Actions = append(pr.Actions, &PermissionResourceAction{
+				Name:        a.Name,
+				Description: a.Description,
+			})
 		}
 		out.Resources = append(out.Resources, pr)
 	}

@@ -47,7 +47,14 @@ func CanRunAction(state *State, entity, name string) router.Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			declared := declaredAction(state, entity, name, "")
 			if declared == nil {
-				Error(w, action.NewError(http.StatusNotFound, errcode.ActionNotFound, "No action "+name+" on entity "+entity+"."))
+				Error(
+					w,
+					action.NewError(
+						http.StatusNotFound,
+						errcode.ActionNotFound,
+						"No action "+name+" on entity "+entity+".",
+					),
+				)
 				return
 			}
 			if !mayRunAction(w, r, state, RC(r), entity, declared) {
@@ -92,9 +99,12 @@ func RecordRoutes(authed *Router, state *State, entity string) {
 	read.Get(base+"/{id}", GetRecord(state, entity))
 	read.Post(base+"/aggregate", AggregateRecords(state, entity))
 	authed.Group(CanCreate(state, entity)).Post(base, entityHandler(state, entity, createRecord))
-	authed.Group(CanUpdate(state, entity)).Patch(base+"/{id}", entityHandler(state, entity, updateRecord))
-	authed.Group(CanDelete(state, entity)).Delete(base+"/{id}", entityHandler(state, entity, deleteRecord))
-	authed.Group(CanTransition(state, entity)).Post(base+"/{id}/transitions/{action}", entityHandler(state, entity, transitionRecord))
+	authed.Group(CanUpdate(state, entity)).
+		Patch(base+"/{id}", entityHandler(state, entity, updateRecord))
+	authed.Group(CanDelete(state, entity)).
+		Delete(base+"/{id}", entityHandler(state, entity, deleteRecord))
+	authed.Group(CanTransition(state, entity)).
+		Post(base+"/{id}/transitions/{action}", entityHandler(state, entity, transitionRecord))
 }
 
 // ListRecords, GetRecord and AggregateRecords are the generic read handlers of entity: filters, sort,
@@ -111,7 +121,11 @@ func AggregateRecords(state *State, entity string) http.HandlerFunc {
 	return entityHandler(state, entity, aggregateRecords)
 }
 
-func entityHandler(state *State, entity string, h func(http.ResponseWriter, *http.Request, *State)) http.HandlerFunc {
+func entityHandler(
+	state *State,
+	entity string,
+	h func(http.ResponseWriter, *http.Request, *State),
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue("entity", entity)
 		h(w, r, state)
@@ -166,7 +180,14 @@ func declaredAction(state *State, entity, name, scope string) *metadata.EntityAc
 }
 
 // mayRunAction decides who may run a declared action, answering a refusal itself.
-func mayRunAction(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext, entity string, declared *metadata.EntityAction) bool {
+func mayRunAction(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+	entity string,
+	declared *metadata.EntityAction,
+) bool {
 	d, err := state.Permissions.CanRunAction(r.Context(), rc, entity, declared.Name, declared.Roles)
 	if err != nil {
 		Error(w, err)

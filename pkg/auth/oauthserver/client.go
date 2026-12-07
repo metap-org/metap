@@ -67,7 +67,11 @@ const clientColumns = `id, '00000000-0000-0000-0000-000000000000'::uuid, client_
 // separate, non-secret opaque identifier (safe to log, appear in a redirect URL's query string,
 // etc.) — generated the same way as the secret purely for uniform, sufficiently-random
 // uniqueness, not because it needs secrecy.
-func CreateClient(ctx context.Context, db DBTX, input CreateClientInput) (*OAuthClient, string, error) {
+func CreateClient(
+	ctx context.Context,
+	db DBTX,
+	input CreateClientInput,
+) (*OAuthClient, string, error) {
 	rawID, err := GenerateOpaqueToken()
 	if err != nil {
 		return nil, "", err
@@ -100,7 +104,8 @@ func CreateClient(ctx context.Context, db DBTX, input CreateClientInput) (*OAuth
 // is what the authorize and token endpoints receive from the caller. Includes the secret hash so
 // the token endpoint can verify a presented client_secret without a second query.
 func GetClientByClientID(ctx context.Context, db DBTX, clientID string) (*ClientWithSecret, error) {
-	row := db.QueryRow(ctx,
+	row := db.QueryRow(
+		ctx,
 		`SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, client_id, client_secret_hash, name, redirect_uris, allowed_scopes,
 				is_confidential, revoked_at, service_user_id
 		 FROM meta_oauth_clients WHERE client_id = $1`,
@@ -108,14 +113,27 @@ func GetClientByClientID(ctx context.Context, db DBTX, clientID string) (*Client
 	)
 	var c OAuthClient
 	var secretHash string
-	if err := row.Scan(&c.ID, &c.TenantID, &c.ClientID, &secretHash, &c.Name, &c.RedirectURIs, &c.AllowedScopes,
-		&c.IsConfidential, &c.RevokedAt, &c.ServiceUserID); err != nil {
+	if err := row.Scan(
+		&c.ID,
+		&c.TenantID,
+		&c.ClientID,
+		&secretHash,
+		&c.Name,
+		&c.RedirectURIs,
+		&c.AllowedScopes,
+		&c.IsConfidential,
+		&c.RevokedAt,
+		&c.ServiceUserID,
+	); err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
 		}
 		return nil, err
 	}
-	return &ClientWithSecret{Client: c, ClientSecretHash: secretHash}, nil
+	return &ClientWithSecret{
+		Client:           c,
+		ClientSecretHash: secretHash,
+	}, nil
 }
 
 // ListClients returns every non-revoked client for a tenant's own admin UI — secret hash is

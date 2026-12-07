@@ -47,15 +47,32 @@ func (f *fakeStore) ActiveSaml(context.Context, uuid.UUID) (*sso.SamlConfig, err
 	}
 	return nil, nil
 }
-func (f *fakeStore) SaveOidc(_ context.Context, _ uuid.UUID, c *sso.OidcConfig, on bool, domains []string) error {
+
+func (f *fakeStore) SaveOidc(
+	_ context.Context,
+	_ uuid.UUID,
+	c *sso.OidcConfig,
+	on bool,
+	domains []string,
+) error {
 	f.oidc, f.oidcOn = c, on
 	f.domains = nil
 	for _, d := range domains {
-		f.domains = append(f.domains, sso.SSODomain{Domain: d, Token: "tok"})
+		f.domains = append(f.domains, sso.SSODomain{
+			Domain: d,
+			Token:  "tok",
+		})
 	}
 	return nil
 }
-func (f *fakeStore) SaveSaml(_ context.Context, _ uuid.UUID, c *sso.SamlConfig, on bool, _ []string) error {
+
+func (f *fakeStore) SaveSaml(
+	_ context.Context,
+	_ uuid.UUID,
+	c *sso.SamlConfig,
+	on bool,
+	_ []string,
+) error {
 	f.samlCfg, f.samlOn = c, on
 	return nil
 }
@@ -77,7 +94,12 @@ func (f *fakeStore) DomainPublished(context.Context, sso.SSODomain) bool {
 	return f.checkResult
 }
 
-func (f *fakeStore) MarkDomainVerified(context.Context, uuid.UUID, string, time.Time) (bool, error) {
+func (f *fakeStore) MarkDomainVerified(
+	context.Context,
+	uuid.UUID,
+	string,
+	time.Time,
+) (bool, error) {
 	return true, nil
 }
 
@@ -119,7 +141,14 @@ func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.entries = append(a.entries, e)
 	return nil
 }
-func (a *spy) Query(context.Context, uuid.UUID, audit.Query) ([]audit.Row, error) { return nil, nil }
+
+func (a *spy) Query(
+	context.Context,
+	uuid.UUID,
+	audit.Query,
+) ([]audit.Row, error) {
+	return nil, nil
+}
 func (a *spy) Search(context.Context, uuid.UUID, audit.SearchQuery) ([]audit.Row, error) {
 	return nil, nil
 }
@@ -138,17 +167,37 @@ type world struct {
 }
 
 func newWorld(publicURL string) *world {
-	w := &world{store: &fakeStore{}, vault: vault{}, provider: &provider{reachable: true}, audit: &spy{},
-		tenant: uuid.New(), owner: uuid.New()}
-	deps := kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: time.Now,
-		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil }}
-	w.svc = New(w.store, w.vault, w.provider, func(context.Context, uuid.UUID) (uuid.UUID, error) { return w.owner, nil }, deps, publicURL)
+	w := &world{
+		store:    &fakeStore{},
+		vault:    vault{},
+		provider: &provider{reachable: true},
+		audit:    &spy{},
+		tenant:   uuid.New(),
+		owner:    uuid.New(),
+	}
+	deps := kernel.Deps{
+		Cfg:       kernel.Config{Audit: w.audit},
+		NowFor:    time.Now,
+		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
+	}
+	w.svc = New(
+		w.store,
+		w.vault,
+		w.provider,
+		func(context.Context, uuid.UUID) (uuid.UUID, error) { return w.owner, nil },
+		deps,
+		publicURL,
+	)
 	return w
 }
 
 func (w *world) as(self uuid.UUID, role string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: self.String(), Roles: []string{role}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   self.String(),
+		Roles:    []string{role},
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -160,8 +209,13 @@ func statusOf(err error) int {
 }
 
 func valid() *SetSsoConfigRequest {
-	return &SetSsoConfigRequest{IssuerUrl: "https://idp.acme.io", ClientId: "c1", ClientSecret: "s3cret", Enabled: true,
-		EmailDomains: []string{"acme.io"}}
+	return &SetSsoConfigRequest{
+		IssuerUrl:    "https://idp.acme.io",
+		ClientId:     "c1",
+		ClientSecret: "s3cret",
+		Enabled:      true,
+		EmailDomains: []string{"acme.io"},
+	}
 }
 
 func TestSetOidcStoresTheSecretApartAndAudits(t *testing.T) {
@@ -221,7 +275,11 @@ func TestOneProtocolAtATime(t *testing.T) {
 	ctx := w.as(w.owner, "admin")
 	_, err := w.svc.SetOidc(ctx, valid())
 	require.NoError(t, err)
-	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{Enabled: true, NameIdFormat: sso.NameIDEmail, IdpMetadataXml: "<x/>"})
+	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{
+		Enabled:        true,
+		NameIdFormat:   sso.NameIDEmail,
+		IdpMetadataXml: "<x/>",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 }
 
@@ -230,10 +288,16 @@ func TestSamlNeedsMetadata(t *testing.T) {
 	ctx := w.as(w.owner, "admin")
 	_, err := w.svc.SetSaml(ctx, &SetSamlConfigRequest{NameIdFormat: sso.NameIDEmail})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "metadata as a URL or XML")
-	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{NameIdFormat: sso.NameIDEmail, IdpMetadataUrl: "https://idp/m.xml"})
+	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{
+		NameIdFormat:   sso.NameIDEmail,
+		IdpMetadataUrl: "https://idp/m.xml",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the fetch failed")
 	assert.Equal(t, "https://idp/m.xml", w.provider.fetched)
-	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{NameIdFormat: sso.NameIDEmail, IdpMetadataXml: "not xml"})
+	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{
+		NameIdFormat:   sso.NameIDEmail,
+		IdpMetadataXml: "not xml",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 }
 

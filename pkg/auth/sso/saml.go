@@ -66,7 +66,11 @@ const (
 )
 
 // ValidNameIDFormat reports whether f is a format a tenant may choose; empty means the default.
-func ValidNameIDFormat(f string) bool { return f == "" || f == NameIDEmail || f == NameIDPersistent }
+func ValidNameIDFormat(
+	f string,
+) bool {
+	return f == "" || f == NameIDEmail || f == NameIDPersistent
+}
 
 // nameIDURN is the format URN the service provider asks for.
 func (c *SamlConfig) nameIDURN() string {
@@ -78,7 +82,10 @@ func (c *SamlConfig) nameIDURN() string {
 
 // Mapping is the settings' group-to-role mapping.
 func (c *SamlConfig) Mapping() RoleMapping {
-	return RoleMapping{Claim: c.RoleAttribute, Map: c.RoleMap}
+	return RoleMapping{
+		Claim: c.RoleAttribute,
+		Map:   c.RoleMap,
+	}
 }
 
 // EmailAllowed reports whether address is in the domain list (everything is allowed when it is empty).
@@ -92,7 +99,11 @@ type SamlURLs struct{ EntityID, Metadata, ACS string }
 // SamlURLsFor builds the endpoints from the service's public origin.
 func SamlURLsFor(publicURL string, tenant uuid.UUID) SamlURLs {
 	base := strings.TrimRight(publicURL, "/") + "/auth/saml/" + tenant.String()
-	return SamlURLs{EntityID: base + "/metadata", Metadata: base + "/metadata", ACS: base + "/acs"}
+	return SamlURLs{
+		EntityID: base + "/metadata",
+		Metadata: base + "/metadata",
+		ACS:      base + "/acs",
+	}
 }
 
 // IdpMetadata is what a service provider needs from a provider's metadata.
@@ -173,7 +184,9 @@ func firstIdentityProvider(many entitiesDescriptor) (types.EntityDescriptor, err
 			return e, nil
 		}
 	}
-	return types.EntityDescriptor{}, errors.New("no entity found with an identity provider description")
+	return types.EntityDescriptor{}, errors.New(
+		"no entity found with an identity provider description",
+	)
 }
 
 // FetchIdpMetadata downloads metadata from an https URL (plain http only for loopback, for local
@@ -181,7 +194,8 @@ func firstIdentityProvider(many entitiesDescriptor) (types.EntityDescriptor, err
 // outbound-request guard in front of a tenant-supplied URL.
 func FetchIdpMetadata(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" || !(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+	if err != nil || u.Host == "" ||
+		!(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
 		return nil, errors.New("the metadata URL must be an https URL")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -191,7 +205,9 @@ func FetchIdpMetadata(ctx context.Context, client *http.Client, rawURL string) (
 		return nil, err
 	}
 	if client == nil {
-		client = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}}
+		client = &http.Client{
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}},
+		}
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -242,7 +258,10 @@ func (c *SamlConfig) ServiceProvider(urls SamlURLs) (*saml2.SAMLServiceProvider,
 
 // StartRedirect builds the redirect to the provider and returns it with the request's ID, which
 // the response must echo (InResponseTo).
-func StartRedirect(sp *saml2.SAMLServiceProvider, relayState string) (redirectURL *url.URL, requestID string, err error) {
+func StartRedirect(
+	sp *saml2.SAMLServiceProvider,
+	relayState string,
+) (redirectURL *url.URL, requestID string, err error) {
 	doc, err := sp.BuildAuthRequestDocument()
 	if err != nil {
 		return nil, "", err
@@ -270,7 +289,9 @@ func ServiceProviderMetadata(urls SamlURLs, cfg *SamlConfig) ([]byte, error) {
 			WantAssertionsSigned:       true,
 			ProtocolSupportEnumeration: "urn:oasis:names:tc:SAML:2.0:protocol",
 			NameIDFormats:              []string{cfg.nameIDURN()},
-			AssertionConsumerServices:  []types.IndexedEndpoint{{Binding: saml2.BindingHttpPost, Location: urls.ACS, Index: 1}},
+			AssertionConsumerServices: []types.IndexedEndpoint{
+				{Binding: saml2.BindingHttpPost, Location: urls.ACS, Index: 1},
+			},
 		},
 	}
 	out, err := xml.MarshalIndent(md, "", "  ")
@@ -295,7 +316,10 @@ var emailAttributeNames = []string{
 //
 // A SAML assertion carries no `email_verified`: the provider the tenant chose signed it, and the
 // tenant's domain proof (checked by the caller) is what says the tenant may speak for that address.
-func (c *SamlConfig) VerifyResponse(sp *saml2.SAMLServiceProvider, encoded, requestID string) (who *VerifiedIdentity, err error) {
+func (c *SamlConfig) VerifyResponse(
+	sp *saml2.SAMLServiceProvider,
+	encoded, requestID string,
+) (who *VerifiedIdentity, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			who, err = nil, fmt.Errorf("the response could not be parsed")
@@ -312,7 +336,8 @@ func (c *SamlConfig) VerifyResponse(sp *saml2.SAMLServiceProvider, encoded, requ
 		return nil, errors.New("the response must carry exactly one assertion")
 	}
 	a := resp.Assertions[0]
-	if a.Subject == nil || a.Subject.SubjectConfirmation == nil || a.Subject.SubjectConfirmation.SubjectConfirmationData == nil {
+	if a.Subject == nil || a.Subject.SubjectConfirmation == nil ||
+		a.Subject.SubjectConfirmation.SubjectConfirmationData == nil {
 		return nil, errors.New("the assertion has no subject confirmation")
 	}
 	if got := a.Subject.SubjectConfirmation.SubjectConfirmationData.InResponseTo; got != requestID {
@@ -335,7 +360,8 @@ func (c *SamlConfig) VerifyResponse(sp *saml2.SAMLServiceProvider, encoded, requ
 }
 
 func (c *SamlConfig) identityFromAssertion(a *types.Assertion) (*VerifiedIdentity, error) {
-	if a.Subject == nil || a.Subject.NameID == nil || strings.TrimSpace(a.Subject.NameID.Value) == "" {
+	if a.Subject == nil || a.Subject.NameID == nil ||
+		strings.TrimSpace(a.Subject.NameID.Value) == "" {
 		return nil, errors.New("the assertion names no subject")
 	}
 	attrs := map[string][]string{}
@@ -372,7 +398,11 @@ func (c *SamlConfig) identityFromAssertion(a *types.Assertion) (*VerifiedIdentit
 	if !strings.Contains(email, "@") {
 		return nil, errors.New("the assertion carries no email address")
 	}
-	who := &VerifiedIdentity{Email: email, EmailVerified: true, ExternalSubject: nameID}
+	who := &VerifiedIdentity{
+		Email:           email,
+		EmailVerified:   true,
+		ExternalSubject: nameID,
+	}
 	if c.RoleAttribute != "" {
 		who.Roles = attrs[strings.ToLower(c.RoleAttribute)]
 	}
@@ -382,13 +412,24 @@ func (c *SamlConfig) identityFromAssertion(a *types.Assertion) (*VerifiedIdentit
 // --- storage ---------------------------------------------------------------------------------
 
 // SaveSamlConfig inserts or replaces the tenant's SAML settings.
-func SaveSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *SamlConfig, enabled bool) error {
+func SaveSamlConfig(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	cfg *SamlConfig,
+	enabled bool,
+) error {
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('saml', $1, $2)
-		ON CONFLICT (provider_kind) DO UPDATE SET enabled = EXCLUDED.enabled, config = EXCLUDED.config`, enabled, raw)
+	_, err = db.Exec(
+		ctx,
+		`INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('saml', $1, $2)
+		ON CONFLICT (provider_kind) DO UPDATE SET enabled = EXCLUDED.enabled, config = EXCLUDED.config`,
+		enabled,
+		raw,
+	)
 	return err
 }
 
@@ -396,7 +437,8 @@ func SaveSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *SamlCon
 func StoredSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig, bool, error) {
 	var raw []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`).Scan(&raw, &enabled)
+	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`).
+		Scan(&raw, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}

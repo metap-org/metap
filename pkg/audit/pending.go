@@ -49,17 +49,31 @@ type Executor interface {
 // Enqueue writes entry to the outbox in the caller's transaction, so the entry exists exactly when
 // the writes it describes do. The drain (Drain, RunDrain) moves it into the tenant's hash chain.
 func Enqueue(ctx context.Context, exec Executor, entry Entry) error {
-	raw, err := json.Marshal(pending{Version: pendingVersion, Entry: wireEntry{
-		TenantID: entry.TenantID, Entity: entry.Entity, RecordID: entry.RecordID, Action: entry.Action.String(),
-		TransitionAction: entry.TransitionAction, ActorUserID: entry.ActorUserID, Reason: entry.Reason,
-		Diff: entry.Diff, VersionAfter: entry.VersionAfter, OccurredAt: entry.OccurredAt.UTC(),
-		ParentEntity: entry.ParentEntity, ParentID: entry.ParentID,
-	}})
+	raw, err := json.Marshal(pending{
+		Version: pendingVersion,
+		Entry: wireEntry{
+			TenantID:         entry.TenantID,
+			Entity:           entry.Entity,
+			RecordID:         entry.RecordID,
+			Action:           entry.Action.String(),
+			TransitionAction: entry.TransitionAction,
+			ActorUserID:      entry.ActorUserID,
+			Reason:           entry.Reason,
+			Diff:             entry.Diff,
+			VersionAfter:     entry.VersionAfter,
+			OccurredAt:       entry.OccurredAt.UTC(),
+			ParentEntity:     entry.ParentEntity,
+			ParentID:         entry.ParentID,
+		},
+	})
 	if err != nil {
 		return fmt.Errorf("marshaling audit entry: %w", err)
 	}
 	return outbox.Enqueue(ctx, exec, &outbox.Event{
-		Topic: Topic, AggregateType: entry.Entity, AggregateID: entry.RecordID, Payload: raw,
+		Topic:         Topic,
+		AggregateType: entry.Entity,
+		AggregateID:   entry.RecordID,
+		Payload:       raw,
 	})
 }
 
@@ -75,9 +89,17 @@ func decodePending(raw []byte) (Entry, error) {
 	}
 	w := p.Entry
 	return Entry{
-		TenantID: w.TenantID, Entity: w.Entity, RecordID: w.RecordID, Action: action,
-		TransitionAction: w.TransitionAction, ActorUserID: w.ActorUserID, Reason: w.Reason,
-		Diff: w.Diff, VersionAfter: w.VersionAfter, OccurredAt: w.OccurredAt,
-		ParentEntity: w.ParentEntity, ParentID: w.ParentID,
+		TenantID:         w.TenantID,
+		Entity:           w.Entity,
+		RecordID:         w.RecordID,
+		Action:           action,
+		TransitionAction: w.TransitionAction,
+		ActorUserID:      w.ActorUserID,
+		Reason:           w.Reason,
+		Diff:             w.Diff,
+		VersionAfter:     w.VersionAfter,
+		OccurredAt:       w.OccurredAt,
+		ParentEntity:     w.ParentEntity,
+		ParentID:         w.ParentID,
 	}, nil
 }

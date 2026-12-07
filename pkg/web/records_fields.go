@@ -20,7 +20,14 @@ const maxFieldsPerRequest = 200
 // parseFields reads `fields` from the query. A nil set (no `fields` given) means every readable
 // field. A name that is not a field of the entity is a 400 naming it; an entity this service does
 // not know is left to the backend, which answers 404 itself.
-func parseFields(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext, entity string, values url.Values) (map[string]bool, bool) {
+func parseFields(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+	entity string,
+	values url.Values,
+) (map[string]bool, bool) {
 	raw := strings.TrimSpace(values.Get("fields"))
 	if raw == "" {
 		return nil, true
@@ -56,7 +63,11 @@ func parseFields(w http.ResponseWriter, r *http.Request, state *State, rc *permi
 		set[n] = true
 	}
 	if len(unknown) > 0 {
-		Error(w, action.BadRequest("`fields` names a field the entity does not have.").WithFields(map[string][]string{"fields": unknown}))
+		Error(
+			w,
+			action.BadRequest("`fields` names a field the entity does not have.").
+				WithFields(map[string][]string{"fields": unknown}),
+		)
 		return nil, false
 	}
 	return set, true

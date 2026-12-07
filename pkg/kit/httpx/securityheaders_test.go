@@ -20,7 +20,12 @@ func TestSecurityHeadersSetsDefaultsWhenHandlerSetsNone(t *testing.T) {
 	if w.Header().Get("Content-Security-Policy") != defaultCSP {
 		require.FailNow(t, fmt.Sprintf("got CSP %q", w.Header().Get("Content-Security-Policy")))
 	}
-	require.Equal(t, "SAMEORIGIN", w.Header().Get("X-Frame-Options"), "expected X-Frame-Options to be set")
+	require.Equal(
+		t,
+		"SAMEORIGIN",
+		w.Header().Get("X-Frame-Options"),
+		"expected X-Frame-Options to be set",
+	)
 }
 
 func TestSecurityHeadersRespectsHandlerOwnCSP(t *testing.T) {
@@ -33,6 +38,12 @@ func TestSecurityHeadersRespectsHandlerOwnCSP(t *testing.T) {
 	handler.ServeHTTP(w, req)
 
 	if w.Header().Get("Content-Security-Policy") != "default-src 'none'" {
-		require.FailNow(t, fmt.Sprintf("got CSP %q, handler's own value must win", w.Header().Get("Content-Security-Policy")))
+		require.FailNow(
+			t,
+			fmt.Sprintf(
+				"got CSP %q, handler's own value must win",
+				w.Header().Get("Content-Security-Policy"),
+			),
+		)
 	}
 }

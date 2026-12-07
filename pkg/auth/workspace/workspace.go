@@ -21,7 +21,12 @@ type DB interface {
 
 // CreateFirstAdmin adds the person described by in to the tenant, makes sure the built-in roles exist, gives
 // them the admin role and makes them the owner. Pass a transaction to make it all or nothing.
-func CreateFirstAdmin(ctx context.Context, db DB, tenant uuid.UUID, in identity.NewMember) (*identity.Member, error) {
+func CreateFirstAdmin(
+	ctx context.Context,
+	db DB,
+	tenant uuid.UUID,
+	in identity.NewMember,
+) (*identity.Member, error) {
 	in.TenantID = tenant
 	m, _, err := identity.AddMember(ctx, db, in)
 	if err != nil {

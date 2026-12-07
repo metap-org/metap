@@ -39,9 +39,18 @@ func (s *PostgresStore) RecordOnce(ctx context.Context, tenantID, id uuid.UUID, 
 	return s.record(ctx, tenantID, id, entry, true)
 }
 
-func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entry Entry, once bool) error {
+func (s *PostgresStore) record(
+	ctx context.Context,
+	tenantID, id uuid.UUID,
+	entry Entry,
+	once bool,
+) error {
 	if tenantID != entry.TenantID {
-		return fmt.Errorf("audit.Store.Record called with tenantID %s but entry.TenantID is %s", tenantID, entry.TenantID)
+		return fmt.Errorf(
+			"audit.Store.Record called with tenantID %s but entry.TenantID is %s",
+			tenantID,
+			entry.TenantID,
+		)
 	}
 	diffJSON, err := json.Marshal(entry.Diff)
 	if err != nil {
@@ -72,9 +81,12 @@ func (s *PostgresStore) record(ctx context.Context, tenantID, id uuid.UUID, entr
 	}
 	if once {
 		var exists bool
-		if err := tx.QueryRow(ctx,
+		if err := tx.QueryRow(
+			ctx,
 			`SELECT EXISTS (SELECT 1 FROM meta_audit_trail_entries WHERE id = $1 AND occurred_at = $2)`,
-			id, occurred).Scan(&exists); err != nil {
+			id,
+			occurred,
+		).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
@@ -115,7 +127,11 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 
 	owner := "(entity = $1 AND record_id = $2)"
 	if len(q.ChildEntities) > 0 {
-		owner = fmt.Sprintf("(%s OR (parent_entity = $1 AND parent_id = $2 AND entity = ANY(%s)))", owner, arg(q.ChildEntities))
+		owner = fmt.Sprintf(
+			"(%s OR (parent_entity = $1 AND parent_id = $2 AND entity = ANY(%s)))",
+			owner,
+			arg(q.ChildEntities),
+		)
 	}
 	where := []string{owner}
 	if len(q.Entities) > 0 {
@@ -154,8 +170,20 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 	out := make([]Row, 0)
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.ID, &r.Entity, &r.RecordID, &r.Action, &r.TransitionAction,
-			&r.ActorUserID, &r.Reason, &r.Diff, &r.VersionAfter, &r.OccurredAt, &r.ParentEntity, &r.ParentID); err != nil {
+		if err := rows.Scan(
+			&r.ID,
+			&r.Entity,
+			&r.RecordID,
+			&r.Action,
+			&r.TransitionAction,
+			&r.ActorUserID,
+			&r.Reason,
+			&r.Diff,
+			&r.VersionAfter,
+			&r.OccurredAt,
+			&r.ParentEntity,
+			&r.ParentID,
+		); err != nil {
 			return nil, err
 		}
 		r.TenantID = tenantID

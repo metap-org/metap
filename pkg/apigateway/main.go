@@ -36,7 +36,10 @@ func Main() {
 		slog.Error("configuring trusted proxies", standard.LogError, err)
 		os.Exit(1)
 	}
-	gw, err := New(Config{Upstreams: upstreams, TrustedProxies: trusted})
+	gw, err := New(Config{
+		Upstreams:      upstreams,
+		TrustedProxies: trusted,
+	})
 	if err != nil {
 		slog.Error("building gateway", standard.LogError, err)
 		os.Exit(1)
@@ -48,7 +51,12 @@ func Main() {
 	// The gateway is where callers are told apart, so it is where they are rate limited: the
 	// services behind it (which trust it via TRUSTED_PROXIES) apply the same per-caller limit.
 	limit := httpmw.RateLimitBehind(
-		time.Duration(env.Int("RATE_LIMIT_PER_MS", 200))*time.Millisecond, env.Int("RATE_LIMIT_BURST", 300), trusted)
+		time.Duration(
+			env.Int("RATE_LIMIT_PER_MS", 200),
+		)*time.Millisecond,
+		env.Int("RATE_LIMIT_BURST", 300),
+		trusted,
+	)
 	if err := httpx.Serve(addr, httpx.Recover(limit(gw))); err != nil {
 		slog.Error("serving", standard.LogError, err)
 		os.Exit(1)

@@ -27,9 +27,12 @@ func TestServeContextServesUntilCancelledThenShutsDownCleanly(t *testing.T) {
 	addr := freeAddr(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	server := &http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "ok")
-	})}
+	server := &http.Server{
+		Addr: addr,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "ok")
+		}),
+	}
 	go func() { done <- httpx.ServeContext(ctx, server, time.Second) }()
 
 	client := httpx.NewClient(2 * time.Second)
@@ -59,7 +62,11 @@ func TestServeContextReturnsTheListenErrorImmediately(t *testing.T) {
 	require.NoError(t, err)
 	defer l.Close()
 
-	err = httpx.ServeContext(context.Background(), &http.Server{Addr: l.Addr().String()}, time.Second)
+	err = httpx.ServeContext(
+		context.Background(),
+		&http.Server{Addr: l.Addr().String()},
+		time.Second,
+	)
 	require.Error(t, err) // address already in use
 }
 

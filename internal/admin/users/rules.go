@@ -17,17 +17,34 @@ const AuditEntity = kernel.AuditEntityUsers
 
 // view is a member as the API shows them. invitation is when their pending invitation ends (nil: none).
 // Pure.
-func view(m identity.Member, roles []string, scoped []permission.ScopedRole, isOwner bool, invitation *identity.Invitation) *User {
-	u := &User{IsOwner: isOwner,
-		Id: m.ID.String(), Email: m.Email, DisplayName: m.DisplayName, Status: m.Status,
-		Roles: roles, AuthProvider: m.AuthProvider, HasPassword: m.HasPassword,
-		LastLoginAt: kernel.FormatTime(m.LastLoginAt), CreatedAt: kernel.FormatTime(&m.CreatedAt),
+func view(
+	m identity.Member,
+	roles []string,
+	scoped []permission.ScopedRole,
+	isOwner bool,
+	invitation *identity.Invitation,
+) *User {
+	u := &User{
+		IsOwner:      isOwner,
+		Id:           m.ID.String(),
+		Email:        m.Email,
+		DisplayName:  m.DisplayName,
+		Status:       m.Status,
+		Roles:        roles,
+		AuthProvider: m.AuthProvider,
+		HasPassword:  m.HasPassword,
+		LastLoginAt:  kernel.FormatTime(m.LastLoginAt),
+		CreatedAt:    kernel.FormatTime(&m.CreatedAt),
 	}
 	if u.Roles == nil {
 		u.Roles = []string{}
 	}
 	for _, sr := range scoped {
-		u.ScopedRoles = append(u.ScopedRoles, &ScopedRole{Role: sr.Role, ScopeType: sr.ScopeType, ScopeId: sr.ScopeID})
+		u.ScopedRoles = append(u.ScopedRoles, &ScopedRole{
+			Role:      sr.Role,
+			ScopeType: sr.ScopeType,
+			ScopeId:   sr.ScopeID,
+		})
 	}
 	if m.InvitedBy != nil {
 		u.InvitedBy = m.InvitedBy.String()
@@ -42,7 +59,11 @@ func view(m identity.Member, roles []string, scoped []permission.ScopedRole, isO
 func scopedView(in []permission.ScopedRole) []*ScopedRole {
 	var out []*ScopedRole
 	for _, sr := range in {
-		out = append(out, &ScopedRole{Role: sr.Role, ScopeType: sr.ScopeType, ScopeId: sr.ScopeID})
+		out = append(out, &ScopedRole{
+			Role:      sr.Role,
+			ScopeType: sr.ScopeType,
+			ScopeId:   sr.ScopeID,
+		})
 	}
 	return out
 }
@@ -72,19 +93,35 @@ func otherAdmins(admins []uuid.UUID, id uuid.UUID) (others []uuid.UUID, wasAdmin
 
 // passwordRequired is the 400 for a new account made without a password. Pure.
 func passwordRequired() error {
-	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.WeakPassword,
-		Message: "A password is required for a new account, or invite the person instead.", FieldErrors: map[string][]string{"password": {"required for a new account"}}}
+	return &action.Error{
+		Status:      kernel.StatusBadRequest,
+		Code:        errcode.WeakPassword,
+		Message:     "A password is required for a new account, or invite the person instead.",
+		FieldErrors: map[string][]string{"password": {"required for a new account"}},
+	}
 }
 
 func selfModification(what string) error {
-	return kernel.Err(kernel.StatusConflict, errcode.SelfModification, "You cannot "+what+" yourself.")
+	return kernel.Err(
+		kernel.StatusConflict,
+		errcode.SelfModification,
+		"You cannot "+what+" yourself.",
+	)
 }
 
 func lastAdmin() error {
-	return kernel.Err(kernel.StatusConflict, errcode.LastAdmin, "The tenant must keep at least one active admin.")
+	return kernel.Err(
+		kernel.StatusConflict,
+		errcode.LastAdmin,
+		"The tenant must keep at least one active admin.",
+	)
 }
 
 func scopeInvalid(err error) error {
-	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed,
-		Message: err.Error(), FieldErrors: map[string][]string{"scope": {err.Error()}}}
+	return &action.Error{
+		Status:      kernel.StatusBadRequest,
+		Code:        errcode.ValidationFailed,
+		Message:     err.Error(),
+		FieldErrors: map[string][]string{"scope": {err.Error()}},
+	}
 }

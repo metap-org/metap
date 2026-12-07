@@ -38,14 +38,24 @@ func (f *fakeObjectStore) scopedKey(tenantID uuid.UUID, key string) string {
 	return tenantID.String() + "/" + key
 }
 
-func (f *fakeObjectStore) Put(_ context.Context, tenantID uuid.UUID, key string, data []byte, _ string) error {
+func (f *fakeObjectStore) Put(
+	_ context.Context,
+	tenantID uuid.UUID,
+	key string,
+	data []byte,
+	_ string,
+) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.data[f.scopedKey(tenantID, key)] = append([]byte{}, data...)
 	return nil
 }
 
-func (f *fakeObjectStore) Get(_ context.Context, tenantID uuid.UUID, key string) ([]byte, bool, error) {
+func (f *fakeObjectStore) Get(
+	_ context.Context,
+	tenantID uuid.UUID,
+	key string,
+) ([]byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	b, ok := f.data[f.scopedKey(tenantID, key)]
@@ -68,7 +78,11 @@ func (f *fakeObjectStore) Exists(_ context.Context, tenantID uuid.UUID, key stri
 
 var _ storage.ObjectStore = (*fakeObjectStore)(nil)
 
-func doMultipartUpload(t *testing.T, url, token, filename, contentType string, data []byte) *http.Response {
+func doMultipartUpload(
+	t *testing.T,
+	url, token, filename, contentType string,
+	data []byte,
+) *http.Response {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -95,14 +109,25 @@ func TestAttachmentsUploadListDownloadAndDelete(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
 		pool.Exec(context.Background(), "DELETE FROM meta_attachments")
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'",
+		)
+		pool.Exec(
+			context.Background(),
+			fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable),
+			tenantID,
+		)
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
@@ -114,12 +139,25 @@ func TestAttachmentsUploadListDownloadAndDelete(t *testing.T) {
 	base := startTestServer(t, state, nil)
 
 	// create the record attachments will point at
-	createRes := doRequest(t, "POST", base+"/api/test.orders", token, map[string]any{"data": map[string]any{"name": "First"}})
+	createRes := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders",
+		token,
+		map[string]any{"data": map[string]any{"name": "First"}},
+	)
 	require.Equal(t, 201, createRes.StatusCode, "got %d", createRes.StatusCode)
 	recordID := decodeJSON(t, createRes)["data"].(map[string]any)["id"].(string)
 
 	// upload
-	uploadRes := doMultipartUpload(t, base+"/api/test.orders/"+recordID+"/attachments", token, "notes.txt", "text/plain", []byte("hello world"))
+	uploadRes := doMultipartUpload(
+		t,
+		base+"/api/test.orders/"+recordID+"/attachments",
+		token,
+		"notes.txt",
+		"text/plain",
+		[]byte("hello world"),
+	)
 	require.Equal(t, 201, uploadRes.StatusCode, "got %d", uploadRes.StatusCode)
 	uploaded := decodeJSON(t, uploadRes)["data"].(map[string]any)
 	attachmentID := uploaded["id"].(string)
@@ -133,7 +171,11 @@ func TestAttachmentsUploadListDownloadAndDelete(t *testing.T) {
 	require.Len(t, listed, 1, "got %v", listed)
 
 	// download
-	downloadReq, _ := http.NewRequest("GET", base+"/api/test.orders/"+recordID+"/attachments/"+attachmentID+"/download", nil)
+	downloadReq, _ := http.NewRequest(
+		"GET",
+		base+"/api/test.orders/"+recordID+"/attachments/"+attachmentID+"/download",
+		nil,
+	)
 	downloadReq.Header.Set("Authorization", "Bearer "+token)
 	downloadRes, err := http.DefaultClient.Do(downloadReq)
 	require.NoError(t, err)
@@ -147,14 +189,37 @@ func TestAttachmentsUploadListDownloadAndDelete(t *testing.T) {
 
 	// a mismatched record id in the URL is a clean 404, not the attachment
 	otherRecordID := uuid.New().String()
-	mismatchRes := doRequest(t, "GET", base+"/api/test.orders/"+otherRecordID+"/attachments/"+attachmentID+"/download", token, nil)
+	mismatchRes := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders/"+otherRecordID+"/attachments/"+attachmentID+"/download",
+		token,
+		nil,
+	)
 	require.Equal(t, 404, mismatchRes.StatusCode, "got %d", mismatchRes.StatusCode)
 
 	// delete
-	deleteRes := doRequest(t, "DELETE", base+"/api/test.orders/"+recordID+"/attachments/"+attachmentID, token, nil)
+	deleteRes := doRequest(
+		t,
+		"DELETE",
+		base+"/api/test.orders/"+recordID+"/attachments/"+attachmentID,
+		token,
+		nil,
+	)
 	require.Equal(t, 204, deleteRes.StatusCode, "got %d", deleteRes.StatusCode)
-	afterDeleteRes := doRequest(t, "GET", base+"/api/test.orders/"+recordID+"/attachments", token, nil)
-	require.Len(t, decodeJSON(t, afterDeleteRes)["data"].([]any), 0, "expected no attachments after delete")
+	afterDeleteRes := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders/"+recordID+"/attachments",
+		token,
+		nil,
+	)
+	require.Len(
+		t,
+		decodeJSON(t, afterDeleteRes)["data"].([]any),
+		0,
+		"expected no attachments after delete",
+	)
 }
 
 func TestAttachmentsReturn503WhenObjectStoreIsNotConfigured(t *testing.T) {
@@ -162,7 +227,11 @@ func TestAttachmentsReturn503WhenObjectStoreIsNotConfigured(t *testing.T) {
 	ctx := context.Background()
 	tenantID := uuid.New()
 	userID := uuid.New()
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -174,7 +243,17 @@ func TestAttachmentsReturn503WhenObjectStoreIsNotConfigured(t *testing.T) {
 	require.NoError(t, err)
 	base := startTestServer(t, state, nil)
 
-	res := doRequest(t, "GET", base+"/api/test.orders/"+uuid.New().String()+"/attachments/"+uuid.New().String()+"/download", token, nil)
+	res := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders/"+uuid.New().
+			String()+
+			"/attachments/"+uuid.New().
+			String()+
+			"/download",
+		token,
+		nil,
+	)
 	require.Equal(t, 503, res.StatusCode, "got %d", res.StatusCode)
 }
 
@@ -184,14 +263,25 @@ func TestWorkflowEventsAndAuditEventsForARecord(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
 		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events")
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'",
+		)
+		pool.Exec(
+			context.Background(),
+			fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable),
+			tenantID,
+		)
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
@@ -200,20 +290,49 @@ func TestWorkflowEventsAndAuditEventsForARecord(t *testing.T) {
 	require.NoError(t, err)
 	base := startTestServer(t, state, nil)
 
-	createRes := doRequest(t, "POST", base+"/api/test.orders", token, map[string]any{"data": map[string]any{"name": "First"}})
+	createRes := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders",
+		token,
+		map[string]any{"data": map[string]any{"name": "First"}},
+	)
 	created := decodeJSON(t, createRes)["data"].(map[string]any)
 	recordID := created["id"].(string)
 	version := created["version"].(float64)
 
 	// no transitions yet
-	emptyEventsRes := doRequest(t, "GET", base+"/api/test.orders/"+recordID+"/workflow-events", token, nil)
+	emptyEventsRes := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders/"+recordID+"/workflow-events",
+		token,
+		nil,
+	)
 	require.Equal(t, 200, emptyEventsRes.StatusCode, "got %d", emptyEventsRes.StatusCode)
-	require.Len(t, decodeJSON(t, emptyEventsRes)["data"].([]any), 0, "expected no workflow events before any transition")
+	require.Len(
+		t,
+		decodeJSON(t, emptyEventsRes)["data"].([]any),
+		0,
+		"expected no workflow events before any transition",
+	)
 
-	transitionRes := doRequest(t, "POST", base+"/api/test.orders/"+recordID+"/transitions/activate", token, map[string]any{"version": version})
+	transitionRes := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders/"+recordID+"/transitions/activate",
+		token,
+		map[string]any{"version": version},
+	)
 	require.Equal(t, 200, transitionRes.StatusCode, "got %d", transitionRes.StatusCode)
 
-	eventsRes := doRequest(t, "GET", base+"/api/test.orders/"+recordID+"/workflow-events", token, nil)
+	eventsRes := doRequest(
+		t,
+		"GET",
+		base+"/api/test.orders/"+recordID+"/workflow-events",
+		token,
+		nil,
+	)
 	require.Equal(t, 200, eventsRes.StatusCode, "got %d", eventsRes.StatusCode)
 	events := decodeJSON(t, eventsRes)["data"].([]any)
 	require.Len(t, events, 1, "got %v", events)
@@ -227,7 +346,12 @@ func TestWorkflowEventsAndAuditEventsForARecord(t *testing.T) {
 	// (permission-checked) and simply reports no history, rather than erroring.
 	auditRes := doRequest(t, "GET", base+"/api/test.orders/"+recordID+"/audit-events", token, nil)
 	require.Equal(t, 200, auditRes.StatusCode, "got %d", auditRes.StatusCode)
-	require.Len(t, decodeJSON(t, auditRes)["data"].([]any), 0, "expected no audit events with no audit store configured")
+	require.Len(
+		t,
+		decodeJSON(t, auditRes)["data"].([]any),
+		0,
+		"expected no audit events with no audit store configured",
+	)
 
 	// a nonexistent record is a clean 404 on both routes
 	missingID := uuid.New().String()
@@ -266,13 +390,24 @@ func TestAttachmentUploadOverTheLimitIsRefusedWith413(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID)
+	_, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	)
 	require.NoError(t, err)
 	ensureTestOrdersTable(t, pool)
 	t.Cleanup(func() {
 		pool.Exec(context.Background(), "DELETE FROM meta_attachments")
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'",
+		)
+		pool.Exec(
+			context.Background(),
+			fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable),
+			tenantID,
+		)
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 
@@ -283,16 +418,36 @@ func TestAttachmentUploadOverTheLimitIsRefusedWith413(t *testing.T) {
 	require.NoError(t, err)
 	base := startTestServer(t, state, nil)
 
-	createRes := doRequest(t, "POST", base+"/api/test.orders", token, map[string]any{"data": map[string]any{"name": "First"}})
+	createRes := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders",
+		token,
+		map[string]any{"data": map[string]any{"name": "First"}},
+	)
 	require.Equal(t, 201, createRes.StatusCode)
 	recordID := decodeJSON(t, createRes)["data"].(map[string]any)["id"].(string)
 	url := base + "/api/test.orders/" + recordID + "/attachments"
 
-	big := doMultipartUpload(t, url, token, "big.bin", "application/octet-stream", bytes.Repeat([]byte("x"), 200))
+	big := doMultipartUpload(
+		t,
+		url,
+		token,
+		"big.bin",
+		"application/octet-stream",
+		bytes.Repeat([]byte("x"), 200),
+	)
 	require.Equal(t, 413, big.StatusCode)
 	require.Equal(t, "payload_too_large", decodeJSON(t, big)["error"].(map[string]any)["code"])
 	require.Empty(t, store.data, "an oversized upload must not reach the object store")
 
-	ok := doMultipartUpload(t, url, token, "small.bin", "application/octet-stream", bytes.Repeat([]byte("x"), 50))
+	ok := doMultipartUpload(
+		t,
+		url,
+		token,
+		"small.bin",
+		"application/octet-stream",
+		bytes.Repeat([]byte("x"), 50),
+	)
 	require.Equal(t, 201, ok.StatusCode)
 }

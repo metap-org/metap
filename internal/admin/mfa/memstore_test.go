@@ -29,7 +29,10 @@ type memFactor struct {
 }
 
 func newMemStore() *memStore {
-	return &memStore{identities: map[[2]uuid.UUID]uuid.UUID{}, factors: map[uuid.UUID]*memFactor{}}
+	return &memStore{
+		identities: map[[2]uuid.UUID]uuid.UUID{},
+		factors:    map[uuid.UUID]*memFactor{},
+	}
 }
 
 func (m *memStore) person(tenant uuid.UUID) (member uuid.UUID) {
@@ -73,7 +76,12 @@ func (m *memStore) Status(_ context.Context, id uuid.UUID) (bool, int, error) {
 	return true, f.codes, nil
 }
 
-func (m *memStore) Begin(_ context.Context, id uuid.UUID, _ string, _ time.Time) (string, string, error) {
+func (m *memStore) Begin(
+	_ context.Context,
+	id uuid.UUID,
+	_ string,
+	_ time.Time,
+) (string, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f := m.factor(id)
@@ -103,7 +111,12 @@ func (f *memFactor) check(code string) error {
 	return identity.ErrMFAInvalidCode
 }
 
-func (m *memStore) Confirm(_ context.Context, id uuid.UUID, code string, _ time.Time) ([]string, error) {
+func (m *memStore) Confirm(
+	_ context.Context,
+	id uuid.UUID,
+	code string,
+	_ time.Time,
+) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f := m.factor(id)
@@ -130,7 +143,12 @@ func (m *memStore) Disable(_ context.Context, id uuid.UUID, code string, _ time.
 	return nil
 }
 
-func (m *memStore) Regenerate(_ context.Context, id uuid.UUID, code string, _ time.Time) ([]string, error) {
+func (m *memStore) Regenerate(
+	_ context.Context,
+	id uuid.UUID,
+	code string,
+	_ time.Time,
+) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f := m.factor(id)

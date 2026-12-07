@@ -31,8 +31,22 @@ type Service struct {
 
 // New is the service over store. publicURL is the address the identity provider sends people back to
 // (empty: single sign-on is unavailable on this deployment).
-func New(store Store, secrets Secrets, provider Provider, ownerOf OwnerOf, deps kernel.Deps, publicURL string) *Service {
-	return &Service{store: store, secrets: secrets, provider: provider, ownerOf: ownerOf, deps: deps, publicURL: publicURL}
+func New(
+	store Store,
+	secrets Secrets,
+	provider Provider,
+	ownerOf OwnerOf,
+	deps kernel.Deps,
+	publicURL string,
+) *Service {
+	return &Service{
+		store:     store,
+		secrets:   secrets,
+		provider:  provider,
+		ownerOf:   ownerOf,
+		deps:      deps,
+		publicURL: publicURL,
+	}
 }
 
 func (s *Service) redirectURI() string { return callbackURL(s.publicURL) }
@@ -82,12 +96,20 @@ func (s *Service) GetSaml(ctx context.Context, _ *kernel.Empty) (*SamlConfig, er
 }
 
 func unavailable() error {
-	return kernel.Err(http.StatusServiceUnavailable, errcode.SSOFailed, "Single sign-on is not available: this deployment has no public URL.")
+	return kernel.Err(
+		http.StatusServiceUnavailable,
+		errcode.SSOFailed,
+		"Single sign-on is not available: this deployment has no public URL.",
+	)
 }
 
 // checkAccess is the shape checks, then what needs the tenant: the roles the settings name must exist,
 // and only the owner may require single sign-on (the owner keeps password sign-in as the way back).
-func (s *Service) checkAccess(ctx context.Context, c kernel.Caller, in accessInput) (*accessSettings, error) {
+func (s *Service) checkAccess(
+	ctx context.Context,
+	c kernel.Caller,
+	in accessInput,
+) (*accessSettings, error) {
 	a, err := checkAccess(in, s.publicURL)
 	if err != nil {
 		return nil, err
@@ -108,8 +130,11 @@ func (s *Service) checkAccess(ctx context.Context, c kernel.Caller, in accessInp
 			return nil, err
 		}
 		if owner == uuid.Nil || c.Self != owner {
-			return nil, kernel.Err(http.StatusForbidden, errcode.OwnerProtected,
-				"Only the tenant owner can require single sign-on: the owner keeps password sign-in as the way back.")
+			return nil, kernel.Err(
+				http.StatusForbidden,
+				errcode.OwnerProtected,
+				"Only the tenant owner can require single sign-on: the owner keeps password sign-in as the way back.",
+			)
 		}
 	}
 	return a, nil
@@ -132,15 +157,23 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 		return nil, bad("`clientId` is required.")
 	}
 	a, err := s.checkAccess(ctx, c, accessInput{
-		EmailDomains: req.EmailDomains, PostLoginRedirect: req.PostLoginRedirect, DefaultRole: req.DefaultRole,
-		RoleClaim: req.RoleClaim, RoleMap: req.RoleMap, Enabled: req.Enabled, Enforced: req.Enforced})
+		EmailDomains:      req.EmailDomains,
+		PostLoginRedirect: req.PostLoginRedirect,
+		DefaultRole:       req.DefaultRole,
+		RoleClaim:         req.RoleClaim,
+		RoleMap:           req.RoleMap,
+		Enabled:           req.Enabled,
+		Enforced:          req.Enforced,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if other, err := s.store.ActiveSaml(ctx, c.Tenant); err != nil {
 		return nil, err
 	} else if other != nil && req.Enabled {
-		return nil, bad("SAML single sign-on is on for this workspace: turn it off before enabling OpenID Connect.")
+		return nil, bad(
+			"SAML single sign-on is on for this workspace: turn it off before enabling OpenID Connect.",
+		)
 	}
 
 	ref := secrets.TenantSecretRef(c.Tenant, SecretKey)
@@ -156,12 +189,24 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 	if len(scopes) == 0 {
 		scopes = []string{"openid", "email", "profile"}
 	}
-	cfg := &sso.OidcConfig{IssuerURL: issuer, ClientID: clientID, ClientSecretRef: ref, RedirectURI: s.redirectURI(),
-		Scopes: scopes, PostLoginRedirect: a.postLoginRedirect, EmailDomains: a.domains,
-		DefaultRole: a.defaultRole, Enforced: req.Enforced, RoleClaim: a.roleClaim, RoleMap: a.roleMap}
+	cfg := &sso.OidcConfig{
+		IssuerURL:         issuer,
+		ClientID:          clientID,
+		ClientSecretRef:   ref,
+		RedirectURI:       s.redirectURI(),
+		Scopes:            scopes,
+		PostLoginRedirect: a.postLoginRedirect,
+		EmailDomains:      a.domains,
+		DefaultRole:       a.defaultRole,
+		Enforced:          req.Enforced,
+		RoleClaim:         a.roleClaim,
+		RoleMap:           a.roleMap,
+	}
 	// Catch a wrong issuer now, not at someone's first sign-in.
 	if err := s.provider.CheckOidc(ctx, cfg, secret); err != nil {
-		return nil, bad("The identity provider could not be reached or is not an OpenID Connect issuer.")
+		return nil, bad(
+			"The identity provider could not be reached or is not an OpenID Connect issuer.",
+		)
 	}
 	before, _, _ := s.store.Oidc(ctx, c.Tenant)
 	if req.ClientSecret != "" {
@@ -169,16 +214,30 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 			return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
 		}
 	}
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		if err := s.store.SaveOidc(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
-			return nil, err
-		}
-		diff := map[string][2]any{"issuerUrl": {nil, issuer}, "enabled": {nil, req.Enabled}, "enforced": {nil, req.Enforced}}
-		if before != nil {
-			diff = map[string][2]any{"issuerUrl": {before.IssuerURL, issuer}, "enforced": {before.Enforced, req.Enforced}}
-		}
-		return diff, nil
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			if err := s.store.SaveOidc(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
+				return nil, err
+			}
+			diff := map[string][2]any{
+				"issuerUrl": {nil, issuer},
+				"enabled":   {nil, req.Enabled},
+				"enforced":  {nil, req.Enforced},
+			}
+			if before != nil {
+				diff = map[string][2]any{
+					"issuerUrl": {before.IssuerURL, issuer},
+					"enforced":  {before.Enforced, req.Enforced},
+				}
+			}
+			return diff, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -191,9 +250,16 @@ func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 		return nil, err
 	}
 	// Removing an enforced configuration is how the owner (or an admin) restores password sign-in.
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionDelete, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"sso": {"configured", nil}}, s.store.DeleteOidc(ctx, c.Tenant)
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionDelete,
+		func(ctx context.Context) (map[string][2]any, error) {
+			return map[string][2]any{"sso": {"configured", nil}}, s.store.DeleteOidc(ctx, c.Tenant)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +269,10 @@ func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 
 // VerifyDomain looks for the ownership record and, if it is there, marks the domain verified. A record
 // that is not there yet answers 409 so the page can say "not found yet, try again".
-func (s *Service) VerifyDomain(ctx context.Context, req *VerifySsoDomainRequest) (*SsoConfig, error) {
+func (s *Service) VerifyDomain(
+	ctx context.Context,
+	req *VerifySsoDomainRequest,
+) (*SsoConfig, error) {
 	c, err := s.deps.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
@@ -220,28 +289,46 @@ func (s *Service) VerifyDomain(ctx context.Context, req *VerifySsoDomainRequest)
 		}
 	}
 	if found == nil {
-		return nil, kernel.Err(http.StatusNotFound, errcode.NotFound, "That domain is not in this workspace's single sign-on settings.")
+		return nil, kernel.Err(
+			http.StatusNotFound,
+			errcode.NotFound,
+			"That domain is not in this workspace's single sign-on settings.",
+		)
 	}
-	notYet := kernel.Err(http.StatusConflict, errcode.DomainNotVerified,
-		"The record "+found.VerifyHost()+" was not found with the expected value yet. DNS changes can take a while; try again shortly.")
+	notYet := kernel.Err(
+		http.StatusConflict,
+		errcode.DomainNotVerified,
+		"The record "+found.VerifyHost()+" was not found with the expected value yet. DNS changes can take a while; try again shortly.",
+	)
 	// A domain already proved stays proved: nothing changes and nothing is recorded.
 	if found.VerifiedAt == nil {
 		// DNS is asked before the transaction opens; the proof and its audit entry are then one change.
 		if !s.store.DomainPublished(ctx, *found) {
 			return nil, notYet
 		}
-		err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-			ok, err := s.store.MarkDomainVerified(ctx, c.Tenant, domain, s.deps.Now())
-			switch {
-			case errors.Is(err, sso.ErrDomainClaimed):
-				return nil, kernel.Err(http.StatusConflict, errcode.UniqueViolation, "Another workspace has already verified this domain.")
-			case err != nil:
-				return nil, err
-			case !ok:
-				return nil, notYet
-			}
-			return map[string][2]any{"verifiedDomain": {nil, domain}}, nil
-		})
+		err = s.deps.Change(
+			ctx,
+			c,
+			AuditEntity,
+			c.Tenant,
+			audit.ActionUpdate,
+			func(ctx context.Context) (map[string][2]any, error) {
+				ok, err := s.store.MarkDomainVerified(ctx, c.Tenant, domain, s.deps.Now())
+				switch {
+				case errors.Is(err, sso.ErrDomainClaimed):
+					return nil, kernel.Err(
+						http.StatusConflict,
+						errcode.UniqueViolation,
+						"Another workspace has already verified this domain.",
+					)
+				case err != nil:
+					return nil, err
+				case !ok:
+					return nil, notYet
+				}
+				return map[string][2]any{"verifiedDomain": {nil, domain}}, nil
+			},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -258,15 +345,23 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 		return nil, unavailable()
 	}
 	a, err := s.checkAccess(ctx, c, accessInput{
-		EmailDomains: req.EmailDomains, PostLoginRedirect: req.PostLoginRedirect, DefaultRole: req.DefaultRole,
-		RoleClaim: req.RoleAttribute, RoleMap: req.RoleMap, Enabled: req.Enabled, Enforced: req.Enforced})
+		EmailDomains:      req.EmailDomains,
+		PostLoginRedirect: req.PostLoginRedirect,
+		DefaultRole:       req.DefaultRole,
+		RoleClaim:         req.RoleAttribute,
+		RoleMap:           req.RoleMap,
+		Enabled:           req.Enabled,
+		Enforced:          req.Enforced,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if other, err := s.store.ActiveOidc(ctx, c.Tenant); err != nil {
 		return nil, err
 	} else if other != nil && req.Enabled {
-		return nil, bad("OpenID Connect single sign-on is on for this workspace: turn it off before enabling SAML.")
+		return nil, bad(
+			"OpenID Connect single sign-on is on for this workspace: turn it off before enabling SAML.",
+		)
 	}
 
 	before, _, _ := s.store.Saml(ctx, c.Tenant)
@@ -274,8 +369,16 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 	if err := checkNameID(format, req.EmailAttribute); err != nil {
 		return nil, err
 	}
-	cfg := &sso.SamlConfig{NameIDFormat: format, EmailAttribute: strings.TrimSpace(req.EmailAttribute), RoleAttribute: a.roleClaim, RoleMap: a.roleMap,
-		EmailDomains: a.domains, DefaultRole: a.defaultRole, Enforced: req.Enforced, PostLoginRedirect: a.postLoginRedirect}
+	cfg := &sso.SamlConfig{
+		NameIDFormat:      format,
+		EmailAttribute:    strings.TrimSpace(req.EmailAttribute),
+		RoleAttribute:     a.roleClaim,
+		RoleMap:           a.roleMap,
+		EmailDomains:      a.domains,
+		DefaultRole:       a.defaultRole,
+		Enforced:          req.Enforced,
+		PostLoginRedirect: a.postLoginRedirect,
+	}
 	switch {
 	case strings.TrimSpace(req.IdpMetadataXml) != "":
 		if len(req.IdpMetadataXml) > 1<<20 {
@@ -289,7 +392,9 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 		url := strings.TrimSpace(req.IdpMetadataUrl)
 		xml, err := s.provider.FetchSamlMetadata(ctx, url)
 		if err != nil {
-			return nil, bad("The identity provider's metadata could not be used: " + err.Error() + ".")
+			return nil, bad(
+				"The identity provider's metadata could not be used: " + err.Error() + ".",
+			)
 		}
 		cfg.IdpMetadataXML, cfg.IdpMetadataURL = string(xml), url
 	case before != nil:
@@ -297,16 +402,30 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 	default:
 		return nil, bad("Give the identity provider's metadata, as a URL or as XML.")
 	}
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		if err := s.store.SaveSaml(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
-			return nil, err
-		}
-		diff := map[string][2]any{"saml": {nil, "configured"}, "enabled": {nil, req.Enabled}, "enforced": {nil, req.Enforced}}
-		if before != nil {
-			diff = map[string][2]any{"saml": {"configured", "updated"}, "enforced": {before.Enforced, req.Enforced}}
-		}
-		return diff, nil
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			if err := s.store.SaveSaml(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
+				return nil, err
+			}
+			diff := map[string][2]any{
+				"saml":     {nil, "configured"},
+				"enabled":  {nil, req.Enabled},
+				"enforced": {nil, req.Enforced},
+			}
+			if before != nil {
+				diff = map[string][2]any{
+					"saml":     {"configured", "updated"},
+					"enforced": {before.Enforced, req.Enforced},
+				}
+			}
+			return diff, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -319,9 +438,16 @@ func (s *Service) DeleteSaml(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 		return nil, err
 	}
 	// Removing an enforced configuration is how the owner (or an admin) restores password sign-in.
-	err = s.deps.Change(ctx, c, AuditEntity, c.Tenant, audit.ActionDelete, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"saml": {"configured", nil}}, s.store.DeleteSaml(ctx, c.Tenant)
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		c.Tenant,
+		audit.ActionDelete,
+		func(ctx context.Context) (map[string][2]any, error) {
+			return map[string][2]any{"saml": {"configured", nil}}, s.store.DeleteSaml(ctx, c.Tenant)
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -133,7 +133,13 @@ func ValidatePasswordLength(password string, min int) error {
 // last sign-in). tenant limits the search to that tenant's account; without it the address may
 // match one account per tenant, and the first whose password fits (most recent sign-in first) is
 // the one. A missing account pays the same hashing cost as a wrong password.
-func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *uuid.UUID, now time.Time) (*Account, error) {
+func Authenticate(
+	ctx context.Context,
+	db DBTX,
+	email, password string,
+	tenant *uuid.UUID,
+	now time.Time,
+) (*Account, error) {
 	type candidate struct {
 		id     uuid.UUID
 		email  string
@@ -193,7 +199,12 @@ func Authenticate(ctx context.Context, db DBTX, email, password string, tenant *
 			SET failed_logins = 0, locked_until = NULL, last_login_at = $2 WHERE id = $1`, c.id, now); err != nil {
 			return nil, err
 		}
-		return &Account{ID: c.id, Email: c.email, Status: c.status, LastTenantID: tenant}, nil
+		return &Account{
+			ID:           c.id,
+			Email:        c.email,
+			Status:       c.status,
+			LastTenantID: tenant,
+		}, nil
 	}
 	if disabled {
 		return nil, ErrDisabled
@@ -220,7 +231,11 @@ func claimAttempt(ctx context.Context, db DBTX, id uuid.UUID, now time.Time) (bo
 // clearAttempts forgets the failed attempts (and the lock the claimed attempt itself may have set)
 // once a password proved right.
 func clearAttempts(ctx context.Context, db DBTX, id uuid.UUID) error {
-	_, err := db.Exec(ctx, `UPDATE meta_users SET failed_logins = 0, locked_until = NULL WHERE id = $1`, id)
+	_, err := db.Exec(
+		ctx,
+		`UPDATE meta_users SET failed_logins = 0, locked_until = NULL WHERE id = $1`,
+		id,
+	)
 	return err
 }
 
@@ -245,7 +260,12 @@ func Memberships(ctx context.Context, db DBTX, accountID uuid.UUID) ([]Membershi
 }
 
 // RecordSignIn remembers when the account signed in.
-func RecordSignIn(ctx context.Context, db DBTX, accountID, memberID, tenantID uuid.UUID, now time.Time) error {
+func RecordSignIn(
+	ctx context.Context,
+	db DBTX,
+	accountID, memberID, tenantID uuid.UUID,
+	now time.Time,
+) error {
 	_, err := db.Exec(ctx, `UPDATE meta_users SET last_login_at = $2 WHERE id = $1`, memberID, now)
 	return err
 }
@@ -281,7 +301,11 @@ type NewMember struct {
 // its own credential); it is kept so callers need not change. Password, or PasswordHash when it
 // is already hashed, becomes the account's password; neither means none (invited, or an
 // external IdP member).
-func AddMember(ctx context.Context, db DBTX, in NewMember) (m *Member, createdIdentity bool, err error) {
+func AddMember(
+	ctx context.Context,
+	db DBTX,
+	in NewMember,
+) (m *Member, createdIdentity bool, err error) {
 	email, err := NormalizeEmail(in.Email)
 	if err != nil {
 		return nil, false, err
@@ -355,7 +379,12 @@ func GetMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (*Mem
 }
 
 // FindExternalMember finds the member a tenant's external IdP provisioned for subject.
-func FindExternalMember(ctx context.Context, db DBTX, tenantID uuid.UUID, provider, subject string) (*Member, error) {
+func FindExternalMember(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	provider, subject string,
+) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
 		FROM meta_users u
 		WHERE u.auth_provider = $1 AND u.external_subject = $2 AND u.deleted_at IS NULL`,
@@ -383,7 +412,12 @@ type ListQuery struct {
 const MaxListLimit = 200
 
 // ListMembers returns one page of tenantID's members, ordered by email, and the total matching.
-func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) ([]Member, int, error) {
+func ListMembers(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	q ListQuery,
+) ([]Member, int, error) {
 	if q.Limit <= 0 || q.Limit > MaxListLimit {
 		q.Limit = 50
 	}
@@ -396,7 +430,11 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 	args := []any{}
 	if s := strings.TrimSpace(q.Search); s != "" {
 		args = append(args, "%"+standard.EscapeLike(s)+"%")
-		where += ` AND (u.email ILIKE $` + strconv.Itoa(len(args)) + ` OR u.display_name ILIKE $` + strconv.Itoa(len(args)) + `)`
+		where += ` AND (u.email ILIKE $` + strconv.Itoa(
+			len(args),
+		) + ` OR u.display_name ILIKE $` + strconv.Itoa(
+			len(args),
+		) + `)`
 	}
 	if q.Status != "" {
 		args = append(args, q.Status)
@@ -431,7 +469,12 @@ func ListMembers(ctx context.Context, db DBTX, tenantID uuid.UUID, q ListQuery) 
 }
 
 // UpdateMember changes a member's display name.
-func UpdateMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, displayName string) error {
+func UpdateMember(
+	ctx context.Context,
+	db DBTX,
+	tenantID, memberID uuid.UUID,
+	displayName string,
+) error {
 	var display *string
 	if d := strings.TrimSpace(displayName); d != "" {
 		display = &d
@@ -442,7 +485,13 @@ func UpdateMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, di
 
 // SetMemberStatus enables or disables a member. Disabling also revokes their sessions in this
 // tenant.
-func SetMemberStatus(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, status string, now time.Time) error {
+func SetMemberStatus(
+	ctx context.Context,
+	db DBTX,
+	tenantID, memberID uuid.UUID,
+	status string,
+	now time.Time,
+) error {
 	if status != StatusActive && status != StatusDisabled {
 		return errors.New("status must be active or disabled")
 	}
@@ -464,7 +513,13 @@ func RemoveMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, no
 }
 
 // SetPassword replaces an identity's password and revokes all of its sessions everywhere.
-func SetPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string, now time.Time) error {
+func SetPassword(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	password string,
+	now time.Time,
+) error {
 	hash, err := HashPassword(password)
 	if err != nil {
 		return err
@@ -476,9 +531,15 @@ func SetPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password str
 
 // CheckPassword reports whether password is accountID's current password, without counting a
 // failure: for tests and tools. A request path must use VerifyCurrentPassword (or Authenticate).
-func CheckPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string) (bool, error) {
+func CheckPassword(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	password string,
+) (bool, error) {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).
+		Scan(&hash); err != nil {
 		return false, err
 	}
 	if hash == nil {
@@ -491,9 +552,16 @@ func CheckPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password s
 // person who is already signed in (changing the password). It counts a wrong password toward the
 // same lockout as signing in (ErrInvalidCredentials, then ErrLocked once locked), so a stolen
 // session cannot be used to guess the password without limit.
-func VerifyCurrentPassword(ctx context.Context, db DBTX, accountID uuid.UUID, password string, now time.Time) error {
+func VerifyCurrentPassword(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	password string,
+	now time.Time,
+) error {
 	var hash *string
-	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).Scan(&hash); err != nil {
+	if err := db.QueryRow(ctx, `SELECT password_hash FROM meta_users WHERE id = $1`, accountID).
+		Scan(&hash); err != nil {
 		return err
 	}
 	if hash == nil {
@@ -519,7 +587,12 @@ func VerifyCurrentPassword(ctx context.Context, db DBTX, accountID uuid.UUID, pa
 
 // CheckSession decides whether a token for (tenantID, userID), issued at issuedAt, may still be
 // used. A subject with no member row is not a person (a service principal) and passes.
-func CheckSession(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, issuedAt *time.Time) error {
+func CheckSession(
+	ctx context.Context,
+	db DBTX,
+	tenantID, userID uuid.UUID,
+	issuedAt *time.Time,
+) error {
 	var (
 		status  string
 		deleted *time.Time

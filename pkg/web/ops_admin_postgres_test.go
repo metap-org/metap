@@ -24,14 +24,27 @@ func TestAdminOperationsOverREST(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "admin@acme.io", Password: "password-1"})
+	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "admin@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 	testkit.SeedRole(t, pool, tenant, adminMember.ID, "admin")
-	plain, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "plain@acme.io", Password: "password-1"})
+	plain, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "plain@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 
 	state, privPEM := newTestState(t, pool, httpTestEntity())
-	state.Identity = &admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), PublicURL: "http://portal.test"}
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
 	base := startTestServer(t, state, nil)
 	asAdmin, err := jwks.MintRSAJWT(privPEM, tenant, adminMember.ID, 3600)
 	require.NoError(t, err)
@@ -48,17 +61,40 @@ func TestAdminOperationsOverREST(t *testing.T) {
 		assert.NotNil(t, u.(map[string]any)["scopedRoles"], "lists are [], never null")
 	}
 
-	res = doRequest(t, "POST", base+"/admin/users", asAdmin, map[string]any{"email": "new@acme.io", "displayName": "New", "password": "password-123", "roles": []string{}})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/admin/users",
+		asAdmin,
+		map[string]any{
+			"email":       "new@acme.io",
+			"displayName": "New",
+			"password":    "password-123",
+			"roles":       []string{},
+		},
+	)
 	require.Equal(t, 201, res.StatusCode)
 	created := decodeJSON(t, res)["user"].(map[string]any)
 	assert.Equal(t, "new@acme.io", created["email"])
 	id := created["id"].(string)
 
-	res = doRequest(t, "PATCH", base+"/admin/users/"+id, asAdmin, map[string]any{"displayName": "Renamed"})
+	res = doRequest(
+		t,
+		"PATCH",
+		base+"/admin/users/"+id,
+		asAdmin,
+		map[string]any{"displayName": "Renamed"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	assert.Equal(t, "Renamed", decodeJSON(t, res)["displayName"])
 
-	res = doRequest(t, "POST", base+"/admin/users/"+id+"/roles", asAdmin, map[string]any{"role": "admin"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/admin/users/"+id+"/roles",
+		asAdmin,
+		map[string]any{"role": "admin"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	assert.Contains(t, decodeJSON(t, res)["roles"], "admin")
 	res = doRequest(t, "DELETE", base+"/admin/users/"+id+"/roles/admin", asAdmin, nil)
@@ -99,13 +135,23 @@ func TestAdminOperationsOverREST(t *testing.T) {
 type memCredentials struct{ source, value map[string]string }
 
 func (m *memCredentials) Capabilities() admin.CredentialCapabilities {
-	return admin.CredentialCapabilities{Database: true, External: false, ExternalKind: "env"}
+	return admin.CredentialCapabilities{
+		Database:     true,
+		External:     false,
+		ExternalKind: "env",
+	}
 }
 func (m *memCredentials) Put(_ context.Context, ref, source, value string) error {
 	m.source[ref], m.value[ref] = source, value
 	return nil
 }
-func (m *memCredentials) Get(_ context.Context, ref string) (string, error) { return m.value[ref], nil }
+
+func (m *memCredentials) Get(
+	_ context.Context,
+	ref string,
+) (string, error) {
+	return m.value[ref], nil
+}
 func (m *memCredentials) Remove(_ context.Context, ref string) error {
 	delete(m.source, ref)
 	delete(m.value, ref)
@@ -119,13 +165,25 @@ func TestCredentialOperationsOverREST(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: "admin@acme.io", Password: "password-1"})
+	adminMember, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "admin@acme.io",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
 	testkit.SeedRole(t, pool, tenant, adminMember.ID, "admin")
 
 	state, privPEM := newTestState(t, pool, httpTestEntity())
-	store := &memCredentials{source: map[string]string{}, value: map[string]string{}}
-	state.Identity = &admin.IdentityConfig{Shared: pool, Router: state.Router, Audit: audit.NewPostgresStore(pool), Credentials: store}
+	store := &memCredentials{
+		source: map[string]string{},
+		value:  map[string]string{},
+	}
+	state.Identity = &admin.IdentityConfig{
+		Shared:      pool,
+		Router:      state.Router,
+		Audit:       audit.NewPostgresStore(pool),
+		Credentials: store,
+	}
 	base := startTestServer(t, state, nil)
 	token, err := jwks.MintRSAJWT(privPEM, tenant, adminMember.ID, 3600)
 	require.NoError(t, err)
@@ -137,8 +195,18 @@ func TestCredentialOperationsOverREST(t *testing.T) {
 	assert.Equal(t, false, view["externalAvailable"])
 	assert.Empty(t, view["credentials"])
 
-	res = doRequest(t, "POST", base+"/admin/credentials", token,
-		map[string]any{"name": "CRM webhook", "kind": "authorization", "source": "database", "value": "Bearer abc"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/admin/credentials",
+		token,
+		map[string]any{
+			"name":   "CRM webhook",
+			"kind":   "authorization",
+			"source": "database",
+			"value":  "Bearer abc",
+		},
+	)
 	require.Equal(t, 201, res.StatusCode)
 	cred := decodeJSON(t, res)["credentials"].([]any)[0].(map[string]any)
 	id := cred["id"].(string)
@@ -146,21 +214,52 @@ func TestCredentialOperationsOverREST(t *testing.T) {
 	assert.NotContains(t, cred, "value", "the value is never sent back")
 	assert.Equal(t, []any{}, cred["usedBy"])
 
-	res = doRequest(t, "POST", base+"/admin/credentials", token, map[string]any{"name": "x", "kind": "authorization", "source": "vault-ish", "value": "x"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/admin/credentials",
+		token,
+		map[string]any{"name": "x", "kind": "authorization", "source": "vault-ish", "value": "x"},
+	)
 	require.Equal(t, 400, res.StatusCode)
 	assert.Equal(t, "validation_failed", decodeJSON(t, res)["error"].(map[string]any)["code"])
-	res = doRequest(t, "POST", base+"/admin/credentials", token, map[string]any{"name": "y", "kind": "secret", "source": "external", "value": "x"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/admin/credentials",
+		token,
+		map[string]any{"name": "y", "kind": "secret", "source": "external", "value": "x"},
+	)
 	assert.Equal(t, 409, res.StatusCode, "a home this deployment does not offer")
 	assert.Equal(t, 401, doRequest(t, "GET", base+"/admin/credentials", "", nil).StatusCode)
 
-	res = doRequest(t, "PATCH", base+"/admin/credentials/"+id, token, map[string]any{"description": "Auth for the CRM"})
+	res = doRequest(
+		t,
+		"PATCH",
+		base+"/admin/credentials/"+id,
+		token,
+		map[string]any{"description": "Auth for the CRM"},
+	)
 	require.Equal(t, 200, res.StatusCode)
-	assert.Equal(t, "Auth for the CRM", decodeJSON(t, res)["credentials"].([]any)[0].(map[string]any)["description"])
+	assert.Equal(
+		t,
+		"Auth for the CRM",
+		decodeJSON(t, res)["credentials"].([]any)[0].(map[string]any)["description"],
+	)
 
 	// A cron webhook links by id; an unknown id is refused.
 	job := func(credentialID string) map[string]any {
-		return map[string]any{"name": "notify", "triggerType": "schedule", "cronExpr": "0 * * * *", "timezone": "UTC",
-			"targetType": "webhook", "targetConfig": map[string]any{"url": "https://example.com/hook", "credentialId": credentialID}}
+		return map[string]any{
+			"name":        "notify",
+			"triggerType": "schedule",
+			"cronExpr":    "0 * * * *",
+			"timezone":    "UTC",
+			"targetType":  "webhook",
+			"targetConfig": map[string]any{
+				"url":          "https://example.com/hook",
+				"credentialId": credentialID,
+			},
+		}
 	}
 	res = doRequest(t, "POST", base+"/admin/cron-jobs", token, job(uuid.NewString()))
 	require.Equal(t, 400, res.StatusCode, "an unknown credential is refused")
@@ -176,7 +275,11 @@ func TestCredentialOperationsOverREST(t *testing.T) {
 	require.Equal(t, 409, res.StatusCode, "a credential in use is kept")
 	assert.Equal(t, "record_referenced", decodeJSON(t, res)["error"].(map[string]any)["code"])
 
-	require.Equal(t, 204, doRequest(t, "DELETE", base+"/admin/cron-jobs/"+jobID, token, nil).StatusCode)
+	require.Equal(
+		t,
+		204,
+		doRequest(t, "DELETE", base+"/admin/cron-jobs/"+jobID, token, nil).StatusCode,
+	)
 	res = doRequest(t, "DELETE", base+"/admin/credentials/"+id, token, nil)
 	require.Equal(t, 200, res.StatusCode)
 	assert.Empty(t, decodeJSON(t, res)["credentials"])

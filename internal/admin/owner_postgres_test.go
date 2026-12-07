@@ -47,9 +47,15 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = h.client.Admin.Remove(asOther, oid)
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Admin.RevokeRole(asOther, &users.RoleRequest{Id: owner.ID.String(), Role: "admin"})
+	_, err = h.client.Admin.RevokeRole(asOther, &users.RoleRequest{
+		Id:   owner.ID.String(),
+		Role: "admin",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Admin.ResetPassword(asOther, &users.ResetPasswordRequest{Id: owner.ID.String(), Password: "Another-Passw0rd!"})
+	_, err = h.client.Admin.ResetPassword(asOther, &users.ResetPasswordRequest{
+		Id:       owner.ID.String(),
+		Password: "Another-Passw0rd!",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = h.client.Admin.ResetMfa(asOther, oid)
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
@@ -58,13 +64,28 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Only the owner transfers, and only to an active admin.
-	_, err = h.client.Owner.Transfer(asOther, &ownerslice.TransferOwnershipRequest{MemberId: other.ID.String()})
+	_, err = h.client.Owner.Transfer(
+		asOther,
+		&ownerslice.TransferOwnershipRequest{MemberId: other.ID.String()},
+	)
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Owner.Transfer(asOwner, &ownerslice.TransferOwnershipRequest{MemberId: viewer.ID.String()})
+	_, err = h.client.Owner.Transfer(
+		asOwner,
+		&ownerslice.TransferOwnershipRequest{MemberId: viewer.ID.String()},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "not an admin")
 
 	// A recovery is requested by the platform's tenancy service (tenant-manager); here it is made the same way.
-	_, err = identity.RequestOwnerRecovery(context.Background(), h.pool, tenant, other.ID, vendor.ID, vendor.Email, "owner left the company", time.Now())
+	_, err = identity.RequestOwnerRecovery(
+		context.Background(),
+		h.pool,
+		tenant,
+		other.ID,
+		vendor.ID,
+		vendor.Email,
+		"owner left the company",
+		time.Now(),
+	)
 	require.NoError(t, err)
 	st, err = h.client.Owner.GetStatus(asOwner, &Empty{})
 	require.NoError(t, err)
@@ -77,7 +98,10 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	assert.Equal(t, owner.ID.String(), st.OwnerMemberId)
 
 	// The owner can still hand ownership over by themselves.
-	back, err := h.client.Owner.Transfer(asOwner, &ownerslice.TransferOwnershipRequest{MemberId: other.ID.String()})
+	back, err := h.client.Owner.Transfer(
+		asOwner,
+		&ownerslice.TransferOwnershipRequest{MemberId: other.ID.String()},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, other.ID.String(), back.OwnerMemberId)
 	// The old owner is now an ordinary admin, and the new owner is protected from them.
@@ -97,33 +121,74 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	ctx := context.Background()
 
 	// Not the owner; wrong name.
-	_, err := h.client.Owner.RequestWorkspaceDeletion(asOther, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd"})
+	_, err := h.client.Owner.RequestWorkspaceDeletion(
+		asOther,
+		&ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd"},
+	)
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "acme"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "acme"},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 
 	// The name alone is not enough: the owner's password is asked for again, and a wrong one counts
 	// toward the sign-in lockout (audit 07 #5).
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd"},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "no password")
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "not-it"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme Ltd",
+			Password:    "not-it",
+		},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "wrong password")
 
 	// With a second factor set up, a code is asked for too.
-	secret, _, err := identity.BeginMFAEnrollment(ctx, h.pool, owner.AccountID, "owner@acme.io", time.Now())
+	secret, _, err := identity.BeginMFAEnrollment(
+		ctx,
+		h.pool,
+		owner.AccountID,
+		"owner@acme.io",
+		time.Now(),
+	)
 	require.NoError(t, err)
 	code, err := identity.TOTPAt(secret, time.Now())
 	require.NoError(t, err)
 	_, err = identity.ConfirmMFAEnrollment(ctx, h.pool, owner.AccountID, code, time.Now())
 	require.NoError(t, err)
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "password-1"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme Ltd",
+			Password:    "password-1",
+		},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "no second-factor code")
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "password-1", MfaCode: "000000"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme Ltd",
+			Password:    "password-1",
+			MfaCode:     "000000",
+		},
+	)
 	assert.Equal(t, http.StatusUnauthorized, statusOf(err), "wrong second-factor code")
 	// A TOTP step is single use, so the next valid code is a later one.
 	code, err = identity.TOTPAt(secret, time.Now().Add(30*time.Second))
 	require.NoError(t, err)
-	out, err := h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "password-1", MfaCode: code})
+	out, err := h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme Ltd",
+			Password:    "password-1",
+			MfaCode:     code,
+		},
+	)
 	require.NoError(t, err)
 	assert.NotEmpty(t, out.EffectiveAt)
 	assert.Empty(t, out.CancelLink, "the link is in the emails when mail works")
@@ -134,7 +199,13 @@ func TestOwnerDeletesTheWorkspaceAndTheLinkCancelsIt(t *testing.T) {
 	token := cancelTokenFrom(t, h.mail.last(t, "owner@acme.io"))
 	assert.Equal(t, token, cancelTokenFrom(t, h.mail.last(t, "admin2@acme.io")))
 
-	_, err = h.client.Owner.RequestWorkspaceDeletion(asOwner, &ownerslice.RequestWorkspaceDeletionRequest{ConfirmName: "Acme Ltd", Password: "password-1"})
+	_, err = h.client.Owner.RequestWorkspaceDeletion(
+		asOwner,
+		&ownerslice.RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme Ltd",
+			Password:    "password-1",
+		},
+	)
 	assert.Error(t, err, "already scheduled")
 
 	// The link reopens the workspace once; a second use, or a wrong token, does nothing.
@@ -156,7 +227,12 @@ func TestDeletionCancelTokenExpires(t *testing.T) {
 	h := newIdentityHarness(t)
 	tenant := uuid.New()
 	ctx := context.Background()
-	token, err := identity.CreateDeletionCancelToken(ctx, h.pool, tenant, time.Now().Add(-time.Minute))
+	token, err := identity.CreateDeletionCancelToken(
+		ctx,
+		h.pool,
+		tenant,
+		time.Now().Add(-time.Minute),
+	)
 	require.NoError(t, err)
 	_, err = identity.ConsumeDeletionCancelToken(ctx, h.pool, token, time.Now())
 	assert.ErrorIs(t, err, identity.ErrCancelInvalid)

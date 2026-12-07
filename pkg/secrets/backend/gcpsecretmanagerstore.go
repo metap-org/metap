@@ -26,12 +26,18 @@ type GcpSecretManagerStore struct {
 // NewGcpSecretManagerStore builds the client via Application Default Credentials — see this
 // file's own doc comment for why there's no explicit-credentials constructor parameter the way
 // NewAwsSecretsManagerStore has one.
-func NewGcpSecretManagerStore(ctx context.Context, projectID string) (*GcpSecretManagerStore, error) {
+func NewGcpSecretManagerStore(
+	ctx context.Context,
+	projectID string,
+) (*GcpSecretManagerStore, error) {
 	client, err := secretmanager.NewClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build GCP Secret Manager client: %w", err)
 	}
-	return &GcpSecretManagerStore{client: client, projectID: projectID}, nil
+	return &GcpSecretManagerStore{
+		client:    client,
+		projectID: projectID,
+	}, nil
 }
 
 func (s *GcpSecretManagerStore) secretResourceName(ref string) string {
@@ -86,19 +92,34 @@ func (s *GcpSecretManagerStore) PutDSN(ctx context.Context, dsnSecretRef, dsn st
 		return err
 	}
 	if err := s.addVersion(ctx, dsnSecretRef, payload); err != nil {
-		return fmt.Errorf("GCP Secret Manager add_secret_version failed for %s: %w", dsnSecretRef, err)
+		return fmt.Errorf(
+			"GCP Secret Manager add_secret_version failed for %s: %w",
+			dsnSecretRef,
+			err,
+		)
 	}
 	return nil
 }
 
-func (s *GcpSecretManagerStore) DbCredentials(ctx context.Context, dsnSecretRef string) (*secrets.DbCreds, error) {
+func (s *GcpSecretManagerStore) DbCredentials(
+	ctx context.Context,
+	dsnSecretRef string,
+) (*secrets.DbCreds, error) {
 	data, err := s.accessLatest(ctx, dsnSecretRef)
 	if err != nil {
-		return nil, fmt.Errorf("GCP Secret Manager access_secret_version failed for %s: %w", dsnSecretRef, err)
+		return nil, fmt.Errorf(
+			"GCP Secret Manager access_secret_version failed for %s: %w",
+			dsnSecretRef,
+			err,
+		)
 	}
 	var secret struct{ Dsn string }
 	if err := json.Unmarshal(data, &secret); err != nil {
-		return nil, fmt.Errorf(`GCP Secret Manager secret %s is not the expected {"dsn": ...} JSON shape: %w`, dsnSecretRef, err)
+		return nil, fmt.Errorf(
+			`GCP Secret Manager secret %s is not the expected {"dsn": ...} JSON shape: %w`,
+			dsnSecretRef,
+			err,
+		)
 	}
 	return &secrets.DbCreds{DSN: secret.Dsn}, nil
 }
@@ -106,11 +127,19 @@ func (s *GcpSecretManagerStore) DbCredentials(ctx context.Context, dsnSecretRef 
 func (s *GcpSecretManagerStore) GetSecret(ctx context.Context, secretRef string) (string, error) {
 	data, err := s.accessLatest(ctx, secretRef)
 	if err != nil {
-		return "", fmt.Errorf("GCP Secret Manager access_secret_version failed for %s: %w", secretRef, err)
+		return "", fmt.Errorf(
+			"GCP Secret Manager access_secret_version failed for %s: %w",
+			secretRef,
+			err,
+		)
 	}
 	var secret struct{ Value string }
 	if err := json.Unmarshal(data, &secret); err != nil {
-		return "", fmt.Errorf(`GCP Secret Manager secret %s is not the expected {"value": ...} JSON shape: %w`, secretRef, err)
+		return "", fmt.Errorf(
+			`GCP Secret Manager secret %s is not the expected {"value": ...} JSON shape: %w`,
+			secretRef,
+			err,
+		)
 	}
 	return secret.Value, nil
 }
@@ -128,7 +157,10 @@ func (s *GcpSecretManagerStore) PutSecret(ctx context.Context, secretRef, value 
 }
 
 func (s *GcpSecretManagerStore) DeleteSecret(ctx context.Context, secretRef string) error {
-	if err := s.client.DeleteSecret(ctx, &secretmanagerpb.DeleteSecretRequest{Name: s.secretResourceName(secretRef)}); err != nil {
+	if err := s.client.DeleteSecret(
+		ctx,
+		&secretmanagerpb.DeleteSecretRequest{Name: s.secretResourceName(secretRef)},
+	); err != nil {
 		return fmt.Errorf("GCP Secret Manager delete_secret failed for %s: %w", secretRef, err)
 	}
 	return nil

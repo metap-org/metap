@@ -35,7 +35,12 @@ func TestRoleAssignmentRoundTrip(t *testing.T) {
 
 	roles, err = GetRolesForUser(ctx, pool, tenantID, userID)
 	require.NoError(t, err)
-	require.True(t, containsAll(roles, "sales", "support"), "expected [sales support], got %v", roles)
+	require.True(
+		t,
+		containsAll(roles, "sales", "support"),
+		"expected [sales support], got %v",
+		roles,
+	)
 	require.Len(t, roles, 2, "expected [sales support], got %v", roles)
 
 	users, err := ListUsers(ctx, pool, tenantID)

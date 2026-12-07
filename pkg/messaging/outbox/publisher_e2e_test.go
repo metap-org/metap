@@ -36,18 +36,31 @@ func (b *fakeBus) Publish(ctx context.Context, topic string, payload json.RawMes
 	b.published = append(b.published, topic)
 	return nil
 }
-func (b *fakeBus) Subscribe(ctx context.Context, queue, routingKey string, retryPolicy *eventbus.RetryPolicy) (<-chan *eventbus.ConsumedEvent, error) {
+
+func (b *fakeBus) Subscribe(
+	ctx context.Context,
+	queue, routingKey string,
+	retryPolicy *eventbus.RetryPolicy,
+) (<-chan *eventbus.ConsumedEvent, error) {
 	return nil, errors.New("not implemented in fakeBus")
 }
 func (b *fakeBus) Close() error { return nil }
 
 func insertOutboxRow(t *testing.T, pool *pgxpool.Pool, topic string) uuid.UUID {
 	id := uuid.New()
-	_, err := pool.Exec(context.Background(),
+	_, err := pool.Exec(
+		context.Background(),
 		"INSERT INTO meta_outbox_events (id, topic, aggregate_type, aggregate_id, payload) VALUES ($1, $2, $3, $4, $5)",
-		id, topic, "test.entity", uuid.New(), []byte(`{"hello":"world"}`))
+		id,
+		topic,
+		"test.entity",
+		uuid.New(),
+		[]byte(`{"hello":"world"}`),
+	)
 	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE id = $1", id) })
+	t.Cleanup(
+		func() { _, _ = pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE id = $1", id) },
+	)
 	return id
 }
 
@@ -70,7 +83,11 @@ func TestPublishPendingPublishesAnUnpublishedRowAndMarksItDone(t *testing.T) {
 	require.True(t, found, "expected %q to have been published, got %v", topic, bus.published)
 
 	var publishedAt *string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT published_at::text FROM meta_outbox_events WHERE id = $1", id).Scan(&publishedAt))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT published_at::text FROM meta_outbox_events WHERE id = $1", id).
+			Scan(&publishedAt),
+	)
 	require.NotNil(t, publishedAt, "expected published_at to be set")
 }
 
@@ -88,8 +105,11 @@ func TestPublishPendingLeavesAFailedRowUnpublishedAndRecordsTheError(t *testing.
 	var publishedAt *string
 	var attempts int
 	var lastError *string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT published_at::text, attempts, last_error FROM meta_outbox_events WHERE id = $1", id).
-		Scan(&publishedAt, &attempts, &lastError))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT published_at::text, attempts, last_error FROM meta_outbox_events WHERE id = $1", id).
+			Scan(&publishedAt, &attempts, &lastError),
+	)
 	require.Nil(t, publishedAt, "expected published_at to stay NULL after a publish failure")
 	require.Equal(t, 1, attempts, "expected attempts = 1, got %d", attempts)
 	require.NotNil(t, lastError, "expected last_error to be recorded")
@@ -126,6 +146,10 @@ func TestPublishPendingLeavesAuditEntriesToTheAuditDrain(t *testing.T) {
 	require.NotContains(t, bus.published, AuditTopic)
 
 	var publishedAt *string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT published_at::text FROM meta_outbox_events WHERE id = $1", id).Scan(&publishedAt))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT published_at::text FROM meta_outbox_events WHERE id = $1", id).
+			Scan(&publishedAt),
+	)
 	require.Nil(t, publishedAt, "the row is still pending for the drain")
 }

@@ -25,7 +25,12 @@ func fieldsOf(row permission.PolicyRow, gone bool) map[string][2]any {
 		return [2]any{nil, v}
 	}
 	diff := map[string][2]any{
-		"entity": pair(row.Entity), "action": pair(row.Action), "effect": pair(row.Effect.String()), "subject": pair(row.Subject),
+		"entity": pair(
+			row.Entity,
+		),
+		"action":  pair(row.Action),
+		"effect":  pair(row.Effect.String()),
+		"subject": pair(row.Subject),
 	}
 	if row.HasRoles {
 		diff["roles"] = pair(row.Roles)
@@ -45,7 +50,8 @@ func fieldsOf(row permission.PolicyRow, gone bool) map[string][2]any {
 func basicGrants(rows []permission.PolicyRow) []string {
 	out := []string{}
 	for _, r := range rows {
-		if r.Condition != nil || r.Field != "" || r.Subject != "context" || r.Effect != permission.EffectAllow {
+		if r.Condition != nil || r.Field != "" || r.Subject != "context" ||
+			r.Effect != permission.EffectAllow {
 			continue
 		}
 		role := "*"
@@ -60,8 +66,15 @@ func basicGrants(rows []permission.PolicyRow) []string {
 
 // view is a policy as the API shows it. Pure.
 func view(row permission.PolicyRow) *Policy {
-	p := &Policy{ID: row.ID.String(), TenantID: row.TenantID.String(), Entity: row.Entity, Action: row.Action,
-		Subject: row.Subject, Effect: row.Effect.String(), Condition: kernel.JSONOr(nil, "null")}
+	p := &Policy{
+		ID:        row.ID.String(),
+		TenantID:  row.TenantID.String(),
+		Entity:    row.Entity,
+		Action:    row.Action,
+		Subject:   row.Subject,
+		Effect:    row.Effect.String(),
+		Condition: kernel.JSONOr(nil, "null"),
+	}
 	if row.Field != "" {
 		p.Field = &row.Field
 	}
@@ -96,7 +109,12 @@ func validationErr(msg string) error {
 }
 
 func unknownAction(action string) error {
-	return validationErr("Unknown action \"" + action + "\" — must be one of [\"" + strings.Join(permission.EntityActionNames(), "\", \"") + "\"].")
+	return validationErr(
+		"Unknown action \"" + action + "\" — must be one of [\"" + strings.Join(
+			permission.EntityActionNames(),
+			"\", \"",
+		) + "\"].",
+	)
 }
 
 func optionalUUID(s string) *uuid.UUID {
@@ -113,11 +131,21 @@ func newPolicy(req *CreatePolicyRequest, by *uuid.UUID) (NewPolicy, error) {
 	if len(req.Condition) > 0 && string(req.Condition) != "null" {
 		cond = &permission.PolicyCondition{}
 		if err := json.Unmarshal(req.Condition, cond); err != nil {
-			return NewPolicy{}, validationErr("`condition` is not a valid condition: " + err.Error())
+			return NewPolicy{}, validationErr(
+				"`condition` is not a valid condition: " + err.Error(),
+			)
 		}
 	}
-	p := NewPolicy{Entity: req.Entity, Action: req.Action, Roles: req.Roles, HasRoles: req.Roles != nil, Condition: cond, By: by,
-		Subject: permission.SubjectContext, Effect: permission.EffectAllow}
+	p := NewPolicy{
+		Entity:    req.Entity,
+		Action:    req.Action,
+		Roles:     req.Roles,
+		HasRoles:  req.Roles != nil,
+		Condition: cond,
+		By:        by,
+		Subject:   permission.SubjectContext,
+		Effect:    permission.EffectAllow,
+	}
 	if req.Subject != nil && *req.Subject == "record" {
 		p.Subject = permission.SubjectRecord
 	}
@@ -159,7 +187,11 @@ func matrixGrants(in []MatrixGrant) ([]permission.RoleActionGrant, error) {
 		if g.Role != nil {
 			role = *g.Role
 		}
-		out[i] = permission.RoleActionGrant{Role: role, HasRole: g.Role != nil, Action: g.Action}
+		out[i] = permission.RoleActionGrant{
+			Role:    role,
+			HasRole: g.Role != nil,
+			Action:  g.Action,
+		}
 	}
 	return out, nil
 }

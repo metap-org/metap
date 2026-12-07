@@ -16,7 +16,11 @@ func TestWithASinkTheKeyAndItsAuditEntryAreWrittenTogether(t *testing.T) {
 	admin, asAdmin := w.admin()
 	bot := w.store.member(w.tenant)
 
-	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: bot.String(), Name: "pipeline", ExpiresInDays: 30})
+	got, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId:        bot.String(),
+		Name:          "pipeline",
+		ExpiresInDays: 30,
+	})
 	require.NoError(t, err)
 	require.Empty(t, w.audit.entries, "recorded through the sink, not after the fact")
 	require.Len(t, sink.Entries, 1)
@@ -27,7 +31,12 @@ func TestWithASinkTheKeyAndItsAuditEntryAreWrittenTogether(t *testing.T) {
 	require.Equal(t, audit.ActionUpdate, e.Action, "the form the audit trail already shows")
 	require.Equal(t, admin, *e.ActorUserID)
 	require.Contains(t, string(e.Diff["apiKeyCreated"]), "pipeline ("+got.ApiKey.Prefix+")")
-	require.NotContains(t, string(e.Diff["apiKeyCreated"]), got.Token, "the secret is never audited")
+	require.NotContains(
+		t,
+		string(e.Diff["apiKeyCreated"]),
+		got.Token,
+		"the secret is never audited",
+	)
 
 	require.NoError(t, w.svc.Revoke(asAdmin, got.ApiKey.Id))
 	require.Len(t, sink.Entries, 2)
@@ -40,7 +49,10 @@ func TestAChangeThatFailsWritesNoEntry(t *testing.T) {
 	w.svc.WithSink(sink)
 	_, asAdmin := w.admin()
 
-	_, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{UserId: w.store.member(w.tenant).String(), Name: "  "})
+	_, err := w.svc.Create(asAdmin, &CreateApiKeyRequest{
+		UserId: w.store.member(w.tenant).String(),
+		Name:   "  ",
+	})
 	require.Error(t, err)
 	require.Empty(t, sink.Entries)
 }

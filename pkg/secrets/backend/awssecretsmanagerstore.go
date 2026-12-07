@@ -34,10 +34,16 @@ type AwsSecretsManagerStore struct {
 	client *secretsmanager.Client
 }
 
-func NewAwsSecretsManagerStore(ctx context.Context, cfg AwsSecretsManagerStoreConfig) (*AwsSecretsManagerStore, error) {
-	awsCfg, err := awsv2config.LoadDefaultConfig(ctx,
+func NewAwsSecretsManagerStore(
+	ctx context.Context,
+	cfg AwsSecretsManagerStoreConfig,
+) (*AwsSecretsManagerStore, error) {
+	awsCfg, err := awsv2config.LoadDefaultConfig(
+		ctx,
 		awsv2config.WithRegion(cfg.Region),
-		awsv2config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")),
+		awsv2config.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
+		),
 	)
 	if err != nil {
 		return nil, err
@@ -66,39 +72,72 @@ func (s *AwsSecretsManagerStore) PutDSN(ctx context.Context, dsnSecretRef, dsn s
 
 	payloadStr := string(payload)
 	if _, err := s.client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
-		SecretId: &dsnSecretRef, SecretString: &payloadStr,
+		SecretId:     &dsnSecretRef,
+		SecretString: &payloadStr,
 	}); err != nil {
-		return fmt.Errorf("AWS Secrets Manager put_secret_value failed for %s: %w", dsnSecretRef, err)
+		return fmt.Errorf(
+			"AWS Secrets Manager put_secret_value failed for %s: %w",
+			dsnSecretRef,
+			err,
+		)
 	}
 	return nil
 }
 
-func (s *AwsSecretsManagerStore) DbCredentials(ctx context.Context, dsnSecretRef string) (*secrets.DbCreds, error) {
-	out, err := s.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: &dsnSecretRef})
+func (s *AwsSecretsManagerStore) DbCredentials(
+	ctx context.Context,
+	dsnSecretRef string,
+) (*secrets.DbCreds, error) {
+	out, err := s.client.GetSecretValue(
+		ctx,
+		&secretsmanager.GetSecretValueInput{SecretId: &dsnSecretRef},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("AWS Secrets Manager get_secret_value failed for %s: %w", dsnSecretRef, err)
+		return nil, fmt.Errorf(
+			"AWS Secrets Manager get_secret_value failed for %s: %w",
+			dsnSecretRef,
+			err,
+		)
 	}
 	if out.SecretString == nil {
-		return nil, fmt.Errorf("AWS Secrets Manager secret %s has no SecretString value", dsnSecretRef)
+		return nil, fmt.Errorf(
+			"AWS Secrets Manager secret %s has no SecretString value",
+			dsnSecretRef,
+		)
 	}
 	var secret struct{ Dsn string }
 	if err := json.Unmarshal([]byte(*out.SecretString), &secret); err != nil {
-		return nil, fmt.Errorf(`AWS Secrets Manager secret %s is not the expected {"dsn": ...} JSON shape: %w`, dsnSecretRef, err)
+		return nil, fmt.Errorf(
+			`AWS Secrets Manager secret %s is not the expected {"dsn": ...} JSON shape: %w`,
+			dsnSecretRef,
+			err,
+		)
 	}
 	return &secrets.DbCreds{DSN: secret.Dsn}, nil
 }
 
 func (s *AwsSecretsManagerStore) GetSecret(ctx context.Context, secretRef string) (string, error) {
-	out, err := s.client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: &secretRef})
+	out, err := s.client.GetSecretValue(
+		ctx,
+		&secretsmanager.GetSecretValueInput{SecretId: &secretRef},
+	)
 	if err != nil {
-		return "", fmt.Errorf("AWS Secrets Manager get_secret_value failed for %s: %w", secretRef, err)
+		return "", fmt.Errorf(
+			"AWS Secrets Manager get_secret_value failed for %s: %w",
+			secretRef,
+			err,
+		)
 	}
 	if out.SecretString == nil {
 		return "", fmt.Errorf("AWS Secrets Manager secret %s has no SecretString value", secretRef)
 	}
 	var secret struct{ Value string }
 	if err := json.Unmarshal([]byte(*out.SecretString), &secret); err != nil {
-		return "", fmt.Errorf(`AWS Secrets Manager secret %s is not the expected {"value": ...} JSON shape: %w`, secretRef, err)
+		return "", fmt.Errorf(
+			`AWS Secrets Manager secret %s is not the expected {"value": ...} JSON shape: %w`,
+			secretRef,
+			err,
+		)
 	}
 	return secret.Value, nil
 }
@@ -112,7 +151,8 @@ func (s *AwsSecretsManagerStore) PutSecret(ctx context.Context, secretRef, value
 	_, _ = s.client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: &secretRef})
 	payloadStr := string(payload)
 	if _, err := s.client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
-		SecretId: &secretRef, SecretString: &payloadStr,
+		SecretId:     &secretRef,
+		SecretString: &payloadStr,
 	}); err != nil {
 		// Built from the reference only — the value must never reach an error string.
 		return fmt.Errorf("AWS Secrets Manager put_secret_value failed for %s: %w", secretRef, err)
@@ -126,7 +166,8 @@ func (s *AwsSecretsManagerStore) DeleteSecret(ctx context.Context, secretRef str
 	// during which the same reference still resolves — which would make "the tenant revoked
 	// this credential" untrue for a month.
 	if _, err := s.client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
-		SecretId: &secretRef, ForceDeleteWithoutRecovery: &forceDelete,
+		SecretId:                   &secretRef,
+		ForceDeleteWithoutRecovery: &forceDelete,
 	}); err != nil {
 		return fmt.Errorf("AWS Secrets Manager delete_secret failed for %s: %w", secretRef, err)
 	}

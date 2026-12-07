@@ -48,7 +48,12 @@ type PolicyExplanation struct {
 
 // ExplainPolicies is a read-only trace of every policy considered and why, for the admin-gated
 // policy simulator.
-func ExplainPolicies(policyRows []PolicyRow, ctx *RequestContext, subject JsonObject, hasSubject bool) PolicyExplanation {
+func ExplainPolicies(
+	policyRows []PolicyRow,
+	ctx *RequestContext,
+	subject JsonObject,
+	hasSubject bool,
+) PolicyExplanation {
 	if len(policyRows) == 0 {
 		return PolicyExplanation{Allowed: true}
 	}
@@ -66,11 +71,21 @@ func ExplainPolicies(policyRows []PolicyRow, ctx *RequestContext, subject JsonOb
 		}
 
 		if !rolePassed {
-			entries = append(entries, PolicyTraceEntry{PolicyID: row.ID.String(), Effect: row.Effect, RoleGate: roleGate, ConditionGate: GateOpen})
+			entries = append(entries, PolicyTraceEntry{
+				PolicyID:      row.ID.String(),
+				Effect:        row.Effect,
+				RoleGate:      roleGate,
+				ConditionGate: GateOpen,
+			})
 			continue
 		}
 		if row.Condition == nil {
-			entries = append(entries, PolicyTraceEntry{PolicyID: row.ID.String(), Effect: row.Effect, RoleGate: roleGate, ConditionGate: GateOpen})
+			entries = append(entries, PolicyTraceEntry{
+				PolicyID:      row.ID.String(),
+				Effect:        row.Effect,
+				RoleGate:      roleGate,
+				ConditionGate: GateOpen,
+			})
 			continue
 		}
 
@@ -87,10 +102,21 @@ func ExplainPolicies(policyRows []PolicyRow, ctx *RequestContext, subject JsonOb
 
 		result := EvaluateCondition(*row.Condition, conditionSubject, ctx)
 		if result.IsPassed() {
-			entries = append(entries, PolicyTraceEntry{PolicyID: row.ID.String(), Effect: row.Effect, RoleGate: roleGate, ConditionGate: GatePassed})
+			entries = append(entries, PolicyTraceEntry{
+				PolicyID:      row.ID.String(),
+				Effect:        row.Effect,
+				RoleGate:      roleGate,
+				ConditionGate: GatePassed,
+			})
 		} else {
 			reason, _ := result.Reason()
-			entries = append(entries, PolicyTraceEntry{PolicyID: row.ID.String(), Effect: row.Effect, RoleGate: roleGate, ConditionGate: GateFailed, ConditionReason: reason})
+			entries = append(entries, PolicyTraceEntry{
+				PolicyID:        row.ID.String(),
+				Effect:          row.Effect,
+				RoleGate:        roleGate,
+				ConditionGate:   GateFailed,
+				ConditionReason: reason,
+			})
 		}
 	}
 
@@ -106,5 +132,8 @@ func ExplainPolicies(policyRows []PolicyRow, ctx *RequestContext, subject JsonOb
 	}
 	allowed := !anyMatchingDeny && anyMatchingAllow
 
-	return PolicyExplanation{Allowed: allowed, PoliciesConsidered: entries}
+	return PolicyExplanation{
+		Allowed:            allowed,
+		PoliciesConsidered: entries,
+	}
 }

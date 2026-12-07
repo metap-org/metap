@@ -47,7 +47,11 @@ func jqlCastSuffix(t jqlFieldType) string {
 // unknown name is the one thing this whole module treats as a hard error instead of the
 // "silently ignore" convention PlanList's plain query-param filters use, since a JQL typo the
 // caller can't see any other way deserves a visible error.
-func resolveJqlField(fieldName string, entity metadata.EntityDefinition, params *ParamBuilder) (string, jqlFieldType, error) {
+func resolveJqlField(
+	fieldName string,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, jqlFieldType, error) {
 	switch fieldName {
 	case "createdAt":
 		return "created_at", jqlFieldDatetime, nil
@@ -95,7 +99,8 @@ func validateJqlOp(op jqlCompareOp, ftype jqlFieldType, field string) error {
 	case jqlOpEq, jqlOpNe:
 		ok = true
 	case jqlOpGt, jqlOpGte, jqlOpLt, jqlOpLte:
-		ok = ftype == jqlFieldNumber || ftype == jqlFieldMoney || ftype == jqlFieldDate || ftype == jqlFieldDatetime
+		ok = ftype == jqlFieldNumber || ftype == jqlFieldMoney || ftype == jqlFieldDate ||
+			ftype == jqlFieldDatetime
 	case jqlOpContains, jqlOpNotContains:
 		ok = ftype == jqlFieldText
 	}
@@ -127,7 +132,11 @@ func jqlIlikePattern(value string) string {
 	return "%" + b.String() + "%"
 }
 
-func compileJqlExpr(expr *jqlExpr, entity metadata.EntityDefinition, params *ParamBuilder) (string, error) {
+func compileJqlExpr(
+	expr *jqlExpr,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
 	switch expr.kind {
 	case jqlExprAnd:
 		parts := make([]string, len(expr.parts))
@@ -204,7 +213,10 @@ func compileJqlExpr(expr *jqlExpr, entity metadata.EntityDefinition, params *Par
 		return "(" + lhs + " " + sqlOp + " " + ph + cast + ")", nil
 	case jqlExprIn:
 		if len(expr.values) == 0 {
-			return jqlErr[string]("`IN`/`NOT IN` needs at least one value for field `%s`", expr.field)
+			return jqlErr[string](
+				"`IN`/`NOT IN` needs at least one value for field `%s`",
+				expr.field,
+			)
 		}
 		base, ftype, err := resolveJqlField(expr.field, entity, params)
 		if err != nil {
@@ -243,7 +255,11 @@ func isJqlSortable(fieldName string, entity metadata.EntityDefinition) bool {
 // WHERE fragment (already fully parenthesized, ready to AND into PlanList's other conditions —
 // "" with ok=false if the query was only an ORDER BY with no filter expression) plus an optional
 // (field, descending) pair for its ORDER BY clause.
-func ParseAndCompileJQL(jql string, entity metadata.EntityDefinition, params *ParamBuilder) (whereSQL string, hasWhere bool, orderField string, orderDesc bool, hasOrder bool, err error) {
+func ParseAndCompileJQL(
+	jql string,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (whereSQL string, hasWhere bool, orderField string, orderDesc bool, hasOrder bool, err error) {
 	tokens, err := jqlTokenize(jql)
 	if err != nil {
 		return "", false, "", false, false, err

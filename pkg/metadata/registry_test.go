@@ -7,12 +7,21 @@ import (
 )
 
 func regField(name string, kind FieldKind) EntityField {
-	return EntityField{Name: name, Label: name, Kind: kind}
+	return EntityField{
+		Name:  name,
+		Label: name,
+		Kind:  kind,
+	}
 }
 
 func regEntity(name string, fields []EntityField) EntityDefinition {
 	tableName := "entities." + dotsToUnderscores(name)
-	return EntityDefinition{Name: name, Label: name, TableName: tableName, Fields: fields}
+	return EntityDefinition{
+		Name:      name,
+		Label:     name,
+		TableName: tableName,
+		Fields:    fields,
+	}
 }
 
 func dotsToUnderscores(s string) string {
@@ -27,7 +36,10 @@ func dotsToUnderscores(s string) string {
 
 func TestRegisterThenGetRoundTrips(t *testing.T) {
 	registry := NewMetadataRegistry()
-	require.NoError(t, registry.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})))
+	require.NoError(
+		t,
+		registry.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})),
+	)
 	_, ok := registry.GetEntity("crm.customers")
 	require.True(t, ok, "expected to find crm.customers")
 	_, ok = registry.GetEntity("crm.unknown")
@@ -71,7 +83,10 @@ func containsSub(s, sub string) bool {
 
 func TestValidateReferencesAcceptsKnownRefEntityAndDisplayField(t *testing.T) {
 	registry := NewMetadataRegistry()
-	require.NoError(t, registry.Register(regEntity("crm.vendors", []EntityField{regField("name", KindString)})))
+	require.NoError(
+		t,
+		registry.Register(regEntity("crm.vendors", []EntityField{regField("name", KindString)})),
+	)
 	field := regField("vendor", KindReference)
 	field.RefEntity = strPtr("crm.vendors")
 	field.RefDisplayField = strPtr("name")
@@ -81,7 +96,12 @@ func TestValidateReferencesAcceptsKnownRefEntityAndDisplayField(t *testing.T) {
 
 func TestValidateReferencesRejectsUnknownRefDisplayField(t *testing.T) {
 	registry := NewMetadataRegistry()
-	require.NoError(t, registry.Register(regEntity("test.owners", []EntityField{regField("nickname_typo", KindString)})))
+	require.NoError(
+		t,
+		registry.Register(
+			regEntity("test.owners", []EntityField{regField("nickname_typo", KindString)}),
+		),
+	)
 	field := regField("owner_id", KindReference)
 	field.RefEntity = strPtr("test.owners")
 	field.RefDisplayField = strPtr("nickname")
@@ -100,8 +120,13 @@ func TestValidateReferencesRejectsUnknownRefDisplayField(t *testing.T) {
 
 func TestMergeWithCombinesEntitiesFromBothSources(t *testing.T) {
 	base := NewMetadataRegistry()
-	require.NoError(t, base.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})))
-	merged, err := base.MergeWith([]EntityDefinition{regEntity("lowcode.demo", []EntityField{regField("title", KindString)})})
+	require.NoError(
+		t,
+		base.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})),
+	)
+	merged, err := base.MergeWith(
+		[]EntityDefinition{regEntity("lowcode.demo", []EntityField{regField("title", KindString)})},
+	)
 	require.NoError(t, err)
 	_, ok := merged.GetEntity("crm.customers")
 	require.True(t, ok, "expected crm.customers in merged")
@@ -127,7 +152,15 @@ func submittedEntityB() EntityDefinition {
 	return regEntity("test.submitted_b", []EntityField{regField("name", KindString)})
 }
 func submittedRelatedViewsA() []RelatedView {
-	return []RelatedView{{Name: "widgets", Label: "Widgets", Entity: "test.widgets", FilterField: "ownerId", Fields: []string{"title"}}}
+	return []RelatedView{
+		{
+			Name:        "widgets",
+			Label:       "Widgets",
+			Entity:      "test.widgets",
+			FilterField: "ownerId",
+			Fields:      []string{"title"},
+		},
+	}
 }
 func submittedFieldDisplayHintsA() []FieldDisplayHint {
 	return []FieldDisplayHint{{Field: "assignedTo", ResolveVia: strPtr("users")}}
@@ -169,7 +202,12 @@ func TestRelatedViewsDoNotRequireTheTargetEntityToBeRegistered(t *testing.T) {
 	require.NoError(t, registry.RegisterAllSubmitted())
 	_, ok := registry.GetEntity("test.widgets")
 	require.False(t, ok, "test.widgets must not be registered")
-	require.Len(t, registry.GetRelatedViews("test.submitted_a"), 1, "expected 1 related view despite target not being registered")
+	require.Len(
+		t,
+		registry.GetRelatedViews("test.submitted_a"),
+		1,
+		"expected 1 related view despite target not being registered",
+	)
 }
 
 func TestListEntitiesCarriesRelatedViewsIntoEntitySummary(t *testing.T) {
@@ -204,12 +242,21 @@ func TestListEntitiesCarriesFieldDisplayHintsIntoEntitySummary(t *testing.T) {
 	require.True(t, ok, "expected summary")
 	require.Len(t, summary.FieldDisplayHints, 1, "got %v", summary.FieldDisplayHints)
 	require.NotNil(t, summary.FieldDisplayHints[0].ResolveVia, "got %v", summary.FieldDisplayHints)
-	require.Equal(t, "users", *summary.FieldDisplayHints[0].ResolveVia, "got %v", summary.FieldDisplayHints)
+	require.Equal(
+		t,
+		"users",
+		*summary.FieldDisplayHints[0].ResolveVia,
+		"got %v",
+		summary.FieldDisplayHints,
+	)
 }
 
 func TestListEntitiesIncludesDeterministicVersionHash(t *testing.T) {
 	registry := NewMetadataRegistry()
-	require.NoError(t, registry.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})))
+	require.NoError(
+		t,
+		registry.Register(regEntity("crm.customers", []EntityField{regField("name", KindString)})),
+	)
 	summaries := registry.ListEntities()
 	require.Len(t, summaries, 1, "got %d summaries", len(summaries))
 	require.NotEqual(t, "", summaries[0].Version, "expected non-empty version")
