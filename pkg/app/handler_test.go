@@ -26,11 +26,15 @@ func TestAServiceWithARouteOutsideTheAccessGroupsDoesNotStart(t *testing.T) {
 		web.SelfAuth(r, state).Post("/internal/callback", answer)
 	}))
 
-	err := handlerWith(func(r *router.Router, _ *web.State) { r.Post("/internal/forgotten", answer) })
+	err := handlerWith(
+		func(r *router.Router, _ *web.State) { r.Post("/internal/forgotten", answer) },
+	)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "POST /internal/forgotten")
 
-	err = handlerWith(func(r *router.Router, state *web.State) { web.Admin(web.Public(r, state), state).Get("/both", answer) })
+	err = handlerWith(
+		func(r *router.Router, state *web.State) { web.Admin(web.Public(r, state), state).Get("/both", answer) },
+	)
 	require.Error(t, err, "two groups say two different things about who may call it")
 	assert.Contains(t, err.Error(), "GET /both")
 }

@@ -28,10 +28,16 @@ func lookupInvitation(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-		"email": v.Email, "displayName": v.DisplayName, "tenantId": v.TenantID,
-		"tenantName": nullableString(v.TenantName), "expiresAt": v.ExpiresAt.UTC().Format(time.RFC3339),
+		"email":       v.Email,
+		"displayName": v.DisplayName,
+		"tenantId":    v.TenantID,
+		"tenantName": nullableString(
+			v.TenantName,
+		),
+		"expiresAt": v.ExpiresAt.UTC().Format(time.RFC3339),
 		// "set": choose a password; "confirm": type the current one; "provider": sign in elsewhere.
-		"passwordMode": v.PasswordMode, "minPasswordLength": v.MinPasswordLength,
+		"passwordMode":      v.PasswordMode,
+		"minPasswordLength": v.MinPasswordLength,
 	}})
 }
 
@@ -50,7 +56,8 @@ func acceptInvitation(w http.ResponseWriter, r *http.Request, state *State) {
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().AcceptInvitation(r.Context(), body.Token, body.Password, body.DisplayName, clientOf(r, state))
+	g, err := state.Signin().
+		AcceptInvitation(r.Context(), body.Token, body.Password, body.DisplayName, clientOf(r, state))
 	if err != nil {
 		Error(w, err)
 		return
@@ -72,7 +79,8 @@ func forgotPassword(w http.ResponseWriter, r *http.Request, state *State) {
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	go state.Signin().RequestPasswordReset(context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email))
+	go state.Signin().
+		RequestPasswordReset(context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email))
 	WriteJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{"accepted": true}})
 }
 

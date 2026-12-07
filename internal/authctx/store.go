@@ -27,7 +27,12 @@ type Store interface {
 	// transaction on the tenant's own database.
 	Roles(ctx context.Context, tenant, member uuid.UUID) (Held, error)
 	// ContextAttributes is the member's row in the entity's table (nil: none).
-	ContextAttributes(ctx context.Context, tenant uuid.UUID, table string, member uuid.UUID) (map[string]any, error)
+	ContextAttributes(
+		ctx context.Context,
+		tenant uuid.UUID,
+		table string,
+		member uuid.UUID,
+	) (map[string]any, error)
 }
 
 // Held is what the role lookup returns for one member.
@@ -41,15 +46,27 @@ type PgStore struct{ router *tenancy.Router }
 
 func NewPgStore(router *tenancy.Router) *PgStore { return &PgStore{router: router} }
 
-func (s *PgStore) CheckSession(ctx context.Context, tenant, member uuid.UUID, issuedAt *time.Time) error {
+func (s *PgStore) CheckSession(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+	issuedAt *time.Time,
+) error {
 	return identity.CheckSession(ctx, s.router.SharedPool(), tenant, member, issuedAt)
 }
 
-func (s *PgStore) CheckSessionID(ctx context.Context, tenant, member, session uuid.UUID, now time.Time) error {
+func (s *PgStore) CheckSessionID(
+	ctx context.Context,
+	tenant, member, session uuid.UUID,
+	now time.Time,
+) error {
 	return identity.CheckSessionID(ctx, s.router.SharedPool(), tenant, member, session, now)
 }
 
-func (s *PgStore) ResolveAPIKey(ctx context.Context, token string, now time.Time) (*identity.APIKey, error) {
+func (s *PgStore) ResolveAPIKey(
+	ctx context.Context,
+	token string,
+	now time.Time,
+) (*identity.APIKey, error) {
 	return identity.ResolveAPIKey(ctx, s.router.SharedPool(), token, now)
 }
 
@@ -74,10 +91,18 @@ func (s *PgStore) Roles(ctx context.Context, tenant, member uuid.UUID) (Held, er
 	if err := tx.Commit(ctx); err != nil {
 		return Held{}, err
 	}
-	return Held{Roles: roles, Scoped: scoped}, nil
+	return Held{
+		Roles:  roles,
+		Scoped: scoped,
+	}, nil
 }
 
-func (s *PgStore) ContextAttributes(ctx context.Context, tenant uuid.UUID, table string, member uuid.UUID) (map[string]any, error) {
+func (s *PgStore) ContextAttributes(
+	ctx context.Context,
+	tenant uuid.UUID,
+	table string,
+	member uuid.UUID,
+) (map[string]any, error) {
 	tx, err := s.router.Begin(ctx, tenant)
 	if err != nil {
 		return nil, err

@@ -26,7 +26,12 @@ func TestTheOperatorKeysAreReadFromTheEnvironmentWhenTheStoreLoads(t *testing.T)
 	store, err := Load(context.Background(), pool)
 	require.NoError(t, err)
 	require.EqualValues(t, 33, store.Current().GetU64(HTTPRateLimitBurst))
-	require.EqualValues(t, 200, store.Current().GetU64(HTTPRateLimitPerMs), "a variable that is not set leaves the declared default")
+	require.EqualValues(
+		t,
+		200,
+		store.Current().GetU64(HTTPRateLimitPerMs),
+		"a variable that is not set leaves the declared default",
+	)
 }
 
 func TestAnInvalidEnvironmentValueStopsTheLoadAndNamesTheVariable(t *testing.T) {
@@ -42,8 +47,16 @@ func TestAnInvalidEnvironmentValueStopsTheLoadAndNamesTheVariable(t *testing.T) 
 func TestNothingIsStoredForTheProcessTier(t *testing.T) {
 	pool := testPool(t)
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_tables WHERE tablename = 'meta_platform_configs'`).Scan(&n))
-	require.Zero(t, n, "a database holds one tenant: the fleet-wide values are the operator's environment, not a table")
+	require.NoError(
+		t,
+		pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_tables WHERE tablename = 'meta_platform_configs'`).
+			Scan(&n),
+	)
+	require.Zero(
+		t,
+		n,
+		"a database holds one tenant: the fleet-wide values are the operator's environment, not a table",
+	)
 }
 
 func TestTenantTierRoundTripsThroughLoadTenantAndEffective(t *testing.T) {
@@ -82,8 +95,20 @@ func TestSetTenantRejectsAnOperatorKeyAndAnUnknownOne(t *testing.T) {
 	var cfgErr *Error
 	ok := asConfigError(err, &cfgErr)
 	require.True(t, ok, "got %v, want NotWritable (a tenant admin reaching an operator key)", err)
-	require.Equal(t, ErrNotWritable, cfgErr.Kind, "got %v, want NotWritable (a tenant admin reaching an operator key)", err)
-	err = store.SetTenant(context.Background(), pool, uuid.New(), CORSOrigins, json.RawMessage(`["https://example.com"]`))
+	require.Equal(
+		t,
+		ErrNotWritable,
+		cfgErr.Kind,
+		"got %v, want NotWritable (a tenant admin reaching an operator key)",
+		err,
+	)
+	err = store.SetTenant(
+		context.Background(),
+		pool,
+		uuid.New(),
+		CORSOrigins,
+		json.RawMessage(`["https://example.com"]`),
+	)
 	require.True(t, asConfigError(err, &cfgErr))
 	require.Equal(t, ErrNotWritable, cfgErr.Kind)
 	err = store.SetTenant(context.Background(), pool, uuid.New(), "not.a.real.key", num(1))
@@ -95,11 +120,28 @@ func TestSetTenantRejectsASecretKeyDirectly(t *testing.T) {
 	pool := testPool(t)
 	store, err := Load(context.Background(), pool)
 	require.NoError(t, err)
-	err = store.SetTenant(context.Background(), pool, uuid.New(), CronWebhookAuthorization, str("Bearer abc"))
+	err = store.SetTenant(
+		context.Background(),
+		pool,
+		uuid.New(),
+		CronWebhookAuthorization,
+		str("Bearer abc"),
+	)
 	var cfgErr *Error
 	ok := asConfigError(err, &cfgErr)
-	require.True(t, ok, "got %v, want NotWritable (a secret key must go through the secret path)", err)
-	require.Equal(t, ErrNotWritable, cfgErr.Kind, "got %v, want NotWritable (a secret key must go through the secret path)", err)
+	require.True(
+		t,
+		ok,
+		"got %v, want NotWritable (a secret key must go through the secret path)",
+		err,
+	)
+	require.Equal(
+		t,
+		ErrNotWritable,
+		cfgErr.Kind,
+		"got %v, want NotWritable (a secret key must go through the secret path)",
+		err,
+	)
 }
 
 func TestSecretMarkerFlowStoresOnlyTheReferenceNeverThePlaintext(t *testing.T) {
@@ -114,7 +156,10 @@ func TestSecretMarkerFlowStoresOnlyTheReferenceNeverThePlaintext(t *testing.T) {
 	require.True(t, def.Secret, "expected a secret key definition back")
 
 	fakeRef := "vault:webhook-cred:" + tenant.String()
-	require.NoError(t, store.SetTenantSecretMarker(ctx, pool, tenant, CronWebhookAuthorization, fakeRef))
+	require.NoError(
+		t,
+		store.SetTenantSecretMarker(ctx, pool, tenant, CronWebhookAuthorization, fakeRef),
+	)
 
 	tenantSnap, err := store.LoadTenant(ctx, pool, tenant)
 	require.NoError(t, err)
@@ -127,7 +172,12 @@ func TestSecretMarkerFlowStoresOnlyTheReferenceNeverThePlaintext(t *testing.T) {
 	var raw json.RawMessage
 	require.NoError(t, pool.QueryRow(ctx, "SELECT value FROM meta_tenant_configs WHERE key = $1",
 		CronWebhookAuthorization).Scan(&raw))
-	require.NotContains(t, string(raw), "sk_live_abc123", "plaintext credential must never be stored")
+	require.NotContains(
+		t,
+		string(raw),
+		"sk_live_abc123",
+		"plaintext credential must never be stored",
+	)
 }
 
 // asConfigError is errors.As without importing errors in every test file that needs it twice.

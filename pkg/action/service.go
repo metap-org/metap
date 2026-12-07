@@ -52,15 +52,35 @@ type contextInvalidationConfig struct {
 	cache      ContextInvalidator
 }
 
-func NewService(router TxBeginner, md *atomic.Pointer[metadata.MetadataRegistry], permissions PermissionChecker) *Service {
-	return &Service{router: router, metadata: md, permissions: permissions, access: permissions}
+func NewService(
+	router TxBeginner,
+	md *atomic.Pointer[metadata.MetadataRegistry],
+	permissions PermissionChecker,
+) *Service {
+	return &Service{
+		router:      router,
+		metadata:    md,
+		permissions: permissions,
+		access:      permissions,
+	}
 }
 
 // WithAudit is the same as NewCrudService, plus an audit trail sink every create/update/
 // delete/transition records to — but only for an entity whose own EntityAuditConfig.Enabled is
 // true.
-func WithAudit(router TxBeginner, md *atomic.Pointer[metadata.MetadataRegistry], permissions PermissionChecker, store audit.Store) *Service {
-	return &Service{router: router, metadata: md, permissions: permissions, access: permissions, auditStore: store}
+func WithAudit(
+	router TxBeginner,
+	md *atomic.Pointer[metadata.MetadataRegistry],
+	permissions PermissionChecker,
+	store audit.Store,
+) *Service {
+	return &Service{
+		router:      router,
+		metadata:    md,
+		permissions: permissions,
+		access:      permissions,
+		auditStore:  store,
+	}
 }
 
 // Trusted returns a copy of the service that does not ask the entity-level question: the caller is
@@ -87,7 +107,10 @@ type ContextInvalidator interface {
 // entityName drops the cached attributes of the users it describes. cache must be the instance
 // authentication reads from. app.Run chains it on when AUTH_CONTEXT_ENTITY is set.
 func (s *Service) WithContextInvalidation(entityName string, cache ContextInvalidator) *Service {
-	s.contextInvalidation = &contextInvalidationConfig{entityName: entityName, cache: cache}
+	s.contextInvalidation = &contextInvalidationConfig{
+		entityName: entityName,
+		cache:      cache,
+	}
 	return s
 }
 
@@ -101,7 +124,10 @@ func (s *Service) WithMetadataResolver(resolver metadata.MetadataResolver) *Serv
 // registryFor is the one place every method below resolves "the registry this call should see".
 // nil resolver (the default) falls back to the plain atomic.Pointer snapshot — today's
 // single-global-registry behavior exactly.
-func (s *Service) registryFor(ctx context.Context, tenantID uuid.UUID) (*metadata.MetadataRegistry, error) {
+func (s *Service) registryFor(
+	ctx context.Context,
+	tenantID uuid.UUID,
+) (*metadata.MetadataRegistry, error) {
 	if s.metadataResolver != nil {
 		return s.metadataResolver.Resolve(ctx, tenantID)
 	}
@@ -115,7 +141,11 @@ func (s *Service) registryFor(ctx context.Context, tenantID uuid.UUID) (*metadat
 //
 // The entry is written to the outbox in the write's own transaction (audit.Enqueue), so it exists
 // exactly when the write does; the audit drain moves it into the tenant's chain afterwards.
-func (s *Service) auditEntryFor(entity metadata.EntityDefinition, data Object, entry audit.Entry) (audit.Entry, bool) {
+func (s *Service) auditEntryFor(
+	entity metadata.EntityDefinition,
+	data Object,
+	entry audit.Entry,
+) (audit.Entry, bool) {
 	if s.auditStore == nil {
 		return entry, false
 	}
@@ -189,8 +219,15 @@ func (s *Service) forgetContext(ctx context.Context, tenantID uuid.UUID, members
 // Reference field). Builds a *copy* of record with each such relation field's value replaced by
 // the related record's own data — never mutates the caller's copy. Only runs when
 // snapshot.RequiredRelationFields(action) (for the union of actions) is non-empty.
-func (s *Service) enrichRecordForActions(ctx context.Context, entity metadata.EntityDefinition, snapshot *permission.PermissionSnapshot,
-	actions []permission.EntityAction, tenantID uuid.UUID, registry *metadata.MetadataRegistry, record Object) (Object, error) {
+func (s *Service) enrichRecordForActions(
+	ctx context.Context,
+	entity metadata.EntityDefinition,
+	snapshot *permission.PermissionSnapshot,
+	actions []permission.EntityAction,
+	tenantID uuid.UUID,
+	registry *metadata.MetadataRegistry,
+	record Object,
+) (Object, error) {
 	var relationFields []string
 	seen := map[string]bool{}
 	for _, action := range actions {
@@ -281,7 +318,12 @@ type relatedAccess map[string]*permission.PermissionSnapshot
 // transaction: a snapshot is a database read of its own, and asking for one while a transaction
 // holds a connection takes a second connection per request, which with enough concurrent lists
 // leaves every pooled connection waiting for another.
-func (s *Service) loadRelatedAccess(ctx context.Context, entity metadata.EntityDefinition, rc *permission.RequestContext, tenantID uuid.UUID) (relatedAccess, error) {
+func (s *Service) loadRelatedAccess(
+	ctx context.Context,
+	entity metadata.EntityDefinition,
+	rc *permission.RequestContext,
+	tenantID uuid.UUID,
+) (relatedAccess, error) {
 	out := relatedAccess{}
 	for _, f := range displayReferenceFields(entity) {
 		ref := *f.RefEntity
@@ -316,8 +358,16 @@ func (s *Service) loadRelatedAccess(ctx context.Context, entity metadata.EntityD
 // all, and evaluates each related record's own record-level read policy before including its
 // display value: a display convenience must not leak a value the caller would get a 403 for
 // reading directly.
-func (s *Service) hydrateRelatedDisplay(ctx context.Context, entity metadata.EntityDefinition, rc *permission.RequestContext,
-	tenantID uuid.UUID, registry *metadata.MetadataRegistry, tx pgx.Tx, records []Record, access relatedAccess) ([]Record, error) {
+func (s *Service) hydrateRelatedDisplay(
+	ctx context.Context,
+	entity metadata.EntityDefinition,
+	rc *permission.RequestContext,
+	tenantID uuid.UUID,
+	registry *metadata.MetadataRegistry,
+	tx pgx.Tx,
+	records []Record,
+	access relatedAccess,
+) ([]Record, error) {
 	displayFields := displayReferenceFields(entity)
 	if len(displayFields) == 0 {
 		return records, nil
@@ -372,7 +422,15 @@ func (s *Service) hydrateRelatedDisplay(ctx context.Context, entity metadata.Ent
 		relatedSnapshot := access[refEntity]
 		values := map[uuid.UUID]string{}
 		for id, relatedData := range related {
-			recordDecision := relatedSnapshot.CanAccessRecord(rc, refEntity, refEntityDef.Scopes, id.String(), permission.JsonObject(relatedData), permission.ActionRead, "")
+			recordDecision := relatedSnapshot.CanAccessRecord(
+				rc,
+				refEntity,
+				refEntityDef.Scopes,
+				id.String(),
+				permission.JsonObject(relatedData),
+				permission.ActionRead,
+				"",
+			)
 			if !recordDecision.Allowed {
 				continue
 			}

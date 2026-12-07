@@ -24,7 +24,13 @@ func status(t *testing.T, err error) int {
 func TestView(t *testing.T) {
 	now := time.Now()
 	inviter := uuid.New()
-	m := identity.Member{ID: uuid.New(), Email: "a@x.io", Status: identity.StatusInvited, CreatedAt: now, InvitedBy: &inviter}
+	m := identity.Member{
+		ID:        uuid.New(),
+		Email:     "a@x.io",
+		Status:    identity.StatusInvited,
+		CreatedAt: now,
+		InvitedBy: &inviter,
+	}
 	inv := &identity.Invitation{ExpiresAt: now.Add(time.Hour)}
 	scoped := []permission.ScopedRole{{Role: "analyst", ScopeType: "zone", ScopeID: "z1"}}
 
@@ -59,7 +65,11 @@ func TestScopedHelpers(t *testing.T) {
 	b[0].ScopeId = "2"
 	assert.False(t, sameScoped(a, b))
 	assert.Equal(t, []string{"r@zone:1"}, scopedForAudit(a))
-	assert.Equal(t, []*ScopedRole{{Role: "r", ScopeType: "zone", ScopeId: "1"}}, scopedView([]permission.ScopedRole{{Role: "r", ScopeType: "zone", ScopeID: "1"}}))
+	assert.Equal(
+		t,
+		[]*ScopedRole{{Role: "r", ScopeType: "zone", ScopeId: "1"}},
+		scopedView([]permission.ScopedRole{{Role: "r", ScopeType: "zone", ScopeID: "1"}}),
+	)
 }
 
 func TestErrors(t *testing.T) {

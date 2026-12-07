@@ -41,7 +41,11 @@ func NewContextAttributesCache(ttl time.Duration) *ContextAttributesCache {
 // GetWith's fetch runs only on a cache miss — the actual records query, supplied by the caller
 // so this type stays free of any entity-name knowledge. A nil result (no matching record) is
 // cached too, so a user with no membership record doesn't re-query on every request either.
-func (c *ContextAttributesCache) GetWith(ctx context.Context, tenantID, userID uuid.UUID, fetch func(ctx context.Context) (map[string]any, error)) (map[string]any, error) {
+func (c *ContextAttributesCache) GetWith(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	fetch func(ctx context.Context) (map[string]any, error),
+) (map[string]any, error) {
 	if c == nil {
 		return fetch(ctx)
 	}
@@ -102,7 +106,11 @@ func NewRolesCache(ttl time.Duration) *RolesCache {
 	return &RolesCache{cache: gocache.New(ttl, ttl)}
 }
 
-func (c *RolesCache) get(ctx context.Context, tenantID, userID uuid.UUID, fetch func(ctx context.Context) (callerRoles, error)) (callerRoles, error) {
+func (c *RolesCache) get(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	fetch func(ctx context.Context) (callerRoles, error),
+) (callerRoles, error) {
 	if c == nil {
 		return fetch(ctx)
 	}
@@ -152,5 +160,8 @@ func (c *RolesCache) InvalidateTenant(tenantID uuid.UUID) {
 // clone copies the slices so a caller that edits its RequestContext cannot change what the next
 // request for the same member reads.
 func (r callerRoles) clone() callerRoles {
-	return callerRoles{roles: append([]string(nil), r.roles...), scoped: append([]permission.ScopedRole(nil), r.scoped...)}
+	return callerRoles{
+		roles:  append([]string(nil), r.roles...),
+		scoped: append([]permission.ScopedRole(nil), r.scoped...),
+	}
 }

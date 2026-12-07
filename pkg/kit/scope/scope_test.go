@@ -73,20 +73,33 @@ func TestClausesComeOutInAStableOrder(t *testing.T) {
 	for range 20 {
 		plan, err := s.Plan(zoneColumns)
 		require.NoError(t, err)
-		require.Equal(t, []string{"account_id", "zone_id"}, []string{plan.Clauses[0].Column, plan.Clauses[1].Column})
+		require.Equal(
+			t,
+			[]string{"account_id", "zone_id"},
+			[]string{plan.Clauses[0].Column, plan.Clauses[1].Column},
+		)
 	}
 }
 
 func TestAClauseIsRenderedWithParametersNeverWithItsValues(t *testing.T) {
-	sql, args := Clause{Column: "zone_id", Values: []string{"z1"}}.SQL("?")
+	sql, args := Clause{
+		Column: "zone_id",
+		Values: []string{"z1"},
+	}.SQL("?")
 	require.Equal(t, "zone_id = ?", sql)
 	require.Equal(t, []any{"z1"}, args)
 
-	sql, args = Clause{Column: "zone_id", Values: []string{"z1", "z2", "z3"}}.SQL("toUUID(?)")
+	sql, args = Clause{
+		Column: "zone_id",
+		Values: []string{"z1", "z2", "z3"},
+	}.SQL("toUUID(?)")
 	require.Equal(t, "zone_id IN (toUUID(?), toUUID(?), toUUID(?))", sql)
 	require.Equal(t, []any{"z1", "z2", "z3"}, args)
 
-	sql, _ = Clause{Column: "zone_id", Values: []string{"z1'; DROP TABLE events; --"}}.SQL("?")
+	sql, _ = Clause{
+		Column: "zone_id",
+		Values: []string{"z1'; DROP TABLE events; --"},
+	}.SQL("?")
 	require.False(t, strings.Contains(sql, "DROP"), "a value never reaches the statement text")
 }
 

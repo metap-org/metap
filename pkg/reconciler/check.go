@@ -22,7 +22,11 @@ type SchemaGap struct {
 }
 
 // Check compares entity with the database. It changes nothing.
-func Check(ctx context.Context, pool *pgxpool.Pool, entity metadata.EntityDefinition) (SchemaGap, error) {
+func Check(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	entity metadata.EntityDefinition,
+) (SchemaGap, error) {
 	var gap SchemaGap
 	desired, err := Compile(entity)
 	if err != nil {
@@ -43,7 +47,10 @@ func Check(ctx context.Context, pool *pgxpool.Pool, entity metadata.EntityDefini
 		return gap, nil
 	}
 	for _, m := range ColumnTypeMismatches(desired, actual) {
-		gap.Missing = append(gap.Missing, fmt.Sprintf("%s.%s is %s, the field needs %s", desired.Table, m.Column, m.Have, m.Want))
+		gap.Missing = append(
+			gap.Missing,
+			fmt.Sprintf("%s.%s is %s, the field needs %s", desired.Table, m.Column, m.Have, m.Want),
+		)
 	}
 	ops := Diff(desired, actual, nil)
 	rebuilt := map[string]bool{}
@@ -62,15 +69,24 @@ func Check(ctx context.Context, pool *pgxpool.Pool, entity metadata.EntityDefini
 		case OpAddColumn:
 			gap.Missing = append(gap.Missing, "column "+desired.Table+"."+op.ColumnName)
 		case OpCreateIndexConcurrently:
-			gap.Missing = append(gap.Missing, "index "+op.IndexName+" on "+desired.Table+" (absent, invalid or different)")
+			gap.Missing = append(
+				gap.Missing,
+				"index "+op.IndexName+" on "+desired.Table+" (absent, invalid or different)",
+			)
 		case OpAddForeignKeyNotValid:
 			gap.Missing = append(gap.Missing, "foreign key "+op.FkName+" on "+desired.Table)
 		case OpValidateForeignKey:
 			if !rebuilt[op.FkName] {
-				gap.Missing = append(gap.Missing, "validation of foreign key "+op.FkName+" on "+desired.Table)
+				gap.Missing = append(
+					gap.Missing,
+					"validation of foreign key "+op.FkName+" on "+desired.Table,
+				)
 			}
 		case OpAddUnique:
-			gap.Missing = append(gap.Missing, "unique constraint "+op.UniqueName+" on "+desired.Table)
+			gap.Missing = append(
+				gap.Missing,
+				"unique constraint "+op.UniqueName+" on "+desired.Table,
+			)
 		case OpDropIndexConcurrently:
 			if !rebuilt[op.IndexName] {
 				gap.Extra = append(gap.Extra, "index "+op.IndexName+" on "+desired.Table)
@@ -81,7 +97,10 @@ func Check(ctx context.Context, pool *pgxpool.Pool, entity metadata.EntityDefini
 			}
 		case OpDropUnique:
 			if !rebuilt[op.UniqueName] {
-				gap.Extra = append(gap.Extra, "unique constraint "+op.UniqueName+" on "+desired.Table)
+				gap.Extra = append(
+					gap.Extra,
+					"unique constraint "+op.UniqueName+" on "+desired.Table,
+				)
 			}
 		}
 	}

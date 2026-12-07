@@ -32,10 +32,18 @@ func ParseKeyring(spec string) (*Keyring, error) {
 		}
 		key, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			return nil, fmt.Errorf("SECRETS_ENCRYPTION_KEYS key %q is not valid base64: %w", id, err)
+			return nil, fmt.Errorf(
+				"SECRETS_ENCRYPTION_KEYS key %q is not valid base64: %w",
+				id,
+				err,
+			)
 		}
 		if len(key) != 32 {
-			return nil, fmt.Errorf("SECRETS_ENCRYPTION_KEYS key %q is %d bytes, need 32 (AES-256)", id, len(key))
+			return nil, fmt.Errorf(
+				"SECRETS_ENCRYPTION_KEYS key %q is %d bytes, need 32 (AES-256)",
+				id,
+				len(key),
+			)
 		}
 		if _, dup := ring.keys[id]; dup {
 			return nil, fmt.Errorf("SECRETS_ENCRYPTION_KEYS key id %q is repeated", id)
@@ -63,7 +71,10 @@ func GenerateKey() (string, error) {
 func (k *Keyring) gcm(id string) (cipher.AEAD, error) {
 	key, ok := k.keys[id]
 	if !ok {
-		return nil, fmt.Errorf("no encryption key %q in SECRETS_ENCRYPTION_KEYS (rotated out too early?)", id)
+		return nil, fmt.Errorf(
+			"no encryption key %q in SECRETS_ENCRYPTION_KEYS (rotated out too early?)",
+			id,
+		)
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -73,7 +84,10 @@ func (k *Keyring) gcm(id string) (cipher.AEAD, error) {
 }
 
 // seal encrypts plaintext under the active key, binding it to ref.
-func (k *Keyring) seal(ref string, plaintext []byte) (ciphertext, nonce []byte, keyID string, err error) {
+func (k *Keyring) seal(
+	ref string,
+	plaintext []byte,
+) (ciphertext, nonce []byte, keyID string, err error) {
 	aead, err := k.gcm(k.active)
 	if err != nil {
 		return nil, nil, "", err
@@ -93,7 +107,9 @@ func (k *Keyring) open(ref, keyID string, nonce, ciphertext []byte) ([]byte, err
 	}
 	plaintext, err := aead.Open(nil, nonce, ciphertext, []byte(ref))
 	if err != nil {
-		return nil, errors.New("stored credential could not be decrypted (wrong key, or the row was altered)")
+		return nil, errors.New(
+			"stored credential could not be decrypted (wrong key, or the row was altered)",
+		)
 	}
 	return plaintext, nil
 }

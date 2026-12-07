@@ -35,10 +35,20 @@ func TestCheckName(t *testing.T) {
 func TestCheckValue(t *testing.T) {
 	assert.NoError(t, checkValue(KindAuthorization, "Bearer abc"))
 	assert.NoError(t, checkValue(KindSecret, "line1\nline2"), "a generic secret may hold a newline")
-	assert.Equal(t, "value", fieldOf(t, checkValue(KindAuthorization, "a\nb")), "a header value is one printable line")
+	assert.Equal(
+		t,
+		"value",
+		fieldOf(t, checkValue(KindAuthorization, "a\nb")),
+		"a header value is one printable line",
+	)
 	assert.Equal(t, "value", fieldOf(t, checkValue(KindSecret, "")))
 	assert.Equal(t, "value", fieldOf(t, checkValue(KindSecret, strings.Repeat("x", maxValue+1))))
-	assert.Equal(t, "value", fieldOf(t, checkValue(KindSecret, "userpass:u:p")), "the encoded form is reserved")
+	assert.Equal(
+		t,
+		"value",
+		fieldOf(t, checkValue(KindSecret, "userpass:u:p")),
+		"the encoded form is reserved",
+	)
 	assert.NoError(t, checkValue(KindUserPass, "userpass:fine-as-a-password"))
 }
 
@@ -53,14 +63,25 @@ func TestCheckUsername(t *testing.T) {
 }
 
 func TestCheckHome(t *testing.T) {
-	both := kernel.CredentialCapabilities{Database: true, External: true}
+	both := kernel.CredentialCapabilities{
+		Database: true,
+		External: true,
+	}
 	assert.NoError(t, checkHome(both, SourceDatabase))
 	assert.NoError(t, checkHome(both, SourceExternal))
 	assert.Equal(t, "source", fieldOf(t, checkHome(both, "cloud")))
 	var se *action.Error
-	require.ErrorAs(t, checkHome(kernel.CredentialCapabilities{External: true}, SourceDatabase), &se)
+	require.ErrorAs(
+		t,
+		checkHome(kernel.CredentialCapabilities{External: true}, SourceDatabase),
+		&se,
+	)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
-	require.ErrorAs(t, checkHome(kernel.CredentialCapabilities{Database: true}, SourceExternal), &se)
+	require.ErrorAs(
+		t,
+		checkHome(kernel.CredentialCapabilities{Database: true}, SourceExternal),
+		&se,
+	)
 	assert.EqualValues(t, http.StatusConflict, se.Status)
 }
 

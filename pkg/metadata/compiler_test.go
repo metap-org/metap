@@ -12,11 +12,20 @@ import (
 )
 
 func f(name string, kind FieldKind) EntityField {
-	return EntityField{Name: name, Label: name, Kind: kind}
+	return EntityField{
+		Name:  name,
+		Label: name,
+		Kind:  kind,
+	}
 }
 
 func ent(name string, tableName string, fields []EntityField) EntityDefinition {
-	return EntityDefinition{Name: name, Label: name, TableName: tableName, Fields: fields}
+	return EntityDefinition{
+		Name:      name,
+		Label:     name,
+		TableName: tableName,
+		Fields:    fields,
+	}
 }
 
 func validEntity(fields ...EntityField) EntityDefinition {
@@ -106,14 +115,24 @@ func TestMinLengthGreaterThanMaxLengthIsRejected(t *testing.T) {
 
 func TestListViewUnknownFieldIsRejected(t *testing.T) {
 	e := validEntity(f("name", KindString))
-	e.ListViews = []EntityListView{{Name: "all", Label: "All", Fields: []string{"ghost"}, Filters: []string{}, MaxLimit: 50}}
+	e.ListViews = []EntityListView{
+		{Name: "all", Label: "All", Fields: []string{"ghost"}, Filters: []string{}, MaxLimit: 50},
+	}
 	err := Validate(e)
 	mustHaveIssueContaining(t, err, "unknown field")
 }
 
 func TestListViewImplicitSystemFieldIsAllowed(t *testing.T) {
 	e := validEntity(f("name", KindString))
-	e.ListViews = []EntityListView{{Name: "all", Label: "All", Fields: []string{"name", "createdAt", "updatedAt"}, Filters: []string{}, MaxLimit: 50}}
+	e.ListViews = []EntityListView{
+		{
+			Name:     "all",
+			Label:    "All",
+			Fields:   []string{"name", "createdAt", "updatedAt"},
+			Filters:  []string{},
+			MaxLimit: 50,
+		},
+	}
 	require.NoError(t, Validate(e), "unexpected error")
 }
 
@@ -143,8 +162,12 @@ func statusField(values ...string) EntityField {
 func TestTransitionToStateNotInEnumValuesIsRejected(t *testing.T) {
 	e := validEntity(statusField("open", "closed"))
 	e.Workflow = &EntityWorkflow{
-		StateField: "status", InitialState: "open", TerminalStates: []string{"closed"},
-		Transitions: []WorkflowTransition{{Action: "close", From: "open", To: "archived", Label: "Close"}},
+		StateField:     "status",
+		InitialState:   "open",
+		TerminalStates: []string{"closed"},
+		Transitions: []WorkflowTransition{
+			{Action: "close", From: "open", To: "archived", Label: "Close"},
+		},
 	}
 	err := Validate(e)
 	mustHaveIssueContaining(t, err, "to-state")
@@ -152,7 +175,11 @@ func TestTransitionToStateNotInEnumValuesIsRejected(t *testing.T) {
 
 func TestWorkflowInitialStateNotInEnumValuesIsRejected(t *testing.T) {
 	e := validEntity(statusField("open", "closed"))
-	e.Workflow = &EntityWorkflow{StateField: "status", InitialState: "unknown", TerminalStates: []string{"closed"}}
+	e.Workflow = &EntityWorkflow{
+		StateField:     "status",
+		InitialState:   "unknown",
+		TerminalStates: []string{"closed"},
+	}
 	err := Validate(e)
 	mustHaveIssueContaining(t, err, "initialState")
 }
@@ -160,8 +187,12 @@ func TestWorkflowInitialStateNotInEnumValuesIsRejected(t *testing.T) {
 func TestWorkflowStatesMatchingEnumValuesPass(t *testing.T) {
 	e := validEntity(statusField("open", "closed"))
 	e.Workflow = &EntityWorkflow{
-		StateField: "status", InitialState: "open", TerminalStates: []string{"closed"},
-		Transitions: []WorkflowTransition{{Action: "close", From: "open", To: "closed", Label: "Close"}},
+		StateField:     "status",
+		InitialState:   "open",
+		TerminalStates: []string{"closed"},
+		Transitions: []WorkflowTransition{
+			{Action: "close", From: "open", To: "closed", Label: "Close"},
+		},
 	}
 	require.NoError(t, Validate(e), "unexpected error")
 }
@@ -169,13 +200,23 @@ func TestWorkflowStatesMatchingEnumValuesPass(t *testing.T) {
 func TestHashChangesWhenOnlyATransitionGuardChanges(t *testing.T) {
 	e1 := validEntity(statusField("open", "closed"))
 	e1.Workflow = &EntityWorkflow{
-		StateField: "status", InitialState: "open", TerminalStates: []string{"closed"},
-		Transitions: []WorkflowTransition{{Action: "close", From: "open", To: "closed", Label: "Close"}},
+		StateField:     "status",
+		InitialState:   "open",
+		TerminalStates: []string{"closed"},
+		Transitions: []WorkflowTransition{
+			{Action: "close", From: "open", To: "closed", Label: "Close"},
+		},
 	}
 	e2 := validEntity(statusField("open", "closed"))
-	guard := permission.AttributeCondition("status", permission.OpEq, permission.LiteralValue(json.RawMessage(`"open"`)))
+	guard := permission.AttributeCondition(
+		"status",
+		permission.OpEq,
+		permission.LiteralValue(json.RawMessage(`"open"`)),
+	)
 	e2.Workflow = &EntityWorkflow{
-		StateField: "status", InitialState: "open", TerminalStates: []string{"closed"},
+		StateField:     "status",
+		InitialState:   "open",
+		TerminalStates: []string{"closed"},
 		Transitions: []WorkflowTransition{{
 			Action: "close", From: "open", To: "closed", Label: "Close",
 			Guard: &guard,
@@ -188,13 +229,23 @@ func TestHashChangesWhenOnlyATransitionGuardChanges(t *testing.T) {
 
 func TestValidComputedFieldPasses(t *testing.T) {
 	full := f("fullName", KindString)
-	full.Computed = &ComputedSpec{Expression: "{firstName} {lastName}", DependsOn: []string{"firstName", "lastName"}}
-	require.NoError(t, Validate(validEntity(f("firstName", KindString), f("lastName", KindString), full)), "unexpected error")
+	full.Computed = &ComputedSpec{
+		Expression: "{firstName} {lastName}",
+		DependsOn:  []string{"firstName", "lastName"},
+	}
+	require.NoError(
+		t,
+		Validate(validEntity(f("firstName", KindString), f("lastName", KindString), full)),
+		"unexpected error",
+	)
 }
 
 func TestComputedFieldMustBeStringKind(t *testing.T) {
 	field := f("total", KindNumber)
-	field.Computed = &ComputedSpec{Expression: "", DependsOn: []string{}}
+	field.Computed = &ComputedSpec{
+		Expression: "",
+		DependsOn:  []string{},
+	}
 	err := Validate(validEntity(field))
 	mustHaveIssueContaining(t, err, "not string")
 }
@@ -202,7 +253,10 @@ func TestComputedFieldMustBeStringKind(t *testing.T) {
 func TestComputedFieldCannotBeRequired(t *testing.T) {
 	field := f("fullName", KindString)
 	field.Required = boolPtr(true)
-	field.Computed = &ComputedSpec{Expression: "", DependsOn: []string{}}
+	field.Computed = &ComputedSpec{
+		Expression: "",
+		DependsOn:  []string{},
+	}
 	err := Validate(validEntity(field))
 	mustHaveIssueContaining(t, err, "required")
 }
@@ -210,37 +264,55 @@ func TestComputedFieldCannotBeRequired(t *testing.T) {
 func TestComputedFieldCannotBeSearchableOrSortable(t *testing.T) {
 	field := f("fullName", KindString)
 	field.Searchable = boolPtr(true)
-	field.Computed = &ComputedSpec{Expression: "", DependsOn: []string{}}
+	field.Computed = &ComputedSpec{
+		Expression: "",
+		DependsOn:  []string{},
+	}
 	err := Validate(validEntity(field))
 	mustHaveIssueContaining(t, err, "searchable/sortable")
 }
 
 func TestComputedFieldDependsOnUnknownFieldIsRejected(t *testing.T) {
 	field := f("fullName", KindString)
-	field.Computed = &ComputedSpec{Expression: "{ghost}", DependsOn: []string{"ghost"}}
+	field.Computed = &ComputedSpec{
+		Expression: "{ghost}",
+		DependsOn:  []string{"ghost"},
+	}
 	err := Validate(validEntity(field))
 	mustHaveIssueContaining(t, err, "unknown field")
 }
 
 func TestComputedFieldDependsOnItselfIsRejected(t *testing.T) {
 	field := f("fullName", KindString)
-	field.Computed = &ComputedSpec{Expression: "{fullName}", DependsOn: []string{"fullName"}}
+	field.Computed = &ComputedSpec{
+		Expression: "{fullName}",
+		DependsOn:  []string{"fullName"},
+	}
 	err := Validate(validEntity(field))
 	mustHaveIssueContaining(t, err, "referencing itself")
 }
 
 func TestComputedFieldDependsOnAnotherComputedFieldIsRejected(t *testing.T) {
 	base := f("base", KindString)
-	base.Computed = &ComputedSpec{Expression: "x", DependsOn: []string{}}
+	base.Computed = &ComputedSpec{
+		Expression: "x",
+		DependsOn:  []string{},
+	}
 	chained := f("chained", KindString)
-	chained.Computed = &ComputedSpec{Expression: "{base}", DependsOn: []string{"base"}}
+	chained.Computed = &ComputedSpec{
+		Expression: "{base}",
+		DependsOn:  []string{"base"},
+	}
 	err := Validate(validEntity(base, chained))
 	mustHaveIssueContaining(t, err, "chaining computed fields")
 }
 
 func TestComputedFieldExpressionTokenMissingFromDependsOnIsRejected(t *testing.T) {
 	field := f("fullName", KindString)
-	field.Computed = &ComputedSpec{Expression: "{firstName}", DependsOn: []string{}}
+	field.Computed = &ComputedSpec{
+		Expression: "{firstName}",
+		DependsOn:  []string{},
+	}
 	err := Validate(validEntity(f("firstName", KindString), field))
 	mustHaveIssueContaining(t, err, "not listed in dependsOn")
 }
@@ -284,72 +356,190 @@ func TestDuplicateCompositeUniqueConstraintFieldSetIsRejectedRegardlessOfOrder(t
 
 func TestAuditRedactedFieldsOverExistingFieldsPasses(t *testing.T) {
 	e := validEntity(f("secret", KindString))
-	e.Audit = &EntityAuditConfig{Enabled: true, RedactedFields: []string{"secret"}}
+	e.Audit = &EntityAuditConfig{
+		Enabled:        true,
+		RedactedFields: []string{"secret"},
+	}
 	require.NoError(t, Validate(e), "unexpected error")
 }
 
 func TestAuditRedactedFieldsReferencingAnUnknownFieldIsRejected(t *testing.T) {
 	e := validEntity(f("name", KindString))
-	e.Audit = &EntityAuditConfig{Enabled: true, RedactedFields: []string{"ghost"}}
+	e.Audit = &EntityAuditConfig{
+		Enabled:        true,
+		RedactedFields: []string{"ghost"},
+	}
 	err := Validate(e)
 	mustHaveIssueContaining(t, err, "unknown field")
 }
 
 func TestAuditRedactedFieldsListingTheSameFieldTwiceIsRejected(t *testing.T) {
 	e := validEntity(f("secret", KindString))
-	e.Audit = &EntityAuditConfig{Enabled: true, RedactedFields: []string{"secret", "secret"}}
+	e.Audit = &EntityAuditConfig{
+		Enabled:        true,
+		RedactedFields: []string{"secret", "secret"},
+	}
 	err := Validate(e)
 	mustHaveIssueContaining(t, err, "more than once")
 }
 
 func workflowEntity(transitions ...WorkflowTransition) EntityDefinition {
 	e := validEntity(f("status", KindString))
-	e.Workflow = &EntityWorkflow{StateField: "status", InitialState: "draft", Transitions: transitions}
+	e.Workflow = &EntityWorkflow{
+		StateField:   "status",
+		InitialState: "draft",
+		Transitions:  transitions,
+	}
 	return e
 }
 
 func TestWorkflowAttributeMustNameAKnownAction(t *testing.T) {
-	ok := permission.AttributeCondition("$workflow.actors.submit", permission.OpNeq, permission.FromContextValue("userId"))
+	ok := permission.AttributeCondition(
+		"$workflow.actors.submit",
+		permission.OpNeq,
+		permission.FromContextValue("userId"),
+	)
 	err := Validate(workflowEntity(
-		WorkflowTransition{Action: "submit", From: "draft", To: "pending", Label: "s"},
-		WorkflowTransition{Action: "approve", From: "pending", To: "done", Label: "a", Guard: &ok},
+		WorkflowTransition{
+			Action: "submit",
+			From:   "draft",
+			To:     "pending",
+			Label:  "s",
+		},
+		WorkflowTransition{
+			Action: "approve",
+			From:   "pending",
+			To:     "done",
+			Label:  "a",
+			Guard:  &ok,
+		},
 	))
 	require.NoError(t, err, "a known action should validate")
 
-	unknown := permission.AttributeCondition("$workflow.actors.review", permission.OpNeq, permission.FromContextValue("userId"))
-	err = Validate(workflowEntity(WorkflowTransition{Action: "approve", From: "pending", To: "done", Label: "a", Guard: &unknown}))
+	unknown := permission.AttributeCondition(
+		"$workflow.actors.review",
+		permission.OpNeq,
+		permission.FromContextValue("userId"),
+	)
+	err = Validate(workflowEntity(WorkflowTransition{
+		Action: "approve",
+		From:   "pending",
+		To:     "done",
+		Label:  "a",
+		Guard:  &unknown,
+	}))
 	mustHaveIssueContaining(t, err, `unknown workflow action "review"`)
 
-	badShape := permission.AttributeCondition("$workflow.history", permission.OpEq, permission.FromContextValue("userId"))
-	err = Validate(workflowEntity(WorkflowTransition{Action: "approve", From: "pending", To: "done", Label: "a", Validator: &badShape}))
+	badShape := permission.AttributeCondition(
+		"$workflow.history",
+		permission.OpEq,
+		permission.FromContextValue("userId"),
+	)
+	err = Validate(workflowEntity(WorkflowTransition{
+		Action:    "approve",
+		From:      "pending",
+		To:        "done",
+		Label:     "a",
+		Validator: &badShape,
+	}))
 	mustHaveIssueContaining(t, err, "only $workflow.actors.<action> is supported")
 }
 
 func TestMessageWithoutConditionIsRejected(t *testing.T) {
-	err := Validate(workflowEntity(WorkflowTransition{Action: "approve", From: "pending", To: "done", Label: "a", GuardMessage: "x"}))
+	err := Validate(workflowEntity(WorkflowTransition{
+		Action:       "approve",
+		From:         "pending",
+		To:           "done",
+		Label:        "a",
+		GuardMessage: "x",
+	}))
 	mustHaveIssueContaining(t, err, "has guardMessage but no guard")
-	err = Validate(workflowEntity(WorkflowTransition{Action: "approve", From: "pending", To: "done", Label: "a", ValidatorMessage: "x"}))
+	err = Validate(workflowEntity(WorkflowTransition{
+		Action:           "approve",
+		From:             "pending",
+		To:               "done",
+		Label:            "a",
+		ValidatorMessage: "x",
+	}))
 	mustHaveIssueContaining(t, err, "has validatorMessage but no validator")
 }
 
 func TestValidateActions(t *testing.T) {
 	base := func(actions ...EntityAction) EntityDefinition {
-		return EntityDefinition{Name: "shop.orders", Label: "Orders", TableName: "shop.orders", Actions: actions,
-			Fields: []EntityField{NewField("name", "Name", KindString)}}
+		return EntityDefinition{
+			Name:      "shop.orders",
+			Label:     "Orders",
+			TableName: "shop.orders",
+			Actions:   actions,
+			Fields:    []EntityField{NewField("name", "Name", KindString)},
+		}
 	}
-	assert.NoError(t, Validate(base(EntityAction{Name: "verifyDns", Scope: ActionScopeRecord, Requires: "update"}, EntityAction{Name: "sweep", Scope: ActionScopeEntity, AnyMember: true})))
+	assert.NoError(t, Validate(base(EntityAction{
+		Name:     "verifyDns",
+		Scope:    ActionScopeRecord,
+		Requires: "update",
+	}, EntityAction{
+		Name:      "sweep",
+		Scope:     ActionScopeEntity,
+		AnyMember: true,
+	})))
 	// An action that says nothing about who may run it is refused: it used to be open to everybody.
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "sweep", Scope: ActionScopeEntity})), "who may run it")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "sweep", Scope: ActionScopeEntity, AnyMember: true, Requires: "read"})), "together with")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "sweep", Scope: ActionScopeEntity, AnyMember: true, Roles: []string{"analyst"}})), "together with")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "Bad", Scope: ActionScopeRecord})), "must match")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "x", Scope: "weird"})), "scope")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "x", Scope: ActionScopeRecord}, EntityAction{Name: "x", Scope: ActionScopeEntity})), "duplicate action")
-	assert.NoError(t, Validate(base(EntityAction{Name: "probe", Scope: ActionScopeEntity, Requires: "create"})))
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "probe", Scope: ActionScopeEntity, Requires: "execute"})), "requires")
-	assert.NoError(t, Validate(base(EntityAction{Name: "probe", Scope: ActionScopeEntity, Roles: []string{"analyst", "developer"}})))
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "probe", Scope: ActionScopeEntity, Roles: []string{""}})), "empty role")
-	assert.ErrorContains(t, Validate(base(EntityAction{Name: "probe", Scope: ActionScopeEntity, Roles: []string{"analyst", "analyst"}})), "twice")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "sweep",
+		Scope: ActionScopeEntity,
+	})), "who may run it")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:      "sweep",
+		Scope:     ActionScopeEntity,
+		AnyMember: true,
+		Requires:  "read",
+	})), "together with")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:      "sweep",
+		Scope:     ActionScopeEntity,
+		AnyMember: true,
+		Roles:     []string{"analyst"},
+	})), "together with")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "Bad",
+		Scope: ActionScopeRecord,
+	})), "must match")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "x",
+		Scope: "weird",
+	})), "scope")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "x",
+		Scope: ActionScopeRecord,
+	}, EntityAction{
+		Name:  "x",
+		Scope: ActionScopeEntity,
+	})), "duplicate action")
+	assert.NoError(t, Validate(base(EntityAction{
+		Name:     "probe",
+		Scope:    ActionScopeEntity,
+		Requires: "create",
+	})))
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:     "probe",
+		Scope:    ActionScopeEntity,
+		Requires: "execute",
+	})), "requires")
+	assert.NoError(t, Validate(base(EntityAction{
+		Name:  "probe",
+		Scope: ActionScopeEntity,
+		Roles: []string{"analyst", "developer"},
+	})))
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "probe",
+		Scope: ActionScopeEntity,
+		Roles: []string{""},
+	})), "empty role")
+	assert.ErrorContains(t, Validate(base(EntityAction{
+		Name:  "probe",
+		Scope: ActionScopeEntity,
+		Roles: []string{"analyst", "analyst"},
+	})), "twice")
 }
 
 func TestScopesValidation(t *testing.T) {
@@ -358,11 +548,28 @@ func TestScopesValidation(t *testing.T) {
 		e.Scopes = scopes
 		return e
 	}
-	require.NoError(t, Validate(withScopes(Scope("zone", "zoneId"), ScopeIn("group", "groupIds"), ScopeSelf("customer"))))
+	require.NoError(
+		t,
+		Validate(
+			withScopes(
+				Scope("zone", "zoneId"),
+				ScopeIn("group", "groupIds"),
+				ScopeSelf("customer"),
+			),
+		),
+	)
 	mustHaveIssueContaining(t, Validate(withScopes(Scope("Zone", "zoneId"))), "must match")
-	mustHaveIssueContaining(t, Validate(withScopes(Scope("zone", "zoneId"), Scope("zone", "name"))), "more than one entry")
+	mustHaveIssueContaining(
+		t,
+		Validate(withScopes(Scope("zone", "zoneId"), Scope("zone", "name"))),
+		"more than one entry",
+	)
 	mustHaveIssueContaining(t, Validate(withScopes(Scope("zone", "nope"))), "unknown field")
-	mustHaveIssueContaining(t, Validate(withScopes(permission.ScopeBinding{Type: "x", Field: "id", Array: true})), "cannot be a list")
+	mustHaveIssueContaining(t, Validate(withScopes(permission.ScopeBinding{
+		Type:  "x",
+		Field: "id",
+		Array: true,
+	})), "cannot be a list")
 }
 
 func TestTableNameMayBeBareOrSchemaQualified(t *testing.T) {

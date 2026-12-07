@@ -86,7 +86,11 @@ type Sink interface {
 	// context it is given (record writes, policy reads) joins that transaction, w adds outbox
 	// events and audit entries to it, and a nil result commits all of it together while an error
 	// rolls all of it back.
-	Atomic(ctx context.Context, tenantID uuid.UUID, work func(ctx context.Context, w Writer) error) error
+	Atomic(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		work func(ctx context.Context, w Writer) error,
+	) error
 }
 
 // SharedSink is a Sink that can also run a unit of work on the shared database: where identity data
@@ -134,7 +138,11 @@ func NewUnit(sink Sink, rc *permission.RequestContext) (*Unit, error) {
 	if err != nil {
 		return nil, NewError(http.StatusUnauthorized, errcode.Unauthorized, "")
 	}
-	return &Unit{RC: rc, Tenant: tenant, sink: sink}, nil
+	return &Unit{
+		RC:     rc,
+		Tenant: tenant,
+		sink:   sink,
+	}, nil
 }
 
 // NewSharedUnit is NewUnit for an operation on identity data: its Steps run in one transaction on the
@@ -156,7 +164,9 @@ func NewSharedUnit(sink Sink, rc *permission.RequestContext) (*Unit, error) {
 
 // ErrEmitOutsideStep is what Emit returns when it is called outside a Step: an event belongs to
 // the transaction of the writes it announces, and outside a Step there is none.
-var ErrEmitOutsideStep = fmt.Errorf("action: Emit called outside a Step (an event is written in the transaction of the Step that queued it)")
+var ErrEmitOutsideStep = fmt.Errorf(
+	"action: Emit called outside a Step (an event is written in the transaction of the Step that queued it)",
+)
 
 // Emit queues an outbox event in the current Step, written in that Step's transaction. Called
 // outside a Step it returns ErrEmitOutsideStep, and the action fails when it ends even if the
@@ -196,9 +206,14 @@ func (u *Unit) AuditEntry(entity, name string, recordID uuid.UUID, detail any) {
 	}
 	n := name
 	u.entries = append(u.entries, audit.Entry{
-		TenantID: u.Tenant, Entity: entity, RecordID: recordID,
-		Action: audit.ActionCustom, TransitionAction: &n,
-		ActorUserID: actor, Diff: diff, OccurredAt: time.Now().UTC(),
+		TenantID:         u.Tenant,
+		Entity:           entity,
+		RecordID:         recordID,
+		Action:           audit.ActionCustom,
+		TransitionAction: &n,
+		ActorUserID:      actor,
+		Diff:             diff,
+		OccurredAt:       time.Now().UTC(),
 	})
 }
 
@@ -306,7 +321,11 @@ func (a *Ctx) Decode(out any) error {
 // lenient: a record has fields the action has no use for.
 func (a *Ctx) LoadRecord(ctx context.Context, out any) error {
 	if a.ID == uuid.Nil {
-		return NewError(http.StatusInternalServerError, errcode.InternalError, "LoadRecord called by an action on the entity, which has no record")
+		return NewError(
+			http.StatusInternalServerError,
+			errcode.InternalError,
+			"LoadRecord called by an action on the entity, which has no record",
+		)
 	}
 	got, err := a.Records.Get(ctx, a.Entity, a.ID, a.RC)
 	if err != nil {
@@ -317,7 +336,11 @@ func (a *Ctx) LoadRecord(ctx context.Context, out any) error {
 		return nil
 	}
 	if err := decodeInto(got.Record.Data, out, false); err != nil {
-		return NewError(http.StatusInternalServerError, errcode.InternalError, "the record does not fit the action's type: "+err.Error())
+		return NewError(
+			http.StatusInternalServerError,
+			errcode.InternalError,
+			"the record does not fit the action's type: "+err.Error(),
+		)
 	}
 	return nil
 }
@@ -348,29 +371,43 @@ func (x Action) Run(ctx context.Context, deps Deps, call Call) (Object, error) {
 // Custom declares an action whose handler does each step itself (see the package comment). Nothing
 // is read, decoded or opened for it: the handler calls Decode, LoadRecord and Step as it needs.
 func Custom(entity, name string, fn Handler) Action {
-	return Action{Entity: entity, Name: name, run: func(ctx context.Context, deps Deps, call Call) (Object, error) {
-		u, err := NewUnit(deps.Sink, call.RC)
-		if err != nil {
-			return nil, err
-		}
-		a := &Ctx{Unit: u, Entity: call.Entity, Name: call.Name, ID: call.ID, Input: call.Input, Records: deps.Records}
-		out, err := fn(ctx, a)
-		if err != nil {
-			return nil, err
-		}
-		if err := u.Close(ctx); err != nil {
-			return nil, err
-		}
-		if out == nil {
-			return Object{}, nil
-		}
-		return ToObject(out, nil)
-	}}
+	return Action{
+		Entity: entity,
+		Name:   name,
+		run: func(ctx context.Context, deps Deps, call Call) (Object, error) {
+			u, err := NewUnit(deps.Sink, call.RC)
+			if err != nil {
+				return nil, err
+			}
+			a := &Ctx{
+				Unit:    u,
+				Entity:  call.Entity,
+				Name:    call.Name,
+				ID:      call.ID,
+				Input:   call.Input,
+				Records: deps.Records,
+			}
+			out, err := fn(ctx, a)
+			if err != nil {
+				return nil, err
+			}
+			if err := u.Close(ctx); err != nil {
+				return nil, err
+			}
+			if out == nil {
+				return Object{}, nil
+			}
+			return ToObject(out, nil)
+		},
+	}
 }
 
 // Entity declares an action on the entity as a whole: typed input in, typed output out. It is
 // Custom with the input decoded first.
-func OnEntity[In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, in In) (Out, error)) Action {
+func OnEntity[In, Out any](
+	entity, name string,
+	fn func(ctx context.Context, a *Ctx, in In) (Out, error),
+) Action {
 	return Custom(entity, name, func(ctx context.Context, a *Ctx) (any, error) {
 		var in In
 		if err := a.Decode(&in); err != nil {
@@ -383,7 +420,10 @@ func OnEntity[In, Out any](entity, name string, fn func(ctx context.Context, a *
 // Record declares an action on one record: the input is decoded, then the record is read as the
 // caller and decoded into Rec, so a record the caller may not read, or that does not exist, never
 // reaches the handler. It is Custom with those two steps done first.
-func OnRecord[Rec, In, Out any](entity, name string, fn func(ctx context.Context, a *Ctx, rec Rec, in In) (Out, error)) Action {
+func OnRecord[Rec, In, Out any](
+	entity, name string,
+	fn func(ctx context.Context, a *Ctx, rec Rec, in In) (Out, error),
+) Action {
 	return Custom(entity, name, func(ctx context.Context, a *Ctx) (any, error) {
 		var in In
 		if err := a.Decode(&in); err != nil {

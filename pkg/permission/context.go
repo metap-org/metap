@@ -147,10 +147,17 @@ type PermissionDecision struct {
 
 func Allowed() PermissionDecision { return PermissionDecision{Allowed: true} }
 func Forbidden() PermissionDecision {
-	return PermissionDecision{Allowed: false, Reason: errcode.Forbidden}
+	return PermissionDecision{
+		Allowed: false,
+		Reason:  errcode.Forbidden,
+	}
 }
 func ForbiddenField(field string) PermissionDecision {
-	return PermissionDecision{Allowed: false, Reason: errcode.Forbidden, Field: field}
+	return PermissionDecision{
+		Allowed: false,
+		Reason:  errcode.Forbidden,
+		Field:   field,
+	}
 }
 
 // EntityAction is one of the 5 actions a policy can grant.
@@ -176,13 +183,23 @@ const (
 	ActionTransition
 )
 
-var AllEntityActions = [5]EntityAction{ActionRead, ActionCreate, ActionUpdate, ActionDelete, ActionTransition}
+var AllEntityActions = [5]EntityAction{
+	ActionRead,
+	ActionCreate,
+	ActionUpdate,
+	ActionDelete,
+	ActionTransition,
+}
 
 // TransitionActionPolicy is the policy action name that grants or denies a single workflow
 // action, e.g. `transition:approve`. A policy on the plain `transition` action still covers
 // every action. (Unrelated to the OAuth2 scope grammar `transition:<entity>`, which narrows a
 // token by entity, not by workflow action.)
-func TransitionActionPolicy(action string) string { return ActionTransition.String() + ":" + action }
+func TransitionActionPolicy(
+	action string,
+) string {
+	return ActionTransition.String() + ":" + action
+}
 
 // ActionPolicy is the policy action that grants or denies running one declared entity action (a
 // custom action such as "verifyDns"): policies on it decide who may run it, in place of the roles

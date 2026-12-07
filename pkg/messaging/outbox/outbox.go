@@ -30,9 +30,14 @@ type outboxExecutor interface {
 func Enqueue(ctx context.Context, executor outboxExecutor, event *Event) error {
 	// Bare table name, deliberately not schema-qualified — relies on the caller's connection
 	// search_path already including "metadata" (Router.Begin's convention).
-	_, err := executor.Exec(ctx,
+	_, err := executor.Exec(
+		ctx,
 		"INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload) VALUES ($1, $2, $3, $4)",
-		event.Topic, event.AggregateType, event.AggregateID, event.Payload)
+		event.Topic,
+		event.AggregateType,
+		event.AggregateID,
+		event.Payload,
+	)
 	if err != nil {
 		return err
 	}

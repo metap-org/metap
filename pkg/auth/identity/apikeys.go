@@ -48,7 +48,13 @@ func hashAPIKey(token string) []byte {
 
 // CreateServiceAccount adds a password-less machine member to the tenant. The identity email is
 // synthetic and unroutable, so it can never collide with or sign in as a person.
-func CreateServiceAccount(ctx context.Context, db DBTX, tenantID uuid.UUID, name string, createdBy *uuid.UUID) (*Member, error) {
+func CreateServiceAccount(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	name string,
+	createdBy *uuid.UUID,
+) (*Member, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 200 {
 		return nil, errors.New("a service account name of 1-200 characters is required")
@@ -113,8 +119,12 @@ func ResolveAPIKey(ctx context.Context, db DBTX, token string, now time.Time) (*
 
 // ListAPIKeys returns a member's keys, newest first, revoked ones included.
 func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]APIKey, error) {
-	rows, err := db.Query(ctx, `SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at
-		FROM meta_api_keys WHERE member_id = $1 ORDER BY created_at DESC`, memberID)
+	rows, err := db.Query(
+		ctx,
+		`SELECT id, '00000000-0000-0000-0000-000000000000'::uuid, member_id, name, prefix, expires_at, revoked_at, last_used_at, created_by, created_at
+		FROM meta_api_keys WHERE member_id = $1 ORDER BY created_at DESC`,
+		memberID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +132,18 @@ func ListAPIKeys(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) ([]
 	out := []APIKey{}
 	for rows.Next() {
 		var k APIKey
-		if err := rows.Scan(&k.ID, &k.TenantID, &k.MemberID, &k.Name, &k.Prefix, &k.ExpiresAt, &k.RevokedAt, &k.LastUsedAt, &k.CreatedBy, &k.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&k.ID,
+			&k.TenantID,
+			&k.MemberID,
+			&k.Name,
+			&k.Prefix,
+			&k.ExpiresAt,
+			&k.RevokedAt,
+			&k.LastUsedAt,
+			&k.CreatedBy,
+			&k.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -161,7 +182,8 @@ func ListServiceAccounts(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Me
 // is another tenant's).
 func KeyTenant(ctx context.Context, db DBTX, tenantID, keyID uuid.UUID) (uuid.UUID, error) {
 	var member uuid.UUID
-	err := db.QueryRow(ctx, `SELECT member_id FROM meta_api_keys WHERE id = $1`, keyID).Scan(&member)
+	err := db.QueryRow(ctx, `SELECT member_id FROM meta_api_keys WHERE id = $1`, keyID).
+		Scan(&member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}

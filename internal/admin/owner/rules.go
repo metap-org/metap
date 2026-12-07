@@ -25,9 +25,15 @@ func oldest(admins []identity.Member) identity.Member {
 
 // recoveryView is a recovery as the API shows it. Pure.
 func recoveryView(r *identity.OwnerRecovery) *OwnerRecovery {
-	return &OwnerRecovery{Id: r.ID.String(), NewOwnerMemberId: r.NewOwnerMember.String(), RequestedByEmail: r.RequestedByEmail,
-		Reason: r.Reason, EffectiveAt: kernel.FormatTime(&r.EffectiveAt), CreatedAt: kernel.FormatTime(&r.CreatedAt),
-		CompletedAt: kernel.FormatTime(r.CompletedAt)}
+	return &OwnerRecovery{
+		Id:               r.ID.String(),
+		NewOwnerMemberId: r.NewOwnerMember.String(),
+		RequestedByEmail: r.RequestedByEmail,
+		Reason:           r.Reason,
+		EffectiveAt:      kernel.FormatTime(&r.EffectiveAt),
+		CreatedAt:        kernel.FormatTime(&r.CreatedAt),
+		CompletedAt:      kernel.FormatTime(r.CompletedAt),
+	}
 }
 
 // storeErr maps identity's recovery errors onto the API's; anything else is internal.
@@ -40,19 +46,31 @@ func storeErr(err error) error {
 	case errors.Is(err, identity.ErrNoRecovery), errors.Is(err, identity.ErrNotFound):
 		return kernel.Err(kernel.StatusNotFound, errcode.NotFound, err.Error())
 	case errors.Is(err, identity.ErrSupportReason):
-		return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, "A reason of 1-500 characters is required.")
+		return kernel.Err(
+			kernel.StatusBadRequest,
+			errcode.ValidationFailed,
+			"A reason of 1-500 characters is required.",
+		)
 	}
 	return err
 }
 
 func tenantIDErr() error {
-	return kernel.Err(kernel.StatusBadRequest, errcode.ValidationFailed, "`tenantId` must be a tenant id.")
+	return kernel.Err(
+		kernel.StatusBadRequest,
+		errcode.ValidationFailed,
+		"`tenantId` must be a tenant id.",
+	)
 }
 
 // fieldRequired is the 400 for a missing confirmation field. Pure.
 func fieldRequired(field, msg string) error {
-	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg,
-		FieldErrors: map[string][]string{field: {"required"}}}
+	return &action.Error{
+		Status:      kernel.StatusBadRequest,
+		Code:        errcode.ValidationFailed,
+		Message:     msg,
+		FieldErrors: map[string][]string{field: {"required"}},
+	}
 }
 
 // stepUpErr maps a failed re-authentication onto the API's. Pure.

@@ -39,7 +39,10 @@ var ErrUnitOpen = errors.New("tenancy: a unit of work is already open in this co
 
 // BeginUnit opens a transaction on tenantID's database and returns a context whose Router.Begin
 // calls for that tenant join it.
-func (r *Router) BeginUnit(ctx context.Context, tenantID uuid.UUID) (context.Context, *Unit, error) {
+func (r *Router) BeginUnit(
+	ctx context.Context,
+	tenantID uuid.UUID,
+) (context.Context, *Unit, error) {
 	if unitFrom(ctx) != nil {
 		return ctx, nil, ErrUnitOpen
 	}
@@ -53,7 +56,11 @@ func (r *Router) BeginUnit(ctx context.Context, tenantID uuid.UUID) (context.Con
 	if err != nil {
 		return ctx, nil, err
 	}
-	u := &Unit{tenant: tenantID, tx: tx, sharedDB: strategy.Kind == StrategySchema}
+	u := &Unit{
+		tenant:   tenantID,
+		tx:       tx,
+		sharedDB: strategy.Kind == StrategySchema,
+	}
 	return context.WithValue(ctx, unitKey{}, u), u, nil
 }
 
@@ -70,7 +77,11 @@ func (r *Router) BeginSharedUnit(ctx context.Context) (context.Context, *Unit, e
 	if err != nil {
 		return ctx, nil, err
 	}
-	u := &Unit{tenant: uuid.Nil, tx: tx, sharedDB: true}
+	u := &Unit{
+		tenant:   uuid.Nil,
+		tx:       tx,
+		sharedDB: true,
+	}
 	return context.WithValue(ctx, unitKey{}, u), u, nil
 }
 
@@ -160,7 +171,12 @@ func OnCommit(ctx context.Context, fn func()) {
 // fn and committed when fn returns nil. Either way it needs no second connection while it waits.
 //
 // key should name the tenant and the thing being serialised; it is not interpreted.
-func (r *Router) WithKeyLock(ctx context.Context, tenantID uuid.UUID, key string, fn func(ctx context.Context) error) error {
+func (r *Router) WithKeyLock(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	key string,
+	fn func(ctx context.Context) error,
+) error {
 	const lock = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
 	if u := unitFrom(ctx); u != nil && u.tenant == tenantID {
 		if _, err := u.tx.Exec(ctx, lock, key); err != nil {

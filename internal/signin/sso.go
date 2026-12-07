@@ -33,15 +33,30 @@ var errSSODomainUnverified = errors.New("the workspace has not verified the emai
 
 // FinishSSO turns a verified identity into a session: domain restriction, member lookup or
 // creation, role sync, then the session. No second factor follows: the identity provider is it.
-func (s *Service) FinishSSO(ctx context.Context, tenant uuid.UUID, p SSOPolicy, who *sso.VerifiedIdentity, c Client) (*Grant, error) {
+func (s *Service) FinishSSO(
+	ctx context.Context,
+	tenant uuid.UUID,
+	p SSOPolicy,
+	who *sso.VerifiedIdentity,
+	c Client,
+) (*Grant, error) {
 	if !p.Allowed(who.Email) {
-		return nil, serviceErr(http.StatusForbidden, errcode.SSOFailed, "This email address is not allowed to sign in to this workspace.", nil)
+		return nil, serviceErr(
+			http.StatusForbidden,
+			errcode.SSOFailed,
+			"This email address is not allowed to sign in to this workspace.",
+			nil,
+		)
 	}
 	member, err := s.ssoMember(ctx, tenant, p, who)
 	switch {
 	case errors.Is(err, errSSOEmailUnverified):
-		return nil, serviceErr(http.StatusForbidden, errcode.SSOFailed,
-			"The identity provider has not verified this email address, so it cannot be used to sign in.", nil)
+		return nil, serviceErr(
+			http.StatusForbidden,
+			errcode.SSOFailed,
+			"The identity provider has not verified this email address, so it cannot be used to sign in.",
+			nil,
+		)
 	case errors.Is(err, errSSODomainUnverified):
 		return nil, serviceErr(http.StatusForbidden, errcode.SSOFailed,
 			"This workspace has not verified that it owns the domain of your email address.", nil)
@@ -49,19 +64,44 @@ func (s *Service) FinishSSO(ctx context.Context, tenant uuid.UUID, p SSOPolicy, 
 		return nil, IdentityError(err)
 	}
 	if member.Status != identity.StatusActive {
-		return nil, serviceErr(http.StatusForbidden, errcode.AccountDisabled, "This account is disabled.", nil)
+		return nil, serviceErr(
+			http.StatusForbidden,
+			errcode.AccountDisabled,
+			"This account is disabled.",
+			nil,
+		)
 	}
 	if err := s.syncSSORoles(ctx, tenant, member, p.Mapping, who.Roles); err != nil {
-		slog.Error("sso: syncing roles from the identity provider", "tenant_id", tenant, "error", err)
-		return nil, serviceErr(http.StatusInternalServerError, errcode.SSOFailed, "Your roles could not be applied. Try again.", nil)
+		slog.Error(
+			"sso: syncing roles from the identity provider",
+			"tenant_id",
+			tenant,
+			"error",
+			err,
+		)
+		return nil, serviceErr(
+			http.StatusInternalServerError,
+			errcode.SSOFailed,
+			"Your roles could not be applied. Try again.",
+			nil,
+		)
 	}
-	return s.Issue(ctx, member.AccountID, identity.Membership{MemberID: member.ID, TenantID: tenant}, c)
+	return s.Issue(ctx, member.AccountID, identity.Membership{
+		MemberID: member.ID,
+		TenantID: tenant,
+	}, c)
 }
 
 // syncSSORoles brings the roles the provider's claim decides (the mapping's values) in line with
 // the claim, at every sign-in. Roles outside the map are left alone, and the owner keeps theirs:
 // the provider cannot lock the person who is the way back in out of their own workspace.
-func (s *Service) syncSSORoles(ctx context.Context, tenant uuid.UUID, member *identity.Member, mapping sso.RoleMapping, claimValues []string) error {
+func (s *Service) syncSSORoles(
+	ctx context.Context,
+	tenant uuid.UUID,
+	member *identity.Member,
+	mapping sso.RoleMapping,
+	claimValues []string,
+) error {
 	managed := mapping.ManagedRoles()
 	if mapping.Claim == "" || len(managed) == 0 {
 		return nil
@@ -96,8 +136,19 @@ func (s *Service) syncSSORoles(ctx context.Context, tenant uuid.UUID, member *id
 
 // ssoMember finds the member an IdP identity signs in as: the one already tied to this subject, an
 // existing member with that address (tied now), or a new one provisioned with the default role.
-func (s *Service) ssoMember(ctx context.Context, tenant uuid.UUID, p SSOPolicy, who *sso.VerifiedIdentity) (*identity.Member, error) {
-	if m, err := s.store.FindExternalMember(ctx, tenant, p.Provider, who.ExternalSubject); err != nil || m != nil {
+func (s *Service) ssoMember(
+	ctx context.Context,
+	tenant uuid.UUID,
+	p SSOPolicy,
+	who *sso.VerifiedIdentity,
+) (*identity.Member, error) {
+	if m, err := s.store.FindExternalMember(
+		ctx,
+		tenant,
+		p.Provider,
+		who.ExternalSubject,
+	); err != nil ||
+		m != nil {
 		return m, err
 	}
 	// From here on the address is what identifies the person, so the provider must vouch for it.
@@ -113,14 +164,27 @@ func (s *Service) ssoMember(ctx context.Context, tenant uuid.UUID, p SSOPolicy, 
 		if m.AuthProvider == identity.ServiceAccountProvider {
 			return nil, errors.New("not a person")
 		}
-		if err := s.store.LinkExternalSubject(ctx, tenant, m.ID, p.Provider, who.ExternalSubject); err != nil {
+		if err := s.store.LinkExternalSubject(
+			ctx,
+			tenant,
+			m.ID,
+			p.Provider,
+			who.ExternalSubject,
+		); err != nil {
 			return nil, err
 		}
 		return m, nil
 	} else if !errors.Is(err, identity.ErrNotFound) {
 		return nil, err
 	}
-	m, err := s.store.AddExternalMember(ctx, tenant, who.Email, p.Provider, who.ExternalSubject, p.DefaultRole)
+	m, err := s.store.AddExternalMember(
+		ctx,
+		tenant,
+		who.Email,
+		p.Provider,
+		who.ExternalSubject,
+		p.DefaultRole,
+	)
 	if err != nil {
 		return nil, err
 	}

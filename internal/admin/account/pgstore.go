@@ -25,9 +25,18 @@ func (s *PgStore) Rename(ctx context.Context, t, id uuid.UUID, name string) erro
 func (s *PgStore) AccountOf(ctx context.Context, t, member uuid.UUID) (uuid.UUID, error) {
 	return identity.AccountOf(ctx, s.db(), t, member)
 }
-func (s *PgStore) Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error) {
+
+func (s *PgStore) Memberships(
+	ctx context.Context,
+	person uuid.UUID,
+) ([]identity.Membership, error) {
 	return identity.Memberships(ctx, s.db(), person)
 }
-func (s *PgStore) Members(ctx context.Context, t uuid.UUID, q identity.ListQuery) ([]identity.Member, int, error) {
+
+func (s *PgStore) Members(
+	ctx context.Context,
+	t uuid.UUID,
+	q identity.ListQuery,
+) ([]identity.Member, int, error) {
 	return identity.ListMembers(ctx, s.db(), t, q)
 }

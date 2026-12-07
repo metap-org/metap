@@ -27,8 +27,13 @@ func WithAccessPlan(plan permission.AccessPlan) PlanOption {
 // recordVisibility is the WHERE fragment limiting a query to the records the caller may read:
 // the ordinary record-policy clause, or, with an access plan, the OR over the caller's role
 // groups.
-func recordVisibility(entity metadata.EntityDefinition, policies []permission.PolicyRow, rc *permission.RequestContext,
-	params *ParamBuilder, opts []PlanOption) (string, bool, error) {
+func recordVisibility(
+	entity metadata.EntityDefinition,
+	policies []permission.PolicyRow,
+	rc *permission.RequestContext,
+	params *ParamBuilder,
+	opts []PlanOption,
+) (string, bool, error) {
 	var o planOptions
 	for _, opt := range opts {
 		opt(&o)
@@ -43,8 +48,13 @@ func recordVisibility(entity metadata.EntityDefinition, policies []permission.Po
 // record policies, or nothing at all if it has none, which makes the whole query unrestricted)
 // and each scoped group (its scope predicate AND its own record policies). No clause at all
 // means nothing is readable.
-func scopedRecordWhere(entity metadata.EntityDefinition, plan permission.AccessPlan, policies []permission.PolicyRow,
-	rc *permission.RequestContext, params *ParamBuilder) (string, bool, error) {
+func scopedRecordWhere(
+	entity metadata.EntityDefinition,
+	plan permission.AccessPlan,
+	policies []permission.PolicyRow,
+	rc *permission.RequestContext,
+	params *ParamBuilder,
+) (string, bool, error) {
 	var parts []string
 	if plan.Wide {
 		wide, restricted, err := RecordPolicyWhereClause(policies, rc.WithRoles(rc.Roles), params)
@@ -79,7 +89,11 @@ func scopedRecordWhere(entity metadata.EntityDefinition, plan permission.AccessP
 
 // scopePredicate is "the record is inside one of the group's scopes" for the entity's bindings,
 // "" when no binding matches a scope type the group holds.
-func scopePredicate(entity metadata.EntityDefinition, g permission.RoleGroup, params *ParamBuilder) string {
+func scopePredicate(
+	entity metadata.EntityDefinition,
+	g permission.RoleGroup,
+	params *ParamBuilder,
+) string {
 	var any []string
 	for _, b := range entity.Scopes {
 		ids := g.ScopeIDsFor(b.Type)

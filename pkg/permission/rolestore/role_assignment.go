@@ -43,7 +43,13 @@ func GetRolesForUser(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) (
 
 // AssignRole grants a role; a duplicate assign is a no-op, not an error. A role the tenant's
 // catalog doesn't have yet gets its row (EnsureRoles): validating the name is the admin API's job.
-func AssignRole(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, role string, assignedBy *uuid.UUID) error {
+func AssignRole(
+	ctx context.Context,
+	db DBTX,
+	tenantID, userID uuid.UUID,
+	role string,
+	assignedBy *uuid.UUID,
+) error {
 	if err := EnsureRoles(ctx, db, tenantID, []string{role}, assignedBy); err != nil {
 		return err
 	}
@@ -53,7 +59,10 @@ func AssignRole(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, role s
 		userID, role, assignedBy,
 	)
 	if err == nil {
-		notify(Change{Tenant: tenantID, User: userID})
+		notify(Change{
+			Tenant: tenantID,
+			User:   userID,
+		})
 	}
 	return err
 }
@@ -63,7 +72,10 @@ func RevokeRole(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, role s
 	_, err := db.Exec(ctx, "DELETE FROM meta_user_roles WHERE user_id = $1 AND role = $2",
 		userID, role)
 	if err == nil {
-		notify(Change{Tenant: tenantID, User: userID})
+		notify(Change{
+			Tenant: tenantID,
+			User:   userID,
+		})
 	}
 	return err
 }
@@ -103,7 +115,12 @@ func ListUsers(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]*UserRoles, 
 }
 
 // RolesForUsers returns each listed user's roles in tenantID (users without roles are absent).
-func RolesForUsers(ctx context.Context, db DBTX, tenantID uuid.UUID, userIDs []uuid.UUID) (map[uuid.UUID][]string, error) {
+func RolesForUsers(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	userIDs []uuid.UUID,
+) (map[uuid.UUID][]string, error) {
 	rows, err := db.Query(ctx, `SELECT user_id, role FROM meta_user_roles
 		WHERE user_id = ANY($1) ORDER BY role`, userIDs)
 	if err != nil {
@@ -123,7 +140,12 @@ func RolesForUsers(ctx context.Context, db DBTX, tenantID uuid.UUID, userIDs []u
 }
 
 // UsersWithRole returns the ids of every user holding role in tenantID.
-func UsersWithRole(ctx context.Context, db DBTX, tenantID uuid.UUID, role string) ([]uuid.UUID, error) {
+func UsersWithRole(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	role string,
+) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT user_id FROM meta_user_roles WHERE role = $1`, role)
 	if err != nil {
 		return nil, err
@@ -142,27 +164,47 @@ func UsersWithRole(ctx context.Context, db DBTX, tenantID uuid.UUID, role string
 
 // RevokeAllRoles removes every role userID holds in tenantID (the member left the tenant).
 func RevokeAllRoles(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) error {
-	if _, err := db.Exec(ctx, "DELETE FROM meta_user_roles WHERE user_id = $1", userID); err != nil {
+	if _, err := db.Exec(
+		ctx,
+		"DELETE FROM meta_user_roles WHERE user_id = $1",
+		userID,
+	); err != nil {
 		return err
 	}
-	notify(Change{Tenant: tenantID, User: userID})
+	notify(Change{
+		Tenant: tenantID,
+		User:   userID,
+	})
 	return RevokeScopedRolesOf(ctx, db, tenantID, userID)
 }
 
 // ScopedRolesForUser returns the roles a user holds only inside a scope (roadmap 115 M1).
-func ScopedRolesForUser(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) ([]permission.ScopedRole, error) {
+func ScopedRolesForUser(
+	ctx context.Context,
+	db DBTX,
+	tenantID, userID uuid.UUID,
+) ([]permission.ScopedRole, error) {
 	m, err := ScopedRolesForUsers(ctx, db, tenantID, []uuid.UUID{userID})
 	return m[userID], err
 }
 
 // ScopedRolesForUsers is ScopedRolesForUser for several users at once.
-func ScopedRolesForUsers(ctx context.Context, db DBTX, tenantID uuid.UUID, userIDs []uuid.UUID) (map[uuid.UUID][]permission.ScopedRole, error) {
+func ScopedRolesForUsers(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	userIDs []uuid.UUID,
+) (map[uuid.UUID][]permission.ScopedRole, error) {
 	out := map[uuid.UUID][]permission.ScopedRole{}
 	if len(userIDs) == 0 {
 		return out, nil
 	}
-	rows, err := db.Query(ctx, `SELECT user_id, role, scope_type, scope_id FROM meta_role_assignments
-		WHERE user_id = ANY($1) ORDER BY scope_type, scope_id, role`, userIDs)
+	rows, err := db.Query(
+		ctx,
+		`SELECT user_id, role, scope_type, scope_id FROM meta_role_assignments
+		WHERE user_id = ANY($1) ORDER BY scope_type, scope_id, role`,
+		userIDs,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -181,11 +223,14 @@ func ScopedRolesForUsers(ctx context.Context, db DBTX, tenantID uuid.UUID, userI
 var scopeTypePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // ErrInvalidScope: the scope type or id is not usable.
-var ErrInvalidScope = errors.New("scope type must match ^[a-z][a-z0-9_]*$ and scope id must be 1 to 200 characters")
+var ErrInvalidScope = errors.New(
+	"scope type must match ^[a-z][a-z0-9_]*$ and scope id must be 1 to 200 characters",
+)
 
 // ValidateScope checks a scope's shape.
 func ValidateScope(scopeType, scopeID string) error {
-	if !scopeTypePattern.MatchString(scopeType) || len(scopeType) > 80 || scopeID == "" || len(scopeID) > 200 {
+	if !scopeTypePattern.MatchString(scopeType) || len(scopeType) > 80 || scopeID == "" ||
+		len(scopeID) > 200 {
 		return ErrInvalidScope
 	}
 	return nil
@@ -193,28 +238,53 @@ func ValidateScope(scopeType, scopeID string) error {
 
 // AssignScopedRole gives a role inside one scope; a duplicate is a no-op. Like AssignRole, a role
 // the catalog lacks gets its row; validating the role name is the admin API's job.
-func AssignScopedRole(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, role, scopeType, scopeID string, assignedBy *uuid.UUID) error {
+func AssignScopedRole(
+	ctx context.Context,
+	db DBTX,
+	tenantID, userID uuid.UUID,
+	role, scopeType, scopeID string,
+	assignedBy *uuid.UUID,
+) error {
 	if err := ValidateScope(scopeType, scopeID); err != nil {
 		return err
 	}
 	if err := EnsureRoles(ctx, db, tenantID, []string{role}, assignedBy); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `INSERT INTO meta_role_assignments (user_id, role, scope_type, scope_id, created_by)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, userID, role, scopeType, scopeID, assignedBy)
+	_, err := db.Exec(
+		ctx,
+		`INSERT INTO meta_role_assignments (user_id, role, scope_type, scope_id, created_by)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+		userID,
+		role,
+		scopeType,
+		scopeID,
+		assignedBy,
+	)
 	if err == nil {
-		notify(Change{Tenant: tenantID, User: userID})
+		notify(Change{
+			Tenant: tenantID,
+			User:   userID,
+		})
 	}
 	return err
 }
 
 // RevokeScopedRole removes a role from one scope; a non-matching revoke is a silent no-op.
-func RevokeScopedRole(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, role, scopeType, scopeID string) error {
+func RevokeScopedRole(
+	ctx context.Context,
+	db DBTX,
+	tenantID, userID uuid.UUID,
+	role, scopeType, scopeID string,
+) error {
 	_, err := db.Exec(ctx, `DELETE FROM meta_role_assignments
 		WHERE user_id = $1 AND role = $2 AND scope_type = $3 AND scope_id = $4`,
 		userID, role, scopeType, scopeID)
 	if err == nil {
-		notify(Change{Tenant: tenantID, User: userID})
+		notify(Change{
+			Tenant: tenantID,
+			User:   userID,
+		})
 	}
 	return err
 }
@@ -226,7 +296,12 @@ type ScopeMember struct {
 }
 
 // MembersOfScope lists who holds which role on one scope ("who can see this zone").
-func MembersOfScope(ctx context.Context, db DBTX, tenantID uuid.UUID, scopeType, scopeID string) ([]ScopeMember, error) {
+func MembersOfScope(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	scopeType, scopeID string,
+) ([]ScopeMember, error) {
 	rows, err := db.Query(ctx, `SELECT user_id, role FROM meta_role_assignments
 		WHERE scope_type = $1 AND scope_id = $2 ORDER BY role, user_id`, scopeType, scopeID)
 	if err != nil {
@@ -248,17 +323,31 @@ func MembersOfScope(ctx context.Context, db DBTX, tenantID uuid.UUID, scopeType,
 func RevokeScopedRolesOf(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) error {
 	_, err := db.Exec(ctx, "DELETE FROM meta_role_assignments WHERE user_id = $1", userID)
 	if err == nil {
-		notify(Change{Tenant: tenantID, User: userID})
+		notify(Change{
+			Tenant: tenantID,
+			User:   userID,
+		})
 	}
 	return err
 }
 
 // RevokeScopedRolesOnScope removes every assignment on a scope; used when the scope record goes away.
-func RevokeScopedRolesOnScope(ctx context.Context, db DBTX, tenantID uuid.UUID, scopeType, scopeID string) error {
-	_, err := db.Exec(ctx, "DELETE FROM meta_role_assignments WHERE scope_type = $1 AND scope_id = $2",
-		scopeType, scopeID)
+func RevokeScopedRolesOnScope(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	scopeType, scopeID string,
+) error {
+	_, err := db.Exec(
+		ctx,
+		"DELETE FROM meta_role_assignments WHERE scope_type = $1 AND scope_id = $2",
+		scopeType,
+		scopeID,
+	)
 	if err == nil {
-		notify(Change{Tenant: tenantID}) // a scope went away: any member's scoped roles may have changed
+		notify(
+			Change{Tenant: tenantID},
+		) // a scope went away: any member's scoped roles may have changed
 	}
 	return err
 }

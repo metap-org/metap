@@ -39,7 +39,12 @@ func triggerRetryPolicy() *eventbus.RetryPolicy {
 // around eventbus.RunResilientConsumer. This and RunExecutor each reconnect independently
 // (separate EventBus connections) rather than sharing one, so one consumer reconnecting doesn't
 // interrupt the other's in-flight stream.
-func RunTriggerListener(ctx context.Context, connect func() (eventbus.EventBus, error), pool *pgxpool.Pool, config *ExecutorConfig) error {
+func RunTriggerListener(
+	ctx context.Context,
+	connect func() (eventbus.EventBus, error),
+	pool *pgxpool.Pool,
+	config *ExecutorConfig,
+) error {
 	policy := triggerRetryPolicy()
 	direct := newBackground(config)
 	defer direct.wait()
@@ -57,14 +62,34 @@ func RunTriggerListener(ctx context.Context, connect func() (eventbus.EventBus, 
 					rejectMalformed(event, "missing/invalid `action`")
 					return
 				}
-				dispatchTransition(ctx, pool, direct, policy, event, p.TenantID, t.Entity, p.Action, p.RecordID)
+				dispatchTransition(
+					ctx,
+					pool,
+					direct,
+					policy,
+					event,
+					p.TenantID,
+					t.Entity,
+					p.Action,
+					p.RecordID,
+				)
 			case events.KindRecord:
 				p, err := events.Decode[events.Envelope](event.Payload)
 				if err != nil || p.TenantID == uuid.Nil || p.RecordID == uuid.Nil {
 					rejectMalformed(event, "missing/invalid `tenantId`/`recordId`")
 					return
 				}
-				dispatchRecordEvent(ctx, pool, direct, policy, event, p.TenantID, t.Entity, string(t.Action), p.RecordID)
+				dispatchRecordEvent(
+					ctx,
+					pool,
+					direct,
+					policy,
+					event,
+					p.TenantID,
+					t.Entity,
+					string(t.Action),
+					p.RecordID,
+				)
 			default:
 				// Not a topic this listener cares about — acking is correct here, not a
 				// fallback: under a catch-all subscription, receiving other topics is the
@@ -85,24 +110,102 @@ func eventIDOf(event *eventbus.ConsumedEvent) uuid.UUID {
 }
 
 func rejectMalformed(event *eventbus.ConsumedEvent, reason string) {
-	slog.Warn("malformed trigger-worthy payload, routed to dead-letter queue", standard.LogRoutingKey, event.RoutingKey, "reason", reason)
+	slog.Warn(
+		"malformed trigger-worthy payload, routed to dead-letter queue",
+		standard.LogRoutingKey,
+		event.RoutingKey,
+		"reason",
+		reason,
+	)
 	event.NackLogged(false)
 }
 
-func dispatchTransition(ctx context.Context, pool *pgxpool.Pool, direct *background, policy *eventbus.RetryPolicy,
-	event *eventbus.ConsumedEvent, tenantID uuid.UUID, entity, action string, recordID uuid.UUID) {
-	claim, err := cron.DispatchOnTransitionMatches(ctx, pool, tenantID, entity, action, recordID, eventIDOf(event))
-	finishDispatch(ctx, pool, direct, policy, event, claim, err, func() ([]cron.ResumedWorkflowRun, error) {
-		return cron.DispatchOnWaitEventTransitionMatches(ctx, pool, tenantID, entity, action, recordID)
-	}, "on_transition", tenantID, entity, action)
+func dispatchTransition(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	direct *background,
+	policy *eventbus.RetryPolicy,
+	event *eventbus.ConsumedEvent,
+	tenantID uuid.UUID,
+	entity, action string,
+	recordID uuid.UUID,
+) {
+	claim, err := cron.DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenantID,
+		entity,
+		action,
+		recordID,
+		eventIDOf(event),
+	)
+	finishDispatch(
+		ctx,
+		pool,
+		direct,
+		policy,
+		event,
+		claim,
+		err,
+		func() ([]cron.ResumedWorkflowRun, error) {
+			return cron.DispatchOnWaitEventTransitionMatches(
+				ctx,
+				pool,
+				tenantID,
+				entity,
+				action,
+				recordID,
+			)
+		},
+		"on_transition",
+		tenantID,
+		entity,
+		action,
+	)
 }
 
-func dispatchRecordEvent(ctx context.Context, pool *pgxpool.Pool, direct *background, policy *eventbus.RetryPolicy,
-	event *eventbus.ConsumedEvent, tenantID uuid.UUID, entity, recordEvent string, recordID uuid.UUID) {
-	claim, err := cron.DispatchOnRecordEventMatches(ctx, pool, tenantID, entity, recordEvent, recordID, eventIDOf(event))
-	finishDispatch(ctx, pool, direct, policy, event, claim, err, func() ([]cron.ResumedWorkflowRun, error) {
-		return cron.DispatchOnWaitEventRecordMatches(ctx, pool, tenantID, entity, recordEvent, recordID)
-	}, "on_record_event", tenantID, entity, recordEvent)
+func dispatchRecordEvent(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	direct *background,
+	policy *eventbus.RetryPolicy,
+	event *eventbus.ConsumedEvent,
+	tenantID uuid.UUID,
+	entity, recordEvent string,
+	recordID uuid.UUID,
+) {
+	claim, err := cron.DispatchOnRecordEventMatches(
+		ctx,
+		pool,
+		tenantID,
+		entity,
+		recordEvent,
+		recordID,
+		eventIDOf(event),
+	)
+	finishDispatch(
+		ctx,
+		pool,
+		direct,
+		policy,
+		event,
+		claim,
+		err,
+		func() ([]cron.ResumedWorkflowRun, error) {
+			return cron.DispatchOnWaitEventRecordMatches(
+				ctx,
+				pool,
+				tenantID,
+				entity,
+				recordEvent,
+				recordID,
+			)
+		},
+		"on_record_event",
+		tenantID,
+		entity,
+		recordEvent,
+	)
 }
 
 // finishDispatch is the shared ack/nack + direct-dispatch/resume tail for both trigger kinds.
@@ -115,13 +218,35 @@ func dispatchRecordEvent(ctx context.Context, pool *pgxpool.Pool, direct *backgr
 // resumes leaves "waiting" inside the same transaction, so a later attempt won't match it
 // again), so a resume failure here just means this specific event didn't get to resume a
 // matching chain — the chain stays "waiting" and can still be resumed by any later matching event.
-func finishDispatch(ctx context.Context, pool *pgxpool.Pool, direct *background, policy *eventbus.RetryPolicy,
-	event *eventbus.ConsumedEvent, claim *cron.ClaimResult, fireErr error,
-	resumeQuery func() ([]cron.ResumedWorkflowRun, error), triggerKind string, tenantID uuid.UUID, entity, detail string) {
+func finishDispatch(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	direct *background,
+	policy *eventbus.RetryPolicy,
+	event *eventbus.ConsumedEvent,
+	claim *cron.ClaimResult,
+	fireErr error,
+	resumeQuery func() ([]cron.ResumedWorkflowRun, error),
+	triggerKind string,
+	tenantID uuid.UUID,
+	entity, detail string,
+) {
 	if fireErr != nil {
-		slog.Warn("failed to dispatch trigger matches, retrying with backoff",
-			standard.LogTenantID, tenantID, "entity", entity, standard.LogTriggerKind, triggerKind, "detail", detail,
-			standard.LogError, fireErr, "retry_count", event.RetryCount())
+		slog.Warn(
+			"failed to dispatch trigger matches, retrying with backoff",
+			standard.LogTenantID,
+			tenantID,
+			"entity",
+			entity,
+			standard.LogTriggerKind,
+			triggerKind,
+			"detail",
+			detail,
+			standard.LogError,
+			fireErr,
+			"retry_count",
+			event.RetryCount(),
+		)
 		_ = event.RetryOrGiveUp(ctx, policy)
 		return
 	}
@@ -130,8 +255,19 @@ func finishDispatch(ctx context.Context, pool *pgxpool.Pool, direct *background,
 	// later event, not be woken by the one that started it.
 	resumed, err := resumeQuery()
 	if err != nil {
-		slog.Error("failed to resume wait_event chains for this event — any matching chain stays waiting",
-			standard.LogTenantID, tenantID, "entity", entity, standard.LogTriggerKind, triggerKind, "detail", detail, standard.LogError, err)
+		slog.Error(
+			"failed to resume wait_event chains for this event — any matching chain stays waiting",
+			standard.LogTenantID,
+			tenantID,
+			"entity",
+			entity,
+			standard.LogTriggerKind,
+			triggerKind,
+			"detail",
+			detail,
+			standard.LogError,
+			err,
+		)
 	} else {
 		for i := range resumed {
 			// The match already took the chain out of "waiting", so it runs here or not at all.

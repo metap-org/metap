@@ -46,7 +46,11 @@ func TestExpiryFollowsTheAskAndTheTenantsCap(t *testing.T) {
 
 func TestTheCapRefusalSaysWhatToAsk(t *testing.T) {
 	_, why := expiry(0, 90, time.Now())
-	require.Equal(t, "This tenant limits API keys to 90 days; set expiresInDays between 1 and 90.", why)
+	require.Equal(
+		t,
+		"This tenant limits API keys to 90 days; set expiresInDays between 1 and 90.",
+		why,
+	)
 	_, why = expiry(4000, 0, time.Now())
 	require.Equal(t, "expiresInDays must be between 0 and 3650", why)
 }

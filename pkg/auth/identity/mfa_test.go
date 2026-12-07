@@ -21,7 +21,12 @@ func TestMatchTOTPWindowAndReplay(t *testing.T) {
 	step := now.Unix() / 30
 	cur := totpCode(secret, step)
 	assert.Equal(t, step, matchTOTP(secret, cur, now, 0))
-	assert.Equal(t, step-1, matchTOTP(secret, totpCode(secret, step-1), now, 0), "one step of drift is allowed")
+	assert.Equal(
+		t,
+		step-1,
+		matchTOTP(secret, totpCode(secret, step-1), now, 0),
+		"one step of drift is allowed",
+	)
 	assert.Zero(t, matchTOTP(secret, totpCode(secret, step-2), now, 0), "two steps is too old")
 	assert.Zero(t, matchTOTP(secret, cur, now, step), "a code already used is refused")
 	assert.Zero(t, matchTOTP(secret, "12345", now, 0))

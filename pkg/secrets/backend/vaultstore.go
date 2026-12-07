@@ -89,7 +89,10 @@ func NewVaultStore(addr, token string) (*VaultStore, error) {
 
 // NewVaultStoreWithAppRole logs in via AppRole (role_id/secret_id) — mount is the AppRole auth
 // backend's mount path, "approle" unless an operator has mounted it somewhere else.
-func NewVaultStoreWithAppRole(ctx context.Context, addr, mount, roleID, secretID string) (*VaultStore, error) {
+func NewVaultStoreWithAppRole(
+	ctx context.Context,
+	addr, mount, roleID, secretID string,
+) (*VaultStore, error) {
 	client, err := buildVaultClient(addr, "")
 	if err != nil {
 		return nil, err
@@ -101,15 +104,26 @@ func NewVaultStoreWithAppRole(ctx context.Context, addr, mount, roleID, secretID
 	return &VaultStore{
 		client:    client,
 		expiresAt: expiresAt,
-		approle:   &vaultAppRoleConfig{mount: mount, roleID: roleID, secretID: secretID},
+		approle: &vaultAppRoleConfig{
+			mount:    mount,
+			roleID:   roleID,
+			secretID: secretID,
+		},
 	}, nil
 }
 
-func NewVaultStoreWithDefaultAppRole(ctx context.Context, addr, roleID, secretID string) (*VaultStore, error) {
+func NewVaultStoreWithDefaultAppRole(
+	ctx context.Context,
+	addr, roleID, secretID string,
+) (*VaultStore, error) {
 	return NewVaultStoreWithAppRole(ctx, addr, defaultApproleMount, roleID, secretID)
 }
 
-func loginApprole(ctx context.Context, client *vaultapi.Client, mount, roleID, secretID string) (*time.Time, error) {
+func loginApprole(
+	ctx context.Context,
+	client *vaultapi.Client,
+	mount, roleID, secretID string,
+) (*time.Time, error) {
 	secret, err := client.Logical().WriteWithContext(ctx, "auth/"+mount+"/login", map[string]any{
 		"role_id":   roleID,
 		"secret_id": secretID,
@@ -143,7 +157,13 @@ func (s *VaultStore) ensureFreshToken(ctx context.Context) error {
 		return nil
 	}
 
-	expiresAt, err := loginApprole(ctx, s.client, s.approle.mount, s.approle.roleID, s.approle.secretID)
+	expiresAt, err := loginApprole(
+		ctx,
+		s.client,
+		s.approle.mount,
+		s.approle.roleID,
+		s.approle.secretID,
+	)
 	if err != nil {
 		return fmt.Errorf("AppRole re-login (renewal fallback) failed: %w", err)
 	}
@@ -166,12 +186,21 @@ func (s *VaultStore) PutDSN(ctx context.Context, dsnSecretRef, dsn string) error
 	}
 	path := vaultDSNPathPrefix + "/" + dsnSecretRef
 	if _, err := kv.Put(ctx, path, map[string]any{"dsn": dsn}); err != nil {
-		return fmt.Errorf("vault kv2 write failed for dsn_secret_ref %s at %s/%s: %w", dsnSecretRef, vaultMount, path, err)
+		return fmt.Errorf(
+			"vault kv2 write failed for dsn_secret_ref %s at %s/%s: %w",
+			dsnSecretRef,
+			vaultMount,
+			path,
+			err,
+		)
 	}
 	return nil
 }
 
-func (s *VaultStore) DbCredentials(ctx context.Context, dsnSecretRef string) (*secrets.DbCreds, error) {
+func (s *VaultStore) DbCredentials(
+	ctx context.Context,
+	dsnSecretRef string,
+) (*secrets.DbCreds, error) {
 	kv, err := s.kv2(ctx)
 	if err != nil {
 		return nil, err
@@ -179,7 +208,13 @@ func (s *VaultStore) DbCredentials(ctx context.Context, dsnSecretRef string) (*s
 	path := vaultDSNPathPrefix + "/" + dsnSecretRef
 	secret, err := kv.Get(ctx, path)
 	if err != nil {
-		return nil, fmt.Errorf("vault kv2 read failed for dsn_secret_ref %s at %s/%s: %w", dsnSecretRef, vaultMount, path, err)
+		return nil, fmt.Errorf(
+			"vault kv2 read failed for dsn_secret_ref %s at %s/%s: %w",
+			dsnSecretRef,
+			vaultMount,
+			path,
+			err,
+		)
 	}
 	dsn, _ := secret.Data["dsn"].(string)
 	return &secrets.DbCreds{DSN: dsn}, nil
@@ -193,7 +228,13 @@ func (s *VaultStore) GetSecret(ctx context.Context, secretRef string) (string, e
 	path := vaultSecretPathPrefix + "/" + secretRef
 	secret, err := kv.Get(ctx, path)
 	if err != nil {
-		return "", fmt.Errorf("vault kv2 read failed for secret %s at %s/%s: %w", secretRef, vaultMount, path, err)
+		return "", fmt.Errorf(
+			"vault kv2 read failed for secret %s at %s/%s: %w",
+			secretRef,
+			vaultMount,
+			path,
+			err,
+		)
 	}
 	value, _ := secret.Data["value"].(string)
 	return value, nil
@@ -208,7 +249,13 @@ func (s *VaultStore) PutSecret(ctx context.Context, secretRef, value string) err
 	// The error is deliberately built from the path only — value must never reach a message
 	// that ends up in a log or an HTTP response.
 	if _, err := kv.Put(ctx, path, map[string]any{"value": value}); err != nil {
-		return fmt.Errorf("vault kv2 write failed for secret %s at %s/%s: %w", secretRef, vaultMount, path, err)
+		return fmt.Errorf(
+			"vault kv2 write failed for secret %s at %s/%s: %w",
+			secretRef,
+			vaultMount,
+			path,
+			err,
+		)
 	}
 	return nil
 }
@@ -220,7 +267,13 @@ func (s *VaultStore) DeleteSecret(ctx context.Context, secretRef string) error {
 	}
 	path := vaultSecretPathPrefix + "/" + secretRef
 	if err := kv.DeleteMetadata(ctx, path); err != nil {
-		return fmt.Errorf("vault kv2 delete failed for secret %s at %s/%s: %w", secretRef, vaultMount, path, err)
+		return fmt.Errorf(
+			"vault kv2 delete failed for secret %s at %s/%s: %w",
+			secretRef,
+			vaultMount,
+			path,
+			err,
+		)
 	}
 	return nil
 }

@@ -22,7 +22,11 @@ func Plan(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 	ops := Diff(desired, actual, renames)
 	planned := make([]PlannedOp, len(ops))
 	for i, op := range ops {
-		planned[i] = PlannedOp{Op: op, SQL: buildSQL(desired.Table, op), Destructive: op.IsDestructive()}
+		planned[i] = PlannedOp{
+			Op:          op,
+			SQL:         buildSQL(desired.Table, op),
+			Destructive: op.IsDestructive(),
+		}
 	}
 	return planned
 }

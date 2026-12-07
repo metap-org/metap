@@ -25,8 +25,10 @@ func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, monthsAhead int) 
 // 0038 applied), so a periodic caller can stay idle instead of failing every interval.
 func PartitioningPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	var present bool
-	err := pool.QueryRow(ctx,
-		`SELECT to_regprocedure('meta_ensure_audit_partitions(date, integer)') IS NOT NULL`).Scan(&present)
+	err := pool.QueryRow(
+		ctx,
+		`SELECT to_regprocedure('meta_ensure_audit_partitions(date, integer)') IS NOT NULL`,
+	).Scan(&present)
 	return present, err
 }
 
@@ -34,7 +36,11 @@ func PartitioningPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) 
 // EntityAuditConfig.Parent (or before migration 0039), from the parent reference column of each
 // entry's record in table. Entries whose record no longer exists, or has no parent, stay NULL.
 // Only touches rows with parent_id IS NULL, so it is safe to re-run. Returns rows updated.
-func BackfillParents(ctx context.Context, pool *pgxpool.Pool, entity, table, parentField, parentEntity string) (int64, error) {
+func BackfillParents(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	entity, table, parentField, parentEntity string,
+) (int64, error) {
 	tableIdent := pgx.Identifier(strings.Split(table, ".")).Sanitize()
 	fieldIdent := pgx.Identifier{parentField}.Sanitize()
 	tag, err := pool.Exec(ctx, `UPDATE meta_audit_trail_entries a

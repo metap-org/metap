@@ -12,29 +12,57 @@ func EntityFieldJSONSchema() map[string]any {
 			"label": map[string]any{"type": "string"},
 			"kind": map[string]any{
 				"type": "string",
-				"enum": []string{"id", "string", "number", "boolean", "date", "datetime", "money", "enum", "reference", "json"},
+				"enum": []string{
+					"id",
+					"string",
+					"number",
+					"boolean",
+					"date",
+					"datetime",
+					"money",
+					"enum",
+					"reference",
+					"json",
+				},
 			},
-			"required":        map[string]any{"type": "boolean"},
-			"indexed":         map[string]any{"type": "boolean"},
-			"unique":          map[string]any{"type": "boolean"},
-			"system":          map[string]any{"type": "boolean"},
-			"enumValues":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"required": map[string]any{"type": "boolean"},
+			"indexed":  map[string]any{"type": "boolean"},
+			"unique":   map[string]any{"type": "boolean"},
+			"system":   map[string]any{"type": "boolean"},
+			"enumValues": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
 			"refEntity":       map[string]any{"type": "string"},
 			"refDisplayField": map[string]any{"type": "string"},
 			"searchable":      map[string]any{"type": "boolean"},
-			"searchMode":      map[string]any{"type": "string", "enum": []string{"substring", "fts"}},
-			"sortable":        map[string]any{"type": "boolean"},
-			"storage":         map[string]any{"type": "string", "enum": []string{"native", "column"}},
-			"min":             map[string]any{"type": "number"},
-			"max":             map[string]any{"type": "number"},
-			"minLength":       map[string]any{"type": "number"},
-			"maxLength":       map[string]any{"type": "number"},
-			"computed":        computedSpecJSONSchema(),
+			"searchMode": map[string]any{
+				"type": "string",
+				"enum": []string{"substring", "fts"},
+			},
+			"sortable": map[string]any{"type": "boolean"},
+			"storage": map[string]any{
+				"type": "string",
+				"enum": []string{"native", "column"},
+			},
+			"min":       map[string]any{"type": "number"},
+			"max":       map[string]any{"type": "number"},
+			"minLength": map[string]any{"type": "number"},
+			"maxLength": map[string]any{"type": "number"},
+			"computed":  computedSpecJSONSchema(),
 			"widget": map[string]any{
 				"type":        "string",
 				"description": "Input control a generic form renders for this field (presentation only).",
 				"enum": []string{
-					"switch", "checkbox", "select", "radio", "combobox", "textarea", "multiselect", "checkboxGroup", "tags",
+					"switch",
+					"checkbox",
+					"select",
+					"radio",
+					"combobox",
+					"textarea",
+					"multiselect",
+					"checkboxGroup",
+					"tags",
 				},
 			},
 		},
@@ -47,7 +75,10 @@ func computedSpecJSONSchema() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"expression": map[string]any{"type": "string"},
-			"dependsOn":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"dependsOn": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
 		},
 		"required": []string{"expression", "dependsOn"},
 	}
@@ -57,13 +88,22 @@ func EntityListViewJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"name":           map[string]any{"type": "string"},
-			"label":          map[string]any{"type": "string"},
-			"fields":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"filters":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"requiredFields": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"defaultSort":    map[string]any{"type": "string"},
-			"maxLimit":       map[string]any{"type": "number"},
+			"name":  map[string]any{"type": "string"},
+			"label": map[string]any{"type": "string"},
+			"fields": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"filters": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"requiredFields": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"defaultSort": map[string]any{"type": "string"},
+			"maxLimit":    map[string]any{"type": "number"},
 		},
 		"required": []string{"name", "label", "fields", "filters", "maxLimit"},
 	}
@@ -98,8 +138,11 @@ func RelatedViewJSONSchema() map[string]any {
 			"label":       map[string]any{"type": "string"},
 			"entity":      map[string]any{"type": "string"},
 			"filterField": map[string]any{"type": "string"},
-			"fields":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"limit":       map[string]any{"type": "number"},
+			"fields": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"limit": map[string]any{"type": "number"},
 		},
 		"required": []string{"name", "label", "entity", "filterField", "fields"},
 	}
@@ -111,7 +154,10 @@ func FieldDisplayHintJSONSchema() map[string]any {
 		"properties": map[string]any{
 			"field":      map[string]any{"type": "string"},
 			"resolveVia": map[string]any{"type": "string"},
-			"enumTones":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+			"enumTones": map[string]any{
+				"type":                 "object",
+				"additionalProperties": map[string]any{"type": "string"},
+			},
 		},
 		"required": []string{"field"},
 	}
@@ -121,10 +167,16 @@ func EntityWorkflowJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"stateField":     map[string]any{"type": "string"},
-			"initialState":   map[string]any{"type": "string"},
-			"terminalStates": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"transitions":    map[string]any{"type": "array", "items": workflowTransitionJSONSchema()},
+			"stateField":   map[string]any{"type": "string"},
+			"initialState": map[string]any{"type": "string"},
+			"terminalStates": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
+			"transitions": map[string]any{
+				"type":  "array",
+				"items": workflowTransitionJSONSchema(),
+			},
 		},
 		"required": []string{"stateField", "initialState", "terminalStates", "transitions"},
 	}
@@ -134,15 +186,21 @@ func entitySummaryJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"name":              map[string]any{"type": "string"},
-			"label":             map[string]any{"type": "string"},
-			"fields":            map[string]any{"type": "array", "items": EntityFieldJSONSchema()},
-			"listViews":         map[string]any{"type": "array", "items": EntityListViewJSONSchema()},
-			"workflow":          EntityWorkflowJSONSchema(),
-			"relatedViews":      map[string]any{"type": "array", "items": RelatedViewJSONSchema()},
-			"fieldDisplayHints": map[string]any{"type": "array", "items": FieldDisplayHintJSONSchema()},
-			"audit":             entityAuditConfigJSONSchema(),
-			"version":           map[string]any{"type": "string"},
+			"name":   map[string]any{"type": "string"},
+			"label":  map[string]any{"type": "string"},
+			"fields": map[string]any{"type": "array", "items": EntityFieldJSONSchema()},
+			"listViews": map[string]any{
+				"type":  "array",
+				"items": EntityListViewJSONSchema(),
+			},
+			"workflow":     EntityWorkflowJSONSchema(),
+			"relatedViews": map[string]any{"type": "array", "items": RelatedViewJSONSchema()},
+			"fieldDisplayHints": map[string]any{
+				"type":  "array",
+				"items": FieldDisplayHintJSONSchema(),
+			},
+			"audit":   entityAuditConfigJSONSchema(),
+			"version": map[string]any{"type": "string"},
 		},
 		"required": []string{"name", "label", "fields", "listViews", "version"},
 	}
@@ -152,8 +210,11 @@ func entityAuditConfigJSONSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"enabled":        map[string]any{"type": "boolean"},
-			"redactedFields": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"enabled": map[string]any{"type": "boolean"},
+			"redactedFields": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"type": "string"},
+			},
 		},
 		"required": []string{"enabled"},
 	}
@@ -175,7 +236,12 @@ func GenerateOpenAPIDocument() map[string]any {
 								"schema": map[string]any{
 									"type": "object",
 									"properties": map[string]any{
-										"data": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/EntitySummary"}},
+										"data": map[string]any{
+											"type": "array",
+											"items": map[string]any{
+												"$ref": "#/components/schemas/EntitySummary",
+											},
+										},
 									},
 								},
 							},
@@ -193,8 +259,12 @@ func GenerateOpenAPIDocument() map[string]any {
 						"content": map[string]any{
 							standard.MediaTypeJSON: map[string]any{
 								"schema": map[string]any{
-									"type":       "object",
-									"properties": map[string]any{"data": map[string]any{"$ref": "#/components/schemas/EntitySummary"}},
+									"type": "object",
+									"properties": map[string]any{
+										"data": map[string]any{
+											"$ref": "#/components/schemas/EntitySummary",
+										},
+									},
 								},
 							},
 						},
@@ -212,8 +282,13 @@ func GenerateOpenAPIDocument() map[string]any {
 						"content": map[string]any{
 							standard.MediaTypeJSON: map[string]any{
 								"schema": map[string]any{
-									"type":       "object",
-									"properties": map[string]any{"data": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+									"type": "object",
+									"properties": map[string]any{
+										"data": map[string]any{
+											"type":  "array",
+											"items": map[string]any{"type": "string"},
+										},
+									},
 								},
 							},
 						},

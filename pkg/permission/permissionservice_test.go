@@ -10,13 +10,25 @@ import (
 
 type emptyStore struct{}
 
-func (emptyStore) FindContextPolicies(context.Context, uuid.UUID, string, string) ([]PolicyRow, error) {
+func (emptyStore) FindContextPolicies(
+	context.Context,
+	uuid.UUID,
+	string,
+	string,
+) ([]PolicyRow, error) {
 	return nil, nil
 }
 func (emptyStore) LoadAllPolicies(context.Context, uuid.UUID, string) ([]PolicyRow, error) {
 	return nil, nil
 }
-func (emptyStore) FindExplainPolicies(context.Context, uuid.UUID, string, string, ExplainOptions) ([]PolicyRow, error) {
+
+func (emptyStore) FindExplainPolicies(
+	context.Context,
+	uuid.UUID,
+	string,
+	string,
+	ExplainOptions,
+) ([]PolicyRow, error) {
 	return nil, nil
 }
 func (emptyStore) ListPolicies(context.Context, uuid.UUID, string, bool) ([]PolicyRow, error) {
@@ -29,12 +41,24 @@ func (emptyStore) CreatePolicy(context.Context, uuid.UUID, string, string, []str
 func (emptyStore) DeletePolicy(context.Context, uuid.UUID, uuid.UUID) error {
 	panic("unimplemented")
 }
-func (emptyStore) SyncBasicPolicies(context.Context, uuid.UUID, string, []RoleActionGrant, *uuid.UUID) ([]PolicyRow, error) {
+
+func (emptyStore) SyncBasicPolicies(
+	context.Context,
+	uuid.UUID,
+	string,
+	[]RoleActionGrant,
+	*uuid.UUID,
+) ([]PolicyRow, error) {
 	panic("unimplemented")
 }
 
 func adminContext(scope string, hasScope bool) *RequestContext {
-	ctx := &RequestContext{TenantID: uuid.NewString(), UserID: uuid.NewString(), Roles: []string{"admin"}, HasRoles: true}
+	ctx := &RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	}
 	if hasScope {
 		ctx.ApplyOAuthGrant(scope, "client", true)
 	}
@@ -79,7 +103,12 @@ func TestCanRunActionPolicyThenDeclaredRolesThenOpen(t *testing.T) {
 	store := rowStore{rows: rows}
 	svc := NewPermissionService(store)
 	caller := func(roles ...string) *RequestContext {
-		return &RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: roles, HasRoles: true}
+		return &RequestContext{
+			TenantID: tenant.String(),
+			UserID:   uuid.NewString(),
+			Roles:    roles,
+			HasRoles: true,
+		}
 	}
 	can := func(rc *RequestContext, declared ...string) bool {
 		d, err := svc.CanRunAction(context.Background(), rc, "waf.zones", "verifyDns", declared)
@@ -96,13 +125,35 @@ func TestCanRunActionPolicyThenDeclaredRolesThenOpen(t *testing.T) {
 	require.True(t, can(caller("admin"), "analyst"))
 
 	// The tenant gives viewer the action: its policy replaces the declared roles, for everyone.
-	rows["waf.zones|action:verifyDns"] = []PolicyRow{{Entity: "waf.zones", Action: "action:verifyDns", Roles: []string{"viewer"}, HasRoles: true, Effect: EffectAllow}}
-	require.True(t, can(caller("viewer"), "analyst"), "a policy grants it although the code did not declare the role")
-	require.False(t, can(caller("analyst"), "analyst"), "and the declared role no longer counts once the tenant has policies")
+	rows["waf.zones|action:verifyDns"] = []PolicyRow{
+		{
+			Entity:   "waf.zones",
+			Action:   "action:verifyDns",
+			Roles:    []string{"viewer"},
+			HasRoles: true,
+			Effect:   EffectAllow,
+		},
+	}
+	require.True(
+		t,
+		can(caller("viewer"), "analyst"),
+		"a policy grants it although the code did not declare the role",
+	)
+	require.False(
+		t,
+		can(caller("analyst"), "analyst"),
+		"and the declared role no longer counts once the tenant has policies",
+	)
 
 	// An explicit deny wins over an allow.
 	rows["waf.zones|action:verifyDns"] = append(rows["waf.zones|action:verifyDns"],
-		PolicyRow{Entity: "waf.zones", Action: "action:verifyDns", Roles: []string{"viewer"}, HasRoles: true, Effect: EffectDeny})
+		PolicyRow{
+			Entity:   "waf.zones",
+			Action:   "action:verifyDns",
+			Roles:    []string{"viewer"},
+			HasRoles: true,
+			Effect:   EffectDeny,
+		})
 	require.False(t, can(caller("viewer"), "analyst"))
 }
 
@@ -118,6 +169,10 @@ type rowStore struct {
 	rows map[string][]PolicyRow
 }
 
-func (r rowStore) FindContextPolicies(_ context.Context, _ uuid.UUID, entity, action string) ([]PolicyRow, error) {
+func (r rowStore) FindContextPolicies(
+	_ context.Context,
+	_ uuid.UUID,
+	entity, action string,
+) ([]PolicyRow, error) {
 	return r.rows[entity+"|"+action], nil
 }

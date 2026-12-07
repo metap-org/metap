@@ -26,7 +26,9 @@ func rootClient(t *testing.T) (*vaultapi.Client, string) {
 	t.Helper()
 	addr, token := os.Getenv("VAULT_ADDR"), os.Getenv("VAULT_TOKEN")
 	if addr == "" || token == "" {
-		t.Fatal("VAULT_ADDR and VAULT_TOKEN must be set (e.g. http://127.0.0.1:8200 / metap-dev-root-token, `docker compose up -d vault`)")
+		t.Fatal(
+			"VAULT_ADDR and VAULT_TOKEN must be set (e.g. http://127.0.0.1:8200 / metap-dev-root-token, `docker compose up -d vault`)",
+		)
 	}
 	client, err := buildVaultClient(addr, token)
 	require.NoError(t, err)
@@ -37,13 +39,21 @@ func rootClient(t *testing.T) (*vaultapi.Client, string) {
 
 // provisionAppRole enables the approle backend (idempotent), writes a policy scoped to the
 // paths VaultStore uses, and creates a fresh role — returning its role_id and a new secret_id.
-func provisionAppRole(t *testing.T, root *vaultapi.Client, role map[string]any) (roleID, secretID string) {
+func provisionAppRole(
+	t *testing.T,
+	root *vaultapi.Client,
+	role map[string]any,
+) (roleID, secretID string) {
 	t.Helper()
 	ctx := context.Background()
 	auths, err := root.Sys().ListAuthWithContext(ctx)
 	require.NoError(t, err)
 	if _, ok := auths[defaultApproleMount+"/"]; !ok {
-		require.NoError(t, root.Sys().EnableAuthWithOptionsWithContext(ctx, defaultApproleMount, &vaultapi.EnableAuthOptions{Type: "approle"}))
+		require.NoError(
+			t,
+			root.Sys().
+				EnableAuthWithOptionsWithContext(ctx, defaultApproleMount, &vaultapi.EnableAuthOptions{Type: "approle"}),
+		)
 	}
 	require.NoError(t, root.Sys().PutPolicyWithContext(ctx, testPolicy, `
 path "secret/data/metap/*"     { capabilities = ["create", "read", "update", "delete"] }
@@ -82,7 +92,12 @@ func TestVaultStoreSecretAndDSNRoundTrip(t *testing.T) {
 
 	require.NoError(t, store.DeleteSecret(ctx, ref))
 	_, err = store.GetSecret(ctx, ref)
-	require.True(t, errors.Is(err, vaultapi.ErrSecretNotFound), "want not-found after delete, got %v", err)
+	require.True(
+		t,
+		errors.Is(err, vaultapi.ErrSecretNotFound),
+		"want not-found after delete, got %v",
+		err,
+	)
 
 	dsnRef := "it-dsn-" + uuid.NewString()
 	dsn := "postgres://u:p@db:5432/tenant"
@@ -112,7 +127,12 @@ func TestVaultStoreAppRoleRenewsWithoutReusingSingleUseSecretID(t *testing.T) {
 	got, err := store.GetSecret(ctx, ref)
 	require.NoError(t, err)
 	require.Equal(t, "v", got)
-	require.Equal(t, tokenBefore, store.client.Token(), "renewal must extend the same token, not log in again")
+	require.Equal(
+		t,
+		tokenBefore,
+		store.client.Token(),
+		"renewal must extend the same token, not log in again",
+	)
 	require.NoError(t, store.DeleteSecret(ctx, ref))
 }
 
@@ -121,7 +141,11 @@ func TestVaultStoreAppRoleRenewsWithoutReusingSingleUseSecretID(t *testing.T) {
 func TestVaultStoreAppRoleFallsBackToReLogin(t *testing.T) {
 	root, addr := rootClient(t)
 	ctx := context.Background()
-	roleID, secretID := provisionAppRole(t, root, map[string]any{"token_ttl": "30s", "token_max_ttl": "10m"})
+	roleID, secretID := provisionAppRole(
+		t,
+		root,
+		map[string]any{"token_ttl": "30s", "token_max_ttl": "10m"},
+	)
 	store, err := NewVaultStoreWithDefaultAppRole(ctx, addr, roleID, secretID)
 	require.NoError(t, err)
 	revoked := store.client.Token()

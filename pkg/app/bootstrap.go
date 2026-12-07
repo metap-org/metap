@@ -90,7 +90,16 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 	if err != nil {
 		return err
 	}
-	return ApplyBootstrap(ctx, registry, permissions, router, tenants, decl, env.String("NODE_ENV", "") == "production", opts.Name)
+	return ApplyBootstrap(
+		ctx,
+		registry,
+		permissions,
+		router,
+		tenants,
+		decl,
+		env.String("NODE_ENV", "") == "production",
+		opts.Name,
+	)
 }
 
 // declaration is everything the binary submitted, plus extra, plus the BOOTSTRAP_FILE overlay.
@@ -110,28 +119,61 @@ func declaration(extra *bootstrap.Bootstrap) (bootstrap.Bootstrap, error) {
 }
 
 // ApplyBootstrap applies decl to each tenant, stopping at the first error.
-func ApplyBootstrap(ctx context.Context, registry *metadata.MetadataRegistry, permissions *permission.PermissionService,
-	router *tenancy.Router, tenants []uuid.UUID, decl bootstrap.Bootstrap, production bool, name string) error {
+func ApplyBootstrap(
+	ctx context.Context,
+	registry *metadata.MetadataRegistry,
+	permissions *permission.PermissionService,
+	router *tenancy.Router,
+	tenants []uuid.UUID,
+	decl bootstrap.Bootstrap,
+	production bool,
+	name string,
+) error {
 	deps := bootstrap.Deps{
 		Registry: registry,
 		Policies: permissions,
-		Identity: bootstrap.ScopedIdentity{Shared: router.SharedPool(), Pool: func(ctx context.Context, tenantID uuid.UUID) (rolestore.DBTX, error) {
-			return router.PoolFor(ctx, tenantID)
-		}},
+		Identity: bootstrap.ScopedIdentity{
+			Shared: router.SharedPool(),
+			Pool: func(ctx context.Context, tenantID uuid.UUID) (rolestore.DBTX, error) {
+				return router.PoolFor(ctx, tenantID)
+			},
+		},
 	}
 	for _, tenantID := range tenants {
-		res, err := bootstrap.Apply(ctx, deps, tenantID, decl, bootstrap.Options{Production: production})
+		res, err := bootstrap.Apply(
+			ctx,
+			deps,
+			tenantID,
+			decl,
+			bootstrap.Options{Production: production},
+		)
 		if err != nil {
 			return fmt.Errorf("tenant %s: %w", tenantID, err)
 		}
-		slog.Info(name+" applied", "tenant", tenantID,
-			"policies_created", res.PoliciesCreated, "policies_existing", res.PoliciesExisting,
-			"users_created", len(res.UsersCreated), "users_existing", len(res.UsersExisting), "users_skipped", len(res.UsersSkipped))
+		slog.Info(
+			name+" applied",
+			"tenant",
+			tenantID,
+			"policies_created",
+			res.PoliciesCreated,
+			"policies_existing",
+			res.PoliciesExisting,
+			"users_created",
+			len(res.UsersCreated),
+			"users_existing",
+			len(res.UsersExisting),
+			"users_skipped",
+			len(res.UsersSkipped),
+		)
 	}
 	return nil
 }
 
-func bootstrapTargets(ctx context.Context, registry tenancy.TenantRegistry, raw string) ([]uuid.UUID, error) {
+func bootstrapTargets(
+	ctx context.Context,
+	registry tenancy.TenantRegistry,
+	raw string,
+) ([]uuid.UUID, error) {
 	raw = strings.TrimSpace(raw)
 	if raw != "" && raw != "all" {
 		var out []uuid.UUID
@@ -146,7 +188,9 @@ func bootstrapTargets(ctx context.Context, registry tenancy.TenantRegistry, raw 
 	}
 	lister, ok := registry.(tenancy.TenantLister)
 	if !ok {
-		return nil, fmt.Errorf("BOOTSTRAP_TENANT_IDS: name the tenants (comma-separated ids): this service has no registry that lists them")
+		return nil, fmt.Errorf(
+			"BOOTSTRAP_TENANT_IDS: name the tenants (comma-separated ids): this service has no registry that lists them",
+		)
 	}
 	summaries, err := lister.List(ctx)
 	if err != nil {

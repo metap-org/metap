@@ -20,11 +20,22 @@ func TestFieldsProjection(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenantID, userID := uuid.New(), uuid.New()
-	_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID)
+	_, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'")
-		pool.Exec(context.Background(), fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable), tenantID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_type = 'test.orders'",
+		)
+		pool.Exec(
+			context.Background(),
+			fmt.Sprintf("DELETE FROM %s WHERE tenant_id = $1", testOrdersTable),
+			tenantID,
+		)
 		pool.Exec(context.Background(), "DELETE FROM meta_user_roles")
 	})
 	ensureTestOrdersTable(t, pool)
@@ -33,7 +44,13 @@ func TestFieldsProjection(t *testing.T) {
 	require.NoError(t, err)
 	base := startTestServer(t, state, nil)
 
-	res := doRequest(t, "POST", base+"/api/test.orders", token, map[string]any{"data": map[string]any{"name": "A", "status": "draft"}})
+	res := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders",
+		token,
+		map[string]any{"data": map[string]any{"name": "A", "status": "draft"}},
+	)
 	require.Equal(t, 201, res.StatusCode)
 	id := decodeJSON(t, res)["data"].(map[string]any)["id"].(string)
 
@@ -60,7 +77,12 @@ func TestFieldsProjection(t *testing.T) {
 
 	res = doRequest(t, "GET", base+"/api/test.orders/"+id, token, nil)
 	require.Equal(t, 200, res.StatusCode)
-	assert.Contains(t, decodeJSON(t, res)["data"].(map[string]any)["data"], "status", "without fields every readable field comes back")
+	assert.Contains(
+		t,
+		decodeJSON(t, res)["data"].(map[string]any)["data"],
+		"status",
+		"without fields every readable field comes back",
+	)
 
 	res = doRequest(t, "GET", base+"/api/test.orders?fields=name,nope", token, nil)
 	require.Equal(t, 400, res.StatusCode)

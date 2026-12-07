@@ -21,7 +21,16 @@ const columns = `id, name, description, kind, source, username, created_at, upda
 
 func scan(row pgx.Row) (Row, error) {
 	var c Row
-	err := row.Scan(&c.ID, &c.Name, &c.Description, &c.Kind, &c.Source, &c.Username, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(
+		&c.ID,
+		&c.Name,
+		&c.Description,
+		&c.Kind,
+		&c.Source,
+		&c.Username,
+		&c.CreatedAt,
+		&c.UpdatedAt,
+	)
 	return c, err
 }
 
@@ -61,7 +70,8 @@ func (s *PgStore) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
 }
 
 func (s *PgStore) Insert(ctx context.Context, tenant uuid.UUID, r Row, createdBy *uuid.UUID) error {
-	_, err := s.deps.DB().Exec(ctx, `INSERT INTO meta_tenant_credentials (id, name, description, kind, source, username, created_by)
+	_, err := s.deps.DB().
+		Exec(ctx, `INSERT INTO meta_tenant_credentials (id, name, description, kind, source, username, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, r.ID, r.Name, r.Description, r.Kind, r.Source, r.Username, createdBy)
 	return nameTaken(err)
 }
@@ -78,7 +88,10 @@ func (s *PgStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	return err
 }
 
-func (s *PgStore) Usage(ctx context.Context, tenant uuid.UUID) (map[uuid.UUID][]*CredentialUse, error) {
+func (s *PgStore) Usage(
+	ctx context.Context,
+	tenant uuid.UUID,
+) (map[uuid.UUID][]*CredentialUse, error) {
 	jobs, err := cron.ListJobs(ctx, s.deps.Cfg.Shared, tenant)
 	if err != nil {
 		return nil, err
@@ -86,7 +99,11 @@ func (s *PgStore) Usage(ctx context.Context, tenant uuid.UUID) (map[uuid.UUID][]
 	used := map[uuid.UUID][]*CredentialUse{}
 	for _, job := range jobs {
 		for _, id := range cron.ReferencedCredentials(job.TargetType, job.TargetConfig) {
-			used[id] = append(used[id], &CredentialUse{Kind: "cronJob", Id: job.ID.String(), Name: job.Name})
+			used[id] = append(used[id], &CredentialUse{
+				Kind: "cronJob",
+				Id:   job.ID.String(),
+				Name: job.Name,
+			})
 		}
 	}
 	return used, nil

@@ -48,7 +48,10 @@ func SyncDomains(ctx context.Context, db DBTX, tenant uuid.UUID, domains []strin
 
 // Domains lists the tenant's domains, oldest first.
 func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error) {
-	rows, err := db.Query(ctx, `SELECT domain, token, verified_at FROM meta_sso_domains ORDER BY created_at, domain`)
+	rows, err := db.Query(
+		ctx,
+		`SELECT domain, token, verified_at FROM meta_sso_domains ORDER BY created_at, domain`,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -66,9 +69,19 @@ func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error
 
 // MarkDomainVerified records that the tenant proved the domain. ErrDomainClaimed when another
 // tenant got there first; a tenant that never named the domain gets (false, nil).
-func MarkDomainVerified(ctx context.Context, db DBTX, tenant uuid.UUID, domain string, now time.Time) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE meta_sso_domains SET verified_at = $2 WHERE domain = $1 AND verified_at IS NULL`,
-		strings.ToLower(domain), now)
+func MarkDomainVerified(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	domain string,
+	now time.Time,
+) (bool, error) {
+	tag, err := db.Exec(
+		ctx,
+		`UPDATE meta_sso_domains SET verified_at = $2 WHERE domain = $1 AND verified_at IS NULL`,
+		strings.ToLower(domain),
+		now,
+	)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return false, ErrDomainClaimed
@@ -78,14 +91,20 @@ func MarkDomainVerified(ctx context.Context, db DBTX, tenant uuid.UUID, domain s
 	}
 	if tag.RowsAffected() == 0 {
 		var one int
-		err := db.QueryRow(ctx, `SELECT 1 FROM meta_sso_domains WHERE domain = $1`, strings.ToLower(domain)).Scan(&one)
+		err := db.QueryRow(ctx, `SELECT 1 FROM meta_sso_domains WHERE domain = $1`, strings.ToLower(domain)).
+			Scan(&one)
 		return err == nil, nil
 	}
 	return true, nil
 }
 
 // DomainVerifiedFor reports whether the tenant has proved it owns the domain of address.
-func DomainVerifiedFor(ctx context.Context, db DBTX, tenant uuid.UUID, address string) (bool, error) {
+func DomainVerifiedFor(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	address string,
+) (bool, error) {
 	at := strings.LastIndex(address, "@")
 	if at < 0 {
 		return false, nil

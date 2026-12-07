@@ -27,7 +27,10 @@ func NewRedisCache(url string, ttl time.Duration) (*RedisCache, error) {
 	if err := client.Ping(context.Background()).Err(); err != nil {
 		return nil, fmt.Errorf("connecting to redis at %s: %w", url, err)
 	}
-	return &RedisCache{client: client, ttl: ttl}, nil
+	return &RedisCache{
+		client: client,
+		ttl:    ttl,
+	}, nil
 }
 
 func (c *RedisCache) scopedKey(tenantID uuid.UUID, key string) (string, error) {
@@ -37,7 +40,11 @@ func (c *RedisCache) scopedKey(tenantID uuid.UUID, key string) (string, error) {
 	return fmt.Sprintf("metap-cache:%s:%s", tenantID, key), nil
 }
 
-func (c *RedisCache) Get(ctx context.Context, tenantID uuid.UUID, key string) ([]byte, bool, error) {
+func (c *RedisCache) Get(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	key string,
+) ([]byte, bool, error) {
 	scoped, err := c.scopedKey(tenantID, key)
 	if err != nil {
 		return nil, false, err

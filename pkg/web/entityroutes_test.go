@@ -25,7 +25,12 @@ func TestLiteralEntityRoutesWinOverTheGenericOnes(t *testing.T) {
 		"POST /api/x.things/{id}/transitions/{action}",
 		"POST /api/x.things/{id}/actions/poke", "POST /api/x.things/actions/sweep",
 	} {
-		r.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+		r.Handle(
+			pattern,
+			http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) },
+			),
+		)
 	}
 
 	for _, call := range [][2]string{

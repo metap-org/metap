@@ -63,12 +63,30 @@ func TestAuthorizeAndVerifyCallbackRecoversTheIdpIdentityViaUserinfo(t *testing.
 
 	authURL, _, pkceVerifier, err := OAuth2LoginAuthorizeURL(config, "shhh")
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(authURL, config.AuthorizeURL), "expected %q to start with %q", authURL, config.AuthorizeURL)
+	require.True(
+		t,
+		strings.HasPrefix(authURL, config.AuthorizeURL),
+		"expected %q to start with %q",
+		authURL,
+		config.AuthorizeURL,
+	)
 
-	identity, err := OAuth2LoginVerifyCallback(context.Background(), config, "shhh", "any-code", pkceVerifier)
+	identity, err := OAuth2LoginVerifyCallback(
+		context.Background(),
+		config,
+		"shhh",
+		"any-code",
+		pkceVerifier,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "person@example.com", identity.Email, "got email %q", identity.Email)
-	require.Equal(t, "987654321", identity.ExternalSubject, "got external subject %q", identity.ExternalSubject)
+	require.Equal(
+		t,
+		"987654321",
+		identity.ExternalSubject,
+		"got external subject %q",
+		identity.ExternalSubject,
+	)
 }
 
 // A provider whose id field is a string (matching OIDC's own sub convention) must work
@@ -79,7 +97,13 @@ func TestStringShapedSubjectFieldAlsoWorks(t *testing.T) {
 
 	_, _, pkceVerifier, err := OAuth2LoginAuthorizeURL(config, "shhh")
 	require.NoError(t, err)
-	identity, err := OAuth2LoginVerifyCallback(context.Background(), config, "shhh", "any-code", pkceVerifier)
+	identity, err := OAuth2LoginVerifyCallback(
+		context.Background(),
+		config,
+		"shhh",
+		"any-code",
+		pkceVerifier,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "sub-string-42", identity.ExternalSubject, "got %q", identity.ExternalSubject)
 }
@@ -93,7 +117,13 @@ func TestMissingConfiguredFieldInTheUserinfoResponseIsAnError(t *testing.T) {
 
 	_, _, pkceVerifier, err := OAuth2LoginAuthorizeURL(config, "shhh")
 	require.NoError(t, err)
-	_, err = OAuth2LoginVerifyCallback(context.Background(), config, "shhh", "any-code", pkceVerifier)
+	_, err = OAuth2LoginVerifyCallback(
+		context.Background(),
+		config,
+		"shhh",
+		"any-code",
+		pkceVerifier,
+	)
 	require.Error(t, err, "expected an error")
 }
 

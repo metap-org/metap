@@ -19,7 +19,10 @@ type Service struct{ store Store }
 func New(store Store) *Service { return &Service{store: store} }
 
 // Search is one page of the caller's tenant's trail, newest first.
-func (s *Service) Search(ctx context.Context, req *SearchAuditRequest) (*SearchAuditResponse, error) {
+func (s *Service) Search(
+	ctx context.Context,
+	req *SearchAuditRequest,
+) (*SearchAuditResponse, error) {
 	c, err := kernel.At(ctx, access.Admin)
 	if err != nil {
 		return nil, err
@@ -61,6 +64,12 @@ func (s *Service) Verify(ctx context.Context) (*AuditChainReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &AuditChainReport{Ok: rep.OK, Checked: rep.Checked, BrokenSeq: rep.BrokenSeq, Reason: rep.Reason,
-		HeadSeq: rep.HeadSeq, HeadHash: rep.HeadHash}, nil
+	return &AuditChainReport{
+		Ok:        rep.OK,
+		Checked:   rep.Checked,
+		BrokenSeq: rep.BrokenSeq,
+		Reason:    rep.Reason,
+		HeadSeq:   rep.HeadSeq,
+		HeadHash:  rep.HeadHash,
+	}, nil
 }

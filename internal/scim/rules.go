@@ -43,7 +43,11 @@ type Problem struct {
 func (p *Problem) Error() string { return p.Detail }
 
 func invalid(detail string) *Problem {
-	return &Problem{Status: http.StatusBadRequest, Type: "invalidValue", Detail: detail}
+	return &Problem{
+		Status: http.StatusBadRequest,
+		Type:   "invalidValue",
+		Detail: detail,
+	}
 }
 
 // FromError is how a failed in-process call is reported to a SCIM client: a service error keeps its status
@@ -56,7 +60,10 @@ func FromError(err error) *Problem {
 	}
 	var se *action.Error
 	if !errors.As(err, &se) {
-		return &Problem{Status: http.StatusInternalServerError, Detail: "internal error"}
+		return &Problem{
+			Status: http.StatusInternalServerError,
+			Detail: "internal error",
+		}
 	}
 	code := int(se.Status)
 	typ := ""
@@ -66,14 +73,25 @@ func FromError(err error) *Problem {
 	case code == http.StatusConflict && se.Code == errcode.AlreadyMember:
 		typ = "uniqueness"
 	case code >= 500:
-		return &Problem{Status: code, Detail: "internal error"}
+		return &Problem{
+			Status: code,
+			Detail: "internal error",
+		}
 	}
-	return &Problem{Status: code, Type: typ, Detail: se.Message}
+	return &Problem{
+		Status: code,
+		Type:   typ,
+		Detail: se.Message,
+	}
 }
 
 // Body is the SCIM JSON of a failure.
 func (p *Problem) Body() map[string]any {
-	body := map[string]any{"schemas": []string{ErrorSchema}, "status": strconv.Itoa(p.Status), "detail": p.Detail}
+	body := map[string]any{
+		"schemas": []string{ErrorSchema},
+		"status":  strconv.Itoa(p.Status),
+		"detail":  p.Detail,
+	}
 	if p.Type != "" {
 		body["scimType"] = p.Type
 	}
@@ -90,7 +108,11 @@ func Resource(u *users.User) map[string]any {
 		"name":        map[string]any{"formatted": u.DisplayName},
 		"emails":      []map[string]any{{"value": u.Email, "primary": true, "type": "work"}},
 		"active":      u.Status != identity.StatusDisabled,
-		"meta":        map[string]any{"resourceType": "User", "created": u.CreatedAt, "location": "/scim/v2/Users/" + u.Id},
+		"meta": map[string]any{
+			"resourceType": "User",
+			"created":      u.CreatedAt,
+			"location":     "/scim/v2/Users/" + u.Id,
+		},
 	}
 }
 
@@ -190,7 +212,10 @@ type Page struct {
 
 // PageOf reads count and startIndex (empty: default). Pure.
 func PageOf(count, startIndex string) (Page, *Problem) {
-	p := Page{Limit: 50, Start: 1}
+	p := Page{
+		Limit: 50,
+		Start: 1,
+	}
 	if count != "" {
 		n, err := strconv.ParseInt(count, 10, 32)
 		if err != nil || n < 0 {
@@ -224,8 +249,11 @@ func ExactFilter(filter string) (address string, ok bool) {
 
 // FilterProblem is the 400 for a filter of any other shape.
 func FilterProblem() *Problem {
-	return &Problem{Status: http.StatusBadRequest, Type: "invalidFilter",
-		Detail: `Only filters of the form userName eq "value" are supported.`}
+	return &Problem{
+		Status: http.StatusBadRequest,
+		Type:   "invalidFilter",
+		Detail: `Only filters of the form userName eq "value" are supported.`,
+	}
 }
 
 // PatchOp is one operation of a PATCH.
@@ -305,7 +333,11 @@ func ParsePatch(ops []PatchOp) (Patch, *Problem) {
 
 // NameChanged is the 400 for an attempt to change the userName. Pure.
 func NameChanged() *Problem {
-	return &Problem{Status: http.StatusBadRequest, Type: "mutability", Detail: "`userName` cannot be changed."}
+	return &Problem{
+		Status: http.StatusBadRequest,
+		Type:   "mutability",
+		Detail: "`userName` cannot be changed.",
+	}
 }
 
 // SameName is true when every userName the patch asserts is the member's current address.

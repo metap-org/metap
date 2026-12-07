@@ -31,7 +31,14 @@ type spyEntry struct {
 	diff   map[string][2]any
 }
 
-func (s *spyAudit) Record(_ context.Context, c kernel.Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
+func (s *spyAudit) Record(
+	_ context.Context,
+	c kernel.Caller,
+	entity string,
+	id uuid.UUID,
+	verb audit.AuditAction,
+	diff map[string][2]any,
+) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries = append(s.entries, spyEntry{c, entity, id, verb, diff})
@@ -46,7 +53,12 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newMemStore(), audit: &spyAudit{}, tenant: uuid.New(), now: time.Now().UTC()}
+	w := &world{
+		store:  newMemStore(),
+		audit:  &spyAudit{},
+		tenant: uuid.New(),
+		now:    time.Now().UTC(),
+	}
 	w.svc = New(w.store, w.audit, func() time.Time { return w.now })
 	return w
 }
@@ -54,7 +66,10 @@ func newWorld() *world {
 // as is a request by member, using the session sid ("" for a caller that is not a session).
 func (w *world) as(member uuid.UUID, sid string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: member.String(), SessionID: sid})
+		TenantID:  w.tenant.String(),
+		UserID:    member.String(),
+		SessionID: sid,
+	})
 }
 
 func statusOf(err error) int {
@@ -131,10 +146,20 @@ func TestRevokingWhatIsNotYoursOrNotAnIdIsNotFoundAndNotAudited(t *testing.T) {
 	bob, eve := w.store.person(w.tenant), w.store.person(w.tenant)
 	phone := w.store.signIn(w.tenant, bob, time.Hour, w.now)
 
-	require.Equal(t, http.StatusNotFound, statusOf(w.svc.Revoke(w.as(eve, ""), phone.String())), "Eve cannot end Bob's session")
+	require.Equal(
+		t,
+		http.StatusNotFound,
+		statusOf(w.svc.Revoke(w.as(eve, ""), phone.String())),
+		"Eve cannot end Bob's session",
+	)
 	require.Equal(t, http.StatusNotFound, statusOf(w.svc.Revoke(w.as(bob, ""), "not-a-uuid")))
 	require.NoError(t, w.svc.Revoke(w.as(bob, ""), phone.String()))
-	require.Equal(t, http.StatusNotFound, statusOf(w.svc.Revoke(w.as(bob, ""), phone.String())), "already ended")
+	require.Equal(
+		t,
+		http.StatusNotFound,
+		statusOf(w.svc.Revoke(w.as(bob, ""), phone.String())),
+		"already ended",
+	)
 	require.Len(t, w.audit.entries, 1, "only the revocation that happened is audited")
 }
 
@@ -161,7 +186,11 @@ func TestACallerWithoutAnAccountOrWithoutCredentialsIsRefused(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, statusOf(err))
 	_, err = w.svc.List(w.as(uuid.New(), "")) // signed in, but no membership behind it
 	require.Equal(t, http.StatusNotFound, statusOf(err))
-	require.Equal(t, http.StatusNotFound, statusOf(w.svc.Revoke(w.as(uuid.New(), ""), uuid.NewString())))
+	require.Equal(
+		t,
+		http.StatusNotFound,
+		statusOf(w.svc.Revoke(w.as(uuid.New(), ""), uuid.NewString())),
+	)
 }
 
 func TestWithoutAnAuditorNothingIsRecordedAndNothingFails(t *testing.T) {

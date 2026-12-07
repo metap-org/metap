@@ -24,7 +24,12 @@ type TickerConfig struct {
 }
 
 // RunTicker runs the poll loop until ctx is canceled.
-func RunTicker(ctx context.Context, pool *pgxpool.Pool, executorConfig *ExecutorConfig, config TickerConfig) error {
+func RunTicker(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	executorConfig *ExecutorConfig,
+	config TickerConfig,
+) error {
 	direct := newBackground(executorConfig)
 	defer direct.wait()
 	for {
@@ -56,7 +61,13 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 		return err
 	}
 	if due.Claimed > 0 {
-		slog.Info("cron ticker claimed due jobs", "claimed", due.Claimed, "direct", len(due.DirectJobs))
+		slog.Info(
+			"cron ticker claimed due jobs",
+			"claimed",
+			due.Claimed,
+			"direct",
+			len(due.DirectJobs),
+		)
 	}
 	runDirectJobs(ctx, pool, direct, due.DirectJobs)
 
@@ -67,7 +78,13 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 		return err
 	}
 	if retries.Claimed > 0 {
-		slog.Info("cron ticker claimed due retries", "claimed", retries.Claimed, "direct", len(retries.DirectJobs))
+		slog.Info(
+			"cron ticker claimed due retries",
+			"claimed",
+			retries.Claimed,
+			"direct",
+			len(retries.DirectJobs),
+		)
 	}
 	runDirectJobs(ctx, pool, direct, retries.DirectJobs)
 
@@ -78,16 +95,34 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 // neither the next tick nor the trigger consumer. Direct stays fire-and-forget: no message stands
 // behind the run, so a first attempt cut off by a crash is not run again (a retry attempt is, by
 // ClaimDueRetries). A job that must not be lost uses DispatchMode "outbox".
-func runDirectJobs(ctx context.Context, pool *pgxpool.Pool, direct *background, directJobs []cron.ClaimedDirectJob) {
+func runDirectJobs(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	direct *background,
+	directJobs []cron.ClaimedDirectJob,
+) {
 	for _, dj := range directJobs {
 		payload := cron.CronJobDuePayload{
-			RunID: dj.RunID, JobID: dj.JobID, TenantID: dj.TenantID, TargetType: dj.TargetType,
-			TargetConfig: dj.TargetConfig, Attempt: dj.Attempt, MaxAttempts: dj.MaxAttempts,
-			RetryBackoffSeconds: dj.RetryBackoffSeconds, DispatchMode: dj.DispatchMode,
-			TriggerRecordID: dj.TriggerRecordID, TriggerEntity: dj.TriggerEntity,
+			RunID:               dj.RunID,
+			JobID:               dj.JobID,
+			TenantID:            dj.TenantID,
+			TargetType:          dj.TargetType,
+			TargetConfig:        dj.TargetConfig,
+			Attempt:             dj.Attempt,
+			MaxAttempts:         dj.MaxAttempts,
+			RetryBackoffSeconds: dj.RetryBackoffSeconds,
+			DispatchMode:        dj.DispatchMode,
+			TriggerRecordID:     dj.TriggerRecordID,
+			TriggerEntity:       dj.TriggerEntity,
 		}
 		if !direct.run(ctx, func() { Execute(ctx, pool, direct.config, &payload) }) {
-			slog.Warn("shutting down before a direct job could start", standard.LogRunID, payload.RunID, standard.LogJobID, payload.JobID)
+			slog.Warn(
+				"shutting down before a direct job could start",
+				standard.LogRunID,
+				payload.RunID,
+				standard.LogJobID,
+				payload.JobID,
+			)
 		}
 	}
 }

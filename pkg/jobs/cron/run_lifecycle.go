@@ -26,9 +26,14 @@ func backoffDelay(retryBackoffSeconds int32, attempt int32) time.Duration {
 
 // RunStatusOf returns the cron_job_runs.status a run is currently at, or ("", false) if runID
 // doesn't exist — the idempotency check before actually dispatching a redelivered message.
-func RunStatusOf(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID) (RunStatus, bool, error) {
+func RunStatusOf(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	runID uuid.UUID,
+) (RunStatus, bool, error) {
 	var status string
-	err := pool.QueryRow(ctx, "SELECT status FROM meta_cron_job_runs WHERE id = $1", runID).Scan(&status)
+	err := pool.QueryRow(ctx, "SELECT status FROM meta_cron_job_runs WHERE id = $1", runID).
+		Scan(&status)
 	if err == pgx.ErrNoRows {
 		return "", false, nil
 	}
@@ -40,11 +45,23 @@ func RunStatusOf(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID) (RunS
 }
 
 // FinishRun records a run's final outcome.
-func FinishRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, status RunStatus, errMsg *string, responseSummary json.RawMessage) error {
-	_, err := pool.Exec(ctx,
+func FinishRun(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	runID uuid.UUID,
+	status RunStatus,
+	errMsg *string,
+	responseSummary json.RawMessage,
+) error {
+	_, err := pool.Exec(
+		ctx,
 		`UPDATE meta_cron_job_runs SET status = $1, error = $2, response_summary = $3, finished_at = now(),
 		 lease_token = NULL, lease_expires_at = NULL WHERE id = $4`,
-		string(status), errMsg, responseSummary, runID)
+		string(status),
+		errMsg,
+		responseSummary,
+		runID,
+	)
 	return err
 }
 
@@ -52,25 +69,45 @@ func FinishRun(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, status 
 // remaining — also schedules the next retry as a new cron_job_runs row. It is for a run nobody
 // claims (a resumed wait_event chain, owned through its workflow_runs row); the executor uses
 // FinishClaimedRun.
-func FinishRunWithRetry(ctx context.Context, pool *pgxpool.Pool, payload *CronJobDuePayload, status RunStatus, errMsg *string, responseSummary json.RawMessage) error {
+func FinishRunWithRetry(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	payload *CronJobDuePayload,
+	status RunStatus,
+	errMsg *string,
+	responseSummary json.RawMessage,
+) error {
 	_, err := finishAndScheduleRetry(ctx, pool, payload, nil, status, errMsg, responseSummary)
 	return err
 }
 
 // finishAndScheduleRetry writes the result and the retry in one transaction, so a failure is never
 // recorded without the retry it asks for. With a token, only while the run is still held by it.
-func finishAndScheduleRetry(ctx context.Context, pool *pgxpool.Pool, payload *CronJobDuePayload, token *uuid.UUID,
-	status RunStatus, errMsg *string, responseSummary json.RawMessage) (bool, error) {
+func finishAndScheduleRetry(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	payload *CronJobDuePayload,
+	token *uuid.UUID,
+	status RunStatus,
+	errMsg *string,
+	responseSummary json.RawMessage,
+) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	tag, err := tx.Exec(ctx,
+	tag, err := tx.Exec(
+		ctx,
 		`UPDATE meta_cron_job_runs SET status = $1, error = $2, response_summary = $3, finished_at = now(),
 		 lease_token = NULL, lease_expires_at = NULL WHERE id = $4 AND ($5::uuid IS NULL OR lease_token = $5)`,
-		string(status), errMsg, responseSummary, payload.RunID, token)
+		string(status),
+		errMsg,
+		responseSummary,
+		payload.RunID,
+		token,
+	)
 	if err != nil {
 		return false, err
 	}
@@ -79,10 +116,18 @@ func finishAndScheduleRetry(ctx context.Context, pool *pgxpool.Pool, payload *Cr
 	}
 
 	if status == RunFailed && payload.Attempt < payload.MaxAttempts {
-		scheduledFor := time.Now().UTC().Add(backoffDelay(payload.RetryBackoffSeconds, payload.Attempt))
-		if _, err := tx.Exec(ctx,
+		scheduledFor := time.Now().
+			UTC().
+			Add(backoffDelay(payload.RetryBackoffSeconds, payload.Attempt))
+		if _, err := tx.Exec(
+			ctx,
 			"INSERT INTO meta_cron_job_runs (id, job_id, status, attempt, scheduled_for) VALUES ($1, $2, $3, $4, $5)",
-			uuid.New(), payload.JobID, string(RunEnqueued), payload.Attempt+1, scheduledFor); err != nil {
+			uuid.New(),
+			payload.JobID,
+			string(RunEnqueued),
+			payload.Attempt+1,
+			scheduledFor,
+		); err != nil {
 			return false, err
 		}
 	}

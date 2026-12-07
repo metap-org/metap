@@ -77,11 +77,17 @@ func ValidateSchemaName(name string) error {
 	}
 	suffix, ok := strings.CutPrefix(name, "t_")
 	if !ok || suffix == "" {
-		return &RouterError{Kind: ErrInvalidSchemaName, SchemaName: name}
+		return &RouterError{
+			Kind:       ErrInvalidSchemaName,
+			SchemaName: name,
+		}
 	}
 	for _, b := range []byte(suffix) {
 		if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) {
-			return &RouterError{Kind: ErrInvalidSchemaName, SchemaName: name}
+			return &RouterError{
+				Kind:       ErrInvalidSchemaName,
+				SchemaName: name,
+			}
 		}
 	}
 	return nil
@@ -97,7 +103,11 @@ type Router struct {
 	poolOpenGroup singleflight.Group
 }
 
-func NewRouter(sharedPool *pgxpool.Pool, registry *RegistryCache, secretStore secrets.Store) *Router {
+func NewRouter(
+	sharedPool *pgxpool.Pool,
+	registry *RegistryCache,
+	secretStore secrets.Store,
+) *Router {
 	return &Router{
 		sharedPool:     sharedPool,
 		registry:       registry,
@@ -111,7 +121,11 @@ func NewRouter(sharedPool *pgxpool.Pool, registry *RegistryCache, secretStore se
 // tenant databases it provisions (its own registry, its own secret store) while the service itself may
 // run on a different Router. sharedPool is the database the registry's Schema-strategy rows point at;
 // a pure database-per-tenant registry never uses it.
-func NewRouterForRegistry(sharedPool *pgxpool.Pool, registry TenantRegistry, secretStore secrets.Store) *Router {
+func NewRouterForRegistry(
+	sharedPool *pgxpool.Pool,
+	registry TenantRegistry,
+	secretStore secrets.Store,
+) *Router {
 	return NewRouter(sharedPool, NewRegistryCache(registry), secretStore)
 }
 
@@ -204,7 +218,10 @@ func (r *Router) resolve(ctx context.Context, tenantID uuid.UUID) (TenantStrateg
 		return TenantStrategy{}, err
 	}
 	if routing == nil {
-		routing = &TenantRouting{Status: StatusActive, Strategy: SchemaStrategy(standard.SchemaPublic)}
+		routing = &TenantRouting{
+			Status:   StatusActive,
+			Strategy: SchemaStrategy(standard.SchemaPublic),
+		}
 	}
 
 	switch routing.Status {

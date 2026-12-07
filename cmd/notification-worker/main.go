@@ -22,7 +22,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("ready, listening", standard.LogQueue, notify.Queue, standard.LogRoutingKey, notify.RoutingKey)
+	slog.Info(
+		"ready, listening",
+		standard.LogQueue,
+		notify.Queue,
+		standard.LogRoutingKey,
+		notify.RoutingKey,
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {

@@ -20,13 +20,19 @@ func TestEnqueueWritesARealRow(t *testing.T) {
 
 	aggregateID := uuid.New()
 	err := Enqueue(ctx, pool, &Event{
-		Topic: "test.go.port.wave2", AggregateType: "test.entity", AggregateID: aggregateID,
-		Payload: []byte(`{"hello":"world"}`),
+		Topic:         "test.go.port.wave2",
+		AggregateType: "test.entity",
+		AggregateID:   aggregateID,
+		Payload:       []byte(`{"hello":"world"}`),
 	})
 	require.NoError(t, err)
 
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1", aggregateID).Scan(&count))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1", aggregateID).
+			Scan(&count),
+	)
 	require.Equal(t, 1, count, "got %d rows, want 1", count)
 	_, _ = pool.Exec(ctx, "DELETE FROM meta_outbox_events WHERE aggregate_id = $1", aggregateID)
 }

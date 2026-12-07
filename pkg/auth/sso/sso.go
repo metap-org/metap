@@ -24,10 +24,24 @@ type SSOState struct {
 }
 
 // CreateSSOState stores one sign-in in flight and returns its state token.
-func CreateSSOState(ctx context.Context, db DBTX, tenant uuid.UUID, state, nonce, verifier string, now time.Time) error {
+func CreateSSOState(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	state, nonce, verifier string,
+	now time.Time,
+) error {
 	_, _ = db.Exec(ctx, `DELETE FROM meta_sso_states WHERE expires_at < $1`, now)
-	_, err := db.Exec(ctx, `INSERT INTO meta_sso_states (state, nonce, pkce_verifier, expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5)`, state, nonce, verifier, now.Add(SSOStateTTL), now)
+	_, err := db.Exec(
+		ctx,
+		`INSERT INTO meta_sso_states (state, nonce, pkce_verifier, expires_at, created_at)
+		VALUES ($1,$2,$3,$4,$5)`,
+		state,
+		nonce,
+		verifier,
+		now.Add(SSOStateTTL),
+		now,
+	)
 	return err
 }
 
@@ -44,7 +58,13 @@ func ConsumeSSOState(ctx context.Context, db DBTX, state string, now time.Time) 
 }
 
 // SaveOidcConfig stores the tenant's OIDC settings, replacing any previous ones.
-func SaveOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *OidcConfig, enabled bool) error {
+func SaveOidcConfig(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	cfg *OidcConfig,
+	enabled bool,
+) error {
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -60,7 +80,8 @@ func SaveOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID, cfg *OidcCon
 func StoredOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*OidcConfig, bool, error) {
 	var raw []byte
 	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`).Scan(&raw, &enabled)
+	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`).
+		Scan(&raw, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -111,9 +132,13 @@ func ProviderOf(ctx context.Context, db DBTX, tenant uuid.UUID) (string, error) 
 // verified owning it.
 func TenantsForEmailDomain(ctx context.Context, db DBTX, domain string) ([]uuid.UUID, error) {
 	// Only a tenant that proved it owns the domain is routed to; naming it is not enough.
-	rows, err := db.Query(ctx, `SELECT DISTINCT '00000000-0000-0000-0000-000000000000'::uuid FROM meta_tenant_auth_configs c
+	rows, err := db.Query(
+		ctx,
+		`SELECT DISTINCT '00000000-0000-0000-0000-000000000000'::uuid FROM meta_tenant_auth_configs c
 		JOIN meta_sso_domains d ON d.domain = $1 AND d.verified_at IS NOT NULL
-		WHERE c.provider_kind IN ('oidc', 'saml') AND c.enabled AND c.config->'emailDomains' ? $1`, strings.ToLower(domain))
+		WHERE c.provider_kind IN ('oidc', 'saml') AND c.enabled AND c.config->'emailDomains' ? $1`,
+		strings.ToLower(domain),
+	)
 	if err != nil {
 		return nil, err
 	}

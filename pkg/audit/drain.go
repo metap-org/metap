@@ -25,9 +25,12 @@ type Recorder interface {
 // A row that cannot be understood is marked done with its error kept in last_error rather than
 // retried forever; a row rec fails on stays pending with attempts raised, and is retried.
 func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (int, error) {
-	rows, err := pool.Query(ctx,
+	rows, err := pool.Query(
+		ctx,
 		`SELECT id, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
-		Topic, batch)
+		Topic,
+		batch,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -53,20 +56,48 @@ func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (in
 	for _, r := range batchRows {
 		entry, err := decodePending(r.payload)
 		if err != nil {
-			slog.Error("dropping an audit entry that cannot be decoded", "outbox_id", r.id, standard.LogError, err)
-			if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`, r.id, "undecodable: "+err.Error()); err != nil {
+			slog.Error(
+				"dropping an audit entry that cannot be decoded",
+				"outbox_id",
+				r.id,
+				standard.LogError,
+				err,
+			)
+			if _, err := pool.Exec(
+				ctx,
+				`UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`,
+				r.id,
+				"undecodable: "+err.Error(),
+			); err != nil {
 				return handled, err
 			}
 			continue
 		}
 		if err := rec.RecordOnce(ctx, entry.TenantID, r.id, entry); err != nil {
-			slog.Error("failed to record audit entry, will retry", "outbox_id", r.id, "entity", entry.Entity, standard.LogError, err)
-			if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $2 WHERE id = $1`, r.id, err.Error()); err != nil {
+			slog.Error(
+				"failed to record audit entry, will retry",
+				"outbox_id",
+				r.id,
+				"entity",
+				entry.Entity,
+				standard.LogError,
+				err,
+			)
+			if _, err := pool.Exec(
+				ctx,
+				`UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $2 WHERE id = $1`,
+				r.id,
+				err.Error(),
+			); err != nil {
 				return handled, err
 			}
 			continue
 		}
-		if _, err := pool.Exec(ctx, `UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1`, r.id); err != nil {
+		if _, err := pool.Exec(
+			ctx,
+			`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1`,
+			r.id,
+		); err != nil {
 			return handled, err
 		}
 		handled++
@@ -90,7 +121,13 @@ func DrainAll(ctx context.Context, pool *pgxpool.Pool, rec Recorder) error {
 // RunDrain polls every pool pools returns (the shared one, plus a dedicated database per tenant
 // that has one) until ctx ends. A full batch is followed at once by the next; otherwise it waits
 // poll. A failure of one pool is logged and the others carry on.
-func RunDrain(ctx context.Context, pools func(context.Context) ([]*pgxpool.Pool, error), rec Recorder, poll time.Duration, batch int) {
+func RunDrain(
+	ctx context.Context,
+	pools func(context.Context) ([]*pgxpool.Pool, error),
+	rec Recorder,
+	poll time.Duration,
+	batch int,
+) {
 	for {
 		busy := false
 		list, err := pools(ctx)

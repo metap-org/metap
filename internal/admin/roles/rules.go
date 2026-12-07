@@ -33,7 +33,12 @@ const maxGrants = 5000
 var workflowActionPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,100}$`)
 
 func validationErr(msg string, fe map[string][]string) error {
-	return &action.Error{Status: kernel.StatusBadRequest, Code: errcode.ValidationFailed, Message: msg, FieldErrors: fe}
+	return &action.Error{
+		Status:      kernel.StatusBadRequest,
+		Code:        errcode.ValidationFailed,
+		Message:     msg,
+		FieldErrors: fe,
+	}
 }
 
 // checkName is the 400 for a name a new role may not have, else nil. Pure.
@@ -41,8 +46,12 @@ func checkName(name string) error {
 	if namePattern.MatchString(name) && !reservedNames[name] {
 		return nil
 	}
-	return validationErr("A role name is lowercase letters, digits and underscores, starting with a letter (at most 80).",
-		map[string][]string{"name": {"lowercase letters, digits and underscores, starting with a letter"}})
+	return validationErr(
+		"A role name is lowercase letters, digits and underscores, starting with a letter (at most 80).",
+		map[string][]string{
+			"name": {"lowercase letters, digits and underscores, starting with a letter"},
+		},
+	)
 }
 
 // storeErr maps the catalog's errors onto the API's; anything else is internal.
@@ -51,8 +60,12 @@ func storeErr(err error, name string) error {
 	case errors.Is(err, rolestore.ErrRoleNotFound):
 		return kernel.Err(kernel.StatusNotFound, errcode.NotFound, "Role "+name+" not found.")
 	case errors.Is(err, rolestore.ErrRoleExists):
-		return &action.Error{Status: kernel.StatusConflict, Code: errcode.RoleExists,
-			Message: "A role named " + name + " already exists.", FieldErrors: map[string][]string{"name": {"already exists"}}}
+		return &action.Error{
+			Status:      kernel.StatusConflict,
+			Code:        errcode.RoleExists,
+			Message:     "A role named " + name + " already exists.",
+			FieldErrors: map[string][]string{"name": {"already exists"}},
+		}
 	}
 	return err
 }
@@ -60,9 +73,15 @@ func storeErr(err error, name string) error {
 // view is a role as the API shows it. Pure.
 func view(r rolestore.Role, users, policies int) *Role {
 	return &Role{
-		Id: r.ID.String(), Name: r.Name, Label: r.Label, Description: r.Description, Builtin: r.Builtin,
-		UserCount: int32(users), PolicyCount: int32(policies),
-		CreatedAt: kernel.FormatTime(&r.CreatedAt), UpdatedAt: kernel.FormatTime(&r.UpdatedAt),
+		Id:          r.ID.String(),
+		Name:        r.Name,
+		Label:       r.Label,
+		Description: r.Description,
+		Builtin:     r.Builtin,
+		UserCount:   int32(users),
+		PolicyCount: int32(policies),
+		CreatedAt:   kernel.FormatTime(&r.CreatedAt),
+		UpdatedAt:   kernel.FormatTime(&r.UpdatedAt),
 	}
 }
 
@@ -74,7 +93,8 @@ func validGrantAction(verb string) bool {
 		}
 	}
 	for _, prefix := range []string{permission.TransitionActionPolicy(""), permission.ActionPolicy("")} {
-		if strings.HasPrefix(verb, prefix) && workflowActionPattern.MatchString(strings.TrimPrefix(verb, prefix)) {
+		if strings.HasPrefix(verb, prefix) &&
+			workflowActionPattern.MatchString(strings.TrimPrefix(verb, prefix)) {
 			return true
 		}
 	}
@@ -86,7 +106,10 @@ func validGrantAction(verb string) bool {
 // only the entity actions. Pure.
 func checkGrants(role string, in []*RoleGrant) ([]rolestore.RoleGrant, error) {
 	if role == permission.RoleAdmin {
-		return nil, validationErr("The admin role bypasses every policy; it has no permissions to set.", nil)
+		return nil, validationErr(
+			"The admin role bypasses every policy; it has no permissions to set.",
+			nil,
+		)
 	}
 	if len(in) > maxGrants {
 		return nil, validationErr("Too many permissions in one call.", nil)
@@ -94,7 +117,10 @@ func checkGrants(role string, in []*RoleGrant) ([]rolestore.RoleGrant, error) {
 	out := make([]rolestore.RoleGrant, 0, len(in))
 	for _, g := range in {
 		if g == nil {
-			return nil, validationErr("Invalid permission: a grant is empty.", map[string][]string{"grants": {"a grant is empty"}})
+			return nil, validationErr(
+				"Invalid permission: a grant is empty.",
+				map[string][]string{"grants": {"a grant is empty"}},
+			)
 		}
 		entity, verb := strings.TrimSpace(g.Entity), strings.TrimSpace(g.Action)
 		valid := validGrantAction(verb)
@@ -102,9 +128,15 @@ func checkGrants(role string, in []*RoleGrant) ([]rolestore.RoleGrant, error) {
 			valid = permission.ValidResourceGrant(entity, verb)
 		}
 		if entity == "" || len(entity) > 120 || !valid {
-			return nil, validationErr("Invalid permission "+entity+" "+verb+".", map[string][]string{"grants": {entity + " " + verb}})
+			return nil, validationErr(
+				"Invalid permission "+entity+" "+verb+".",
+				map[string][]string{"grants": {entity + " " + verb}},
+			)
 		}
-		out = append(out, rolestore.RoleGrant{Entity: entity, Action: verb})
+		out = append(out, rolestore.RoleGrant{
+			Entity: entity,
+			Action: verb,
+		})
 	}
 	return out, nil
 }
@@ -135,14 +167,29 @@ func grantDiff(before, after []rolestore.RoleGrant) (added, removed []string) {
 }
 
 // permissionsView is a role's permissions as the API shows them. Pure.
-func permissionsView(role string, grants []rolestore.RoleGrant, advanced []rolestore.AdvancedPolicy) *RolePermissions {
+func permissionsView(
+	role string,
+	grants []rolestore.RoleGrant,
+	advanced []rolestore.AdvancedPolicy,
+) *RolePermissions {
 	out := &RolePermissions{Role: role}
 	for _, g := range grants {
-		out.Grants = append(out.Grants, &RoleGrant{Entity: g.Entity, Action: g.Action})
+		out.Grants = append(out.Grants, &RoleGrant{
+			Entity: g.Entity,
+			Action: g.Action,
+		})
 	}
 	for _, p := range advanced {
-		out.Advanced = append(out.Advanced, &RolePolicy{Id: p.ID.String(), Entity: p.Entity, Action: p.Action,
-			Roles: p.Roles, Effect: p.Effect, Field: p.Field, Subject: p.Subject, Condition: kernel.JSONOr(p.Condition, "null")})
+		out.Advanced = append(out.Advanced, &RolePolicy{
+			Id:        p.ID.String(),
+			Entity:    p.Entity,
+			Action:    p.Action,
+			Roles:     p.Roles,
+			Effect:    p.Effect,
+			Field:     p.Field,
+			Subject:   p.Subject,
+			Condition: kernel.JSONOr(p.Condition, "null"),
+		})
 	}
 	return out
 }
@@ -160,13 +207,23 @@ func inUseError(name string, holders int, emails []string, policies []rolestore.
 	}
 	for i, p := range policies {
 		if i == usageSampleSize {
-			fields["policies"] = append(fields["policies"], fmt.Sprintf("+%d", len(policies)-usageSampleSize))
+			fields["policies"] = append(
+				fields["policies"],
+				fmt.Sprintf("+%d", len(policies)-usageSampleSize),
+			)
 			break
 		}
 		fields["policies"] = append(fields["policies"], p.Entity+" "+p.Action)
 	}
-	return &action.Error{Status: kernel.StatusConflict, Code: errcode.RoleInUse,
-		Message: fmt.Sprintf("Role %s is still in use: %d member(s) hold it and %d polic(ies) name it.",
-			name, holders, len(policies)),
-		FieldErrors: fields}
+	return &action.Error{
+		Status: kernel.StatusConflict,
+		Code:   errcode.RoleInUse,
+		Message: fmt.Sprintf(
+			"Role %s is still in use: %d member(s) hold it and %d polic(ies) name it.",
+			name,
+			holders,
+			len(policies),
+		),
+		FieldErrors: fields,
+	}
 }

@@ -4,21 +4,21 @@ package support
 // lived in package admin.
 
 type SupportGrant struct {
-	Id        string                `json:"id" required:"false"`
-	Reason    string                `json:"reason" required:"false"`
-	Role      string                `json:"role" required:"false"`
+	Id        string                `json:"id"        required:"false"`
+	Reason    string                `json:"reason"    required:"false"`
+	Role      string                `json:"role"      required:"false"`
 	GrantedBy string                `json:"grantedBy" required:"false"`
 	ExpiresAt string                `json:"expiresAt" required:"false"`
 	RevokedAt string                `json:"revokedAt" required:"false"`
 	CreatedAt string                `json:"createdAt" required:"false"`
-	Active    bool                  `json:"active" required:"false"`
-	Sessions  []*SupportSessionInfo `json:"sessions" required:"false"`
+	Active    bool                  `json:"active"    required:"false"`
+	Sessions  []*SupportSessionInfo `json:"sessions"  required:"false"`
 }
 
 type SupportSessionInfo struct {
-	MemberId       string `json:"memberId" required:"false"`
+	MemberId       string `json:"memberId"       required:"false"`
 	StartedByEmail string `json:"startedByEmail" required:"false"`
-	StartedAt      string `json:"startedAt" required:"false"`
+	StartedAt      string `json:"startedAt"      required:"false"`
 }
 
 type GrantSupportAccessRequest struct {
@@ -45,9 +45,9 @@ type StartSupportSessionRequest struct {
 
 type SupportSessionToken struct {
 	// An API key (mk_...), shown once.
-	Token     string `json:"token" required:"false"`
+	Token     string `json:"token"     required:"false"`
 	ExpiresAt string `json:"expiresAt" required:"false"`
-	TenantId  string `json:"tenantId" required:"false"`
-	Role      string `json:"role" required:"false"`
-	GrantId   string `json:"grantId" required:"false"`
+	TenantId  string `json:"tenantId"  required:"false"`
+	Role      string `json:"role"      required:"false"`
+	GrantId   string `json:"grantId"   required:"false"`
 }

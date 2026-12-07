@@ -8,15 +8,15 @@ import "encoding/json"
 type AuditEvent struct {
 	Id string `json:"id" required:"false"`
 	// "create", "update", "delete".
-	Action      string `json:"action" required:"false"`
+	Action      string `json:"action"      required:"false"`
 	ActorUserId string `json:"actorUserId" required:"false"`
-	OccurredAt  string `json:"occurredAt" required:"false"`
+	OccurredAt  string `json:"occurredAt"  required:"false"`
 	// JSON object {field: {"before": ..., "after": ...}}.
 	Diff json.RawMessage `json:"diff" required:"false"`
 }
 
 type ListUserAuditResponse struct {
-	Events     []*AuditEvent `json:"events" required:"false"`
+	Events     []*AuditEvent `json:"events"     required:"false"`
 	NextCursor string        `json:"nextCursor" required:"false"`
 }
 

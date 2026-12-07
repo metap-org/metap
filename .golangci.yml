@@ -83,3 +83,13 @@ linters:
               desc: map database errors in a service, not in a handler
             - pkg: github.com/jackc/pgx/v5/pgtype
               desc: handlers do not handle database types
+# Layout, checked by `run` and applied by `golangci-lint fmt`: lines of at most 100 characters.
+# A struct literal with two or more fields has one field per line (a convention golines keeps but
+# does not impose).
+formatters:
+  enable:
+    - gofmt
+    - golines
+  settings:
+    golines:
+      max-len: 100

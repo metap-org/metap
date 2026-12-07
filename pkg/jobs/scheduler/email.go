@@ -39,7 +39,12 @@ type emailConfig struct {
 }
 
 // RunEmail runs one "email" target firing (or step).
-func RunEmail(smtpCfg SmtpConfig, triggerEntity *string, triggerRecordID *uuid.UUID, targetConfig json.RawMessage) (json.RawMessage, error) {
+func RunEmail(
+	smtpCfg SmtpConfig,
+	triggerEntity *string,
+	triggerRecordID *uuid.UUID,
+	targetConfig json.RawMessage,
+) (json.RawMessage, error) {
 	var cfg emailConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
 		return nil, err

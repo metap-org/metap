@@ -30,7 +30,11 @@ func GenerateJwksKeyPair(kid string) (*JwksKeyPair, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate Ed25519 key: %w", err)
 	}
-	return &JwksKeyPair{Kid: kid, privateKey: priv, publicX: base64.RawURLEncoding.EncodeToString(pub)}, nil
+	return &JwksKeyPair{
+		Kid:        kid,
+		privateKey: priv,
+		publicX:    base64.RawURLEncoding.EncodeToString(pub),
+	}, nil
 }
 
 // FromPrivateKeyBytes reconstructs a keypair from a previously generated raw Ed25519 private key
@@ -38,10 +42,18 @@ func GenerateJwksKeyPair(kid string) (*JwksKeyPair, error) {
 // didn't mint this key itself but needs to sign with it.
 func FromPrivateKeyBytes(kid string, privateKey ed25519.PrivateKey) (*JwksKeyPair, error) {
 	if len(privateKey) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("invalid Ed25519 private key: expected %d bytes, got %d", ed25519.PrivateKeySize, len(privateKey))
+		return nil, fmt.Errorf(
+			"invalid Ed25519 private key: expected %d bytes, got %d",
+			ed25519.PrivateKeySize,
+			len(privateKey),
+		)
 	}
 	pub := privateKey.Public().(ed25519.PublicKey)
-	return &JwksKeyPair{Kid: kid, privateKey: privateKey, publicX: base64.RawURLEncoding.EncodeToString(pub)}, nil
+	return &JwksKeyPair{
+		Kid:        kid,
+		privateKey: privateKey,
+		publicX:    base64.RawURLEncoding.EncodeToString(pub),
+	}, nil
 }
 
 func (k *JwksKeyPair) PrivateKeyBytes() ed25519.PrivateKey { return k.privateKey }
@@ -49,7 +61,14 @@ func (k *JwksKeyPair) PrivateKeyBytes() ed25519.PrivateKey { return k.privateKey
 func (k *JwksKeyPair) PublicKey() ed25519.PublicKey { return k.privateKey.Public().(ed25519.PublicKey) }
 
 func (k *JwksKeyPair) Jwk() Jwk {
-	return Jwk{Kty: "OKP", Crv: "Ed25519", Kid: k.Kid, Use: "sig", Alg: "EdDSA", X: k.publicX}
+	return Jwk{
+		Kty: "OKP",
+		Crv: "Ed25519",
+		Kid: k.Kid,
+		Use: "sig",
+		Alg: "EdDSA",
+		X:   k.publicX,
+	}
 }
 
 // Jwk is one entry of a JWKS document (RFC 7517) — only the OKP/Ed25519 shape this package ever
@@ -82,7 +101,10 @@ type JwksKeyStore struct {
 // NewJwksKeyStore starts a store with exactly one key, immediately both published and signing —
 // the bootstrap case.
 func NewJwksKeyStore(signingKey *JwksKeyPair) *JwksKeyStore {
-	return &JwksKeyStore{keys: []*JwksKeyPair{signingKey}, signingKid: signingKey.Kid}
+	return &JwksKeyStore{
+		keys:       []*JwksKeyPair{signingKey},
+		signingKid: signingKey.Kid,
+	}
 }
 
 // AddKey is step 1 of rotation: publish a new key's public half without signing anything with it
@@ -107,7 +129,10 @@ func (s *JwksKeyStore) Promote(kid string) error {
 // window has passed since the key stopped signing. Refuses to remove the currently-signing key.
 func (s *JwksKeyStore) RemoveKey(kid string) error {
 	if kid == s.signingKid {
-		return fmt.Errorf("cannot remove %s: it is the currently signing key — promote another key first", kid)
+		return fmt.Errorf(
+			"cannot remove %s: it is the currently signing key — promote another key first",
+			kid,
+		)
 	}
 	out := s.keys[:0]
 	for _, k := range s.keys {

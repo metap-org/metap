@@ -47,14 +47,25 @@ func (s *Service) LookupInvitation(ctx context.Context, token string) (*Invitati
 	if err != nil {
 		return nil, err
 	}
-	return &InvitationView{Email: inv.Email, DisplayName: inv.DisplayName, TenantID: inv.TenantID, TenantName: inv.TenantName,
-		ExpiresAt: inv.ExpiresAt, PasswordMode: passwordMode(setsPassword, inv.HasPassword), MinPasswordLength: minLength}, nil
+	return &InvitationView{
+		Email:             inv.Email,
+		DisplayName:       inv.DisplayName,
+		TenantID:          inv.TenantID,
+		TenantName:        inv.TenantName,
+		ExpiresAt:         inv.ExpiresAt,
+		PasswordMode:      passwordMode(setsPassword, inv.HasPassword),
+		MinPasswordLength: minLength,
+	}, nil
 }
 
 // AcceptInvitation joins the tenant and signs the person in. A brand-new account sets its password
 // here; an existing one proves it is its owner with its current password (wrong attempts count
 // toward the lockout like a sign-in), because the inviting admin can see the link too.
-func (s *Service) AcceptInvitation(ctx context.Context, token, password, displayName string, c Client) (*Grant, error) {
+func (s *Service) AcceptInvitation(
+	ctx context.Context,
+	token, password, displayName string,
+	c Client,
+) (*Grant, error) {
 	now := s.now()
 	inv, err := s.store.FindInvitation(ctx, strings.TrimSpace(token), now)
 	if err != nil {
@@ -82,7 +93,14 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 		return nil, InvitationError(identity.ErrInvitationNeedsSignIn)
 	}
 
-	if err := s.store.AcceptInvitation(ctx, inv, setsPassword, password, strings.TrimSpace(displayName), now); err != nil {
+	if err := s.store.AcceptInvitation(
+		ctx,
+		inv,
+		setsPassword,
+		password,
+		strings.TrimSpace(displayName),
+		now,
+	); err != nil {
 		return nil, InvitationError(err)
 	}
 
@@ -104,7 +122,12 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, display
 		return s.Issue(ctx, inv.AccountID, m, c)
 	}
 	// Joined, but the tenant itself is not active (suspended): nothing to sign in to yet.
-	return nil, serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "Invitation accepted, but this tenant is not active right now.", nil)
+	return nil, serviceErr(
+		http.StatusForbidden,
+		errcode.NoTenantAccess,
+		"Invitation accepted, but this tenant is not active right now.",
+		nil,
+	)
 }
 
 // RequestPasswordReset emails a reset link to the account at email, if there is an active one. It
@@ -133,7 +156,9 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 		return
 	}
 	if err := s.d.Mailer.SendPasswordReset(ctx, mail.PasswordReset{
-		To: ident.Email, Link: s.d.Mailer.Link("/reset-password", token), ExpiresAt: now.Add(identity.PasswordResetTTL),
+		To:        ident.Email,
+		Link:      s.d.Mailer.Link("/reset-password", token),
+		ExpiresAt: now.Add(identity.PasswordResetTTL),
 	}); err != nil {
 		slog.Error("password reset: sending email", "user_id", ident.ID, standard.LogError, err)
 	}
@@ -142,8 +167,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 // ResetPassword sets the new password from a reset link. It signs nobody in (every session of the
 // account is revoked): the person signs in with the new password next.
 func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
-	err := s.store.ResetPassword(ctx, strings.TrimSpace(token), password, s.now(),
-		func(person uuid.UUID) error { return s.store.CheckPassword(ctx, person, password, uuid.Nil) })
+	err := s.store.ResetPassword(
+		ctx,
+		strings.TrimSpace(token),
+		password,
+		s.now(),
+		func(person uuid.UUID) error { return s.store.CheckPassword(ctx, person, password, uuid.Nil) },
+	)
 	if err != nil {
 		return InvitationError(err)
 	}
@@ -160,13 +190,23 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 	}
 	if err != nil {
 		slog.Error("cancel workspace deletion: using token", standard.LogError, err)
-		return serviceErr(http.StatusInternalServerError, errcode.InternalError, "Something went wrong.", nil)
+		return serviceErr(
+			http.StatusInternalServerError,
+			errcode.InternalError,
+			"Something went wrong.",
+			nil,
+		)
 	}
 	tenant = tenantctx.Or(ctx, tenant)
 	if err := s.store.CancelDeletion(ctx, tenant, now); err != nil {
 		// Already cancelled by a platform admin, or past the point of no return: the link is spent
 		// either way, and saying "invalid" matches what the person would find.
-		return serviceErr(http.StatusBadRequest, errcode.ValidationFailed, identity.ErrCancelInvalid.Error(), nil)
+		return serviceErr(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			identity.ErrCancelInvalid.Error(),
+			nil,
+		)
 	}
 	return nil
 }

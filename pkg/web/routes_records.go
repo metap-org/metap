@@ -24,8 +24,19 @@ import (
 
 // reservedQueryKeys are list parameters, never field filters. "ids", "expand" and "fields" are
 // roadmap 116's: ids and fields are served here, expand by the API gateway (pkg/apigateway).
-var reservedQueryKeys = map[string]bool{"limit": true, "sort": true, "cursor": true, "listView": true, "jql": true, "offset": true, "search": true, "withTotal": true,
-	"ids": true, "expand": true, "fields": true}
+var reservedQueryKeys = map[string]bool{
+	"limit":     true,
+	"sort":      true,
+	"cursor":    true,
+	"listView":  true,
+	"jql":       true,
+	"offset":    true,
+	"search":    true,
+	"withTotal": true,
+	"ids":       true,
+	"expand":    true,
+	"fields":    true,
+}
 
 // maxIDsPerRequest bounds GET /api/{entity}?ids=.
 const maxIDsPerRequest = 200
@@ -49,7 +60,10 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 		filters = append(filters, [2]string{k, vs[0]})
 	}
 
-	input := query.ListInput{Limit: limit, Filters: filters}
+	input := query.ListInput{
+		Limit:   limit,
+		Filters: filters,
+	}
 	if v := firstValue(values, "sort"); v != "" {
 		input.Sort = &v
 	}
@@ -68,7 +82,14 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 	if raw := firstValue(values, "offset"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidOffset, "`offset` must be a non-negative integer."))
+			Error(
+				w,
+				action.NewError(
+					http.StatusBadRequest,
+					errcode.InvalidOffset,
+					"`offset` must be a non-negative integer.",
+				),
+			)
 			return query.ListInput{}, false
 		}
 		input.Offset = n
@@ -80,21 +101,34 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 // listRecordsByID is GET /api/{entity}?ids=a,b,c: the records with those ids that exist and the
 // caller may read, in one call (what an `expand` across services batches into). Unknown, deleted
 // or denied ids are simply absent.
-func listRecordsByID(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext, entity, raw string) {
+func listRecordsByID(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+	entity, raw string,
+) {
 	fields, ok := parseFields(w, r, state, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
 	parts := strings.Split(raw, ",")
 	if len(parts) > maxIDsPerRequest {
-		Error(w, action.BadRequest("`ids` may list at most "+strconv.Itoa(maxIDsPerRequest)+" ids."))
+		Error(
+			w,
+			action.BadRequest("`ids` may list at most "+strconv.Itoa(maxIDsPerRequest)+" ids."),
+		)
 		return
 	}
 	ids := make([]uuid.UUID, 0, len(parts))
 	for _, p := range parts {
 		id, err := uuid.Parse(strings.TrimSpace(p))
 		if err != nil {
-			Error(w, action.BadRequest("`ids` must be comma-separated record ids.").WithFields(map[string][]string{"ids": {"not a record id: " + p}}))
+			Error(
+				w,
+				action.BadRequest("`ids` must be comma-separated record ids.").
+					WithFields(map[string][]string{"ids": {"not a record id: " + p}}),
+			)
 			return
 		}
 		ids = append(ids, id)
@@ -109,7 +143,11 @@ func listRecordsByID(w http.ResponseWriter, r *http.Request, state *State, rc *p
 		records = append(records, res.Record)
 	}
 	projectRecords(records, fields)
-	WriteJSON(w, http.StatusOK, map[string]any{"data": records, "page": map[string]any{"limit": len(ids)}})
+	WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"data": records, "page": map[string]any{"limit": len(ids)}},
+	)
 }
 
 func firstValue(values map[string][]string, key string) string {
@@ -141,11 +179,19 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	projectRecords(result.Data, fields)
-	page := map[string]any{"limit": result.Page.Limit, "nextCursor": result.Page.NextCursor, "offset": result.Page.Offset}
+	page := map[string]any{
+		"limit":      result.Page.Limit,
+		"nextCursor": result.Page.NextCursor,
+		"offset":     result.Page.Offset,
+	}
 	if result.Page.Total != nil {
 		page["total"] = *result.Page.Total
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result.Data, "page": page, "capabilities": result.Capabilities})
+	WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"data": result.Data, "page": page, "capabilities": result.Capabilities},
+	)
 }
 
 func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
@@ -223,7 +269,8 @@ func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().Update(r.Context(), entity, id, body.Version, body.Data, rc, body.Reason)
+	result, err := state.RecordBackend().
+		Update(r.Context(), entity, id, body.Version, body.Data, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return
@@ -249,7 +296,8 @@ func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().Delete(r.Context(), entity, id, body.Version, rc, body.Reason)
+	result, err := state.RecordBackend().
+		Delete(r.Context(), entity, id, body.Version, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return
@@ -277,7 +325,8 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().Transition(r.Context(), entity, id, verb, body.Version, body.Data, rc, body.Reason)
+	result, err := state.RecordBackend().
+		Transition(r.Context(), entity, id, verb, body.Version, body.Data, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return
@@ -294,10 +343,24 @@ func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	var spec query.AggregateSpec
 	if err := httpx.DecodeJSON(w, r, &spec, 0); err != nil {
 		if errors.Is(err, httpx.ErrBodyTooLarge) {
-			Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large."))
+			Error(
+				w,
+				action.NewError(
+					http.StatusRequestEntityTooLarge,
+					errcode.PayloadTooLarge,
+					"Request body is too large.",
+				),
+			)
 			return
 		}
-		Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidAggregate, "Invalid request body."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusBadRequest,
+				errcode.InvalidAggregate,
+				"Invalid request body.",
+			),
+		)
 		return
 	}
 
@@ -315,13 +378,28 @@ func mountRecords(r *router.Router, state *State) {
 		return func(w http.ResponseWriter, r *http.Request) { h(w, r, state) }
 	}
 	// Each route is gated on the entity-level policy for its verb before its handler runs.
-	read, create := gateEntity(state, permission.ActionRead), gateEntity(state, permission.ActionCreate)
-	update, del := gateEntity(state, permission.ActionUpdate), gateEntity(state, permission.ActionDelete)
+	read, create := gateEntity(
+		state,
+		permission.ActionRead,
+	), gateEntity(
+		state,
+		permission.ActionCreate,
+	)
+	update, del := gateEntity(
+		state,
+		permission.ActionUpdate,
+	), gateEntity(
+		state,
+		permission.ActionDelete,
+	)
 	acc.Authenticated.Handle("GET /api/{entity}", read(wrap(listRecords)))
 	acc.Authenticated.Handle("POST /api/{entity}", create(wrap(createRecord)))
 	acc.Authenticated.Handle("POST /api/{entity}/aggregate", read(wrap(aggregateRecords)))
 	acc.Authenticated.Handle("GET /api/{entity}/{id}", read(wrap(getRecord)))
 	acc.Authenticated.Handle("PATCH /api/{entity}/{id}", update(wrap(updateRecord)))
 	acc.Authenticated.Handle("DELETE /api/{entity}/{id}", del(wrap(deleteRecord)))
-	acc.Authenticated.Handle("POST /api/{entity}/{id}/transitions/{action}", gateTransition(state)(wrap(transitionRecord)))
+	acc.Authenticated.Handle(
+		"POST /api/{entity}/{id}/transitions/{action}",
+		gateTransition(state)(wrap(transitionRecord)),
+	)
 }

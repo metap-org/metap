@@ -31,10 +31,16 @@ type authError struct {
 }
 
 func unauthorized(message string) *authError {
-	return &authError{status: http.StatusUnauthorized, message: message}
+	return &authError{
+		status:  http.StatusUnauthorized,
+		message: message,
+	}
 }
 func forbidden(message string) *authError {
-	return &authError{status: http.StatusForbidden, message: message}
+	return &authError{
+		status:  http.StatusForbidden,
+		message: message,
+	}
 }
 
 func (e *authError) respond(w http.ResponseWriter) {
@@ -47,7 +53,9 @@ func (e *authError) respond(w http.ResponseWriter) {
 	}
 	w.Header().Set(standard.HeaderContentType, standard.MediaTypeJSON)
 	w.WriteHeader(e.status)
-	body, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "message": e.message}})
+	body, _ := json.Marshal(
+		map[string]any{"error": map[string]string{"code": code, "message": e.message}},
+	)
 	_, _ = w.Write(body)
 }
 
@@ -57,11 +65,17 @@ func (e *authError) respond(w http.ResponseWriter) {
 func contextError(err error) *authError {
 	switch {
 	case errors.Is(err, identity.ErrAmbiguousContext):
-		return &authError{status: http.StatusForbidden, code: errcode.AuthContextAmbiguous,
-			message: "Your account has more than one context record. Ask an administrator to keep one."}
+		return &authError{
+			status:  http.StatusForbidden,
+			code:    errcode.AuthContextAmbiguous,
+			message: "Your account has more than one context record. Ask an administrator to keep one.",
+		}
 	case errors.Is(err, authctx.ErrAttributesUnavailable):
-		return &authError{status: http.StatusServiceUnavailable, code: errcode.AuthContextUnavailable,
-			message: "Your permissions cannot be checked right now. Try again."}
+		return &authError{
+			status:  http.StatusServiceUnavailable,
+			code:    errcode.AuthContextUnavailable,
+			message: "Your permissions cannot be checked right now. Try again.",
+		}
 	}
 	return nil
 }
@@ -69,7 +83,11 @@ func contextError(err error) *authError {
 // authenticate resolves the caller. An explicit Authorization header always
 // wins when present; otherwise it falls back to the HttpOnly session cookie (the shape a browser
 // request takes), CSRF-checked for any state-changing method.
-func authenticate(ctx context.Context, state *State, r *http.Request) (*permission.RequestContext, *authError) {
+func authenticate(
+	ctx context.Context,
+	state *State,
+	r *http.Request,
+) (*permission.RequestContext, *authError) {
 	var token string
 	header := r.Header.Get(standard.HeaderAuthorization)
 	if header != "" {
@@ -105,9 +123,17 @@ func authenticate(ctx context.Context, state *State, r *http.Request) (*permissi
 		case errors.Is(err, identity.ErrAPIKeyInvalid):
 			return nil, unauthorized("Invalid or expired API key.")
 		case errors.Is(err, identity.ErrSessionRevoked):
-			return nil, &authError{status: http.StatusUnauthorized, code: errcode.SessionRevoked, message: "This API key was revoked."}
+			return nil, &authError{
+				status:  http.StatusUnauthorized,
+				code:    errcode.SessionRevoked,
+				message: "This API key was revoked.",
+			}
 		case errors.Is(err, identity.ErrDisabled):
-			return nil, &authError{status: http.StatusUnauthorized, code: errcode.AccountDisabled, message: "This account is disabled."}
+			return nil, &authError{
+				status:  http.StatusUnauthorized,
+				code:    errcode.AccountDisabled,
+				message: "This account is disabled.",
+			}
 		case contextError(err) != nil:
 			return nil, contextError(err)
 		case err != nil:
@@ -137,21 +163,49 @@ func authenticate(ctx context.Context, state *State, r *http.Request) (*permissi
 	if claims.FunctionID != nil {
 		functionID = *claims.FunctionID
 	}
-	rc, err := authctx.ResolveRequestContext(ctx, state.Router, tenantID, userID, functionID, claims.IssuedAt,
-		state.AuthContextEntity, state.Metadata, state.ContextAttributesCache, state.RolesCache)
+	rc, err := authctx.ResolveRequestContext(
+		ctx,
+		state.Router,
+		tenantID,
+		userID,
+		functionID,
+		claims.IssuedAt,
+		state.AuthContextEntity,
+		state.Metadata,
+		state.ContextAttributesCache,
+		state.RolesCache,
+	)
 	switch {
 	case errors.Is(err, identity.ErrSessionRevoked):
-		return nil, &authError{status: http.StatusUnauthorized, code: errcode.SessionRevoked, message: "Your session was revoked, sign in again."}
+		return nil, &authError{
+			status:  http.StatusUnauthorized,
+			code:    errcode.SessionRevoked,
+			message: "Your session was revoked, sign in again.",
+		}
 	case errors.Is(err, identity.ErrDisabled):
-		return nil, &authError{status: http.StatusUnauthorized, code: errcode.AccountDisabled, message: "This account is disabled."}
+		return nil, &authError{
+			status:  http.StatusUnauthorized,
+			code:    errcode.AccountDisabled,
+			message: "This account is disabled.",
+		}
 	case contextError(err) != nil:
 		return nil, contextError(err)
 	case err != nil:
 		return nil, unauthorized("Failed to resolve roles.")
 	}
-	if err := authctx.ApplySessionClaim(ctx, state.Router, rc, claims.SessionID, time.Now()); err != nil {
+	if err := authctx.ApplySessionClaim(
+		ctx,
+		state.Router,
+		rc,
+		claims.SessionID,
+		time.Now(),
+	); err != nil {
 		if errors.Is(err, identity.ErrSessionRevoked) {
-			return nil, &authError{status: http.StatusUnauthorized, code: errcode.SessionRevoked, message: "Your session was ended, sign in again."}
+			return nil, &authError{
+				status:  http.StatusUnauthorized,
+				code:    errcode.SessionRevoked,
+				message: "Your session was ended, sign in again.",
+			}
 		}
 		return nil, unauthorized("Failed to check the session.")
 	}
@@ -236,13 +290,17 @@ func adminOnly(state *State) router.Middleware { return atLevel(state, access.Ad
 // atLevel is Authenticated plus whatever level asks of the caller (internal/access decides).
 func atLevel(state *State, level access.Level) router.Middleware {
 	return func(next http.Handler) http.Handler {
-		return authenticatedOnly(state)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if why := access.Refusal(level, RC(r)); why != "" {
-				forbidden(why).respond(w)
-				return
-			}
-			next.ServeHTTP(w, r)
-		}))
+		return authenticatedOnly(
+			state,
+		)(
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if why := access.Refusal(level, RC(r)); why != "" {
+					forbidden(why).respond(w)
+					return
+				}
+				next.ServeHTTP(w, r)
+			}),
+		)
 	}
 }
 
@@ -264,7 +322,11 @@ func AccessGroups(r *router.Router, state *State) Access {
 
 // RequireAuth is for a handler that cannot sit behind the middleware: it returns the caller the
 // middleware already resolved, else authenticates and answers the failure itself.
-func RequireAuth(w http.ResponseWriter, r *http.Request, state *State) (*permission.RequestContext, bool) {
+func RequireAuth(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+) (*permission.RequestContext, bool) {
 	if rc := RC(r); rc != nil {
 		return rc, true
 	}
@@ -276,11 +338,20 @@ func RequireAuth(w http.ResponseWriter, r *http.Request, state *State) (*permiss
 	return rc, true
 }
 
-func RequireAdmin(w http.ResponseWriter, r *http.Request, state *State) (*permission.RequestContext, bool) {
+func RequireAdmin(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+) (*permission.RequestContext, bool) {
 	return requireAt(w, r, state, access.Admin)
 }
 
-func requireAt(w http.ResponseWriter, r *http.Request, state *State, level access.Level) (*permission.RequestContext, bool) {
+func requireAt(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	level access.Level,
+) (*permission.RequestContext, bool) {
 	rc, ok := RequireAuth(w, r, state)
 	if !ok {
 		return nil, false

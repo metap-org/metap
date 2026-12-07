@@ -33,7 +33,12 @@ func (c *ExecutorConfig) runLease() time.Duration {
 // holdLease renews the claim until stop is called. The returned context is canceled if the claim is
 // lost (someone else took the run, or it could not be renewed for a whole lease), so the job stops
 // rather than run beside its successor. stop reports whether that happened.
-func holdLease(ctx context.Context, pool *pgxpool.Pool, runID, token uuid.UUID, ttl time.Duration) (context.Context, func() bool) {
+func holdLease(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	runID, token uuid.UUID,
+	ttl time.Duration,
+) (context.Context, func() bool) {
 	runCtx, cancel := context.WithCancel(ctx)
 	done, result := make(chan struct{}), make(chan bool, 1)
 	// A shutdown cancels the job, not the claim: the result is still to be recorded.
@@ -58,10 +63,22 @@ func holdLease(ctx context.Context, pool *pgxpool.Pool, runID, token uuid.UUID, 
 				renewed = time.Now()
 				continue
 			case err != nil && time.Since(renewed) < ttl:
-				slog.Warn("failed to renew cron job run lease, trying again", standard.LogRunID, runID, standard.LogError, err)
+				slog.Warn(
+					"failed to renew cron job run lease, trying again",
+					standard.LogRunID,
+					runID,
+					standard.LogError,
+					err,
+				)
 				continue
 			}
-			slog.Error("lost the lease on a cron job run, stopping it", standard.LogRunID, runID, standard.LogError, err)
+			slog.Error(
+				"lost the lease on a cron job run, stopping it",
+				standard.LogRunID,
+				runID,
+				standard.LogError,
+				err,
+			)
 			cancel()
 			<-done
 			result <- true

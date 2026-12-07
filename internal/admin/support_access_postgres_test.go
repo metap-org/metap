@@ -29,13 +29,26 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	vendor := h.member(uuid.New(), "agent@vendor.io", RolePlatformAdmin)
 
 	// Only a tenant admin grants, with a reason and an existing role.
-	_, err := h.client.Support.Grant(h.as(tenant, bob.ID), &support.GrantSupportAccessRequest{Reason: "x", Role: "viewer"})
+	_, err := h.client.Support.Grant(h.as(tenant, bob.ID), &support.GrantSupportAccessRequest{
+		Reason: "x",
+		Role:   "viewer",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "", Role: "support-readonly"})
+	_, err = h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{
+		Reason: "",
+		Role:   "support-readonly",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a reason is required")
-	_, err = h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "ticket 42", Role: "no-such-role"})
+	_, err = h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{
+		Reason: "ticket 42",
+		Role:   "no-such-role",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the role must exist")
-	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "ticket 42", Role: "support-readonly", Hours: 2})
+	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{
+		Reason: "ticket 42",
+		Role:   "support-readonly",
+		Hours:  2,
+	})
 	require.NoError(t, err)
 	assert.True(t, grant.Active)
 
@@ -45,7 +58,12 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	// The key works as the support account: it holds the granted role only — not admin.
 	asSupport := CallContext(context.Background(), session.Token)
 	_, err = h.client.Admin.List(asSupport, &users.ListUsersRequest{})
-	assert.Equal(t, http.StatusForbidden, statusOf(err), "support holds the granted role, not admin")
+	assert.Equal(
+		t,
+		http.StatusForbidden,
+		statusOf(err),
+		"support holds the granted role, not admin",
+	)
 	sas, err := h.client.Admin.ListServiceAccounts(asAdmin, &Empty{})
 	require.NoError(t, err)
 	require.Len(t, sas.Users, 1, "the tenant sees who is in")
@@ -59,7 +77,10 @@ func TestSupportAccessLifecycle(t *testing.T) {
 	require.Len(t, list.Grants[0].Sessions, 1)
 	assert.Equal(t, "agent@vendor.io", list.Grants[0].Sessions[0].StartedByEmail)
 	h.drainAudit()
-	found, err := h.client.Trail.Search(asAdmin, &trail.SearchAuditRequest{Entity: support.AuditEntity})
+	found, err := h.client.Trail.Search(
+		asAdmin,
+		&trail.SearchAuditRequest{Entity: support.AuditEntity},
+	)
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, len(found.Entries), 1, "the grant")
 
@@ -86,7 +107,11 @@ func TestSupportSessionCannotCreateDurableAccess(t *testing.T) {
 	asAdmin := h.as(tenant, admin.ID)
 	vendor := h.member(uuid.New(), "agent@vendor.io", RolePlatformAdmin)
 
-	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{Reason: "outage", Role: "admin", Hours: 2})
+	grant, err := h.client.Support.Grant(asAdmin, &support.GrantSupportAccessRequest{
+		Reason: "outage",
+		Role:   "admin",
+		Hours:  2,
+	})
 	require.NoError(t, err)
 	session := h.startSupportSession(tenant, vendor, grant.Id, "admin")
 	asSupport := CallContext(context.Background(), session.Token)
@@ -94,20 +119,39 @@ func TestSupportSessionCannotCreateDurableAccess(t *testing.T) {
 	_, err = h.client.Admin.List(asSupport, &users.ListUsersRequest{})
 	assert.NoError(t, err, "it can look around and do the admin's ordinary work")
 
-	_, err = h.client.Admin.CreateServiceAccount(asSupport, &users.CreateServiceAccountRequest{Name: "backdoor"})
+	_, err = h.client.Admin.CreateServiceAccount(
+		asSupport,
+		&users.CreateServiceAccountRequest{Name: "backdoor"},
+	)
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no service account")
-	_, err = h.client.Keys.Create(asSupport, &apikeys.CreateApiKeyRequest{UserId: bob.ID.String(), Name: "k", ExpiresInDays: 30})
+	_, err = h.client.Keys.Create(asSupport, &apikeys.CreateApiKeyRequest{
+		UserId:        bob.ID.String(),
+		Name:          "k",
+		ExpiresInDays: 30,
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no key")
-	_, err = h.client.Admin.Invite(asSupport, &users.InviteUserRequest{Email: "mallory@evil.test", Roles: []string{"admin"}})
+	_, err = h.client.Admin.Invite(asSupport, &users.InviteUserRequest{
+		Email: "mallory@evil.test",
+		Roles: []string{"admin"},
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no invitation")
-	_, err = h.client.Admin.AssignRole(asSupport, &users.RoleRequest{Id: bob.ID.String(), Role: "admin"})
+	_, err = h.client.Admin.AssignRole(asSupport, &users.RoleRequest{
+		Id:   bob.ID.String(),
+		Role: "admin",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no role")
-	_, err = h.client.Admin.ResetPassword(asSupport, &users.ResetPasswordRequest{Id: bob.ID.String(), Password: "a-new-password-123"})
+	_, err = h.client.Admin.ResetPassword(asSupport, &users.ResetPasswordRequest{
+		Id:       bob.ID.String(),
+		Password: "a-new-password-123",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no password reset")
 	_, err = h.client.Admin.ResetMfa(asSupport, &users.UserIdRequest{Id: bob.ID.String()})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "no MFA reset")
 
 	// The tenant's own admin is unaffected.
-	_, err = h.client.Admin.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: "ci"})
+	_, err = h.client.Admin.CreateServiceAccount(
+		asAdmin,
+		&users.CreateServiceAccountRequest{Name: "ci"},
+	)
 	assert.NoError(t, err)
 }

@@ -12,7 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, table string) (*PhysicalSchema, error) {
+func Introspect(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, table string,
+) (*PhysicalSchema, error) {
 	// The pg_catalog/information_schema queries below key on schema and table name separately. A
 	// bare table_name means the current schema, where CREATE TABLE puts it: a table of that name
 	// further down the search_path is another schema's.
@@ -27,7 +32,8 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 	}
 
 	var exists bool
-	if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", lookup).Scan(&exists); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", lookup).
+		Scan(&exists); err != nil {
 		return nil, err
 	}
 	if !exists {
@@ -41,10 +47,13 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 
 	result := EmptySchema(table)
 
-	columnRows, err := pool.Query(ctx,
+	columnRows, err := pool.Query(
+		ctx,
 		`SELECT column_name, data_type, is_nullable, character_maximum_length, numeric_precision, numeric_scale
 		 FROM information_schema.columns WHERE table_schema = $2 AND table_name = $1`,
-		bareTable, schema)
+		bareTable,
+		schema,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +64,14 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 	var colRows []colRow
 	for columnRows.Next() {
 		var r colRow
-		if err := columnRows.Scan(&r.name, &r.dataType, &r.isNullable, &r.charLen, &r.numPrecision, &r.numScale); err != nil {
+		if err := columnRows.Scan(
+			&r.name,
+			&r.dataType,
+			&r.isNullable,
+			&r.charLen,
+			&r.numPrecision,
+			&r.numScale,
+		); err != nil {
 			columnRows.Close()
 			return nil, err
 		}
@@ -86,14 +102,27 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 			completed := true
 			if result.HasLegacyData {
 				var err error
-				completed, err = isBackfillCompleted(ctx, pool, tenantID, entityName, BackfillOpID(table, r.name))
+				completed, err = isBackfillCompleted(
+					ctx,
+					pool,
+					tenantID,
+					entityName,
+					BackfillOpID(table, r.name),
+				)
 				if err != nil {
 					return nil, err
 				}
 			}
-			origin = ColumnOrigin{Kind: OriginNative, Backfilled: completed}
+			origin = ColumnOrigin{
+				Kind:       OriginNative,
+				Backfilled: completed,
+			}
 		}
-		result.Columns[r.name] = ColumnSpec{SQLType: sqlType, Nullable: r.isNullable == "YES", Origin: origin}
+		result.Columns[r.name] = ColumnSpec{
+			SQLType:  sqlType,
+			Nullable: r.isNullable == "YES",
+			Origin:   origin,
+		}
 	}
 	if result.HasLegacyData {
 		triggers, err := legacySyncTriggerFields(ctx, pool, schema, bareTable)
@@ -103,7 +132,8 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 		result.LegacySyncTriggers = triggers
 	}
 
-	indexRows, err := pool.Query(ctx,
+	indexRows, err := pool.Query(
+		ctx,
 		`SELECT ix.relname AS index_name, pg_get_indexdef(ix.oid) AS indexdef, i.indisvalid, i.indisunique, am.amname
 		 FROM pg_index i
 		 JOIN pg_class ix ON ix.oid = i.indexrelid
@@ -111,7 +141,9 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 		 JOIN pg_am am ON am.oid = ix.relam
 		 JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
 		 WHERE tbl.relname = $1 AND ns.nspname = $2 AND NOT i.indisprimary`,
-		bareTable, schema)
+		bareTable,
+		schema,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +159,13 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 		if amname != "btree" {
 			using = amname
 		}
-		result.Indexes[indexName] = IndexSpec{Expression: expression, Unique: unique, Using: using, Valid: valid, WhereClause: whereClause}
+		result.Indexes[indexName] = IndexSpec{
+			Expression:  expression,
+			Unique:      unique,
+			Using:       using,
+			Valid:       valid,
+			WhereClause: whereClause,
+		}
 	}
 	indexRows.Close()
 	if err := indexRows.Err(); err != nil {
@@ -159,7 +197,16 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 		// pg_class/pg_namespace via confrelid (always 0 for a non-FK constraint) matches
 		// nothing. Only ever dereferenced inside the "f" branch below.
 		var refTable, refSchema *string
-		if err := constraintRows.Scan(&conname, &contype, &convalidated, &cols, &refTable, &refSchema, &refCols, &confdeltype); err != nil {
+		if err := constraintRows.Scan(
+			&conname,
+			&contype,
+			&convalidated,
+			&cols,
+			&refTable,
+			&refSchema,
+			&refCols,
+			&confdeltype,
+		); err != nil {
 			constraintRows.Close()
 			return nil, err
 		}
@@ -182,8 +229,11 @@ func Introspect(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, ent
 				refColumn = refCols[0]
 			}
 			result.ForeignKeys[conname] = FkSpec{
-				Column: column, RefTable: qualifiedRefTable, RefColumn: refColumn,
-				OnDelete: onDeleteFromChar(confdeltype), Validated: convalidated,
+				Column:    column,
+				RefTable:  qualifiedRefTable,
+				RefColumn: refColumn,
+				OnDelete:  onDeleteFromChar(confdeltype),
+				Validated: convalidated,
 			}
 		case "u":
 			result.Uniques[conname] = UniqueSpec{Columns: cols}
@@ -203,7 +253,11 @@ func BackfillOpID(table, column string) string {
 
 // legacySyncTriggerFields lists the fields that still have a pre-Phase-106 sync trigger on this
 // table (trg_sync_{bareTable}_{field}), so Diff can drop them.
-func legacySyncTriggerFields(ctx context.Context, pool *pgxpool.Pool, schema, bareTable string) ([]string, error) {
+func legacySyncTriggerFields(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	schema, bareTable string,
+) ([]string, error) {
 	prefix := "trg_sync_" + bareTable + "_"
 	rows, err := pool.Query(ctx,
 		`SELECT t.tgname FROM pg_trigger t
@@ -226,7 +280,12 @@ func legacySyncTriggerFields(ctx context.Context, pool *pgxpool.Pool, schema, ba
 	return fields, rows.Err()
 }
 
-func isBackfillCompleted(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entityName, opID string) (bool, error) {
+func isBackfillCompleted(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entityName, opID string,
+) (bool, error) {
 	var completed *bool
 	err := pool.QueryRow(ctx,
 		`SELECT completed FROM meta_reconciler_backfill_progress

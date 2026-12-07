@@ -19,11 +19,26 @@ func TestEnvStoreReadsTheNamedVar(t *testing.T) {
 // tenant's request to name another tenant's secret.
 func TestASecretRefIsDerivedFromTheTenantAndNeverCollides(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
-	require.Equal(t, TenantSecretRef(a, "cron.webhookAuthorization"), TenantSecretRef(a, "cron.webhookAuthorization"), "must be stable")
-	require.NotEqual(t, TenantSecretRef(b, "cron.webhookAuthorization"), TenantSecretRef(a, "cron.webhookAuthorization"), "different tenants must not collide")
+	require.Equal(
+		t,
+		TenantSecretRef(a, "cron.webhookAuthorization"),
+		TenantSecretRef(a, "cron.webhookAuthorization"),
+		"must be stable",
+	)
+	require.NotEqual(
+		t,
+		TenantSecretRef(b, "cron.webhookAuthorization"),
+		TenantSecretRef(a, "cron.webhookAuthorization"),
+		"different tenants must not collide",
+	)
 	reference := TenantSecretRef(a, "cron.webhookAuthorization")
 	for _, c := range reference {
-		require.True(t, ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'), "reference %q is not portable across all four backends", reference)
+		require.True(
+			t,
+			((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'),
+			"reference %q is not portable across all four backends",
+			reference,
+		)
 	}
 }
 

@@ -32,14 +32,36 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOidc(t *testing.T) {
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
 	require.Nil(t, noneYet, "expected no user yet, got %+v err=%v", noneYet, err)
 
-	created, err := JitProvisionOidcUser(ctx, pool, tenantID, "first-login@example.com", "repeat-subject-1")
+	created, err := JitProvisionOidcUser(
+		ctx,
+		pool,
+		tenantID,
+		"first-login@example.com",
+		"repeat-subject-1",
+	)
 	require.NoError(t, err)
 	require.Equal(t, "first-login@example.com", created.Email, "got email %q", created.Email)
 
 	foundAgain, err := FindOidcUser(ctx, pool, tenantID, "repeat-subject-1")
-	require.NoError(t, err, "second login must find the row JIT-provisioned by the first, got %+v err=", foundAgain)
-	require.NotNil(t, foundAgain, "second login must find the row JIT-provisioned by the first, got %+v err=%v", foundAgain, err)
-	require.Equal(t, created.ID, foundAgain.ID, "must link to the same user, not create a duplicate")
+	require.NoError(
+		t,
+		err,
+		"second login must find the row JIT-provisioned by the first, got %+v err=",
+		foundAgain,
+	)
+	require.NotNil(
+		t,
+		foundAgain,
+		"second login must find the row JIT-provisioned by the first, got %+v err=%v",
+		foundAgain,
+		err,
+	)
+	require.Equal(
+		t,
+		created.ID,
+		foundAgain.ID,
+		"must link to the same user, not create a duplicate",
+	)
 }
 
 // Same guarantee, run against the generalized FindExternalUser/JitProvisionExternalUser with
@@ -54,14 +76,37 @@ func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOauth2(t *testing.T) {
 	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
 	require.Nil(t, noneYet, "expected no user yet, got %+v err=%v", noneYet, err)
 
-	created, err := JitProvisionExternalUser(ctx, pool, tenantID, "oauth2", "first-login@example.com", "repeat-subject-1")
+	created, err := JitProvisionExternalUser(
+		ctx,
+		pool,
+		tenantID,
+		"oauth2",
+		"first-login@example.com",
+		"repeat-subject-1",
+	)
 	require.NoError(t, err)
 	require.Equal(t, "first-login@example.com", created.Email, "got email %q", created.Email)
 
 	foundAgain, err := FindExternalUser(ctx, pool, tenantID, "oauth2", "repeat-subject-1")
-	require.NoError(t, err, "second login must find the row JIT-provisioned by the first, got %+v err=", foundAgain)
-	require.NotNil(t, foundAgain, "second login must find the row JIT-provisioned by the first, got %+v err=%v", foundAgain, err)
-	require.Equal(t, created.ID, foundAgain.ID, "must link to the same user, not create a duplicate")
+	require.NoError(
+		t,
+		err,
+		"second login must find the row JIT-provisioned by the first, got %+v err=",
+		foundAgain,
+	)
+	require.NotNil(
+		t,
+		foundAgain,
+		"second login must find the row JIT-provisioned by the first, got %+v err=%v",
+		foundAgain,
+		err,
+	)
+	require.Equal(
+		t,
+		created.ID,
+		foundAgain.ID,
+		"must link to the same user, not create a duplicate",
+	)
 }
 
 // The same externalSubject string under two different providers must resolve to two different
@@ -73,9 +118,23 @@ func TestSameExternalSubjectUnderDifferentProvidersDoesNotCollide(t *testing.T) 
 	tenantID := uuid.New()
 	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_users") })
 
-	oidcUser, err := JitProvisionExternalUser(ctx, pool, tenantID, "oidc", "a@example.com", "shared-subject")
+	oidcUser, err := JitProvisionExternalUser(
+		ctx,
+		pool,
+		tenantID,
+		"oidc",
+		"a@example.com",
+		"shared-subject",
+	)
 	require.NoError(t, err)
-	oauth2User, err := JitProvisionExternalUser(ctx, pool, tenantID, "oauth2", "b@example.com", "shared-subject")
+	oauth2User, err := JitProvisionExternalUser(
+		ctx,
+		pool,
+		tenantID,
+		"oauth2",
+		"b@example.com",
+		"shared-subject",
+	)
 	require.NoError(t, err)
 	require.NotEqual(t, oauth2User.ID, oidcUser.ID, "expected two distinct users")
 
@@ -85,8 +144,18 @@ func TestSameExternalSubjectUnderDifferentProvidersDoesNotCollide(t *testing.T) 
 	foundOauth2, err := FindExternalUser(ctx, pool, tenantID, "oauth2", "shared-subject")
 	require.NoError(t, err)
 	require.NotNil(t, foundOauth2, err)
-	require.Equal(t, oidcUser.ID, foundOidc.ID, "each provider's lookup must resolve to its own user")
-	require.Equal(t, oauth2User.ID, foundOauth2.ID, "each provider's lookup must resolve to its own user")
+	require.Equal(
+		t,
+		oidcUser.ID,
+		foundOidc.ID,
+		"each provider's lookup must resolve to its own user",
+	)
+	require.Equal(
+		t,
+		oauth2User.ID,
+		foundOauth2.ID,
+		"each provider's lookup must resolve to its own user",
+	)
 }
 
 func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
@@ -101,11 +170,15 @@ func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
 	require.NoError(t, err, "expected no providers yet, got %v err=", none)
 	require.Len(t, none, 0, "expected no providers yet, got %v err=%v", none, err)
 
-	_, err = pool.Exec(ctx,
-		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)")
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)",
+	)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx,
-		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)")
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)",
+	)
 	require.NoError(t, err)
 
 	enabled, err := EnabledProviders(ctx, pool, tenantID)

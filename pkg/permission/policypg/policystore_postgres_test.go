@@ -32,8 +32,19 @@ func TestCreateListAndDeleteRoundTripAgainstRealPostgres(t *testing.T) {
 	tenantID := uuid.New() // isolated per test run, nothing to collide with
 
 	subject := permission.SubjectContext
-	created, err := store.CreatePolicy(ctx, tenantID, "crm.customers", "read", []string{"sales"}, true,
-		nil, nil, "", &subject, permission.EffectAllow)
+	created, err := store.CreatePolicy(
+		ctx,
+		tenantID,
+		"crm.customers",
+		"read",
+		[]string{"sales"},
+		true,
+		nil,
+		nil,
+		"",
+		&subject,
+		permission.EffectAllow,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "crm.customers", created.Entity, "got %+v", created)
 	require.Equal(t, "read", created.Action, "got %+v", created)
@@ -67,7 +78,13 @@ func TestCreatePolicyWithConditionRoundTripsJsonb(t *testing.T) {
 	tenantID := uuid.New()
 
 	var condition permission.PolicyCondition
-	require.NoError(t, json.Unmarshal([]byte(`{"attribute":"ownerId","op":"eq","value":{"fromContext":"userId"}}`), &condition))
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(`{"attribute":"ownerId","op":"eq","value":{"fromContext":"userId"}}`),
+			&condition,
+		),
+	)
 
 	subject := permission.SubjectRecord
 	created, err := store.CreatePolicy(ctx, tenantID, "crm.customers", "update", nil, false,
@@ -96,15 +113,75 @@ func TestLoadContextPoliciesMatchesFindContextPolicies(t *testing.T) {
 	contextSubject, recordSubject := permission.SubjectContext, permission.SubjectRecord
 	create := func(tenant uuid.UUID, entity, action string, roles []string, field string, subject *permission.PolicySubject, effect permission.PolicyEffect) {
 		t.Helper()
-		_, err := store.CreatePolicy(ctx, tenant, entity, action, roles, roles != nil, nil, nil, field, subject, effect)
+		_, err := store.CreatePolicy(
+			ctx,
+			tenant,
+			entity,
+			action,
+			roles,
+			roles != nil,
+			nil,
+			nil,
+			field,
+			subject,
+			effect,
+		)
 		require.NoError(t, err)
 	}
-	create(tenantID, "waf.zones", "read", []string{"viewer"}, "", &contextSubject, permission.EffectAllow)
-	create(tenantID, "waf.zones", "update", []string{"analyst"}, "", &contextSubject, permission.EffectAllow)
-	create(tenantID, "waf.zones", "update", []string{"intern"}, "", &contextSubject, permission.EffectDeny)
-	create(tenantID, permission.ResourceKey("waf.requests"), "view", []string{"analyst"}, "", &contextSubject, permission.EffectAllow)
-	create(tenantID, "waf.zones", "read", []string{"viewer"}, "secret", &contextSubject, permission.EffectDeny) // field-level: not entity-level
-	create(tenantID, "waf.zones", "update", []string{"viewer"}, "", &recordSubject, permission.EffectAllow)     // record subject: not entity-level
+	create(
+		tenantID,
+		"waf.zones",
+		"read",
+		[]string{"viewer"},
+		"",
+		&contextSubject,
+		permission.EffectAllow,
+	)
+	create(
+		tenantID,
+		"waf.zones",
+		"update",
+		[]string{"analyst"},
+		"",
+		&contextSubject,
+		permission.EffectAllow,
+	)
+	create(
+		tenantID,
+		"waf.zones",
+		"update",
+		[]string{"intern"},
+		"",
+		&contextSubject,
+		permission.EffectDeny,
+	)
+	create(
+		tenantID,
+		permission.ResourceKey("waf.requests"),
+		"view",
+		[]string{"analyst"},
+		"",
+		&contextSubject,
+		permission.EffectAllow,
+	)
+	create(
+		tenantID,
+		"waf.zones",
+		"read",
+		[]string{"viewer"},
+		"secret",
+		&contextSubject,
+		permission.EffectDeny,
+	) // field-level: not entity-level
+	create(
+		tenantID,
+		"waf.zones",
+		"update",
+		[]string{"viewer"},
+		"",
+		&recordSubject,
+		permission.EffectAllow,
+	) // record subject: not entity-level
 
 	loaded, err := store.LoadContextPolicies(ctx, tenantID)
 	require.NoError(t, err)

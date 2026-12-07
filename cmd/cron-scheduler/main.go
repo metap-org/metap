@@ -64,15 +64,27 @@ func main() {
 	var serviceToken *httpx.ServiceTokenSource
 	switch {
 	case hasEmail && hasPassword:
-		st, err := httpx.StartServiceTokenSource(ctx, httpClient, loginURL, serviceEmail, servicePassword)
+		st, err := httpx.StartServiceTokenSource(
+			ctx,
+			httpClient,
+			loginURL,
+			serviceEmail,
+			servicePassword,
+		)
 		if err != nil {
-			slog.Warn("failed to log in with CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD — workflow_transition/bulk_query_action jobs will fail until this is fixed; webhook jobs are unaffected", standard.LogError, err)
+			slog.Warn(
+				"failed to log in with CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD — workflow_transition/bulk_query_action jobs will fail until this is fixed; webhook jobs are unaffected",
+				standard.LogError,
+				err,
+			)
 			serviceToken = httpx.NewStaticServiceTokenSource("")
 		} else {
 			serviceToken = st
 		}
 	default:
-		slog.Warn("CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD are unset — workflow_transition/bulk_query_action jobs will fail; webhook jobs are unaffected. Provision one with `dev-tools create-user`/`dev-tools seed-admin` and grant it whatever role the jobs it runs need.")
+		slog.Warn(
+			"CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD are unset — workflow_transition/bulk_query_action jobs will fail; webhook jobs are unaffected. Provision one with `dev-tools create-user`/`dev-tools seed-admin` and grant it whatever role the jobs it runs need.",
+		)
 		serviceToken = httpx.NewStaticServiceTokenSource("")
 	}
 
@@ -82,7 +94,9 @@ func main() {
 	if targetURL, ok := env.Lookup("CRON_TARGET_URL"); ok && targetURL != "" {
 		targetBackend = recordclient.New(targetURL, serviceToken)
 	} else {
-		slog.Warn("CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs will fail; webhook/email jobs are unaffected. Point it at the owning app's HTTP base URL.")
+		slog.Warn(
+			"CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs will fail; webhook/email jobs are unaffected. Point it at the owning app's HTTP base URL.",
+		)
 	}
 
 	slog.Info("connecting to postgres...")
@@ -104,7 +118,11 @@ func main() {
 	var secretStore secrets.Store
 	secretManager, err := backend.NewManager(ctx, backend.ConfigFromAppConfig(config), pool)
 	if err != nil {
-		slog.Warn("no secret backend available — webhook jobs requesting their tenant's stored credential will fail; every other job type is unaffected", standard.LogError, err)
+		slog.Warn(
+			"no secret backend available — webhook jobs requesting their tenant's stored credential will fail; every other job type is unaffected",
+			standard.LogError,
+			err,
+		)
 	} else {
 		secretStore = secretManager
 	}
@@ -114,8 +132,11 @@ func main() {
 		TargetBackend: targetBackend,
 		ServiceToken:  serviceToken,
 		SMTP: scheduler.SmtpConfig{
-			Host: config.SMTPHost, Port: config.SMTPPort, User: config.SMTPUser,
-			Password: config.SMTPPassword, From: config.SMTPFrom,
+			Host:     config.SMTPHost,
+			Port:     config.SMTPPort,
+			User:     config.SMTPUser,
+			Password: config.SMTPPassword,
+			From:     config.SMTPFrom,
 		},
 		Webhook: scheduler.WebhookPolicyFromEnv(),
 		Secrets: secretStore,
@@ -123,9 +144,20 @@ func main() {
 		DirectConcurrency: int(env.Int("CRON_DIRECT_CONCURRENCY", 0)),
 		DefaultTenant:     defaultTenant(),
 	}
-	tickerConfig := scheduler.TickerConfig{Interval: tickMs, BatchSize: batchSize}
+	tickerConfig := scheduler.TickerConfig{
+		Interval:  tickMs,
+		BatchSize: batchSize,
+	}
 
-	slog.Info("ready, ticking and listening", "tick_ms", tickMs, "batch_size", batchSize, "target_base_url", targetBaseURL)
+	slog.Info(
+		"ready, ticking and listening",
+		"tick_ms",
+		tickMs,
+		"batch_size",
+		batchSize,
+		"target_base_url",
+		targetBaseURL,
+	)
 
 	executorConnect := func() (eventbus.EventBus, error) { return eventbus.ConnectRabbitEventBus(config.RabbitMQURL) }
 	triggerConnect := func() (eventbus.EventBus, error) { return eventbus.ConnectRabbitEventBus(config.RabbitMQURL) }
@@ -161,7 +193,11 @@ func main() {
 		default:
 			auditPool, err = pgxpool.New(ctx, config.DatabaseURL)
 			if err != nil {
-				slog.Error("connecting to postgres for audit partition maintenance", standard.LogError, err)
+				slog.Error(
+					"connecting to postgres for audit partition maintenance",
+					standard.LogError,
+					err,
+				)
 				os.Exit(1)
 			}
 		}
@@ -170,7 +206,9 @@ func main() {
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return scheduler.RunTicker(gctx, pool, executorConfig, tickerConfig) })
 	g.Go(func() error { return scheduler.RunExecutor(gctx, executorConnect, pool, executorConfig) })
-	g.Go(func() error { return scheduler.RunTriggerListener(gctx, triggerConnect, pool, executorConfig) })
+	g.Go(
+		func() error { return scheduler.RunTriggerListener(gctx, triggerConnect, pool, executorConfig) },
+	)
 	if oauthPool != nil {
 		g.Go(func() error {
 			scheduler.RunOAuthCleanup(gctx, oauthPool, time.Duration(oauthCleanupSecs)*time.Second)
@@ -180,7 +218,12 @@ func main() {
 
 	if auditPool != nil {
 		g.Go(func() error {
-			scheduler.RunAuditPartitionMaintenance(gctx, auditPool, time.Duration(auditPartitionSecs)*time.Second, auditMonthsAhead)
+			scheduler.RunAuditPartitionMaintenance(
+				gctx,
+				auditPool,
+				time.Duration(auditPartitionSecs)*time.Second,
+				auditMonthsAhead,
+			)
 			return nil
 		})
 	}

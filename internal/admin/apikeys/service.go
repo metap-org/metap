@@ -39,11 +39,21 @@ type Service struct {
 
 // New is the service over store. auditor records each change (nil records nothing); maxDays is the
 // tenant's lifetime cap (nil: no cap); now is the clock (nil: time.Now).
-func New(store Store, auditor kernel.Auditor, maxDays func(ctx context.Context, tenant uuid.UUID) int, now func() time.Time) *Service {
+func New(
+	store Store,
+	auditor kernel.Auditor,
+	maxDays func(ctx context.Context, tenant uuid.UUID) int,
+	now func() time.Time,
+) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, audit: auditor, maxDays: maxDays, now: now}
+	return &Service{
+		store:   store,
+		audit:   auditor,
+		maxDays: maxDays,
+		now:     now,
+	}
 }
 
 // WithSink makes every change atomic with its audit entry (see Service.sink) and returns s.
@@ -52,12 +62,30 @@ func (s *Service) WithSink(sink action.Sink) *Service {
 	return s
 }
 
-func (s *Service) change(ctx context.Context, c kernel.Caller, member uuid.UUID, fn func(ctx context.Context) (map[string][2]any, error)) error {
-	return kernel.Change(ctx, s.sink, s.audit, s.now, c, AuditEntityUsers, member, audit.ActionUpdate, fn)
+func (s *Service) change(
+	ctx context.Context,
+	c kernel.Caller,
+	member uuid.UUID,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
+	return kernel.Change(
+		ctx,
+		s.sink,
+		s.audit,
+		s.now,
+		c,
+		AuditEntityUsers,
+		member,
+		audit.ActionUpdate,
+		fn,
+	)
 }
 
 // Create issues a key for a member of the caller's tenant. The secret is in the answer once.
-func (s *Service) Create(ctx context.Context, req *CreateApiKeyRequest) (*CreateApiKeyResponse, error) {
+func (s *Service) Create(
+	ctx context.Context,
+	req *CreateApiKeyRequest,
+) (*CreateApiKeyResponse, error) {
 	c, err := kernel.Durable(ctx, s.store.IsSupportSession)
 	if err != nil {
 		return nil, err
@@ -98,7 +126,10 @@ func (s *Service) Create(ctx context.Context, req *CreateApiKeyRequest) (*Create
 	if err != nil {
 		return nil, err
 	}
-	return &CreateApiKeyResponse{ApiKey: view(*key), Token: token}, nil
+	return &CreateApiKeyResponse{
+		ApiKey: view(*key),
+		Token:  token,
+	}, nil
 }
 
 // List is a member's keys, newest first, revoked ones included.

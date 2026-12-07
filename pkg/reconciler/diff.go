@@ -120,7 +120,11 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		}
 		delete(actualCopy.Columns, from)
 		actualCopy.Columns[to] = spec
-		ops = append(ops, DdlOp{Kind: OpRenameColumn, RenameFrom: from, RenameTo: to})
+		ops = append(ops, DdlOp{
+			Kind:       OpRenameColumn,
+			RenameFrom: from,
+			RenameTo:   to,
+		})
 	}
 
 	// Step 2: columns — add missing, never drop. While the table still has the legacy data
@@ -131,20 +135,30 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		spec := desired.Columns[name]
 		actualSpec, exists := actualCopy.Columns[name]
 		if !exists {
-			ops = append(ops, DdlOp{Kind: OpAddColumn, ColumnName: name, ColumnSpec: spec})
+			ops = append(ops, DdlOp{
+				Kind:       OpAddColumn,
+				ColumnName: name,
+				ColumnSpec: spec,
+			})
 		}
 		if spec.Origin.Kind != OriginNative || !actualCopy.HasLegacyData {
 			continue
 		}
 		if !exists || !actualSpec.Origin.Backfilled {
 			ops = append(ops, DdlOp{
-				Kind: OpBackfillColumn, BackfillOpID: BackfillOpID(desired.Table, name),
-				BackfillColumn: name, BackfillSourceField: name, BackfillSQLType: spec.SQLType,
+				Kind:                OpBackfillColumn,
+				BackfillOpID:        BackfillOpID(desired.Table, name),
+				BackfillColumn:      name,
+				BackfillSourceField: name,
+				BackfillSQLType:     spec.SQLType,
 			})
 		}
 	}
 	for _, field := range actualCopy.LegacySyncTriggers {
-		ops = append(ops, DdlOp{Kind: OpDropSyncTrigger, SyncField: field})
+		ops = append(ops, DdlOp{
+			Kind:      OpDropSyncTrigger,
+			SyncField: field,
+		})
 	}
 
 	// Step 3: indexes.
@@ -152,10 +166,21 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		spec := desired.Indexes[name]
 		actualIdx, exists := actualCopy.Indexes[name]
 		if !exists {
-			ops = append(ops, DdlOp{Kind: OpCreateIndexConcurrently, IndexName: name, IndexSpec: spec})
+			ops = append(ops, DdlOp{
+				Kind:      OpCreateIndexConcurrently,
+				IndexName: name,
+				IndexSpec: spec,
+			})
 		} else if !actualIdx.Valid || !indexMatches(actualIdx, spec) {
-			ops = append(ops, DdlOp{Kind: OpDropIndexConcurrently, IndexName: name})
-			ops = append(ops, DdlOp{Kind: OpCreateIndexConcurrently, IndexName: name, IndexSpec: spec})
+			ops = append(ops, DdlOp{
+				Kind:      OpDropIndexConcurrently,
+				IndexName: name,
+			})
+			ops = append(ops, DdlOp{
+				Kind:      OpCreateIndexConcurrently,
+				IndexName: name,
+				IndexSpec: spec,
+			})
 		}
 	}
 	for _, name := range sortedKeys(actualCopy.Indexes) {
@@ -165,7 +190,10 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		// (dropping the constraint via DropUnique already takes the index with it).
 		if _, wanted := desired.Indexes[name]; !wanted {
 			if _, backedByUnique := actualCopy.Uniques[name]; !backedByUnique {
-				ops = append(ops, DdlOp{Kind: OpDropIndexConcurrently, IndexName: name})
+				ops = append(ops, DdlOp{
+					Kind:      OpDropIndexConcurrently,
+					IndexName: name,
+				})
 			}
 		}
 	}
@@ -178,20 +206,43 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		spec := desired.ForeignKeys[name]
 		actualFk, exists := actualCopy.ForeignKeys[name]
 		if !exists {
-			ops = append(ops, DdlOp{Kind: OpAddForeignKeyNotValid, FkName: name, FkSpec: spec})
-			ops = append(ops, DdlOp{Kind: OpValidateForeignKey, FkName: name})
+			ops = append(ops, DdlOp{
+				Kind:   OpAddForeignKeyNotValid,
+				FkName: name,
+				FkSpec: spec,
+			})
+			ops = append(ops, DdlOp{
+				Kind:   OpValidateForeignKey,
+				FkName: name,
+			})
 		} else if !fkMatches(actualFk, spec) {
-			ops = append(ops, DdlOp{Kind: OpDropForeignKey, FkName: name})
-			ops = append(ops, DdlOp{Kind: OpAddForeignKeyNotValid, FkName: name, FkSpec: spec})
-			ops = append(ops, DdlOp{Kind: OpValidateForeignKey, FkName: name})
+			ops = append(ops, DdlOp{
+				Kind:   OpDropForeignKey,
+				FkName: name,
+			})
+			ops = append(ops, DdlOp{
+				Kind:   OpAddForeignKeyNotValid,
+				FkName: name,
+				FkSpec: spec,
+			})
+			ops = append(ops, DdlOp{
+				Kind:   OpValidateForeignKey,
+				FkName: name,
+			})
 		} else if !actualFk.Validated {
 			// Crash between NOT VALID and VALIDATE -> only VALIDATE, no duplicate add.
-			ops = append(ops, DdlOp{Kind: OpValidateForeignKey, FkName: name})
+			ops = append(ops, DdlOp{
+				Kind:   OpValidateForeignKey,
+				FkName: name,
+			})
 		}
 	}
 	for _, name := range sortedKeys(actualCopy.ForeignKeys) {
 		if _, wanted := desired.ForeignKeys[name]; !wanted {
-			ops = append(ops, DdlOp{Kind: OpDropForeignKey, FkName: name})
+			ops = append(ops, DdlOp{
+				Kind:   OpDropForeignKey,
+				FkName: name,
+			})
 		}
 	}
 
@@ -202,15 +253,29 @@ func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) [
 		spec := desired.Uniques[name]
 		actualUq, exists := actualCopy.Uniques[name]
 		if !exists {
-			ops = append(ops, DdlOp{Kind: OpAddUnique, UniqueName: name, UniqueSpec: spec})
+			ops = append(ops, DdlOp{
+				Kind:       OpAddUnique,
+				UniqueName: name,
+				UniqueSpec: spec,
+			})
 		} else if !stringSlicesEqual(actualUq.Columns, spec.Columns) {
-			ops = append(ops, DdlOp{Kind: OpDropUnique, UniqueName: name})
-			ops = append(ops, DdlOp{Kind: OpAddUnique, UniqueName: name, UniqueSpec: spec})
+			ops = append(ops, DdlOp{
+				Kind:       OpDropUnique,
+				UniqueName: name,
+			})
+			ops = append(ops, DdlOp{
+				Kind:       OpAddUnique,
+				UniqueName: name,
+				UniqueSpec: spec,
+			})
 		}
 	}
 	for _, name := range sortedKeys(actualCopy.Uniques) {
 		if _, wanted := desired.Uniques[name]; !wanted {
-			ops = append(ops, DdlOp{Kind: OpDropUnique, UniqueName: name})
+			ops = append(ops, DdlOp{
+				Kind:       OpDropUnique,
+				UniqueName: name,
+			})
 		}
 	}
 
@@ -346,7 +411,11 @@ func ColumnTypeMismatches(desired PhysicalSchema, actual *PhysicalSchema) []Type
 			continue
 		}
 		if have.SQLType != want.SQLType {
-			out = append(out, TypeMismatch{Column: name, Have: have.SQLType, Want: want.SQLType})
+			out = append(out, TypeMismatch{
+				Column: name,
+				Have:   have.SQLType,
+				Want:   want.SQLType,
+			})
 		}
 	}
 	return out

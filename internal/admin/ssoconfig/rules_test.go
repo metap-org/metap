@@ -42,8 +42,14 @@ func status(t *testing.T, err error) int {
 
 func TestCheckAccess(t *testing.T) {
 	base := "https://app.acme.io"
-	a, err := checkAccess(accessInput{EmailDomains: []string{" Acme.IO "}, DefaultRole: "viewer", RoleClaim: "groups",
-		RoleMap: map[string]string{"soc": "analyst"}, PostLoginRedirect: base + "/home", Enabled: true}, base)
+	a, err := checkAccess(accessInput{
+		EmailDomains:      []string{" Acme.IO "},
+		DefaultRole:       "viewer",
+		RoleClaim:         "groups",
+		RoleMap:           map[string]string{"soc": "analyst"},
+		PostLoginRedirect: base + "/home",
+		Enabled:           true,
+	}, base)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme.io"}, a.domains)
 	assert.ElementsMatch(t, []string{"viewer", "analyst"}, a.roles())
@@ -73,13 +79,23 @@ func TestCheckAccess(t *testing.T) {
 func TestCheckNameID(t *testing.T) {
 	assert.NoError(t, checkNameID(sso.NameIDEmail, ""))
 	assert.NoError(t, checkNameID(sso.NameIDPersistent, "mail"))
-	assert.Error(t, checkNameID(sso.NameIDPersistent, " "), "persistent carries the address elsewhere")
+	assert.Error(
+		t,
+		checkNameID(sso.NameIDPersistent, " "),
+		"persistent carries the address elsewhere",
+	)
 	assert.Error(t, checkNameID("transient", ""))
 }
 
 func TestViews(t *testing.T) {
 	assert.Equal(t, &SsoConfig{RedirectUri: "r"}, oidcView("r", nil, false, false, nil))
-	v := oidcView("r", &sso.OidcConfig{IssuerURL: "https://i"}, true, true, []sso.SSODomain{{Domain: "acme.io", Token: "t"}})
+	v := oidcView(
+		"r",
+		&sso.OidcConfig{IssuerURL: "https://i"},
+		true,
+		true,
+		[]sso.SSODomain{{Domain: "acme.io", Token: "t"}},
+	)
 	assert.True(t, v.Configured)
 	assert.True(t, v.HasClientSecret)
 	assert.Equal(t, map[string]string{}, v.RoleMap)

@@ -71,12 +71,17 @@ func ConfigFromEnv() Config {
 	awsEndpointURL, _ := env.Lookup("AWS_SECRETS_ENDPOINT_URL")
 	gcpProjectID, _ := env.Lookup("GCP_SECRETS_PROJECT_ID")
 	return Config{
-		VaultAddr: vaultAddr, VaultToken: vaultToken, VaultRoleID: vaultRoleID,
-		VaultSecretID: vaultSecretID, VaultApproleMount: vaultApproleMount,
-		AWSSecretsRegion: awsRegion, AWSSecretsAccessKey: awsAccessKey,
-		AWSSecretsSecretKey: awsSecretKey, AWSSecretsEndpointURL: awsEndpointURL,
-		GCPSecretsProjectID: gcpProjectID,
-		EncryptionKeys:      env.String("SECRETS_ENCRYPTION_KEYS", ""),
+		VaultAddr:             vaultAddr,
+		VaultToken:            vaultToken,
+		VaultRoleID:           vaultRoleID,
+		VaultSecretID:         vaultSecretID,
+		VaultApproleMount:     vaultApproleMount,
+		AWSSecretsRegion:      awsRegion,
+		AWSSecretsAccessKey:   awsAccessKey,
+		AWSSecretsSecretKey:   awsSecretKey,
+		AWSSecretsEndpointURL: awsEndpointURL,
+		GCPSecretsProjectID:   gcpProjectID,
+		EncryptionKeys:        env.String("SECRETS_ENCRYPTION_KEYS", ""),
 	}
 }
 
@@ -98,14 +103,20 @@ func buildExternal(ctx context.Context, config Config) (secrets.Store, string, e
 
 	if config.AWSSecretsRegion != "" {
 		if config.AWSSecretsAccessKey == "" {
-			return nil, "", fmt.Errorf("AWS_SECRETS_REGION is set but AWS_SECRETS_ACCESS_KEY is not")
+			return nil, "", fmt.Errorf(
+				"AWS_SECRETS_REGION is set but AWS_SECRETS_ACCESS_KEY is not",
+			)
 		}
 		if config.AWSSecretsSecretKey == "" {
-			return nil, "", fmt.Errorf("AWS_SECRETS_REGION is set but AWS_SECRETS_SECRET_KEY is not")
+			return nil, "", fmt.Errorf(
+				"AWS_SECRETS_REGION is set but AWS_SECRETS_SECRET_KEY is not",
+			)
 		}
 		store, err := NewAwsSecretsManagerStore(ctx, AwsSecretsManagerStoreConfig{
-			Region: config.AWSSecretsRegion, AccessKey: config.AWSSecretsAccessKey,
-			SecretKey: config.AWSSecretsSecretKey, EndpointURL: config.AWSSecretsEndpointURL,
+			Region:      config.AWSSecretsRegion,
+			AccessKey:   config.AWSSecretsAccessKey,
+			SecretKey:   config.AWSSecretsSecretKey,
+			EndpointURL: config.AWSSecretsEndpointURL,
 		})
 		return store, KindAWS, err
 	}
@@ -117,13 +128,21 @@ func buildExternal(ctx context.Context, config Config) (secrets.Store, string, e
 			if mount == "" {
 				mount = defaultApproleMount
 			}
-			store, err := NewVaultStoreWithAppRole(ctx, config.VaultAddr, mount, config.VaultRoleID, config.VaultSecretID)
+			store, err := NewVaultStoreWithAppRole(
+				ctx,
+				config.VaultAddr,
+				mount,
+				config.VaultRoleID,
+				config.VaultSecretID,
+			)
 			return store, KindVault, err
 		case config.VaultToken != "":
 			store, err := NewVaultStore(config.VaultAddr, config.VaultToken)
 			return store, KindVault, err
 		default:
-			return nil, "", fmt.Errorf("VAULT_ADDR is set but neither VAULT_TOKEN nor VAULT_ROLE_ID+VAULT_SECRET_ID is")
+			return nil, "", fmt.Errorf(
+				"VAULT_ADDR is set but neither VAULT_TOKEN nor VAULT_ROLE_ID+VAULT_SECRET_ID is",
+			)
 		}
 	}
 

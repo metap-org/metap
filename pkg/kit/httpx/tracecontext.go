@@ -72,9 +72,18 @@ func parseTraceparent(header string) (traceID, parentID string, sampled bool, ok
 // otherwise starts a new root trace.
 func TraceContextFromHeaders(h http.Header) TraceContext {
 	if traceID, parentID, sampled, ok := parseTraceparent(h.Get(standard.HeaderTraceparent)); ok {
-		return TraceContext{TraceID: traceID, ParentSpanID: parentID, SpanID: newSpanID(), Sampled: sampled}
+		return TraceContext{
+			TraceID:      traceID,
+			ParentSpanID: parentID,
+			SpanID:       newSpanID(),
+			Sampled:      sampled,
+		}
 	}
-	return TraceContext{TraceID: newTraceID(), SpanID: newSpanID(), Sampled: true}
+	return TraceContext{
+		TraceID: newTraceID(),
+		SpanID:  newSpanID(),
+		Sampled: true,
+	}
 }
 
 // ToTraceparentHeader builds the traceparent value to send on an outbound call.

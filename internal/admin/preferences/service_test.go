@@ -16,10 +16,17 @@ import (
 // fixedScope puts every request in one tenant.
 type fixedScope struct{ tenant uuid.UUID }
 
-func (f fixedScope) ScopedTenant(*permission.RequestContext) (uuid.UUID, error) { return f.tenant, nil }
+func (f fixedScope) ScopedTenant(
+	*permission.RequestContext,
+) (uuid.UUID, error) {
+	return f.tenant, nil
+}
 
 func asMember(tenant, user uuid.UUID) context.Context {
-	return kernel.WithCaller(context.Background(), &permission.RequestContext{TenantID: tenant.String(), UserID: user.String()})
+	return kernel.WithCaller(context.Background(), &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   user.String(),
+	})
 }
 
 func newService(tenant uuid.UUID) (*Service, *memStore) {

@@ -43,13 +43,22 @@ func Emit(ctx context.Context, tx Tx, event Event) error {
 
 // EmitRaw enqueues without checking the topic: for the platform's own emitters, which use reserved
 // topics Emit refuses (workflow and record events, the cron dispatcher).
-func EmitRaw(ctx context.Context, tx Tx, topic, aggregateType string, aggregateID uuid.UUID, payload any) error {
+func EmitRaw(
+	ctx context.Context,
+	tx Tx,
+	topic, aggregateType string,
+	aggregateID uuid.UUID,
+	payload any,
+) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshaling %s payload: %w", topic, err)
 	}
 	return outbox.Enqueue(ctx, tx, &outbox.Event{
-		Topic: topic, AggregateType: aggregateType, AggregateID: aggregateID, Payload: raw,
+		Topic:         topic,
+		AggregateType: aggregateType,
+		AggregateID:   aggregateID,
+		Payload:       raw,
 	})
 }
 
@@ -61,7 +70,13 @@ func EmitTransitioned(ctx context.Context, tx Tx, entity string, p Transitioned)
 }
 
 // EmitRecord enqueues <entity>.record.<action>. Platform-internal: called from CRUD's write path.
-func EmitRecord(ctx context.Context, tx Tx, entity string, action RecordAction, p RecordEvent) error {
+func EmitRecord(
+	ctx context.Context,
+	tx Tx,
+	entity string,
+	action RecordAction,
+	p RecordEvent,
+) error {
 	p.Version = PayloadVersion
 	return EmitRaw(ctx, tx, Record(entity, action), entity, p.RecordID, p)
 }

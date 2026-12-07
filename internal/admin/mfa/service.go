@@ -37,18 +37,32 @@ func (s *Service) WithSink(sink action.Sink) *Service {
 
 // change runs one change that checks a code. A wrong code is refused but its attempt count is kept
 // (kernel.CommitDespite), or nothing would ever stop guessing.
-func (s *Service) change(ctx context.Context, c kernel.Caller, fn func(ctx context.Context) (map[string][2]any, error)) error {
-	return kernel.Change(ctx, s.sink, s.audit, s.now, c, AuditEntityUsers, c.Self, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		diff, err := fn(ctx)
-		switch {
-		case err == nil:
-			return diff, nil
-		case identity.MFAAttemptCounts(err):
-			return nil, kernel.CommitDespite{Err: kernel.IdentityErr(err)}
-		default:
-			return nil, kernel.IdentityErr(err)
-		}
-	})
+func (s *Service) change(
+	ctx context.Context,
+	c kernel.Caller,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
+	return kernel.Change(
+		ctx,
+		s.sink,
+		s.audit,
+		s.now,
+		c,
+		AuditEntityUsers,
+		c.Self,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			diff, err := fn(ctx)
+			switch {
+			case err == nil:
+				return diff, nil
+			case identity.MFAAttemptCounts(err):
+				return nil, kernel.CommitDespite{Err: kernel.IdentityErr(err)}
+			default:
+				return nil, kernel.IdentityErr(err)
+			}
+		},
+	)
 }
 
 // New is the service over store. auditor records the changes (nil records nothing); now is the clock
@@ -57,7 +71,11 @@ func New(store Store, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, audit: auditor, now: now}
+	return &Service{
+		store: store,
+		audit: auditor,
+		now:   now,
+	}
 }
 
 // own is the caller and the person behind them.
@@ -83,7 +101,10 @@ func (s *Service) Status(ctx context.Context) (*MfaStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MfaStatus{Enabled: on, RecoveryCodesLeft: int32(left)}, nil
+	return &MfaStatus{
+		Enabled:           on,
+		RecoveryCodesLeft: int32(left),
+	}, nil
 }
 
 // Begin starts turning two-step sign-in on: the secret and the URI an authenticator app scans.
@@ -100,7 +121,10 @@ func (s *Service) Begin(ctx context.Context) (*MfaEnrollment, error) {
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	return &MfaEnrollment{Secret: secret, OtpauthUri: uri}, nil
+	return &MfaEnrollment{
+		Secret:     secret,
+		OtpauthUri: uri,
+	}, nil
 }
 
 // Confirm finishes turning it on with the first code from the app; the recovery codes are in the
@@ -136,7 +160,10 @@ func (s *Service) Disable(ctx context.Context, req *MfaCodeRequest) error {
 // RegenerateRecoveryCodes replaces every recovery code; it needs a current or recovery code. It is
 // audited (the old codes stop working, which is a change to how the account can be recovered), and
 // the entry says that it happened, never what the codes are.
-func (s *Service) RegenerateRecoveryCodes(ctx context.Context, req *MfaCodeRequest) (*MfaRecoveryCodes, error) {
+func (s *Service) RegenerateRecoveryCodes(
+	ctx context.Context,
+	req *MfaCodeRequest,
+) (*MfaRecoveryCodes, error) {
 	c, id, err := s.own(ctx)
 	if err != nil {
 		return nil, err

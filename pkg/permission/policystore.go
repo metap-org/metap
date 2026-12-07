@@ -71,16 +71,46 @@ type ExplainOptions struct {
 // PolicyStore is the swappable storage interface — the real Postgres-backed implementation lives
 // wherever tenant-DB routing lives.
 type PolicyStore interface {
-	FindContextPolicies(ctx context.Context, tenantID uuid.UUID, entity, action string) ([]PolicyRow, error)
+	FindContextPolicies(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity, action string,
+	) ([]PolicyRow, error)
 	LoadAllPolicies(ctx context.Context, tenantID uuid.UUID, entity string) ([]PolicyRow, error)
-	FindExplainPolicies(ctx context.Context, tenantID uuid.UUID, entity, action string, opts ExplainOptions) ([]PolicyRow, error)
-	ListPolicies(ctx context.Context, tenantID uuid.UUID, entity string, hasEntity bool) ([]PolicyRow, error)
-	CreatePolicy(ctx context.Context, tenantID uuid.UUID, entity, action string, roles []string, hasRoles bool,
-		condition *PolicyCondition, createdBy *uuid.UUID, field string, subject *PolicySubject, effect PolicyEffect) (PolicyRow, error)
+	FindExplainPolicies(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity, action string,
+		opts ExplainOptions,
+	) ([]PolicyRow, error)
+	ListPolicies(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity string,
+		hasEntity bool,
+	) ([]PolicyRow, error)
+	CreatePolicy(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity, action string,
+		roles []string,
+		hasRoles bool,
+		condition *PolicyCondition,
+		createdBy *uuid.UUID,
+		field string,
+		subject *PolicySubject,
+		effect PolicyEffect,
+	) (PolicyRow, error)
 	DeletePolicy(ctx context.Context, tenantID, id uuid.UUID) error
 	// SyncBasicPolicies: grants is the complete desired set of (role, action) pairs — role "" means
 	// "Everyone".
-	SyncBasicPolicies(ctx context.Context, tenantID uuid.UUID, entity string, grants []RoleActionGrant, createdBy *uuid.UUID) ([]PolicyRow, error)
+	SyncBasicPolicies(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity string,
+		grants []RoleActionGrant,
+		createdBy *uuid.UUID,
+	) ([]PolicyRow, error)
 }
 
 type RoleActionGrant struct {

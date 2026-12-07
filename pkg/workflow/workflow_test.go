@@ -16,7 +16,12 @@ func entityWithWorkflow() metadata.EntityDefinition {
 		Label:     "Customer",
 		TableName: "crm.customers",
 		Fields: []metadata.EntityField{
-			{Name: "status", Label: "Status", Kind: metadata.KindEnum, EnumValues: []string{"draft", "active"}},
+			{
+				Name:       "status",
+				Label:      "Status",
+				Kind:       metadata.KindEnum,
+				EnumValues: []string{"draft", "active"},
+			},
 		},
 		Workflow: &metadata.EntityWorkflow{
 			StateField:     "status",
@@ -30,7 +35,10 @@ func entityWithWorkflow() metadata.EntityDefinition {
 }
 
 func workflowTestContext(userID string) *permission.RequestContext {
-	return &permission.RequestContext{TenantID: uuid.NewString(), UserID: userID}
+	return &permission.RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   userID,
+	}
 }
 
 func TestInitialStatusDefaultsToWorkflowInitialState(t *testing.T) {
@@ -58,8 +66,16 @@ func TestInitialStatusIsNoneWithoutAWorkflow(t *testing.T) {
 func TestFindTransitionMatchesOnActionAndFromState(t *testing.T) {
 	entity := entityWithWorkflow()
 	require.NotNil(t, FindTransition(entity, "activate", "draft"), "expected a match")
-	require.Nil(t, FindTransition(entity, "activate", "active"), "expected no match for the wrong from state")
-	require.Nil(t, FindTransition(entity, "nope", "draft"), "expected no match for an unknown action")
+	require.Nil(
+		t,
+		FindTransition(entity, "activate", "active"),
+		"expected no match for the wrong from state",
+	)
+	require.Nil(
+		t,
+		FindTransition(entity, "nope", "draft"),
+		"expected no match for an unknown action",
+	)
 }
 
 func TestGuardLessTransitionAlwaysPasses(t *testing.T) {
@@ -70,9 +86,17 @@ func TestGuardLessTransitionAlwaysPasses(t *testing.T) {
 }
 
 func TestGuardedTransitionEvaluatesThePolicyConditionAgainstData(t *testing.T) {
-	cond := permission.AttributeCondition("amount", permission.OpEq, permission.LiteralValue(mustRaw(100)))
+	cond := permission.AttributeCondition(
+		"amount",
+		permission.OpEq,
+		permission.LiteralValue(mustRaw(100)),
+	)
 	transition := &metadata.WorkflowTransition{
-		Action: "approve", From: "draft", To: "approved", Label: "Approve", Guard: &cond,
+		Action: "approve",
+		From:   "draft",
+		To:     "approved",
+		Label:  "Approve",
+		Guard:  &cond,
 	}
 	ctx := workflowTestContext("")
 
@@ -82,7 +106,13 @@ func TestGuardedTransitionEvaluatesThePolicyConditionAgainstData(t *testing.T) {
 	data["amount"] = mustRaw(50)
 	err := RunGuard(transition, data, ctx)
 	require.Error(t, err, "expected a 'condition failed' error, got %v", err)
-	require.Contains(t, err.Error(), "condition failed", "expected a 'condition failed' error, got %v", err)
+	require.Contains(
+		t,
+		err.Error(),
+		"condition failed",
+		"expected a 'condition failed' error, got %v",
+		err,
+	)
 
 	transition.Guard = nil // sanity: guard-less path still passes regardless of data
 	require.NoError(t, RunGuard(transition, data, ctx))

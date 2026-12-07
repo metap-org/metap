@@ -9,9 +9,17 @@ import (
 
 func TestAuditParentMustBeAReferenceWithRefEntity(t *testing.T) {
 	entity := EntityDefinition{
-		Name: "t.rules", Label: "Rule", TableName: "t.rules",
-		Fields: []EntityField{RefField("zoneId", "Zone", "t.zones", "hostname"), NewField("note", "Note", KindString)},
-		Audit:  &EntityAuditConfig{Enabled: true, Parent: "zoneId"},
+		Name:      "t.rules",
+		Label:     "Rule",
+		TableName: "t.rules",
+		Fields: []EntityField{
+			RefField("zoneId", "Zone", "t.zones", "hostname"),
+			NewField("note", "Note", KindString),
+		},
+		Audit: &EntityAuditConfig{
+			Enabled: true,
+			Parent:  "zoneId",
+		},
 	}
 	require.NoError(t, Validate(entity))
 	assert.Equal(t, "t.zones", entity.AuditParentEntity())

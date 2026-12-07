@@ -58,7 +58,10 @@ func (p RollbackPlan) Describe(out io.Writer) {
 	}
 	fmt.Fprintf(out, "Undoes migration(s): %s\n", strings.Join(versions, ", "))
 	if p.IncludesFirst {
-		fmt.Fprintln(out, "INCLUDES THE FIRST MIGRATION, the one that creates what all the others build on.")
+		fmt.Fprintln(
+			out,
+			"INCLUDES THE FIRST MIGRATION, the one that creates what all the others build on.",
+		)
 	}
 	if len(p.Losses) == 0 {
 		fmt.Fprintln(out, "No rows are lost: what it removes is empty.")
@@ -89,7 +92,11 @@ func (p RollbackPlan) Confirm(c Confirmation) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: to run the SQL above, add %s", ErrNotConfirmed, strings.Join(missing, " "))
+	return fmt.Errorf(
+		"%w: to run the SQL above, add %s",
+		ErrNotConfirmed,
+		strings.Join(missing, " "),
+	)
 }
 
 // planRollback measures what undoing targets destroys, as q sees the database now.
@@ -100,11 +107,20 @@ func planRollback(ctx context.Context, q querier, all, targets []Migration) (Rol
 			p.IncludesFirst = true
 		}
 		for _, effect := range effectsOf(m.Down) {
-			loss := Loss{Migration: m.DownFilename, What: effect.what, Unknown: effect.count == ""}
+			loss := Loss{
+				Migration: m.DownFilename,
+				What:      effect.what,
+				Unknown:   effect.count == "",
+			}
 			if !loss.Unknown {
 				rows, err := countRows(ctx, q, effect)
 				if err != nil {
-					return p, fmt.Errorf("counting what %s destroys (%s): %w", m.DownFilename, effect.what, err)
+					return p, fmt.Errorf(
+						"counting what %s destroys (%s): %w",
+						m.DownFilename,
+						effect.what,
+						err,
+					)
 				}
 				if rows == 0 {
 					continue
@@ -125,12 +141,16 @@ type effect struct {
 
 func countRows(ctx context.Context, q querier, e effect) (int64, error) {
 	var exists bool
-	if err := q.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", e.table).Scan(&exists); err != nil || !exists {
+	if err := q.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", e.table).
+		Scan(&exists); err != nil ||
+		!exists {
 		return 0, err
 	}
 	if e.column != "" {
 		if err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1) AND attname = $2 AND NOT attisdropped)",
-			e.table, unquote(e.column)).Scan(&exists); err != nil || !exists {
+			e.table, unquote(e.column)).
+			Scan(&exists); err != nil ||
+			!exists {
 			return 0, err
 		}
 	}
@@ -154,17 +174,29 @@ const (
 )
 
 var (
-	dropTableRe  = regexp.MustCompile(`(?is)^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(` + namesPattern + `)\s*(CASCADE|RESTRICT)?$`)
-	truncateRe   = regexp.MustCompile(`(?is)^TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(` + namesPattern + `)(.*)$`)
+	dropTableRe = regexp.MustCompile(
+		`(?is)^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(` + namesPattern + `)\s*(CASCADE|RESTRICT)?$`,
+	)
+	truncateRe = regexp.MustCompile(
+		`(?is)^TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?(` + namesPattern + `)(.*)$`,
+	)
 	deleteRe     = regexp.MustCompile(`(?is)^DELETE\s+FROM\s+(?:ONLY\s+)?(` + namePattern + `)`)
-	alterTableRe = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(` + namePattern + `)\s+(.*)$`)
-	dropColumnRe = regexp.MustCompile(`(?is)^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?(` + identPattern + `)\s*(CASCADE|RESTRICT)?$`)
-	nameRe       = regexp.MustCompile(namePattern)
-	cascadeRe    = regexp.MustCompile(`(?i)\bCASCADE\b`)
+	alterTableRe = regexp.MustCompile(
+		`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(` + namePattern + `)\s+(.*)$`,
+	)
+	dropColumnRe = regexp.MustCompile(
+		`(?is)^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?(` + identPattern + `)\s*(CASCADE|RESTRICT)?$`,
+	)
+	nameRe    = regexp.MustCompile(namePattern)
+	cascadeRe = regexp.MustCompile(`(?i)\bCASCADE\b`)
 	// bodyWritesRe: words that, inside a DO block or a CTE, mean data may go.
-	bodyWritesRe = regexp.MustCompile(`(?i)\b(DELETE\s+FROM|TRUNCATE|UPDATE|DROP\s+(TABLE|SCHEMA|COLUMN)|EXECUTE)\b`)
+	bodyWritesRe = regexp.MustCompile(
+		`(?i)\b(DELETE\s+FROM|TRUNCATE|UPDATE|DROP\s+(TABLE|SCHEMA|COLUMN)|EXECUTE)\b`,
+	)
 	// droppedObjectsRe: DROPs that remove no rows (without CASCADE).
-	droppedObjectsRe = regexp.MustCompile(`(?is)^DROP\s+(INDEX|TRIGGER|FUNCTION|PROCEDURE|VIEW|MATERIALIZED\s+VIEW|SEQUENCE|TYPE|DOMAIN|POLICY|CONSTRAINT|EXTENSION|ROLE)\b`)
+	droppedObjectsRe = regexp.MustCompile(
+		`(?is)^DROP\s+(INDEX|TRIGGER|FUNCTION|PROCEDURE|VIEW|MATERIALIZED\s+VIEW|SEQUENCE|TYPE|DOMAIN|POLICY|CONSTRAINT|EXTENSION|ROLE)\b`,
+	)
 )
 
 // effectsOf reads a script for what its statements destroy.
@@ -174,7 +206,11 @@ func effectsOf(script string) []effect {
 		out = append(out, effect{what: firstLine(statement)})
 	}
 	rowsOf := func(kind, table string) effect {
-		return effect{what: kind + " " + table, table: table, count: "SELECT count(*) FROM " + table}
+		return effect{
+			what:  kind + " " + table,
+			table: table,
+			count: "SELECT count(*) FROM " + table,
+		}
 	}
 	var statements []string
 	// A no-transaction file separates its statements with a marker comment, with or without ";".
@@ -215,8 +251,10 @@ func effectsOf(script string) []effect {
 					continue
 				}
 				out = append(out, effect{
-					what: "column " + m[1] + "." + c[1], table: m[1], column: c[1],
-					count: "SELECT count(" + c[1] + ") FROM " + m[1],
+					what:   "column " + m[1] + "." + c[1],
+					table:  m[1],
+					column: c[1],
+					count:  "SELECT count(" + c[1] + ") FROM " + m[1],
 				})
 			}
 		case droppedObjectsRe.MatchString(s):

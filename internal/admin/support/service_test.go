@@ -32,19 +32,37 @@ type fakeStore struct {
 }
 
 func newFake() *fakeStore {
-	return &fakeStore{roles: map[uuid.UUID][]string{}, people: map[uuid.UUID]*identity.Member{}, accounts: map[uuid.UUID]string{},
-		assigned: map[uuid.UUID]string{}, unreach: map[uuid.UUID]bool{}}
+	return &fakeStore{
+		roles:    map[uuid.UUID][]string{},
+		people:   map[uuid.UUID]*identity.Member{},
+		accounts: map[uuid.UUID]string{},
+		assigned: map[uuid.UUID]string{},
+		unreach:  map[uuid.UUID]bool{},
+	}
 }
 
-func (f *fakeStore) CreateGrant(_ context.Context, tenant, by uuid.UUID, reason, role string, hours int, now time.Time) (*identity.SupportGrant, error) {
+func (f *fakeStore) CreateGrant(
+	_ context.Context,
+	tenant, by uuid.UUID,
+	reason, role string,
+	hours int,
+	now time.Time,
+) (*identity.SupportGrant, error) {
 	if reason == "" {
 		return nil, identity.ErrSupportReason
 	}
 	if hours <= 0 {
 		hours = 24
 	}
-	g := &identity.SupportGrant{ID: uuid.New(), TenantID: tenant, GrantedBy: by, Reason: reason, Role: role,
-		ExpiresAt: now.Add(time.Duration(hours) * time.Hour), CreatedAt: now}
+	g := &identity.SupportGrant{
+		ID:        uuid.New(),
+		TenantID:  tenant,
+		GrantedBy: by,
+		Reason:    reason,
+		Role:      role,
+		ExpiresAt: now.Add(time.Duration(hours) * time.Hour),
+		CreatedAt: now,
+	}
 	f.grants = append(f.grants, g)
 	return g, nil
 }
@@ -58,7 +76,10 @@ func (f *fakeStore) find(tenant, id uuid.UUID) *identity.SupportGrant {
 	return nil
 }
 
-func (f *fakeStore) ListGrants(_ context.Context, tenant uuid.UUID) ([]identity.SupportGrant, error) {
+func (f *fakeStore) ListGrants(
+	_ context.Context,
+	tenant uuid.UUID,
+) ([]identity.SupportGrant, error) {
 	var out []identity.SupportGrant
 	for _, g := range f.grants {
 		if g.TenantID == tenant {
@@ -68,7 +89,10 @@ func (f *fakeStore) ListGrants(_ context.Context, tenant uuid.UUID) ([]identity.
 	return out, nil
 }
 
-func (f *fakeStore) GetGrant(_ context.Context, tenant, id uuid.UUID) (*identity.SupportGrant, error) {
+func (f *fakeStore) GetGrant(
+	_ context.Context,
+	tenant, id uuid.UUID,
+) (*identity.SupportGrant, error) {
 	if g := f.find(tenant, id); g != nil {
 		c := *g
 		return &c, nil
@@ -76,7 +100,11 @@ func (f *fakeStore) GetGrant(_ context.Context, tenant, id uuid.UUID) (*identity
 	return nil, identity.ErrNotFound
 }
 
-func (f *fakeStore) RevokeGrant(_ context.Context, tenant, id uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+func (f *fakeStore) RevokeGrant(
+	_ context.Context,
+	tenant, id uuid.UUID,
+	now time.Time,
+) ([]uuid.UUID, error) {
 	g := f.find(tenant, id)
 	if g == nil {
 		return nil, identity.ErrNotFound
@@ -147,16 +175,28 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newFake(), audit: &auditSpy{}, tenant: uuid.New(), now: time.Now().UTC()}
+	w := &world{
+		store:  newFake(),
+		audit:  &auditSpy{},
+		tenant: uuid.New(),
+		now:    time.Now().UTC(),
+	}
 	w.store.roles[w.tenant] = []string{"admin", "viewer", "support-readonly"}
 	// No Sink: a change is made and then recorded, through the audit store (kernel.Change).
-	w.svc = New(w.store, kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: func() time.Time { return w.now }})
+	w.svc = New(w.store, kernel.Deps{
+		Cfg:    kernel.Config{Audit: w.audit},
+		NowFor: func() time.Time { return w.now },
+	})
 	return w
 }
 
 func (w *world) as(tenant uuid.UUID, self uuid.UUID, roles ...string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: tenant.String(), UserID: self.String(), Roles: roles, HasRoles: true})
+		TenantID: tenant.String(),
+		UserID:   self.String(),
+		Roles:    roles,
+		HasRoles: true,
+	})
 }
 
 func status(err error) int {
@@ -169,17 +209,30 @@ func status(err error) int {
 func TestOnlyATenantAdminWhoIsAPersonGrantsAndOnlyForARoleOfTheTenant(t *testing.T) {
 	w := newWorld()
 	admin := uuid.New()
-	req := &GrantSupportAccessRequest{Reason: "ticket 42", Role: "support-readonly", Hours: 2}
+	req := &GrantSupportAccessRequest{
+		Reason: "ticket 42",
+		Role:   "support-readonly",
+		Hours:  2,
+	}
 
 	_, err := w.svc.Grant(w.as(w.tenant, uuid.New(), "viewer"), req)
 	require.Equal(t, http.StatusForbidden, status(err), "not an admin")
 	_, err = w.svc.Grant(w.as(w.tenant, uuid.Nil, "admin"), req)
 	require.Equal(t, http.StatusForbidden, status(err), "a service account cannot grant")
-	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "x", Role: "no-such-role"})
+	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{
+		Reason: "x",
+		Role:   "no-such-role",
+	})
 	require.Equal(t, http.StatusBadRequest, status(err))
-	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "x", Role: ""})
+	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{
+		Reason: "x",
+		Role:   "",
+	})
 	require.Equal(t, http.StatusBadRequest, status(err))
-	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "", Role: "viewer"})
+	_, err = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{
+		Reason: "",
+		Role:   "viewer",
+	})
 	require.Equal(t, http.StatusBadRequest, status(err), "a reason is required")
 	require.Empty(t, w.store.grants)
 
@@ -193,12 +246,25 @@ func TestOnlyATenantAdminWhoIsAPersonGrantsAndOnlyForARoleOfTheTenant(t *testing
 func TestRevokingAGrantEndsItsSessionsClearsTheirRolesAndIsAudited(t *testing.T) {
 	w := newWorld()
 	admin, vendor := uuid.New(), uuid.New()
-	w.store.people[vendor] = &identity.Member{ID: vendor, Email: "agent@vendor.io"}
-	grant, _ := w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer", Hours: 2})
+	w.store.people[vendor] = &identity.Member{
+		ID:    vendor,
+		Email: "agent@vendor.io",
+	}
+	grant, _ := w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{
+		Reason: "r",
+		Role:   "viewer",
+		Hours:  2,
+	})
 	gid := uuid.MustParse(grant.Id)
-	w.store.sessions = append(w.store.sessions, identity.SupportSession{GrantID: gid, MemberID: uuid.New()})
+	w.store.sessions = append(w.store.sessions, identity.SupportSession{
+		GrantID:  gid,
+		MemberID: uuid.New(),
+	})
 
-	revoked, err := w.svc.Revoke(w.as(w.tenant, admin, "admin"), &SupportGrantIdRequest{Id: grant.Id})
+	revoked, err := w.svc.Revoke(
+		w.as(w.tenant, admin, "admin"),
+		&SupportGrantIdRequest{Id: grant.Id},
+	)
 	require.NoError(t, err)
 	require.False(t, revoked.Active)
 	require.NotEmpty(t, revoked.RevokedAt)
@@ -207,19 +273,31 @@ func TestRevokingAGrantEndsItsSessionsClearsTheirRolesAndIsAudited(t *testing.T)
 
 	_, err = w.svc.Revoke(w.as(w.tenant, admin, "admin"), &SupportGrantIdRequest{Id: "nope"})
 	require.Equal(t, http.StatusBadRequest, status(err))
-	_, err = w.svc.Revoke(w.as(w.tenant, admin, "admin"), &SupportGrantIdRequest{Id: uuid.NewString()})
+	_, err = w.svc.Revoke(
+		w.as(w.tenant, admin, "admin"),
+		&SupportGrantIdRequest{Id: uuid.NewString()},
+	)
 	require.Equal(t, http.StatusNotFound, status(err))
-	_, err = w.svc.Revoke(w.as(w.tenant, uuid.New(), "viewer"), &SupportGrantIdRequest{Id: grant.Id})
+	_, err = w.svc.Revoke(
+		w.as(w.tenant, uuid.New(), "viewer"),
+		&SupportGrantIdRequest{Id: grant.Id},
+	)
 	require.Equal(t, http.StatusForbidden, status(err))
 }
 
 func TestListShowsOnlyTheTenantsOwnGrantsNewestStateFirst(t *testing.T) {
 	w := newWorld()
 	admin := uuid.New()
-	_, _ = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer"})
+	_, _ = w.svc.Grant(w.as(w.tenant, admin, "admin"), &GrantSupportAccessRequest{
+		Reason: "r",
+		Role:   "viewer",
+	})
 	other := uuid.New()
 	w.store.roles[other] = []string{"viewer"}
-	_, _ = w.svc.Grant(w.as(other, uuid.New(), "admin"), &GrantSupportAccessRequest{Reason: "r", Role: "viewer"})
+	_, _ = w.svc.Grant(w.as(other, uuid.New(), "admin"), &GrantSupportAccessRequest{
+		Reason: "r",
+		Role:   "viewer",
+	})
 
 	got, err := w.svc.List(w.as(w.tenant, admin, "admin"))
 	require.NoError(t, err)

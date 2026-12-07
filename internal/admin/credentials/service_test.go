@@ -26,7 +26,10 @@ type fakeStore struct {
 }
 
 func newStore() *fakeStore {
-	return &fakeStore{rows: map[uuid.UUID]Row{}, used: map[uuid.UUID][]*CredentialUse{}}
+	return &fakeStore{
+		rows: map[uuid.UUID]Row{},
+		used: map[uuid.UUID][]*CredentialUse{},
+	}
 }
 
 func (f *fakeStore) taken(name string, except uuid.UUID) bool {
@@ -64,7 +67,14 @@ func (f *fakeStore) Update(_ context.Context, _ uuid.UUID, r Row) error {
 	f.rows[r.ID] = r
 	return nil
 }
-func (f *fakeStore) Delete(_ context.Context, _, id uuid.UUID) error { delete(f.rows, id); return nil }
+
+func (f *fakeStore) Delete(
+	_ context.Context,
+	_, id uuid.UUID,
+) error {
+	delete(f.rows, id)
+	return nil
+}
 func (f *fakeStore) Usage(context.Context, uuid.UUID) (map[uuid.UUID][]*CredentialUse, error) {
 	return f.used, nil
 }
@@ -104,7 +114,14 @@ func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.entries = append(a.entries, e)
 	return nil
 }
-func (a *spy) Query(context.Context, uuid.UUID, audit.Query) ([]audit.Row, error) { return nil, nil }
+
+func (a *spy) Query(
+	context.Context,
+	uuid.UUID,
+	audit.Query,
+) ([]audit.Row, error) {
+	return nil, nil
+}
 func (a *spy) Search(context.Context, uuid.UUID, audit.SearchQuery) ([]audit.Row, error) {
 	return nil, nil
 }
@@ -121,16 +138,34 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newStore(), audit: &spy{}, tenant: uuid.New(),
-		vault: &vault{caps: kernel.CredentialCapabilities{Database: true, External: true, ExternalKind: "vault"},
-			values: map[string]string{}, homes: map[string]string{}}}
-	w.svc = New(w.store, w.vault, kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: time.Now})
+	w := &world{
+		store:  newStore(),
+		audit:  &spy{},
+		tenant: uuid.New(),
+		vault: &vault{
+			caps: kernel.CredentialCapabilities{
+				Database:     true,
+				External:     true,
+				ExternalKind: "vault",
+			},
+			values: map[string]string{},
+			homes:  map[string]string{},
+		},
+	}
+	w.svc = New(w.store, w.vault, kernel.Deps{
+		Cfg:    kernel.Config{Audit: w.audit},
+		NowFor: time.Now,
+	})
 	return w
 }
 
 func (w *world) as(role string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: uuid.NewString(), Roles: []string{role}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{role},
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -162,7 +197,12 @@ func TestNeedsAdminAndAManager(t *testing.T) {
 func TestCreateStoresValueAwayFromTheRowAndAuditsWithoutIt(t *testing.T) {
 	w := newWorld()
 	ctx := w.as("admin")
-	v, err := w.svc.Create(ctx, &CreateCredentialRequest{Name: "CRM", Kind: KindAuthorization, Source: SourceDatabase, Value: "Bearer s3cret"})
+	v, err := w.svc.Create(ctx, &CreateCredentialRequest{
+		Name:   "CRM",
+		Kind:   KindAuthorization,
+		Source: SourceDatabase,
+		Value:  "Bearer s3cret",
+	})
 	require.NoError(t, err)
 	id := w.id(v, "CRM")
 	ref := secrets.TenantCredentialRef(w.tenant, id)
@@ -173,7 +213,12 @@ func TestCreateStoresValueAwayFromTheRowAndAuditsWithoutIt(t *testing.T) {
 		assert.NotContains(t, string(d), "s3cret", "the trail never holds a value")
 	}
 
-	_, err = w.svc.Create(ctx, &CreateCredentialRequest{Name: "crm", Kind: KindSecret, Source: SourceDatabase, Value: "x"})
+	_, err = w.svc.Create(ctx, &CreateCredentialRequest{
+		Name:   "crm",
+		Kind:   KindSecret,
+		Source: SourceDatabase,
+		Value:  "x",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a name is unique ignoring case")
 	assert.Len(t, w.vault.values, 1, "the value put for the refused row is removed again")
 }
@@ -181,13 +226,24 @@ func TestCreateStoresValueAwayFromTheRowAndAuditsWithoutIt(t *testing.T) {
 func TestUserPassKeepsThePasswordWhenOnlyTheUsernameChanges(t *testing.T) {
 	w := newWorld()
 	ctx := w.as("admin")
-	v, err := w.svc.Create(ctx, &CreateCredentialRequest{Name: "Basic", Kind: KindUserPass, Source: SourceDatabase, Username: "bob", Value: "pw"})
+	v, err := w.svc.Create(ctx, &CreateCredentialRequest{
+		Name:     "Basic",
+		Kind:     KindUserPass,
+		Source:   SourceDatabase,
+		Username: "bob",
+		Value:    "pw",
+	})
 	require.NoError(t, err)
 	id := w.id(v, "Basic")
 	newName := "alice"
-	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{Id: id.String(), Username: &newName})
+	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{
+		Id:       id.String(),
+		Username: &newName,
+	})
 	require.NoError(t, err)
-	user, pass, ok := secrets.DecodeUserPass(w.vault.values[secrets.TenantCredentialRef(w.tenant, id)])
+	user, pass, ok := secrets.DecodeUserPass(
+		w.vault.values[secrets.TenantCredentialRef(w.tenant, id)],
+	)
 	require.True(t, ok)
 	assert.Equal(t, "alice", user)
 	assert.Equal(t, "pw", pass)
@@ -196,22 +252,48 @@ func TestUserPassKeepsThePasswordWhenOnlyTheUsernameChanges(t *testing.T) {
 func TestMovingNeedsAValueAndAHomeThatExists(t *testing.T) {
 	w := newWorld()
 	ctx := w.as("admin")
-	v, err := w.svc.Create(ctx, &CreateCredentialRequest{Name: "K", Kind: KindSecret, Source: SourceDatabase, Value: "x"})
+	v, err := w.svc.Create(ctx, &CreateCredentialRequest{
+		Name:   "K",
+		Kind:   KindSecret,
+		Source: SourceDatabase,
+		Value:  "x",
+	})
 	require.NoError(t, err)
 	id := w.id(v, "K").String()
 	ext := SourceExternal
-	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{Id: id, Source: &ext})
-	assert.Equal(t, http.StatusBadRequest, statusOf(err), "it is never read back, so a move needs the value")
+	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{
+		Id:     id,
+		Source: &ext,
+	})
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		statusOf(err),
+		"it is never read back, so a move needs the value",
+	)
 	val := "y"
-	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{Id: id, Source: &ext, Value: &val})
+	_, err = w.svc.Update(ctx, &UpdateCredentialRequest{
+		Id:     id,
+		Source: &ext,
+		Value:  &val,
+	})
 	require.NoError(t, err)
-	assert.Equal(t, SourceExternal, w.vault.homes[secrets.TenantCredentialRef(w.tenant, uuid.MustParse(id))])
+	assert.Equal(
+		t,
+		SourceExternal,
+		w.vault.homes[secrets.TenantCredentialRef(w.tenant, uuid.MustParse(id))],
+	)
 }
 
 func TestDeleteRefusedWhileUsed(t *testing.T) {
 	w := newWorld()
 	ctx := w.as("admin")
-	v, err := w.svc.Create(ctx, &CreateCredentialRequest{Name: "K", Kind: KindSecret, Source: SourceDatabase, Value: "x"})
+	v, err := w.svc.Create(ctx, &CreateCredentialRequest{
+		Name:   "K",
+		Kind:   KindSecret,
+		Source: SourceDatabase,
+		Value:  "x",
+	})
 	require.NoError(t, err)
 	id := w.id(v, "K")
 	w.store.used[id] = []*CredentialUse{{Kind: "cronJob", Name: "nightly"}}

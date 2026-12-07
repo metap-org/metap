@@ -52,7 +52,14 @@ func DecodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	case err == nil:
 		return true
 	case errors.Is(err, httpx.ErrBodyTooLarge):
-		Error(w, action.NewError(http.StatusRequestEntityTooLarge, errcode.PayloadTooLarge, "Request body is too large."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusRequestEntityTooLarge,
+				errcode.PayloadTooLarge,
+				"Request body is too large.",
+			),
+		)
 	default:
 		Error(w, action.BadRequest("Invalid request body."))
 	}

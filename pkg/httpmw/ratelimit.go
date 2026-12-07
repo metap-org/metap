@@ -22,7 +22,11 @@ func RateLimit(perMillisecond time.Duration, burstSize int) func(http.Handler) h
 // RateLimitBehind is RateLimit for a service that sits behind proxies: requests are counted per
 // httpx.ClientIP, so everyone arriving through the same gateway or load balancer does not share
 // one bucket. trusted lists those proxies; with none it is exactly RateLimit.
-func RateLimitBehind(perMillisecond time.Duration, burstSize int, trusted []netip.Prefix) func(http.Handler) http.Handler {
+func RateLimitBehind(
+	perMillisecond time.Duration,
+	burstSize int,
+	trusted []netip.Prefix,
+) func(http.Handler) http.Handler {
 	var mu sync.Mutex
 	limiters := map[string]*rate.Limiter{}
 

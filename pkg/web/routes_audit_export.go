@@ -21,13 +21,30 @@ import (
 )
 
 // auditExportCSVHeader is the CSV column order.
-var auditExportCSVHeader = []string{"seq", "occurredAt", "entity", "recordId", "action", "transitionAction",
-	"actorUserId", "reason", "diff", "hash"}
+var auditExportCSVHeader = []string{
+	"seq",
+	"occurredAt",
+	"entity",
+	"recordId",
+	"action",
+	"transitionAction",
+	"actorUserId",
+	"reason",
+	"diff",
+	"hash",
+}
 
 func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 	rc := RC(r)
 	if state.Audit == nil {
-		Error(w, action.NewError(http.StatusServiceUnavailable, "audit_unavailable", "The audit trail is not configured."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusServiceUnavailable,
+				"audit_unavailable",
+				"The audit trail is not configured.",
+			),
+		)
 		return
 	}
 	tenant, err := state.Permissions.ScopedTenant(rc)
@@ -36,8 +53,13 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	values := r.URL.Query()
-	req := &trail.SearchAuditRequest{ActorUserId: values.Get("actor"), Entity: values.Get("entity"), RecordId: values.Get("record"),
-		From: values.Get("from"), To: values.Get("to")}
+	req := &trail.SearchAuditRequest{
+		ActorUserId: values.Get("actor"),
+		Entity:      values.Get("entity"),
+		RecordId:    values.Get("record"),
+		From:        values.Get("from"),
+		To:          values.Get("to"),
+	}
 	for _, a := range strings.Split(values.Get("actions"), ",") {
 		if a = strings.TrimSpace(a); a != "" {
 			req.Actions = append(req.Actions, a)
@@ -111,12 +133,18 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 			break
 		}
 		last := page[len(page)-1]
-		q.After = &audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID}
+		q.After = &audit.Cursor{
+			OccurredAt: last.OccurredAt,
+			ID:         last.ID,
+		}
 	}
 	finish()
 }
 
 func mountAuditExport(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
-	acc.Admin.Get("/admin/audit/export", func(w http.ResponseWriter, r *http.Request) { exportAudit(w, r, state) })
+	acc.Admin.Get(
+		"/admin/audit/export",
+		func(w http.ResponseWriter, r *http.Request) { exportAudit(w, r, state) },
+	)
 }

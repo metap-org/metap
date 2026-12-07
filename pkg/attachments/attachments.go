@@ -46,7 +46,10 @@ var tableNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // tableName directly into its query, so this is checked once, centrally, on every call.
 func validateTableName(tableName string) error {
 	if !tableNamePattern.MatchString(tableName) {
-		return fmt.Errorf("invalid attachments table name %q — must match ^[a-z][a-z0-9_]*$", tableName)
+		return fmt.Errorf(
+			"invalid attachments table name %q — must match ^[a-z][a-z0-9_]*$",
+			tableName,
+		)
 	}
 	return nil
 }
@@ -88,8 +91,18 @@ func EnsureDedicatedTable(ctx context.Context, pool interface {
 }
 
 // CreateAttachment inserts one attachment row.
-func CreateAttachment(ctx context.Context, e executor, tableName string, tenantID uuid.UUID, entityName string,
-	recordID uuid.UUID, filename, key string, size int64, contentType *string, createdBy *uuid.UUID) (*Record, error) {
+func CreateAttachment(
+	ctx context.Context,
+	e executor,
+	tableName string,
+	tenantID uuid.UUID,
+	entityName string,
+	recordID uuid.UUID,
+	filename, key string,
+	size int64,
+	contentType *string,
+	createdBy *uuid.UUID,
+) (*Record, error) {
 	if err := validateTableName(tableName); err != nil {
 		return nil, err
 	}
@@ -103,14 +116,23 @@ func CreateAttachment(ctx context.Context, e executor, tableName string, tenantI
 }
 
 // ListAttachments returns every attachment for one record, newest first.
-func ListAttachments(ctx context.Context, e executor, tableName string, tenantID uuid.UUID, entityName string, recordID uuid.UUID) ([]*Record, error) {
+func ListAttachments(
+	ctx context.Context,
+	e executor,
+	tableName string,
+	tenantID uuid.UUID,
+	entityName string,
+	recordID uuid.UUID,
+) ([]*Record, error) {
 	if err := validateTableName(tableName); err != nil {
 		return nil, err
 	}
 	rows, err := e.Query(ctx, fmt.Sprintf(
 		`SELECT id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
 		 FROM %s WHERE entity_name = $1 AND record_id = $2
-		 ORDER BY created_at DESC`, tableName),
+		 ORDER BY created_at DESC`,
+		tableName,
+	),
 		entityName, recordID)
 	if err != nil {
 		return nil, err
@@ -130,13 +152,20 @@ func ListAttachments(ctx context.Context, e executor, tableName string, tenantID
 }
 
 // GetAttachment returns one attachment by id, or nil if not found.
-func GetAttachment(ctx context.Context, e executor, tableName string, tenantID, id uuid.UUID) (*Record, error) {
+func GetAttachment(
+	ctx context.Context,
+	e executor,
+	tableName string,
+	tenantID, id uuid.UUID,
+) (*Record, error) {
 	if err := validateTableName(tableName); err != nil {
 		return nil, err
 	}
 	row := e.QueryRow(ctx, fmt.Sprintf(
 		`SELECT id, entity_name, record_id, filename, key, size, content_type, created_by, created_at
-		 FROM %s WHERE id = $1`, tableName),
+		 FROM %s WHERE id = $1`,
+		tableName,
+	),
 		id)
 	rec, err := rowToRecord(row)
 	if err == pgx.ErrNoRows {
@@ -146,7 +175,12 @@ func GetAttachment(ctx context.Context, e executor, tableName string, tenantID, 
 }
 
 // DeleteAttachment deletes one attachment by id. Deleting a non-existent one is not an error.
-func DeleteAttachment(ctx context.Context, e executor, tableName string, tenantID, id uuid.UUID) error {
+func DeleteAttachment(
+	ctx context.Context,
+	e executor,
+	tableName string,
+	tenantID, id uuid.UUID,
+) error {
 	if err := validateTableName(tableName); err != nil {
 		return err
 	}

@@ -23,14 +23,27 @@ func (c *capturedAudit) Record(_ context.Context, _ uuid.UUID, e audit.Entry) er
 }
 
 func TestANamedIDIsStableAndDependsOnItsKind(t *testing.T) {
-	require.Equal(t, NamedID("config", "auth.passwordMinLength"), NamedID("config", "auth.passwordMinLength"))
+	require.Equal(
+		t,
+		NamedID("config", "auth.passwordMinLength"),
+		NamedID("config", "auth.passwordMinLength"),
+	)
 	require.NotEqual(t, NamedID("config", "x"), NamedID("policies", "x"))
 	require.NotEqual(t, NamedID("config", "x"), NamedID("config", "y"))
 }
 
 func TestANilAuditStoreRecordsNothingAndDoesNotFail(t *testing.T) {
-	WriteAudit(context.Background(), nil, uuid.New(), uuid.New(), "metadata.x", uuid.New(), audit.ActionUpdate,
-		map[string][2]any{"a": {1, 2}}, testNow)
+	WriteAudit(
+		context.Background(),
+		nil,
+		uuid.New(),
+		uuid.New(),
+		"metadata.x",
+		uuid.New(),
+		audit.ActionUpdate,
+		map[string][2]any{"a": {1, 2}},
+		testNow,
+	)
 }
 
 func TestAnAdminChangeIsRecordedWithItsActorAndBeforeAfter(t *testing.T) {

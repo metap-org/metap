@@ -81,7 +81,9 @@ func quoteLit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") +
 // recordSelectList is the column list every record read returns, in the order scanRecordRow
 // expects. Callers alias the table as t.
 func recordSelectList(entity metadata.EntityDefinition) string {
-	return "t.id, t.code, t.status, " + recordDataExpr(entity) + " AS data, t.version, t.created_at, t.updated_at"
+	return "t.id, t.code, t.status, " + recordDataExpr(
+		entity,
+	) + " AS data, t.version, t.created_at, t.updated_at"
 }
 
 // recordTypeList is the column definition list for jsonb_to_record: `"f" type, ...`.
@@ -121,7 +123,9 @@ func buildInsertSQL(entity metadata.EntityDefinition) string {
 	if len(fields) == 0 {
 		return fmt.Sprintf(
 			"INSERT INTO %s AS t (code, status, created_by, updated_by) SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL RETURNING %s",
-			entity.TableName, recordSelectList(entity))
+			entity.TableName,
+			recordSelectList(entity),
+		)
 	}
 	cols := make([]string, len(fields))
 	vals := make([]string, len(fields))
@@ -132,7 +136,12 @@ func buildInsertSQL(entity metadata.EntityDefinition) string {
 	return fmt.Sprintf(
 		"INSERT INTO %s AS t (code, status, created_by, updated_by, %s) "+
 			"SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s) RETURNING %s",
-		entity.TableName, strings.Join(cols, ", "), strings.Join(vals, ", "), recordTypeList(fields), recordSelectList(entity))
+		entity.TableName,
+		strings.Join(cols, ", "),
+		strings.Join(vals, ", "),
+		recordTypeList(fields),
+		recordSelectList(entity),
+	)
 }
 
 // buildUpdateSQL covers update and transition: both rewrite the record's writable fields from the
@@ -145,7 +154,13 @@ func buildUpdateSQL(entity metadata.EntityDefinition, extraSet string) string {
 	for _, f := range fields {
 		sets = append(sets, quoteCol(f.Name)+" = r."+quoteCol(f.Name))
 	}
-	sets = append(sets, extraSet, "version = t.version + 1", "updated_at = now()", "updated_by = $2::uuid")
+	sets = append(
+		sets,
+		extraSet,
+		"version = t.version + 1",
+		"updated_at = now()",
+		"updated_by = $2::uuid",
+	)
 	from, guard := "", ""
 	if len(fields) > 0 {
 		from = fmt.Sprintf(" FROM jsonb_to_record($1::jsonb) AS r(%s)", recordTypeList(fields))
@@ -155,7 +170,12 @@ func buildUpdateSQL(entity metadata.EntityDefinition, extraSet string) string {
 	}
 	return fmt.Sprintf(
 		"UPDATE %s AS t SET %s%s WHERE t.id = $3 AND t.version = $4 AND t.deleted = false%s RETURNING %s",
-		entity.TableName, strings.Join(sets, ", "), from, guard, recordSelectList(entity))
+		entity.TableName,
+		strings.Join(sets, ", "),
+		from,
+		guard,
+		recordSelectList(entity),
+	)
 }
 
 func jsonUnmarshalString(raw json.RawMessage, out *string) bool {

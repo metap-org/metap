@@ -46,11 +46,19 @@ func TestMiddlewareOrderGlobalThenGroupThenNested(t *testing.T) {
 	g.Route("/x", func(r *router.Router) { r.Group(tag("nested")).Get("/y", ok) })
 	rec := do(r, "GET", "/x/y")
 	assert.Equal(t, 200, rec.Code)
-	assert.Equal(t, []string{"global1", "global2", "group", "nested"}, rec.Header().Values("X-Order"))
+	assert.Equal(
+		t,
+		[]string{"global1", "global2", "group", "nested"},
+		rec.Header().Values("X-Order"),
+	)
 
 	// A route outside the group does not see the group's middleware.
 	r.Get("/plain", ok)
-	assert.Equal(t, []string{"global1", "global2"}, do(r, "GET", "/plain").Header().Values("X-Order"))
+	assert.Equal(
+		t,
+		[]string{"global1", "global2"},
+		do(r, "GET", "/plain").Header().Values("X-Order"),
+	)
 }
 
 func TestUnmatchedRequestsAnswerInTheStandardEnvelope(t *testing.T) {
@@ -61,18 +69,33 @@ func TestUnmatchedRequestsAnswerInTheStandardEnvelope(t *testing.T) {
 	rec := do(r, "GET", "/nope")
 	assert.Equal(t, 404, rec.Code)
 	assert.JSONEq(t, `{"error":{"code":"not_found","message":"No such route."}}`, rec.Body.String())
-	assert.Equal(t, []string{"global"}, rec.Header().Values("X-Order"), "global middleware also wraps a 404")
+	assert.Equal(
+		t,
+		[]string{"global"},
+		rec.Header().Values("X-Order"),
+		"global middleware also wraps a 404",
+	)
 
 	rec = do(r, "POST", "/only-get")
 	assert.Equal(t, 405, rec.Code)
 	assert.Contains(t, rec.Header().Get("Allow"), "GET")
-	assert.JSONEq(t, `{"error":{"code":"method_not_allowed","message":"Method not allowed."}}`, rec.Body.String())
+	assert.JSONEq(
+		t,
+		`{"error":{"code":"method_not_allowed","message":"Method not allowed."}}`,
+		rec.Body.String(),
+	)
 }
 
 func TestMountStripsThePrefixAndCoversTheRoot(t *testing.T) {
 	sub := http.NewServeMux()
-	sub.HandleFunc("GET /Users/{id}", func(w http.ResponseWriter, req *http.Request) { _, _ = w.Write([]byte("user " + req.PathValue("id"))) })
-	sub.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("root")) })
+	sub.HandleFunc(
+		"GET /Users/{id}",
+		func(w http.ResponseWriter, req *http.Request) { _, _ = w.Write([]byte("user " + req.PathValue("id"))) },
+	)
+	sub.HandleFunc(
+		"GET /{$}",
+		func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("root")) },
+	)
 	r := router.New()
 	r.Group(tag("g")).Mount("/scim/v2", sub)
 
@@ -86,7 +109,12 @@ func TestMountStripsThePrefixAndCoversTheRoot(t *testing.T) {
 func TestMountUnderAPrefixedRoute(t *testing.T) {
 	r := router.New()
 	r.Route("/admin", func(r *router.Router) {
-		r.Mount("/sub", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { _, _ = w.Write([]byte(req.URL.Path)) }))
+		r.Mount(
+			"/sub",
+			http.HandlerFunc(
+				func(w http.ResponseWriter, req *http.Request) { _, _ = w.Write([]byte(req.URL.Path)) },
+			),
+		)
 	})
 	assert.Equal(t, "/a/b", do(r, "GET", "/admin/sub/a/b").Body.String())
 }
@@ -97,8 +125,16 @@ func TestErrReturnsFailuresThroughOneWriter(t *testing.T) {
 		got = err
 		w.WriteHeader(http.StatusTeapot)
 	}))
-	r.Get("/fail", r.Err(func(http.ResponseWriter, *http.Request) error { return errors.New("boom") }))
-	r.Get("/fine", r.Err(func(w http.ResponseWriter, _ *http.Request) error { _, _ = w.Write([]byte("fine")); return nil }))
+	r.Get(
+		"/fail",
+		r.Err(func(http.ResponseWriter, *http.Request) error { return errors.New("boom") }),
+	)
+	r.Get(
+		"/fine",
+		r.Err(
+			func(w http.ResponseWriter, _ *http.Request) error { _, _ = w.Write([]byte("fine")); return nil },
+		),
+	)
 
 	assert.Equal(t, http.StatusTeapot, do(r, "GET", "/fail").Code)
 	require.EqualError(t, got, "boom")
@@ -107,7 +143,12 @@ func TestErrReturnsFailuresThroughOneWriter(t *testing.T) {
 
 func TestDefaultErrorWriterHidesTheError(t *testing.T) {
 	r := router.New()
-	r.Get("/fail", r.Err(func(http.ResponseWriter, *http.Request) error { return errors.New("secret detail") }))
+	r.Get(
+		"/fail",
+		r.Err(
+			func(http.ResponseWriter, *http.Request) error { return errors.New("secret detail") },
+		),
+	)
 	rec := do(r, "GET", "/fail")
 	assert.Equal(t, 500, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "secret detail")
@@ -118,7 +159,8 @@ func TestRoutesListWhatIsRegisteredWithTheirLabels(t *testing.T) {
 	r.Get("/health", ok)
 	authed := r.Labelled("authenticated", tag("a"))
 	authed.Get("/me", ok)
-	authed.Labelled("admin", tag("b")).Route("/admin", func(r *router.Router) { r.Post("/users", ok) })
+	authed.Labelled("admin", tag("b")).
+		Route("/admin", func(r *router.Router) { r.Post("/users", ok) })
 
 	assert.Equal(t, []router.Route{
 		{Pattern: "GET /health", Labels: []string{}},

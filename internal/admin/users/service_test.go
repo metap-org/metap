@@ -33,12 +33,20 @@ type fakeStore struct {
 }
 
 func newStore() *fakeStore {
-	return &fakeStore{members: map[uuid.UUID]*identity.Member{}, roles: map[uuid.UUID][]string{},
-		scoped: map[uuid.UUID][]permission.ScopedRole{}, passwords: map[uuid.UUID]string{},
-		known: []string{"admin", "viewer", "analyst"}}
+	return &fakeStore{
+		members:   map[uuid.UUID]*identity.Member{},
+		roles:     map[uuid.UUID][]string{},
+		scoped:    map[uuid.UUID][]permission.ScopedRole{},
+		passwords: map[uuid.UUID]string{},
+		known:     []string{"admin", "viewer", "analyst"},
+	}
 }
 
-func (f *fakeStore) Members(_ context.Context, _ uuid.UUID, q identity.ListQuery) ([]identity.Member, int, error) {
+func (f *fakeStore) Members(
+	_ context.Context,
+	_ uuid.UUID,
+	q identity.ListQuery,
+) ([]identity.Member, int, error) {
 	var out []identity.Member
 	for id, m := range f.members {
 		if q.Status != "" && m.Status != q.Status {
@@ -68,7 +76,14 @@ func (f *fakeStore) Add(_ context.Context, in identity.NewMember) (*identity.Mem
 	if status == "" {
 		status = identity.StatusActive
 	}
-	m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), Email: in.Email, DisplayName: in.DisplayName, Status: status, InvitedBy: in.InvitedBy}
+	m := &identity.Member{
+		ID:          uuid.New(),
+		AccountID:   uuid.New(),
+		Email:       in.Email,
+		DisplayName: in.DisplayName,
+		Status:      status,
+		InvitedBy:   in.InvitedBy,
+	}
 	f.members[m.ID] = m
 	return m, true, nil
 }
@@ -80,7 +95,13 @@ func (f *fakeStore) Rename(_ context.Context, _, id uuid.UUID, name string) erro
 	m.DisplayName = name
 	return nil
 }
-func (f *fakeStore) SetStatus(_ context.Context, _, id uuid.UUID, status string, _ time.Time) error {
+
+func (f *fakeStore) SetStatus(
+	_ context.Context,
+	_, id uuid.UUID,
+	status string,
+	_ time.Time,
+) error {
 	f.members[id].Status = status
 	return nil
 }
@@ -89,11 +110,29 @@ func (f *fakeStore) Remove(_ context.Context, _, id uuid.UUID, _ time.Time) erro
 	delete(f.members, id)
 	return nil
 }
-func (f *fakeStore) PendingInvitation(context.Context, uuid.UUID, time.Time) (*identity.Invitation, error) {
-	return &identity.Invitation{ExpiresAt: time.Now().Add(time.Hour), TenantName: "Acme"}, nil
+
+func (f *fakeStore) PendingInvitation(
+	context.Context,
+	uuid.UUID,
+	time.Time,
+) (*identity.Invitation, error) {
+	return &identity.Invitation{
+		ExpiresAt:  time.Now().Add(time.Hour),
+		TenantName: "Acme",
+	}, nil
 }
-func (f *fakeStore) NewInvitation(_ context.Context, _ uuid.UUID, _ *identity.Member, _ *uuid.UUID, now time.Time) (string, *identity.Invitation, bool, error) {
-	return "tok", &identity.Invitation{ExpiresAt: now.Add(time.Hour), TenantName: "Acme"}, true, nil
+
+func (f *fakeStore) NewInvitation(
+	_ context.Context,
+	_ uuid.UUID,
+	_ *identity.Member,
+	_ *uuid.UUID,
+	now time.Time,
+) (string, *identity.Invitation, bool, error) {
+	return "tok", &identity.Invitation{
+		ExpiresAt:  now.Add(time.Hour),
+		TenantName: "Acme",
+	}, true, nil
 }
 func (f *fakeStore) CheckPassword(_ context.Context, _ uuid.UUID, pw string, _ uuid.UUID) error {
 	if len(pw) < 8 {
@@ -109,8 +148,20 @@ func (f *fakeStore) DisableMFA(_ context.Context, p uuid.UUID) error {
 	f.mfaOff = append(f.mfaOff, p)
 	return nil
 }
-func (f *fakeStore) CreateServiceAccount(_ context.Context, _ uuid.UUID, name string, _ *uuid.UUID) (*identity.Member, error) {
-	m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), DisplayName: name, Status: identity.StatusActive, AuthProvider: identity.ServiceAccountProvider}
+
+func (f *fakeStore) CreateServiceAccount(
+	_ context.Context,
+	_ uuid.UUID,
+	name string,
+	_ *uuid.UUID,
+) (*identity.Member, error) {
+	m := &identity.Member{
+		ID:           uuid.New(),
+		AccountID:    uuid.New(),
+		DisplayName:  name,
+		Status:       identity.StatusActive,
+		AuthProvider: identity.ServiceAccountProvider,
+	}
 	f.members[m.ID] = m
 	return m, nil
 }
@@ -124,7 +175,12 @@ func (f *fakeStore) ServiceAccounts(context.Context, uuid.UUID) ([]identity.Memb
 	return out, nil
 }
 func (f *fakeStore) KnownRoles(context.Context, uuid.UUID) ([]string, error) { return f.known, nil }
-func (f *fakeStore) RolesOf(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID][]string, map[uuid.UUID][]permission.ScopedRole, error) {
+
+func (f *fakeStore) RolesOf(
+	_ context.Context,
+	_ uuid.UUID,
+	ids []uuid.UUID,
+) (map[uuid.UUID][]string, map[uuid.UUID][]permission.ScopedRole, error) {
 	return f.roles, f.scoped, nil
 }
 func (f *fakeStore) WithRole(_ context.Context, _ uuid.UUID, role string) ([]uuid.UUID, error) {
@@ -136,29 +192,59 @@ func (f *fakeStore) WithRole(_ context.Context, _ uuid.UUID, role string) ([]uui
 	}
 	return out, nil
 }
-func (f *fakeStore) Grant(_ context.Context, _, member uuid.UUID, roles []string, _ *uuid.UUID) error {
+
+func (f *fakeStore) Grant(
+	_ context.Context,
+	_, member uuid.UUID,
+	roles []string,
+	_ *uuid.UUID,
+) error {
 	if f.grantErr != nil {
 		return f.grantErr
 	}
 	f.roles[member] = append(f.roles[member], roles...)
 	return nil
 }
-func (f *fakeStore) ChangeRole(_ context.Context, _, member uuid.UUID, role string, assign bool, _ *uuid.UUID) ([]string, error) {
+
+func (f *fakeStore) ChangeRole(
+	_ context.Context,
+	_, member uuid.UUID,
+	role string,
+	assign bool,
+	_ *uuid.UUID,
+) ([]string, error) {
 	if assign {
 		if !slices.Contains(f.roles[member], role) {
 			f.roles[member] = append(f.roles[member], role)
 		}
 	} else {
-		f.roles[member] = slices.DeleteFunc(f.roles[member], func(r string) bool { return r == role })
+		f.roles[member] = slices.DeleteFunc(
+			f.roles[member],
+			func(r string) bool { return r == role },
+		)
 	}
 	return f.roles[member], nil
 }
-func (f *fakeStore) ChangeScopedRole(_ context.Context, _, member uuid.UUID, role, st, sid string, assign bool, _ *uuid.UUID) ([]permission.ScopedRole, error) {
-	sr := permission.ScopedRole{Role: role, ScopeType: st, ScopeID: sid}
+
+func (f *fakeStore) ChangeScopedRole(
+	_ context.Context,
+	_, member uuid.UUID,
+	role, st, sid string,
+	assign bool,
+	_ *uuid.UUID,
+) ([]permission.ScopedRole, error) {
+	sr := permission.ScopedRole{
+		Role:      role,
+		ScopeType: st,
+		ScopeID:   sid,
+	}
 	if assign {
 		f.scoped[member] = append(f.scoped[member], sr)
 	} else {
-		f.scoped[member] = slices.DeleteFunc(f.scoped[member], func(x permission.ScopedRole) bool { return x == sr })
+		f.scoped[member] = slices.DeleteFunc(
+			f.scoped[member],
+			func(x permission.ScopedRole) bool { return x == sr },
+		)
 	}
 	return f.scoped[member], nil
 }
@@ -166,7 +252,13 @@ func (f *fakeStore) RevokeAll(_ context.Context, _, member uuid.UUID) error {
 	delete(f.roles, member)
 	return nil
 }
-func (f *fakeStore) ScopeMembers(context.Context, uuid.UUID, string, string) ([]rolestore.ScopeMember, error) {
+
+func (f *fakeStore) ScopeMembers(
+	context.Context,
+	uuid.UUID,
+	string,
+	string,
+) ([]rolestore.ScopeMember, error) {
 	return nil, nil
 }
 
@@ -175,7 +267,11 @@ type fakeOwners struct{ owner uuid.UUID }
 func (o fakeOwners) Ensure(context.Context, uuid.UUID) (uuid.UUID, error) { return o.owner, nil }
 func (o fakeOwners) Guard(_ context.Context, c kernel.Caller, target uuid.UUID, what string) error {
 	if target == o.owner && c.Self != o.owner {
-		return kernel.Err(http.StatusForbidden, "owner_protected", "Only the tenant owner can "+what+" the owner.")
+		return kernel.Err(
+			http.StatusForbidden,
+			"owner_protected",
+			"Only the tenant owner can "+what+" the owner.",
+		)
 	}
 	return nil
 }
@@ -191,7 +287,14 @@ func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.entries = append(a.entries, e)
 	return nil
 }
-func (a *spy) Query(context.Context, uuid.UUID, audit.Query) ([]audit.Row, error) { return nil, nil }
+
+func (a *spy) Query(
+	context.Context,
+	uuid.UUID,
+	audit.Query,
+) ([]audit.Row, error) {
+	return nil, nil
+}
 func (a *spy) Search(context.Context, uuid.UUID, audit.SearchQuery) ([]audit.Row, error) {
 	return nil, nil
 }
@@ -209,23 +312,49 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newStore(), audit: &spy{}, tenant: uuid.New()}
+	w := &world{
+		store:  newStore(),
+		audit:  &spy{},
+		tenant: uuid.New(),
+	}
 	add := func(email string, roles ...string) *identity.Member {
-		m := &identity.Member{ID: uuid.New(), AccountID: uuid.New(), Email: email, Status: identity.StatusActive, CreatedAt: time.Now()}
+		m := &identity.Member{
+			ID:        uuid.New(),
+			AccountID: uuid.New(),
+			Email:     email,
+			Status:    identity.StatusActive,
+			CreatedAt: time.Now(),
+		}
 		w.store.members[m.ID] = m
 		w.store.roles[m.ID] = roles
 		return m
 	}
-	w.owner, w.admin2, w.viewer = add("owner@acme.io", "admin"), add("admin2@acme.io", "admin"), add("viewer@acme.io", "viewer")
-	deps := kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: time.Now,
-		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return w.support, nil }}
+	w.owner, w.admin2, w.viewer = add(
+		"owner@acme.io",
+		"admin",
+	), add(
+		"admin2@acme.io",
+		"admin",
+	), add(
+		"viewer@acme.io",
+		"viewer",
+	)
+	deps := kernel.Deps{
+		Cfg:       kernel.Config{Audit: w.audit},
+		NowFor:    time.Now,
+		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return w.support, nil },
+	}
 	w.svc = New(w.store, fakeOwners{owner: w.owner.ID}, nil, deps)
 	return w
 }
 
 func (w *world) as(self uuid.UUID, role string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: w.tenant.String(), UserID: self.String(), Roles: []string{role}, HasRoles: true})
+		TenantID: w.tenant.String(),
+		UserID:   self.String(),
+		Roles:    []string{role},
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -263,14 +392,29 @@ func TestCreateNeedsAPasswordForANewAccountAndKnownRoles(t *testing.T) {
 	ctx := w.as(w.owner.ID, "admin")
 	_, err := w.svc.Create(ctx, &CreateUserRequest{Email: "n@acme.io"})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
-	assert.Empty(t, w.audit.entries, "the change failed, so nothing is recorded (with a Sink the membership rolls back too)")
+	assert.Empty(
+		t,
+		w.audit.entries,
+		"the change failed, so nothing is recorded (with a Sink the membership rolls back too)",
+	)
 
-	_, err = w.svc.Create(ctx, &CreateUserRequest{Email: "n2@acme.io", Password: "long-enough-pw", Roles: []string{"ghost"}})
+	_, err = w.svc.Create(ctx, &CreateUserRequest{
+		Email:    "n2@acme.io",
+		Password: "long-enough-pw",
+		Roles:    []string{"ghost"},
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "an unknown role")
-	_, err = w.svc.Create(ctx, &CreateUserRequest{Email: "n3@acme.io", Password: "short"})
+	_, err = w.svc.Create(ctx, &CreateUserRequest{
+		Email:    "n3@acme.io",
+		Password: "short",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the password policy")
 
-	res, err := w.svc.Create(ctx, &CreateUserRequest{Email: "n4@acme.io", Password: "long-enough-pw", Roles: []string{"viewer", "viewer"}})
+	res, err := w.svc.Create(ctx, &CreateUserRequest{
+		Email:    "n4@acme.io",
+		Password: "long-enough-pw",
+		Roles:    []string{"viewer", "viewer"},
+	})
 	require.NoError(t, err)
 	assert.True(t, res.CreatedIdentity)
 	assert.Equal(t, []string{"viewer"}, res.User.Roles, "duplicates are folded")
@@ -280,7 +424,11 @@ func TestCreateNeedsAPasswordForANewAccountAndKnownRoles(t *testing.T) {
 func TestCreateUndoesTheMembershipWhenRolesFail(t *testing.T) {
 	w := newWorld()
 	w.store.grantErr = errors.New("tenant database down")
-	_, err := w.svc.Create(w.as(w.owner.ID, "admin"), &CreateUserRequest{Email: "n@acme.io", Password: "long-enough-pw", Roles: []string{"viewer"}})
+	_, err := w.svc.Create(w.as(w.owner.ID, "admin"), &CreateUserRequest{
+		Email:    "n@acme.io",
+		Password: "long-enough-pw",
+		Roles:    []string{"viewer"},
+	})
 	require.Error(t, err)
 	assert.Len(t, w.store.removed, 1, "a retry is not refused as already a member")
 	assert.Len(t, w.audit.entries, 2, "the creation and its undoing are both in the trail")
@@ -290,15 +438,24 @@ func TestDurableActionsAreRefusedToASupportSession(t *testing.T) {
 	w := newWorld()
 	w.support = true
 	ctx := w.as(w.admin2.ID, "admin")
-	_, err := w.svc.Create(ctx, &CreateUserRequest{Email: "n@acme.io", Password: "long-enough-pw"})
+	_, err := w.svc.Create(ctx, &CreateUserRequest{
+		Email:    "n@acme.io",
+		Password: "long-enough-pw",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = w.svc.Invite(ctx, &InviteUserRequest{Email: "n@acme.io"})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = w.svc.CreateServiceAccount(ctx, &CreateServiceAccountRequest{Name: "k"})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "admin"})
+	_, err = w.svc.AssignRole(ctx, &RoleRequest{
+		Id:   w.viewer.ID.String(),
+		Role: "admin",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "long-enough-pw"})
+	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{
+		Id:       w.viewer.ID.String(),
+		Password: "long-enough-pw",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = w.svc.ResetMfa(ctx, &UserIdRequest{Id: w.viewer.ID.String()})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
@@ -314,7 +471,10 @@ func TestGuardsOnTakingAdminAway(t *testing.T) {
 	// Not the owner, by another admin.
 	_, err = w.svc.Disable(w.as(w.admin2.ID, "admin"), &UserIdRequest{Id: w.owner.ID.String()})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	_, err = w.svc.RevokeRole(w.as(w.admin2.ID, "admin"), &RoleRequest{Id: w.owner.ID.String(), Role: "admin"})
+	_, err = w.svc.RevokeRole(w.as(w.admin2.ID, "admin"), &RoleRequest{
+		Id:   w.owner.ID.String(),
+		Role: "admin",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	// Not the last active admin.
 	w.store.members[w.admin2.ID].Status = identity.StatusDisabled
@@ -345,12 +505,21 @@ func TestDisableEnableRemove(t *testing.T) {
 func TestRolesAreAuditedOnlyWhenTheySetChange(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	_, err := w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "ghost"})
+	_, err := w.svc.AssignRole(ctx, &RoleRequest{
+		Id:   w.viewer.ID.String(),
+		Role: "ghost",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
-	_, err = w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "analyst"})
+	_, err = w.svc.AssignRole(ctx, &RoleRequest{
+		Id:   w.viewer.ID.String(),
+		Role: "analyst",
+	})
 	require.NoError(t, err)
 	assert.Len(t, w.audit.entries, 1)
-	_, err = w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "analyst"})
+	_, err = w.svc.AssignRole(ctx, &RoleRequest{
+		Id:   w.viewer.ID.String(),
+		Role: "analyst",
+	})
 	require.NoError(t, err)
 	assert.Len(t, w.audit.entries, 1, "assigning a role they hold records nothing")
 }
@@ -358,13 +527,27 @@ func TestRolesAreAuditedOnlyWhenTheySetChange(t *testing.T) {
 func TestScopedRoles(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	_, err := w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "analyst", ScopeType: "zone"})
+	_, err := w.svc.AssignRole(ctx, &RoleRequest{
+		Id:        w.viewer.ID.String(),
+		Role:      "analyst",
+		ScopeType: "zone",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a scope needs a type and an id")
-	u, err := w.svc.AssignRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "analyst", ScopeType: "zone", ScopeId: "z1"})
+	u, err := w.svc.AssignRole(ctx, &RoleRequest{
+		Id:        w.viewer.ID.String(),
+		Role:      "analyst",
+		ScopeType: "zone",
+		ScopeId:   "z1",
+	})
 	require.NoError(t, err)
 	require.Len(t, u.ScopedRoles, 1)
 	assert.Equal(t, []string{"viewer"}, u.Roles, "a scoped role is not a tenant-wide one")
-	u, err = w.svc.RevokeRole(ctx, &RoleRequest{Id: w.viewer.ID.String(), Role: "analyst", ScopeType: "zone", ScopeId: "z1"})
+	u, err = w.svc.RevokeRole(ctx, &RoleRequest{
+		Id:        w.viewer.ID.String(),
+		Role:      "analyst",
+		ScopeType: "zone",
+		ScopeId:   "z1",
+	})
 	require.NoError(t, err)
 	assert.Empty(t, u.ScopedRoles)
 }
@@ -372,23 +555,35 @@ func TestScopedRoles(t *testing.T) {
 func TestResetPasswordAndMfa(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	_, err := w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "short"})
+	_, err := w.svc.ResetPassword(ctx, &ResetPasswordRequest{
+		Id:       w.viewer.ID.String(),
+		Password: "short",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the policy applies to a reset too")
-	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{Id: w.viewer.ID.String(), Password: "long-enough-pw"})
+	_, err = w.svc.ResetPassword(ctx, &ResetPasswordRequest{
+		Id:       w.viewer.ID.String(),
+		Password: "long-enough-pw",
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "long-enough-pw", w.store.passwords[w.viewer.AccountID])
 	_, err = w.svc.ResetMfa(ctx, &UserIdRequest{Id: w.viewer.ID.String()})
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{w.viewer.AccountID}, w.store.mfaOff)
 
-	_, err = w.svc.ResetPassword(w.as(w.admin2.ID, "admin"), &ResetPasswordRequest{Id: w.owner.ID.String(), Password: "long-enough-pw"})
+	_, err = w.svc.ResetPassword(w.as(w.admin2.ID, "admin"), &ResetPasswordRequest{
+		Id:       w.owner.ID.String(),
+		Password: "long-enough-pw",
+	})
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "only the owner resets the owner")
 }
 
 func TestInviteWithoutAMailerReturnsTheLink(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	res, err := w.svc.Invite(ctx, &InviteUserRequest{Email: "new@acme.io", Roles: []string{"viewer"}})
+	res, err := w.svc.Invite(ctx, &InviteUserRequest{
+		Email: "new@acme.io",
+		Roles: []string{"viewer"},
+	})
 	require.NoError(t, err)
 	assert.False(t, res.EmailSent)
 	assert.Contains(t, res.AcceptUrl, "tok", "the admin passes the link on")
@@ -410,7 +605,10 @@ func TestInviteWithoutAMailerReturnsTheLink(t *testing.T) {
 func TestServiceAccounts(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	sa, err := w.svc.CreateServiceAccount(ctx, &CreateServiceAccountRequest{Name: "ci", Roles: []string{"viewer"}})
+	sa, err := w.svc.CreateServiceAccount(ctx, &CreateServiceAccountRequest{
+		Name:  "ci",
+		Roles: []string{"viewer"},
+	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"viewer"}, sa.Roles)
 	list, err := w.svc.ListServiceAccounts(ctx, &kernel.Empty{})
@@ -419,7 +617,10 @@ func TestServiceAccounts(t *testing.T) {
 	assert.EqualValues(t, 1, list.Total)
 
 	w.store.grantErr = errors.New("down")
-	_, err = w.svc.CreateServiceAccount(ctx, &CreateServiceAccountRequest{Name: "ci2", Roles: []string{"viewer"}})
+	_, err = w.svc.CreateServiceAccount(ctx, &CreateServiceAccountRequest{
+		Name:  "ci2",
+		Roles: []string{"viewer"},
+	})
 	require.Error(t, err)
 	assert.Len(t, w.store.removed, 1, "no half-made account")
 }
@@ -427,11 +628,20 @@ func TestServiceAccounts(t *testing.T) {
 func TestUpdateRecordsOnlyARealChange(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.owner.ID, "admin")
-	_, err := w.svc.Update(ctx, &UpdateUserRequest{Id: w.viewer.ID.String(), DisplayName: "Vera"})
+	_, err := w.svc.Update(ctx, &UpdateUserRequest{
+		Id:          w.viewer.ID.String(),
+		DisplayName: "Vera",
+	})
 	require.NoError(t, err)
-	_, err = w.svc.Update(ctx, &UpdateUserRequest{Id: w.viewer.ID.String(), DisplayName: "Vera"})
+	_, err = w.svc.Update(ctx, &UpdateUserRequest{
+		Id:          w.viewer.ID.String(),
+		DisplayName: "Vera",
+	})
 	require.NoError(t, err)
 	assert.Len(t, w.audit.entries, 1)
-	_, err = w.svc.Update(ctx, &UpdateUserRequest{Id: uuid.NewString(), DisplayName: "x"})
+	_, err = w.svc.Update(ctx, &UpdateUserRequest{
+		Id:          uuid.NewString(),
+		DisplayName: "x",
+	})
 	assert.Equal(t, http.StatusNotFound, statusOf(err))
 }

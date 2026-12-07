@@ -22,23 +22,68 @@ import (
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
-	fmt.Fprintln(os.Stderr, "  dev-tools gen-keys [dir]                         (default dir: ./keys)")
-	fmt.Fprintln(os.Stderr, "  dev-tools gen-jwks-key [dir] [kid]                (add an EdDSA key to a JWKS key dir, default dir: ./keys/jwks, default kid: a fresh UUID)")
-	fmt.Fprintln(os.Stderr, "  dev-tools mint-token [tenantId] [userId]         (EdDSA if JWKS_KEYS_DIR is set, else RS256 from ./keys/dev-jwt-private.pem)")
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools gen-keys [dir]                         (default dir: ./keys)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools gen-jwks-key [dir] [kid]                (add an EdDSA key to a JWKS key dir, default dir: ./keys/jwks, default kid: a fresh UUID)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools mint-token [tenantId] [userId]         (EdDSA if JWKS_KEYS_DIR is set, else RS256 from ./keys/dev-jwt-private.pem)",
+	)
 	fmt.Fprintln(os.Stderr, "  dev-tools seed-admin <tenantId> <userId>")
-	fmt.Fprintln(os.Stderr, "  dev-tools create-user <tenantId> <email> <password>  (local login, argon2id)")
-	fmt.Fprintln(os.Stderr, "  dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]")
-	fmt.Fprintln(os.Stderr, "  dev-tools vault-put-dsn <dsnSecretRef> <dsn>                     (reads VAULT_ADDR/VAULT_TOKEN)")
-	fmt.Fprintln(os.Stderr, "  dev-tools aws-secrets-put-dsn <dsnSecretRef> <dsn>               (reads AWS_SECRETS_REGION/_ACCESS_KEY/_SECRET_KEY)")
-	fmt.Fprintln(os.Stderr, "  dev-tools gcp-secrets-put-dsn <dsnSecretRef> <dsn>               (reads GCP_SECRETS_PROJECT_ID)")
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools create-user <tenantId> <email> <password>  (local login, argon2id)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools apply-bootstrap <tenantId> <bootstrap.json> [entity.json ...]",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools vault-put-dsn <dsnSecretRef> <dsn>                     (reads VAULT_ADDR/VAULT_TOKEN)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools aws-secrets-put-dsn <dsnSecretRef> <dsn>               (reads AWS_SECRETS_REGION/_ACCESS_KEY/_SECRET_KEY)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools gcp-secrets-put-dsn <dsnSecretRef> <dsn>               (reads GCP_SECRETS_PROJECT_ID)",
+	)
 	fmt.Fprintln(os.Stderr, "  dev-tools put-tenant-secret <tenantId> <configKey> <value>")
-	fmt.Fprintln(os.Stderr, "  dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]")
-	fmt.Fprintln(os.Stderr, "  dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]")
-	fmt.Fprintln(os.Stderr, "  dev-tools migrate-to-native-columns <tenantId> <entityJsonPath> <tableName> [--all-tenants] [--drop-data]")
-	fmt.Fprintln(os.Stderr, "  dev-tools backfill-audit-parents <entityJsonPath> [entityJsonPath ...]")
-	fmt.Fprintln(os.Stderr, "  dev-tools gen-baseline [out]                                       (migrations/baseline/baseline.sql from DATABASE_URL, needs pg_dump)")
-	fmt.Fprintln(os.Stderr, "  dev-tools list-tenants                                             (tenant ids a pre-0064 database holds)")
-	fmt.Fprintln(os.Stderr, "  dev-tools keep-tenant <tenantId> [--apply]                         (on a COPY: delete every other tenant's rows)")
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools restore-legacy-data <tenantId> <entityJsonPath> <tableName> [--all-tenants]",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools migrate-to-native-columns <tenantId> <entityJsonPath> <tableName> [--all-tenants] [--drop-data]",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools backfill-audit-parents <entityJsonPath> [entityJsonPath ...]",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools gen-baseline [out]                                       (migrations/baseline/baseline.sql from DATABASE_URL, needs pg_dump)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools list-tenants                                             (tenant ids a pre-0064 database holds)",
+	)
+	fmt.Fprintln(
+		os.Stderr,
+		"  dev-tools keep-tenant <tenantId> [--apply]                         (on a COPY: delete every other tenant's rows)",
+	)
 	os.Exit(1)
 }
 
@@ -147,9 +192,11 @@ func parseUUID(s string) (uuid.UUID, error) {
 }
 
 func printDenyByDefaultNote() {
-	fmt.Println("Note: no policies exist yet for this tenant — PermissionService denies any action on " +
-		"an entity/action pair with zero policies for non-admin callers (deny-by-default, " +
-		"admin always bypasses). The admin user just created can already do everything; any " +
-		"other user in this tenant is denied everything until you grant policies, e.g. " +
-		"createPolicy / a seed-defaults mutation.")
+	fmt.Println(
+		"Note: no policies exist yet for this tenant — PermissionService denies any action on " +
+			"an entity/action pair with zero policies for non-admin callers (deny-by-default, " +
+			"admin always bypasses). The admin user just created can already do everything; any " +
+			"other user in this tenant is denied everything until you grant policies, e.g. " +
+			"createPolicy / a seed-defaults mutation.",
+	)
 }

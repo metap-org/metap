@@ -58,7 +58,13 @@ func IsBuiltinRole(tenant uuid.UUID, name string) bool {
 // EnsureRoles gives every named role a catalog row if it has none yet. Writers that name a role
 // outside the admin API (policies, role assignment, bootstrap) call it so the catalog always holds
 // every role in use; nothing it adds is overwritten later.
-func EnsureRoles(ctx context.Context, db DBTX, tenant uuid.UUID, names []string, createdBy *uuid.UUID) error {
+func EnsureRoles(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	names []string,
+	createdBy *uuid.UUID,
+) error {
 	clean := make([]string, 0, len(names))
 	builtin := make([]bool, 0, len(names))
 	for _, n := range names {
@@ -125,7 +131,10 @@ func RoleNames(ctx context.Context, db DBTX, tenant uuid.UUID) ([]string, error)
 }
 
 func GetRoleByName(ctx context.Context, db DBTX, tenant uuid.UUID, name string) (Role, error) {
-	r, err := scanRole(db.QueryRow(ctx, `SELECT `+roleColumns+` FROM meta_roles WHERE name = $1`, name), tenant)
+	r, err := scanRole(
+		db.QueryRow(ctx, `SELECT `+roleColumns+` FROM meta_roles WHERE name = $1`, name),
+		tenant,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Role{}, ErrRoleNotFound
 	}
@@ -133,11 +142,20 @@ func GetRoleByName(ctx context.Context, db DBTX, tenant uuid.UUID, name string) 
 }
 
 // CreateRole adds a role row; ErrRoleExists when the name is taken.
-func CreateRole(ctx context.Context, db DBTX, tenant uuid.UUID, name, label, description string, createdBy *uuid.UUID) (Role, error) {
-	r, err := scanRole(db.QueryRow(ctx, `INSERT INTO meta_roles (name, label, description, builtin, created_by)
+func CreateRole(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	name, label, description string,
+	createdBy *uuid.UUID,
+) (Role, error) {
+	r, err := scanRole(
+		db.QueryRow(ctx, `INSERT INTO meta_roles (name, label, description, builtin, created_by)
 		VALUES ($1, nullif($2, ''), nullif($3, ''), $4, $5)
 		ON CONFLICT (name) DO NOTHING
-		RETURNING `+roleColumns, name, label, description, IsBuiltinRole(tenant, name), createdBy), tenant)
+		RETURNING `+roleColumns, name, label, description, IsBuiltinRole(tenant, name), createdBy),
+		tenant,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Role{}, ErrRoleExists
 	}
@@ -145,9 +163,23 @@ func CreateRole(ctx context.Context, db DBTX, tenant uuid.UUID, name, label, des
 }
 
 // UpdateRole sets a role's label and description.
-func UpdateRole(ctx context.Context, db DBTX, tenant uuid.UUID, name, label, description string) (Role, error) {
-	r, err := scanRole(db.QueryRow(ctx, `UPDATE meta_roles SET label = nullif($2, ''), description = nullif($3, ''), updated_at = now()
-		WHERE name = $1 RETURNING `+roleColumns, name, label, description), tenant)
+func UpdateRole(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	name, label, description string,
+) (Role, error) {
+	r, err := scanRole(
+		db.QueryRow(
+			ctx,
+			`UPDATE meta_roles SET label = nullif($2, ''), description = nullif($3, ''), updated_at = now()
+		WHERE name = $1 RETURNING `+roleColumns,
+			name,
+			label,
+			description,
+		),
+		tenant,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Role{}, ErrRoleNotFound
 	}
@@ -175,7 +207,12 @@ type PolicyRef struct {
 }
 
 // PoliciesNamingRole returns every policy of tenant whose roles include name, basic and advanced.
-func PoliciesNamingRole(ctx context.Context, db DBTX, tenant uuid.UUID, name string) ([]PolicyRef, error) {
+func PoliciesNamingRole(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	name string,
+) ([]PolicyRef, error) {
 	rows, err := db.Query(ctx, `SELECT id, entity, action FROM meta_policies
 		WHERE jsonb_typeof(roles) = 'array' AND roles ? $1
 		ORDER BY entity, action`, name)
@@ -196,8 +233,11 @@ func PoliciesNamingRole(ctx context.Context, db DBTX, tenant uuid.UUID, name str
 
 // PolicyCountsByRole counts, per role name, the policies of tenant that name it.
 func PolicyCountsByRole(ctx context.Context, db DBTX, tenant uuid.UUID) (map[string]int, error) {
-	rows, err := db.Query(ctx, `SELECT r, count(*) FROM meta_policies, jsonb_array_elements_text(roles) AS r
-		WHERE jsonb_typeof(roles) = 'array' GROUP BY r`)
+	rows, err := db.Query(
+		ctx,
+		`SELECT r, count(*) FROM meta_policies, jsonb_array_elements_text(roles) AS r
+		WHERE jsonb_typeof(roles) = 'array' GROUP BY r`,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +266,12 @@ type RoleGrant struct {
 const basicShape = `condition IS NULL AND field IS NULL AND subject = 'context' AND effect = 'allow'`
 
 // RoleBasicGrants returns role's basic grants in tenant, ordered by entity then action.
-func RoleBasicGrants(ctx context.Context, db DBTX, tenant uuid.UUID, role string) ([]RoleGrant, error) {
+func RoleBasicGrants(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	role string,
+) ([]RoleGrant, error) {
 	rows, err := db.Query(ctx, `SELECT DISTINCT entity, action FROM meta_policies
 		WHERE jsonb_typeof(roles) = 'array' AND roles ? $1 AND `+basicShape+`
 		ORDER BY entity, action`, role)
@@ -249,7 +294,14 @@ func RoleBasicGrants(ctx context.Context, db DBTX, tenant uuid.UUID, role string
 // other row alone (other roles', and every advanced row: conditional, field-level, record-subject,
 // deny). A basic row shared with other roles loses only this role. Returns the entities whose
 // policies changed. Run it in a transaction.
-func ReplaceRoleBasicGrants(ctx context.Context, db DBTX, tenant uuid.UUID, role string, grants []RoleGrant, createdBy *uuid.UUID) ([]string, error) {
+func ReplaceRoleBasicGrants(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	role string,
+	grants []RoleGrant,
+	createdBy *uuid.UUID,
+) ([]string, error) {
 	touched := map[string]bool{}
 	collect := func(sql string, args ...any) error {
 		rows, err := db.Query(ctx, sql, args...)
@@ -282,9 +334,15 @@ func ReplaceRoleBasicGrants(ctx context.Context, db DBTX, tenant uuid.UUID, role
 			continue
 		}
 		seen[g] = true
-		if _, err := db.Exec(ctx, `INSERT INTO meta_policies (entity, action, roles, condition, created_by, field, subject, effect)
+		if _, err := db.Exec(
+			ctx,
+			`INSERT INTO meta_policies (entity, action, roles, condition, created_by, field, subject, effect)
 			VALUES ($1, $2, jsonb_build_array($3::text), NULL, $4, NULL, 'context', 'allow')`,
-			g.Entity, g.Action, role, createdBy); err != nil {
+			g.Entity,
+			g.Action,
+			role,
+			createdBy,
+		); err != nil {
 			return nil, err
 		}
 		touched[g.Entity] = true
@@ -293,7 +351,10 @@ func ReplaceRoleBasicGrants(ctx context.Context, db DBTX, tenant uuid.UUID, role
 	for e := range touched {
 		out = append(out, e)
 	}
-	notify(Change{Tenant: tenant, Policies: true})
+	notify(Change{
+		Tenant:   tenant,
+		Policies: true,
+	})
 	return out, nil
 }
 
@@ -311,11 +372,20 @@ type AdvancedPolicy struct {
 }
 
 // AdvancedPoliciesNamingRole returns role's advanced policies in tenant.
-func AdvancedPoliciesNamingRole(ctx context.Context, db DBTX, tenant uuid.UUID, role string) ([]AdvancedPolicy, error) {
-	rows, err := db.Query(ctx, `SELECT id, entity, action, roles, effect, coalesce(field, ''), subject, condition
+func AdvancedPoliciesNamingRole(
+	ctx context.Context,
+	db DBTX,
+	tenant uuid.UUID,
+	role string,
+) ([]AdvancedPolicy, error) {
+	rows, err := db.Query(
+		ctx,
+		`SELECT id, entity, action, roles, effect, coalesce(field, ''), subject, condition
 		FROM meta_policies
 		WHERE jsonb_typeof(roles) = 'array' AND roles ? $1 AND NOT (`+basicShape+`)
-		ORDER BY entity, action`, role)
+		ORDER BY entity, action`,
+		role,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +394,16 @@ func AdvancedPoliciesNamingRole(ctx context.Context, db DBTX, tenant uuid.UUID, 
 	for rows.Next() {
 		var p AdvancedPolicy
 		var rolesJSON []byte
-		if err := rows.Scan(&p.ID, &p.Entity, &p.Action, &rolesJSON, &p.Effect, &p.Field, &p.Subject, &p.Condition); err != nil {
+		if err := rows.Scan(
+			&p.ID,
+			&p.Entity,
+			&p.Action,
+			&rolesJSON,
+			&p.Effect,
+			&p.Field,
+			&p.Subject,
+			&p.Condition,
+		); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(rolesJSON, &p.Roles)

@@ -31,54 +31,136 @@ func (f *fakeAccess) decide(verb string) (permission.PermissionDecision, error) 
 	}
 	return permission.Forbidden(), nil
 }
-func (f *fakeAccess) CanReadEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+
+func (f *fakeAccess) CanReadEntity(
+	context.Context,
+	*permission.RequestContext,
+	string,
+) (permission.PermissionDecision, error) {
 	return f.decide("read")
 }
-func (f *fakeAccess) CanCreateEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+
+func (f *fakeAccess) CanCreateEntity(
+	context.Context,
+	*permission.RequestContext,
+	string,
+) (permission.PermissionDecision, error) {
 	return f.decide("create")
 }
-func (f *fakeAccess) CanUpdateEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+
+func (f *fakeAccess) CanUpdateEntity(
+	context.Context,
+	*permission.RequestContext,
+	string,
+) (permission.PermissionDecision, error) {
 	return f.decide("update")
 }
-func (f *fakeAccess) CanDeleteEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+
+func (f *fakeAccess) CanDeleteEntity(
+	context.Context,
+	*permission.RequestContext,
+	string,
+) (permission.PermissionDecision, error) {
 	return f.decide("delete")
 }
-func (f *fakeAccess) CanTransitionAction(_ context.Context, _ *permission.RequestContext, _, action string) (permission.PermissionDecision, error) {
+
+func (f *fakeAccess) CanTransitionAction(
+	_ context.Context,
+	_ *permission.RequestContext,
+	_, action string,
+) (permission.PermissionDecision, error) {
 	return f.decide("transition:" + action)
 }
 
 // recordingBackend notes which operations reached it.
 type recordingBackend struct{ reached []string }
 
-func (r *recordingBackend) List(context.Context, string, query.ListInput, *permission.RequestContext) (ListResult, error) {
+func (r *recordingBackend) List(
+	context.Context,
+	string,
+	query.ListInput,
+	*permission.RequestContext,
+) (ListResult, error) {
 	r.reached = append(r.reached, "list")
 	return ListResult{}, nil
 }
-func (r *recordingBackend) Get(context.Context, string, uuid.UUID, *permission.RequestContext) (GetResult, error) {
+
+func (r *recordingBackend) Get(
+	context.Context,
+	string,
+	uuid.UUID,
+	*permission.RequestContext,
+) (GetResult, error) {
 	r.reached = append(r.reached, "get")
 	return GetResult{}, nil
 }
-func (r *recordingBackend) GetMany(context.Context, string, []uuid.UUID, *permission.RequestContext) ([]GetManyResult, error) {
+
+func (r *recordingBackend) GetMany(
+	context.Context,
+	string,
+	[]uuid.UUID,
+	*permission.RequestContext,
+) ([]GetManyResult, error) {
 	r.reached = append(r.reached, "getMany")
 	return nil, nil
 }
-func (r *recordingBackend) Create(context.Context, string, Object, *permission.RequestContext, *string) (Record, error) {
+
+func (r *recordingBackend) Create(
+	context.Context,
+	string,
+	Object,
+	*permission.RequestContext,
+	*string,
+) (Record, error) {
 	r.reached = append(r.reached, "create")
 	return Record{}, nil
 }
-func (r *recordingBackend) Update(context.Context, string, uuid.UUID, int32, Object, *permission.RequestContext, *string) (Record, error) {
+
+func (r *recordingBackend) Update(
+	context.Context,
+	string,
+	uuid.UUID,
+	int32,
+	Object,
+	*permission.RequestContext,
+	*string,
+) (Record, error) {
 	r.reached = append(r.reached, "update")
 	return Record{}, nil
 }
-func (r *recordingBackend) Transition(context.Context, string, uuid.UUID, string, int32, Object, *permission.RequestContext, *string) (Record, error) {
+
+func (r *recordingBackend) Transition(
+	context.Context,
+	string,
+	uuid.UUID,
+	string,
+	int32,
+	Object,
+	*permission.RequestContext,
+	*string,
+) (Record, error) {
 	r.reached = append(r.reached, "transition")
 	return Record{}, nil
 }
-func (r *recordingBackend) Delete(context.Context, string, uuid.UUID, int32, *permission.RequestContext, *string) (Record, error) {
+
+func (r *recordingBackend) Delete(
+	context.Context,
+	string,
+	uuid.UUID,
+	int32,
+	*permission.RequestContext,
+	*string,
+) (Record, error) {
 	r.reached = append(r.reached, "delete")
 	return Record{}, nil
 }
-func (r *recordingBackend) Aggregate(context.Context, string, query.AggregateSpec, *permission.RequestContext) ([]json.RawMessage, error) {
+
+func (r *recordingBackend) Aggregate(
+	context.Context,
+	string,
+	query.AggregateSpec,
+	*permission.RequestContext,
+) ([]json.RawMessage, error) {
 	r.reached = append(r.reached, "aggregate")
 	return nil, nil
 }
@@ -115,19 +197,38 @@ func TestGatedLetsEveryOperationThroughWhenAllowed(t *testing.T) {
 	for name, err := range operations(Gated(backend, access)) {
 		require.NoError(t, err, name)
 	}
-	require.ElementsMatch(t, []string{"list", "get", "getMany", "create", "update", "transition", "delete", "aggregate"}, backend.reached)
+	require.ElementsMatch(
+		t,
+		[]string{"list", "get", "getMany", "create", "update", "transition", "delete", "aggregate"},
+		backend.reached,
+	)
 }
 
 func TestGatedAsksTheVerbOfEachOperation(t *testing.T) {
 	access := &fakeAccess{allowed: map[string]bool{"read": true}}
 	operations(Gated(&recordingBackend{}, access))
-	require.ElementsMatch(t,
-		[]string{"read", "read", "read", "create", "update", "transition:approve", "delete", "read"}, access.asked)
+	require.ElementsMatch(
+		t,
+		[]string{
+			"read",
+			"read",
+			"read",
+			"create",
+			"update",
+			"transition:approve",
+			"delete",
+			"read",
+		},
+		access.asked,
+	)
 }
 
 func TestGatedAPolicyFailureIsAnErrorNotAnAllow(t *testing.T) {
 	backend := &recordingBackend{}
-	boom := &Error{Status: http.StatusInternalServerError, Code: "internal_error"}
+	boom := &Error{
+		Status: http.StatusInternalServerError,
+		Code:   "internal_error",
+	}
 	for _, err := range operations(Gated(backend, &fakeAccess{err: boom})) {
 		require.ErrorIs(t, err, boom)
 	}
@@ -145,7 +246,11 @@ func TestAServiceAsksTheEntityLevelQuestionUnlessTrusted(t *testing.T) {
 
 	trusted := svc.Trusted()
 	for _, verb := range []permission.EntityAction{permission.ActionCreate, permission.ActionUpdate, permission.ActionDelete, permission.ActionTransition} {
-		require.NoError(t, trusted.authorizeEntity(context.Background(), c, verb, "approve"), verb.String())
+		require.NoError(
+			t,
+			trusted.authorizeEntity(context.Background(), c, verb, "approve"),
+			verb.String(),
+		)
 	}
 	require.Equal(t, []string{"update"}, access.asked, "a trusted service never asked")
 

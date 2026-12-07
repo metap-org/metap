@@ -44,9 +44,17 @@ func pkceS256(codeVerifier string) string {
 // noRedirectClient never follows a redirect — the test inspects the Location header itself,
 // same as a real OAuth2 client library would rather than letting an http.Client silently chase
 // it to the (fake, unreachable) third-party redirect_uri.
-var noRedirectClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var noRedirectClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
-func oauthFormRequest(t *testing.T, method, url_ string, token string, form url.Values, basicUser, basicPass string) *http.Response {
+func oauthFormRequest(
+	t *testing.T,
+	method, url_ string,
+	token string,
+	form url.Values,
+	basicUser, basicPass string,
+) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(method, url_, strings.NewReader(form.Encode()))
 	require.NoError(t, err)
@@ -78,7 +86,11 @@ func oauthSetup(t *testing.T) (*web.State, string, string, uuid.UUID, uuid.UUID)
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -98,7 +110,12 @@ func oauthSetup(t *testing.T) (*web.State, string, string, uuid.UUID, uuid.UUID)
 	return state, base, token, tenantID, userID
 }
 
-func createTestOAuthClient(t *testing.T, base, token string, confidential bool, scopes []string) (clientID, clientSecret string) {
+func createTestOAuthClient(
+	t *testing.T,
+	base, token string,
+	confidential bool,
+	scopes []string,
+) (clientID, clientSecret string) {
 	t.Helper()
 	res := doRequest(t, "POST", base+"/admin/oauth/clients", token, map[string]any{
 		"name":           "Test Client",
@@ -116,7 +133,13 @@ func createTestOAuthClient(t *testing.T, base, token string, confidential bool, 
 func TestOAuth2AdminClientCRUD(t *testing.T) {
 	_, base, token, _, _ := oauthSetup(t)
 
-	clientID, secret := createTestOAuthClient(t, base, token, true, []string{"read:test.orders", "write:test.orders"})
+	clientID, secret := createTestOAuthClient(
+		t,
+		base,
+		token,
+		true,
+		[]string{"read:test.orders", "write:test.orders"},
+	)
 	require.NotEqual(t, "", clientID, "expected a non-empty clientId and clientSecret")
 	require.NotEqual(t, "", secret, "expected a non-empty clientId and clientSecret")
 
@@ -129,7 +152,11 @@ func TestOAuth2AdminClientCRUD(t *testing.T) {
 		if m["clientId"] == clientID {
 			found = true
 			_, leaked := m["clientSecret"]
-			require.False(t, leaked, "the client secret must never be returned again after creation")
+			require.False(
+				t,
+				leaked,
+				"the client secret must never be returned again after creation",
+			)
 		}
 	}
 	require.True(t, found, "expected the created client in the list")
@@ -168,7 +195,13 @@ func TestOAuth2DiscoveryMetadata(t *testing.T) {
 // reuse detection revoking the whole chain, and revoke.
 func TestOAuth2FullAuthorizationCodeFlowWithPKCEAndScopeEnforcement(t *testing.T) {
 	_, base, userToken, _, _ := oauthSetup(t)
-	clientID, clientSecret := createTestOAuthClient(t, base, userToken, true, []string{"read:test.orders", "write:test.orders"})
+	clientID, clientSecret := createTestOAuthClient(
+		t,
+		base,
+		userToken,
+		true,
+		[]string{"read:test.orders", "write:test.orders"},
+	)
 
 	redirectURI := "https://client.example.test/callback"
 	codeVerifier := "a-fixed-43-char-code-verifier-for-testing-pkce12"
@@ -237,8 +270,20 @@ func TestOAuth2FullAuthorizationCodeFlowWithPKCEAndScopeEnforcement(t *testing.T
 	if readRes.StatusCode != 200 {
 		require.FailNow(t, fmt.Sprintf("got %d: %v", readRes.StatusCode, decodeJSON(t, readRes)))
 	}
-	writeRes := doRequest(t, "POST", base+"/api/test.orders", accessToken, map[string]any{"data": map[string]any{"name": "nope"}})
-	require.Equal(t, 403, writeRes.StatusCode, "expected the write-scoped-out token to be denied create, got %d", writeRes.StatusCode)
+	writeRes := doRequest(
+		t,
+		"POST",
+		base+"/api/test.orders",
+		accessToken,
+		map[string]any{"data": map[string]any{"name": "nope"}},
+	)
+	require.Equal(
+		t,
+		403,
+		writeRes.StatusCode,
+		"expected the write-scoped-out token to be denied create, got %d",
+		writeRes.StatusCode,
+	)
 
 	// a second authorize call for the same (already-consented) scope skips the screen and
 	// redirects straight away.
@@ -246,7 +291,13 @@ func TestOAuth2FullAuthorizationCodeFlowWithPKCEAndScopeEnforcement(t *testing.T
 	secondReq.Header.Set("Authorization", "Bearer "+userToken)
 	secondRes, err := noRedirectClient.Do(secondReq)
 	require.NoError(t, err)
-	require.Equal(t, http.StatusFound, secondRes.StatusCode, "expected a 302 redirect on a returning, already-consented authorize call, got %d", secondRes.StatusCode)
+	require.Equal(
+		t,
+		http.StatusFound,
+		secondRes.StatusCode,
+		"expected a 302 redirect on a returning, already-consented authorize call, got %d",
+		secondRes.StatusCode,
+	)
 	loc := secondRes.Header.Get("Location")
 	require.True(t, strings.HasPrefix(loc, redirectURI), "got %q", loc)
 	secondCode := mustParseQueryParam(t, loc, "code")
@@ -264,11 +315,19 @@ func TestOAuth2FullAuthorizationCodeFlowWithPKCEAndScopeEnforcement(t *testing.T
 		"grant_type": {"refresh_token"}, "refresh_token": {refreshToken},
 	}, clientID, clientSecret)
 	if refreshRes.StatusCode != 200 {
-		require.FailNow(t, fmt.Sprintf("got %d: %v", refreshRes.StatusCode, decodeJSON(t, refreshRes)))
+		require.FailNow(
+			t,
+			fmt.Sprintf("got %d: %v", refreshRes.StatusCode, decodeJSON(t, refreshRes)),
+		)
 	}
 	rotated := decodeJSON(t, refreshRes)
 	newRefreshToken := rotated["refresh_token"].(string)
-	require.NotEqual(t, refreshToken, newRefreshToken, "expected the refresh token to rotate to a new value")
+	require.NotEqual(
+		t,
+		refreshToken,
+		newRefreshToken,
+		"expected the refresh token to rotate to a new value",
+	)
 
 	// reuse detection: presenting the already-rotated-away old refresh token revokes the whole
 	// chain, including the token that was just issued from it.
@@ -279,14 +338,26 @@ func TestOAuth2FullAuthorizationCodeFlowWithPKCEAndScopeEnforcement(t *testing.T
 	chainRevokedRes := oauthFormRequest(t, "POST", base+"/oauth/token", "", url.Values{
 		"grant_type": {"refresh_token"}, "refresh_token": {newRefreshToken},
 	}, clientID, clientSecret)
-	require.Equal(t, 400, chainRevokedRes.StatusCode, "expected the rotated-to token to also be revoked by reuse detection, got %d", chainRevokedRes.StatusCode)
+	require.Equal(
+		t,
+		400,
+		chainRevokedRes.StatusCode,
+		"expected the rotated-to token to also be revoked by reuse detection, got %d",
+		chainRevokedRes.StatusCode,
+	)
 }
 
 // TestOAuth2DeniedConsentAndRevoke covers denying the consent screen, and RFC 7009's revoke
 // endpoint (including its "always 200, even for garbage" posture).
 func TestOAuth2DeniedConsentAndRevoke(t *testing.T) {
 	_, base, userToken, _, _ := oauthSetup(t)
-	clientID, clientSecret := createTestOAuthClient(t, base, userToken, true, []string{"read:test.orders"})
+	clientID, clientSecret := createTestOAuthClient(
+		t,
+		base,
+		userToken,
+		true,
+		[]string{"read:test.orders"},
+	)
 	redirectURI := "https://client.example.test/callback"
 
 	authorizeURL := base + "/oauth/authorize?" + url.Values{
@@ -309,19 +380,49 @@ func TestOAuth2DeniedConsentAndRevoke(t *testing.T) {
 	require.Contains(t, redirectTo, "error=access_denied", "got %q", redirectTo)
 
 	// revoke degrades gracefully for a garbage token, per RFC 7009 §2.2
-	garbageRevokeRes := oauthFormRequest(t, "POST", base+"/oauth/revoke", "", url.Values{"token": {"not-a-real-token"}}, clientID, clientSecret)
+	garbageRevokeRes := oauthFormRequest(
+		t,
+		"POST",
+		base+"/oauth/revoke",
+		"",
+		url.Values{"token": {"not-a-real-token"}},
+		clientID,
+		clientSecret,
+	)
 	require.Equal(t, 200, garbageRevokeRes.StatusCode, "got %d", garbageRevokeRes.StatusCode)
 
 	// wrong client credentials are rejected
-	badAuthRes := oauthFormRequest(t, "POST", base+"/oauth/revoke", "", url.Values{"token": {"whatever"}}, clientID, "wrong-secret")
+	badAuthRes := oauthFormRequest(
+		t,
+		"POST",
+		base+"/oauth/revoke",
+		"",
+		url.Values{"token": {"whatever"}},
+		clientID,
+		"wrong-secret",
+	)
 	require.Equal(t, 401, badAuthRes.StatusCode, "got %d", badAuthRes.StatusCode)
 }
 
 func TestOAuth2ClientCredentialsGrant(t *testing.T) {
 	_, base, userToken, _, _ := oauthSetup(t)
-	clientID, clientSecret := createTestOAuthClient(t, base, userToken, true, []string{"read:test.orders"})
+	clientID, clientSecret := createTestOAuthClient(
+		t,
+		base,
+		userToken,
+		true,
+		[]string{"read:test.orders"},
+	)
 
-	tokenRes := oauthFormRequest(t, "POST", base+"/oauth/token", "", url.Values{"grant_type": {"client_credentials"}}, clientID, clientSecret)
+	tokenRes := oauthFormRequest(
+		t,
+		"POST",
+		base+"/oauth/token",
+		"",
+		url.Values{"grant_type": {"client_credentials"}},
+		clientID,
+		clientSecret,
+	)
 	if tokenRes.StatusCode != 200 {
 		require.FailNow(t, fmt.Sprintf("got %d: %v", tokenRes.StatusCode, decodeJSON(t, tokenRes)))
 	}
@@ -332,8 +433,22 @@ func TestOAuth2ClientCredentialsGrant(t *testing.T) {
 	require.False(t, hasRefresh, "client_credentials must never issue a refresh token")
 
 	// a public (non-confidential) client cannot use client_credentials
-	publicClientID, publicSecret := createTestOAuthClient(t, base, userToken, false, []string{"read:test.orders"})
-	publicRes := oauthFormRequest(t, "POST", base+"/oauth/token", "", url.Values{"grant_type": {"client_credentials"}}, publicClientID, publicSecret)
+	publicClientID, publicSecret := createTestOAuthClient(
+		t,
+		base,
+		userToken,
+		false,
+		[]string{"read:test.orders"},
+	)
+	publicRes := oauthFormRequest(
+		t,
+		"POST",
+		base+"/oauth/token",
+		"",
+		url.Values{"grant_type": {"client_credentials"}},
+		publicClientID,
+		publicSecret,
+	)
 	require.Equal(t, 400, publicRes.StatusCode, "got %d", publicRes.StatusCode)
 }
 
@@ -342,12 +457,22 @@ func TestOAuth2PublicClientRequiresPKCE(t *testing.T) {
 	clientID, _ := createTestOAuthClient(t, base, userToken, false, []string{"read:test.orders"})
 
 	authorizeURL := base + "/oauth/authorize?" + url.Values{
-		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"https://client.example.test/callback"},
-		"scope": {"read:test.orders"},
+		"response_type": {
+			"code",
+		},
+		"client_id":    {clientID},
+		"redirect_uri": {"https://client.example.test/callback"},
+		"scope":        {"read:test.orders"},
 	}.Encode()
 	req, _ := http.NewRequest("GET", authorizeURL, nil)
 	req.Header.Set("Authorization", "Bearer "+userToken)
 	res, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	require.Equal(t, 400, res.StatusCode, "expected a public client with no code_challenge to be rejected, got %d", res.StatusCode)
+	require.Equal(
+		t,
+		400,
+		res.StatusCode,
+		"expected a public client with no code_challenge to be rejected, got %d",
+		res.StatusCode,
+	)
 }

@@ -21,7 +21,12 @@ var ErrNoLifecycle = errors.New("this deployment does not manage workspaces")
 // an implementation in through app.Options.Lifecycle. nil means none: see NoLifecycle.
 type WorkspaceLifecycle interface {
 	// RequestDeletion suspends the workspace now and deletes it once retention has run out.
-	RequestDeletion(ctx context.Context, tenant uuid.UUID, now time.Time, retention time.Duration) error
+	RequestDeletion(
+		ctx context.Context,
+		tenant uuid.UUID,
+		now time.Time,
+		retention time.Duration,
+	) error
 	// CancelDeletion undoes RequestDeletion while the retention has not run out.
 	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
 	// Name is the workspace's display name, "" when unknown.
@@ -46,8 +51,15 @@ type NoLifecycle struct{}
 func (NoLifecycle) RequestDeletion(context.Context, uuid.UUID, time.Time, time.Duration) error {
 	return ErrNoLifecycle
 }
-func (NoLifecycle) CancelDeletion(context.Context, uuid.UUID, time.Time) error { return ErrNoLifecycle }
-func (NoLifecycle) Name(context.Context, uuid.UUID) string                     { return "" }
+
+func (NoLifecycle) CancelDeletion(
+	context.Context,
+	uuid.UUID,
+	time.Time,
+) error {
+	return ErrNoLifecycle
+}
+func (NoLifecycle) Name(context.Context, uuid.UUID) string { return "" }
 func (NoLifecycle) TenantForHostname(context.Context, string) (uuid.UUID, bool, error) {
 	return uuid.Nil, false, nil
 }

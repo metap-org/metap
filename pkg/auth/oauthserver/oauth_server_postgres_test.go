@@ -27,13 +27,19 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 func makeTestUser(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) uuid.UUID {
 	m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
-		TenantID: tenantID, Email: uuid.NewString() + "@example.com", Password: "test-password",
+		TenantID: tenantID,
+		Email:    uuid.NewString() + "@example.com",
+		Password: "test-password",
 	})
 	require.NoError(t, err)
 	return m.ID
 }
 
-func makeConfidentialClient(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) (*OAuthClient, string) {
+func makeConfidentialClient(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+) (*OAuthClient, string) {
 	serviceUserID := makeTestUser(t, pool, tenantID)
 	client, secret, err := CreateClient(context.Background(), pool, CreateClientInput{
 		TenantID:       tenantID,
@@ -56,9 +62,18 @@ func TestClientSecretIsNeverStoredInPlaintextAndVerifiesCorrectly(t *testing.T) 
 	lookedUp, err := GetClientByClientID(ctx, pool, client.ClientID)
 	require.NoError(t, err)
 	require.NotNil(t, lookedUp, err)
-	require.NotEqual(t, secret, lookedUp.ClientSecretHash, "the raw secret must never be the stored value")
+	require.NotEqual(
+		t,
+		secret,
+		lookedUp.ClientSecretHash,
+		"the raw secret must never be the stored value",
+	)
 	require.True(t, VerifyClientSecret(lookedUp, secret), "expected the real secret to verify")
-	require.False(t, VerifyClientSecret(lookedUp, "wrong-secret"), "expected a wrong secret to fail")
+	require.False(
+		t,
+		VerifyClientSecret(lookedUp, "wrong-secret"),
+		"expected a wrong secret to fail",
+	)
 }
 
 func TestRevokedClientFailsSecretVerificationEvenWithTheRightSecret(t *testing.T) {
@@ -73,7 +88,11 @@ func TestRevokedClientFailsSecretVerificationEvenWithTheRightSecret(t *testing.T
 	lookedUp, err := GetClientByClientID(ctx, pool, client.ClientID)
 	require.NoError(t, err)
 	require.NotNil(t, lookedUp, err)
-	require.False(t, VerifyClientSecret(lookedUp, secret), "expected a revoked client to fail secret verification")
+	require.False(
+		t,
+		VerifyClientSecret(lookedUp, secret),
+		"expected a revoked client to fail secret verification",
+	)
 	// A second revoke of an already-revoked client reports "nothing changed", not an error.
 	revokedAgain, err := RevokeClient(ctx, pool, tenantID, client.ID)
 	require.NoError(t, err)
@@ -103,7 +122,11 @@ func TestAuthorizationCodeIsSingleUse(t *testing.T) {
 
 	second, err := ConsumeAuthorizationCode(ctx, pool, rawCode, client.ID, redirectURI)
 	require.NoError(t, err)
-	require.Nil(t, second, "a second redemption of the same code must fail — this is the replay this test exists to rule out")
+	require.Nil(
+		t,
+		second,
+		"a second redemption of the same code must fail — this is the replay this test exists to rule out",
+	)
 }
 
 func TestAuthorizationCodeRejectsAMismatchedRedirectURI(t *testing.T) {
@@ -122,12 +145,24 @@ func TestAuthorizationCodeRejectsAMismatchedRedirectURI(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	wrong, err := ConsumeAuthorizationCode(ctx, pool, rawCode, client.ID, "https://attacker.example/callback")
+	wrong, err := ConsumeAuthorizationCode(
+		ctx,
+		pool,
+		rawCode,
+		client.ID,
+		"https://attacker.example/callback",
+	)
 	require.NoError(t, err)
 	require.Nil(t, wrong, "RFC 6749 §4.1.3: redirect_uri must match exactly what /authorize used")
 
 	// The code is still live for the *correct* redirect_uri — a mismatched attempt must not burn it.
-	correct, err := ConsumeAuthorizationCode(ctx, pool, rawCode, client.ID, "https://example.com/callback")
+	correct, err := ConsumeAuthorizationCode(
+		ctx,
+		pool,
+		rawCode,
+		client.ID,
+		"https://example.com/callback",
+	)
 	require.NoError(t, err)
 	require.NotNil(t, correct, "expected the correct redirect_uri to still redeem the code")
 }
@@ -156,7 +191,13 @@ func TestRefreshTokenRotatesAndTheOldOneStopsWorking(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	require.Equal(t, RefreshRotated, outcome.Kind, "expected RefreshRotated, got %v", outcome.Kind)
-	require.Equal(t, "read:widgets", outcome.Record.Scope, "expected scope to carry over, got %q", outcome.Record.Scope)
+	require.Equal(
+		t,
+		"read:widgets",
+		outcome.Record.Scope,
+		"expected scope to carry over, got %q",
+		outcome.Record.Scope,
+	)
 	require.NotEqual(t, rawRefresh, outcome.RawToken, "expected a genuinely new raw token")
 
 	// The old token is now dead — confirmed via Reused below, not Invalid, since it was consumed
@@ -178,7 +219,11 @@ func TestRefreshTokenReuseRevokesTheWholeChain(t *testing.T) {
 
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	_, rawR0, err := CreateRefreshToken(ctx, tx, CreateRefreshInput{ClientID: client.ID, TenantID: tenantID, UserID: userID})
+	_, rawR0, err := CreateRefreshToken(ctx, tx, CreateRefreshInput{
+		ClientID: client.ID,
+		TenantID: tenantID,
+		UserID:   userID,
+	})
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
@@ -206,7 +251,11 @@ func TestRefreshTokenReuseRevokesTheWholeChain(t *testing.T) {
 	legitAfterReuse, err := ConsumeRefreshToken(ctx, tx, rawR1, client.ID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
-	require.False(t, legitAfterReuse.Kind != RefreshInvalid && legitAfterReuse.Kind != RefreshReused, "r1 must be dead once reuse was detected on its predecessor")
+	require.False(
+		t,
+		legitAfterReuse.Kind != RefreshInvalid && legitAfterReuse.Kind != RefreshReused,
+		"r1 must be dead once reuse was detected on its predecessor",
+	)
 }
 
 func TestRevokeRefreshTokenStopsItFromRotating(t *testing.T) {
@@ -218,7 +267,11 @@ func TestRevokeRefreshTokenStopsItFromRotating(t *testing.T) {
 
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	_, rawRefresh, err := CreateRefreshToken(ctx, tx, CreateRefreshInput{ClientID: client.ID, TenantID: tenantID, UserID: userID})
+	_, rawRefresh, err := CreateRefreshToken(ctx, tx, CreateRefreshInput{
+		ClientID: client.ID,
+		TenantID: tenantID,
+		UserID:   userID,
+	})
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
@@ -229,5 +282,10 @@ func TestRevokeRefreshTokenStopsItFromRotating(t *testing.T) {
 	outcome, err := ConsumeRefreshToken(ctx, tx, rawRefresh, client.ID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
-	require.Equal(t, RefreshReused, outcome.Kind, "an explicitly revoked token must read back as already-consumed")
+	require.Equal(
+		t,
+		RefreshReused,
+		outcome.Kind,
+		"an explicitly revoked token must read back as already-consumed",
+	)
 }

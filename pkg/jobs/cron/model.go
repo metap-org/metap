@@ -21,7 +21,12 @@ const (
 
 func ParseTargetType(s string) (TargetType, bool) {
 	switch TargetType(s) {
-	case TargetWorkflowTransition, TargetBulkQueryAction, TargetWebhook, TargetEmail, TargetSteps, TargetWaitEvent:
+	case TargetWorkflowTransition,
+		TargetBulkQueryAction,
+		TargetWebhook,
+		TargetEmail,
+		TargetSteps,
+		TargetWaitEvent:
 		return TargetType(s), true
 	}
 	return "", false

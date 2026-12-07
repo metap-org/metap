@@ -51,11 +51,21 @@ func NewMatrixStore(inner PolicyStore, load ContextPolicyLoader, ttl time.Durati
 	if ttl <= 0 || load == nil {
 		return inner
 	}
-	return &MatrixStore{PolicyStore: inner, load: load, ttl: ttl, now: time.Now, tenants: map[uuid.UUID]*matrixEntry{}}
+	return &MatrixStore{
+		PolicyStore: inner,
+		load:        load,
+		ttl:         ttl,
+		now:         time.Now,
+		tenants:     map[uuid.UUID]*matrixEntry{},
+	}
 }
 
 // FindContextPolicies returns the tenant's rows for (entity, action) from the in-memory matrix.
-func (m *MatrixStore) FindContextPolicies(ctx context.Context, tenantID uuid.UUID, entity, action string) ([]PolicyRow, error) {
+func (m *MatrixStore) FindContextPolicies(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entity, action string,
+) ([]PolicyRow, error) {
 	e, err := m.entry(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -82,7 +92,10 @@ func (m *MatrixStore) entry(ctx context.Context, tenantID uuid.UUID) (*matrixEnt
 		if err != nil {
 			return nil, err
 		}
-		e := &matrixEntry{byKey: make(map[matrixKey][]PolicyRow, len(rows)), loadedAt: m.now()}
+		e := &matrixEntry{
+			byKey:    make(map[matrixKey][]PolicyRow, len(rows)),
+			loadedAt: m.now(),
+		}
 		for _, r := range rows {
 			k := matrixKey{r.Entity, r.Action}
 			e.byKey[k] = append(e.byKey[k], r)
@@ -108,9 +121,31 @@ func (m *MatrixStore) fresh(tenantID uuid.UUID) *matrixEntry {
 	return e
 }
 
-func (m *MatrixStore) CreatePolicy(ctx context.Context, tenantID uuid.UUID, entity, action string, roles []string, hasRoles bool,
-	condition *PolicyCondition, createdBy *uuid.UUID, field string, subject *PolicySubject, effect PolicyEffect) (PolicyRow, error) {
-	row, err := m.PolicyStore.CreatePolicy(ctx, tenantID, entity, action, roles, hasRoles, condition, createdBy, field, subject, effect)
+func (m *MatrixStore) CreatePolicy(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entity, action string,
+	roles []string,
+	hasRoles bool,
+	condition *PolicyCondition,
+	createdBy *uuid.UUID,
+	field string,
+	subject *PolicySubject,
+	effect PolicyEffect,
+) (PolicyRow, error) {
+	row, err := m.PolicyStore.CreatePolicy(
+		ctx,
+		tenantID,
+		entity,
+		action,
+		roles,
+		hasRoles,
+		condition,
+		createdBy,
+		field,
+		subject,
+		effect,
+	)
 	m.InvalidateTenant(tenantID)
 	return row, err
 }
@@ -121,7 +156,13 @@ func (m *MatrixStore) DeletePolicy(ctx context.Context, tenantID, id uuid.UUID) 
 	return err
 }
 
-func (m *MatrixStore) SyncBasicPolicies(ctx context.Context, tenantID uuid.UUID, entity string, grants []RoleActionGrant, createdBy *uuid.UUID) ([]PolicyRow, error) {
+func (m *MatrixStore) SyncBasicPolicies(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entity string,
+	grants []RoleActionGrant,
+	createdBy *uuid.UUID,
+) ([]PolicyRow, error) {
 	rows, err := m.PolicyStore.SyncBasicPolicies(ctx, tenantID, entity, grants, createdBy)
 	m.InvalidateTenant(tenantID)
 	return rows, err

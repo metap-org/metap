@@ -30,7 +30,11 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		adminUserID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -54,7 +58,13 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	}
 
 	// invalidate-context is a no-op 204 even with nothing cached
-	invalidateRes := doRequest(t, "POST", base+"/admin/users/"+newUserID+"/context/invalidate", adminToken, nil)
+	invalidateRes := doRequest(
+		t,
+		"POST",
+		base+"/admin/users/"+newUserID+"/context/invalidate",
+		adminToken,
+		nil,
+	)
 	require.Equal(t, 204, invalidateRes.StatusCode, "got %d", invalidateRes.StatusCode)
 
 	// create a policy directly
@@ -77,28 +87,57 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	require.Equal(t, "context", policyData["subject"])
 
 	// seed-defaults bulk-creates one policy per known action
-	seedRes := doRequest(t, "POST", base+"/admin/policies/seed-defaults", adminToken, map[string]any{
-		"entity": "test.other_entity", "roles": []string{"member"},
-	})
+	seedRes := doRequest(
+		t,
+		"POST",
+		base+"/admin/policies/seed-defaults",
+		adminToken,
+		map[string]any{
+			"entity": "test.other_entity", "roles": []string{"member"},
+		},
+	)
 	require.Equal(t, 201, seedRes.StatusCode, "got %d", seedRes.StatusCode)
 	seeded := decodeJSON(t, seedRes)
-	require.Len(t, seeded["data"].([]any), 5, "expected one policy per known action (5), got %d", len(seeded["data"].([]any)))
+	require.Len(
+		t,
+		seeded["data"].([]any),
+		5,
+		"expected one policy per known action (5), got %d",
+		len(seeded["data"].([]any)),
+	)
 
 	// seed-defaults with an empty roles list is rejected
-	badSeedRes := doRequest(t, "POST", base+"/admin/policies/seed-defaults", adminToken, map[string]any{
-		"entity": "test.other_entity", "roles": []string{},
-	})
+	badSeedRes := doRequest(
+		t,
+		"POST",
+		base+"/admin/policies/seed-defaults",
+		adminToken,
+		map[string]any{
+			"entity": "test.other_entity", "roles": []string{},
+		},
+	)
 	require.Equal(t, 400, badSeedRes.StatusCode, "got %d", badSeedRes.StatusCode)
 
 	// list policies for an entity
-	listPoliciesRes := doRequest(t, "GET", base+"/admin/policies?entity=test.orders", adminToken, nil)
+	listPoliciesRes := doRequest(
+		t,
+		"GET",
+		base+"/admin/policies?entity=test.orders",
+		adminToken,
+		nil,
+	)
 	require.Equal(t, 200, listPoliciesRes.StatusCode, "got %d", listPoliciesRes.StatusCode)
 
 	// the matrix sync replaces every basic-shaped policy for an entity in one call
 	matrixRes := doRequest(t, "PUT", base+"/admin/policies/matrix", adminToken, map[string]any{
 		"entity": "test.matrix_entity",
 		"grants": []map[string]any{
-			{"role": "admin", "action": "read"}, {"role": "member", "action": "read"}, {"role": "member", "action": "update"},
+			{
+				"role":   "admin",
+				"action": "read",
+			},
+			{"role": "member", "action": "read"},
+			{"role": "member", "action": "update"},
 		},
 	})
 	require.Equal(t, 200, matrixRes.StatusCode, "got %d", matrixRes.StatusCode)
@@ -106,7 +145,8 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	require.Len(t, matrixResult["data"].([]any), 3, "got %v", matrixResult["data"])
 	// an unknown action in a matrix grant is rejected
 	badMatrixRes := doRequest(t, "PUT", base+"/admin/policies/matrix", adminToken, map[string]any{
-		"entity": "test.matrix_entity", "grants": []map[string]any{{"role": "member", "action": "fly"}},
+		"entity": "test.matrix_entity",
+		"grants": []map[string]any{{"role": "member", "action": "fly"}},
 	})
 	require.Equal(t, 400, badMatrixRes.StatusCode, "got %d", badMatrixRes.StatusCode)
 
@@ -116,7 +156,13 @@ func TestAdminUsersRolesAndPoliciesLifecycle(t *testing.T) {
 	})
 	require.Equal(t, 200, explainRes.StatusCode, "got %d", explainRes.StatusCode)
 	explained := decodeJSON(t, explainRes)
-	require.Equal(t, true, explained["data"].(map[string]any)["allowed"], "got %v", explained["data"])
+	require.Equal(
+		t,
+		true,
+		explained["data"].(map[string]any)["allowed"],
+		"got %v",
+		explained["data"],
+	)
 
 	// delete the first policy
 	deletePolicyRes := doRequest(t, "DELETE", base+"/admin/policies/"+policyID, adminToken, nil)
@@ -136,7 +182,11 @@ func TestCronJobLifecycleAndValidation(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		adminUserID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -158,23 +208,38 @@ func TestCronJobLifecycleAndValidation(t *testing.T) {
 
 	// schedule trigger with no cronExpr is rejected
 	noCronRes := doRequest(t, "POST", base+"/admin/cron-jobs", adminToken, map[string]any{
-		"name": "Bad Job", "targetType": "webhook", "targetConfig": map[string]any{"url": "https://example.com"},
+		"name":         "Bad Job",
+		"targetType":   "webhook",
+		"targetConfig": map[string]any{"url": "https://example.com"},
 	})
 	require.Equal(t, 400, noCronRes.StatusCode, "got %d", noCronRes.StatusCode)
 
 	// create a real job
 	createRes := doRequest(t, "POST", base+"/admin/cron-jobs", adminToken, map[string]any{
-		"name": "Nightly Webhook", "triggerType": "schedule", "cronExpr": "*/5 * * * *", "timezone": "UTC",
-		"targetType": "webhook", "targetConfig": map[string]any{"url": "https://example.com/hook"},
+		"name":         "Nightly Webhook",
+		"triggerType":  "schedule",
+		"cronExpr":     "*/5 * * * *",
+		"timezone":     "UTC",
+		"targetType":   "webhook",
+		"targetConfig": map[string]any{"url": "https://example.com/hook"},
 	})
 	if createRes.StatusCode != 201 {
-		require.FailNow(t, fmt.Sprintf("got %d: %v", createRes.StatusCode, decodeJSON(t, createRes)))
+		require.FailNow(
+			t,
+			fmt.Sprintf("got %d: %v", createRes.StatusCode, decodeJSON(t, createRes)),
+		)
 	}
 	created := decodeJSON(t, createRes)
 	createdData := created["data"].(map[string]any)
 	jobID := createdData["id"].(string)
 	require.Equal(t, "outbox", createdData["dispatchMode"], "defaults not applied: %v", createdData)
-	require.EqualValues(t, float64(1), createdData["maxAttempts"], "defaults not applied: %v", createdData)
+	require.EqualValues(
+		t,
+		float64(1),
+		createdData["maxAttempts"],
+		"defaults not applied: %v",
+		createdData,
+	)
 
 	// list and get
 	listRes := doRequest(t, "GET", base+"/admin/cron-jobs", adminToken, nil)
@@ -183,17 +248,35 @@ func TestCronJobLifecycleAndValidation(t *testing.T) {
 	require.Equal(t, 200, getRes.StatusCode, "got %d", getRes.StatusCode)
 
 	// update the name only — the effective trigger (unchanged) must still validate
-	updateRes := doRequest(t, "PATCH", base+"/admin/cron-jobs/"+jobID, adminToken, map[string]any{"name": "Renamed Job"})
+	updateRes := doRequest(
+		t,
+		"PATCH",
+		base+"/admin/cron-jobs/"+jobID,
+		adminToken,
+		map[string]any{"name": "Renamed Job"},
+	)
 	require.Equal(t, 200, updateRes.StatusCode, "got %d", updateRes.StatusCode)
 	updated := decodeJSON(t, updateRes)
-	require.Equal(t, "Renamed Job", updated["data"].(map[string]any)["name"], "got %v", updated["data"])
+	require.Equal(
+		t,
+		"Renamed Job",
+		updated["data"].(map[string]any)["name"],
+		"got %v",
+		updated["data"],
+	)
 
 	// runs list — empty, since nothing has ever claimed/dispatched this job
 	runsRes := doRequest(t, "GET", base+"/admin/cron-jobs/"+jobID+"/runs", adminToken, nil)
 	require.Equal(t, 200, runsRes.StatusCode, "got %d", runsRes.StatusCode)
 
 	// 404 on a nonexistent job
-	notFoundRes := doRequest(t, "GET", base+"/admin/cron-jobs/"+uuid.New().String(), adminToken, nil)
+	notFoundRes := doRequest(
+		t,
+		"GET",
+		base+"/admin/cron-jobs/"+uuid.New().String(),
+		adminToken,
+		nil,
+	)
 	require.Equal(t, 404, notFoundRes.StatusCode, "got %d", notFoundRes.StatusCode)
 
 	// delete
@@ -207,7 +290,11 @@ func TestDashboardsPersonalAndTenantDefault(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		adminUserID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -223,19 +310,34 @@ func TestDashboardsPersonalAndTenantDefault(t *testing.T) {
 	// no layout saved yet -> data: null
 	emptyRes := doRequest(t, "GET", base+"/dashboards/me", adminToken, nil)
 	require.Equal(t, 200, emptyRes.StatusCode, "got %d", emptyRes.StatusCode)
-	require.Nil(t, decodeJSON(t, emptyRes)["data"], "expected no personal or tenant-default layout yet")
+	require.Nil(
+		t,
+		decodeJSON(t, emptyRes)["data"],
+		"expected no personal or tenant-default layout yet",
+	)
 
 	// save the tenant default (admin-only)
-	saveDefaultRes := doRequest(t, "PUT", base+"/dashboards/tenant-default", adminToken, map[string]any{
-		"layout": map[string]any{"widgets": []string{"revenue"}},
-	})
+	saveDefaultRes := doRequest(
+		t,
+		"PUT",
+		base+"/dashboards/tenant-default",
+		adminToken,
+		map[string]any{
+			"layout": map[string]any{"widgets": []string{"revenue"}},
+		},
+	)
 	require.Equal(t, 200, saveDefaultRes.StatusCode, "got %d", saveDefaultRes.StatusCode)
 
 	// now /dashboards/me falls back to the tenant default
 	fallbackRes := doRequest(t, "GET", base+"/dashboards/me", adminToken, nil)
 	require.Equal(t, 200, fallbackRes.StatusCode, "got %d", fallbackRes.StatusCode)
 	fallback := decodeJSON(t, fallbackRes)["data"].(map[string]any)
-	require.Nil(t, fallback["ownerUserId"], "the tenant default has no owner, got %v", fallback["ownerUserId"])
+	require.Nil(
+		t,
+		fallback["ownerUserId"],
+		"the tenant default has no owner, got %v",
+		fallback["ownerUserId"],
+	)
 
 	// save a personal override
 	savePersonalRes := doRequest(t, "PUT", base+"/dashboards/me", adminToken, map[string]any{
@@ -249,9 +351,15 @@ func TestDashboardsPersonalAndTenantDefault(t *testing.T) {
 	plainUserID := uuid.New()
 	plainToken, err := jwks.MintRSAJWT(privPEM, tenantID, plainUserID, 3600)
 	require.NoError(t, err)
-	forbiddenRes := doRequest(t, "PUT", base+"/dashboards/tenant-default", plainToken, map[string]any{
-		"layout": map[string]any{},
-	})
+	forbiddenRes := doRequest(
+		t,
+		"PUT",
+		base+"/dashboards/tenant-default",
+		plainToken,
+		map[string]any{
+			"layout": map[string]any{},
+		},
+	)
 	require.Equal(t, 403, forbiddenRes.StatusCode, "got %d", forbiddenRes.StatusCode)
 }
 
@@ -261,7 +369,11 @@ func TestPreferencesGetAndPut(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'member')", userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'member')",
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -304,7 +416,12 @@ func TestThereIsNoPlatformConfigTierToWriteThroughTheAPI(t *testing.T) {
 		id   uuid.UUID
 		role string
 	}{{platformAdminUserID, "platform_admin"}, {tenantAdminUserID, "admin"}} {
-		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", u.id, u.role)
+		_, err := pool.Exec(
+			ctx,
+			"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)",
+			u.id,
+			u.role,
+		)
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_user_roles") })
@@ -319,16 +436,41 @@ func TestThereIsNoPlatformConfigTierToWriteThroughTheAPI(t *testing.T) {
 
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/platform/config"}, {"PUT", "/platform/config/auth.sessionTtlSeconds"}, {"DELETE", "/platform/config/auth.sessionTtlSeconds"}} {
-		res := doRequest(t, c.method, base+c.path, platformAdminToken, map[string]any{"value": 7200})
-		require.Equal(t, 404, res.StatusCode, "%s %s: even a platform admin finds nothing here", c.method, c.path)
+		res := doRequest(
+			t,
+			c.method,
+			base+c.path,
+			platformAdminToken,
+			map[string]any{"value": 7200},
+		)
+		require.Equal(
+			t,
+			404,
+			res.StatusCode,
+			"%s %s: even a platform admin finds nothing here",
+			c.method,
+			c.path,
+		)
 	}
 
 	// The process-wide keys are not tenant settings either: refused by name, not silently stored.
 	for _, key := range []string{"http.rateLimitPerMillisecond", "auth.sessionAbsoluteMaxSeconds", "cron.webhookAllowPrivateTargets"} {
-		res := doRequest(t, "PUT", base+"/admin/config/"+key, tenantAdminToken, map[string]any{"value": 500})
+		res := doRequest(
+			t,
+			"PUT",
+			base+"/admin/config/"+key,
+			tenantAdminToken,
+			map[string]any{"value": 500},
+		)
 		require.Equal(t, 403, res.StatusCode, "%s must not be writable by a tenant admin", key)
 	}
-	res := doRequest(t, "PUT", base+"/admin/config/auth.sessionTtlSeconds", tenantAdminToken, map[string]any{"value": 7200})
+	res := doRequest(
+		t,
+		"PUT",
+		base+"/admin/config/auth.sessionTtlSeconds",
+		tenantAdminToken,
+		map[string]any{"value": 7200},
+	)
 	require.Equal(t, 200, res.StatusCode, "a tenant's own setting still is")
 }
 
@@ -338,7 +480,11 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	tenantID := uuid.New()
 	adminUserID := uuid.New()
 
-	if _, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')", adminUserID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, 'admin')",
+		adminUserID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	t.Cleanup(func() {
@@ -369,26 +515,61 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 			require.Equal(t, false, m["secret"], "got %v", m)
 		case "cron.webhookAuthorization":
 			foundSecret = true
-			require.Equal(t, true, m["secret"], "a secret key is flagged so clients show it write-only: %v", m)
+			require.Equal(
+				t,
+				true,
+				m["secret"],
+				"a secret key is flagged so clients show it write-only: %v",
+				m,
+			)
 		}
 	}
 	require.True(t, foundTheme, "expected theme.primaryColor in the tenant view")
 	require.True(t, foundSecret, "expected cron.webhookAuthorization in the tenant view")
 
 	// a platform-tier key is not writable by a tenant admin
-	platformKeyRes := doRequest(t, "PUT", base+"/admin/config/http.rateLimitBurst", adminToken, map[string]any{"value": 5})
+	platformKeyRes := doRequest(
+		t,
+		"PUT",
+		base+"/admin/config/http.rateLimitBurst",
+		adminToken,
+		map[string]any{"value": 5},
+	)
 	require.Equal(t, 403, platformKeyRes.StatusCode, "got %d", platformKeyRes.StatusCode)
 
 	// set a public branding key
-	setThemeRes := doRequest(t, "PUT", base+"/admin/config/theme.primaryColor", adminToken, map[string]any{"value": "#336699"})
+	setThemeRes := doRequest(
+		t,
+		"PUT",
+		base+"/admin/config/theme.primaryColor",
+		adminToken,
+		map[string]any{"value": "#336699"},
+	)
 	require.Equal(t, 200, setThemeRes.StatusCode, "got %d", setThemeRes.StatusCode)
-	require.Equal(t, true, decodeJSON(t, setThemeRes)["data"].(map[string]any)["overridden"], "expected overridden: true after setting it")
+	require.Equal(
+		t,
+		true,
+		decodeJSON(t, setThemeRes)["data"].(map[string]any)["overridden"],
+		"expected overridden: true after setting it",
+	)
 
 	// an invalid color is rejected
-	badColorRes := doRequest(t, "PUT", base+"/admin/config/theme.primaryColor", adminToken, map[string]any{"value": "not-a-color"})
+	badColorRes := doRequest(
+		t,
+		"PUT",
+		base+"/admin/config/theme.primaryColor",
+		adminToken,
+		map[string]any{"value": "not-a-color"},
+	)
 	require.Equal(t, 422, badColorRes.StatusCode, "got %d", badColorRes.StatusCode)
 
-	secretRes := doRequest(t, "PUT", base+"/admin/config/cron.webhookAuthorization", adminToken, map[string]any{"value": "Bearer x"})
+	secretRes := doRequest(
+		t,
+		"PUT",
+		base+"/admin/config/cron.webhookAuthorization",
+		adminToken,
+		map[string]any{"value": "Bearer x"},
+	)
 	require.Equal(t, 403, secretRes.StatusCode, "got %d", secretRes.StatusCode)
 
 	// public config with no Host header, or one that maps to no tenant, serves the fleet
@@ -398,7 +579,12 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 	noHostItems := decodeJSON(t, noHostRes)["data"].([]any)
 	for _, item := range noHostItems {
 		m := item.(map[string]any)
-		require.False(t, m["key"] == "theme.primaryColor" && m["value"] != "", "expected the fleet default (empty) for an unmapped request, got %v", m["value"])
+		require.False(
+			t,
+			m["key"] == "theme.primaryColor" && m["value"] != "",
+			"expected the fleet default (empty) for an unmapped request, got %v",
+			m["value"],
+		)
 	}
 
 	// register this tenant's hostname, then request with that Host header
@@ -417,14 +603,28 @@ func TestTenantConfigListSetResetAndPublicConfig(t *testing.T) {
 			foundOverride = true
 		}
 		// a non-public key must never appear, even though it was overridden
-		require.NotEqual(t, "auth.sessionTtlSeconds", m["key"], "a non-public key leaked through /public/config")
+		require.NotEqual(
+			t,
+			"auth.sessionTtlSeconds",
+			m["key"],
+			"a non-public key leaked through /public/config",
+		)
 	}
-	require.True(t, foundOverride, "expected this tenant's branding override once its hostname resolves")
+	require.True(
+		t,
+		foundOverride,
+		"expected this tenant's branding override once its hostname resolves",
+	)
 
 	// reset back to the fleet default
 	resetRes := doRequest(t, "DELETE", base+"/admin/config/theme.primaryColor", adminToken, nil)
 	require.Equal(t, 200, resetRes.StatusCode, "got %d", resetRes.StatusCode)
-	require.Equal(t, false, decodeJSON(t, resetRes)["data"].(map[string]any)["overridden"], "expected overridden: false after reset")
+	require.Equal(
+		t,
+		false,
+		decodeJSON(t, resetRes)["data"].(map[string]any)["overridden"],
+		"expected overridden: false after reset",
+	)
 }
 
 // The platform_admin role is the tenancy service's: a route behind the tenant admin gate refuses it whatever
@@ -438,7 +638,12 @@ func TestThePlatformRoleDoesNotOpenTheTenantAdminGate(t *testing.T) {
 		id   uuid.UUID
 		role string
 	}{{adminUserID, "admin"}, {platformUserID, "platform_admin"}} {
-		_, err := pool.Exec(ctx, "INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)", u.id, u.role)
+		_, err := pool.Exec(
+			ctx,
+			"INSERT INTO meta_user_roles (user_id, role) VALUES ($1, $2)",
+			u.id,
+			u.role,
+		)
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_user_roles") })
@@ -446,7 +651,13 @@ func TestThePlatformRoleDoesNotOpenTheTenantAdminGate(t *testing.T) {
 	state, privPEM := newTestState(t, pool, httpTestEntity())
 	require.NoError(t, state.Config.Reload(ctx))
 	probe := func(r *router.Router, st *web.State) {
-		web.AccessGroups(r, st).Admin.Get("/admin/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		web.AccessGroups(
+			r,
+			st,
+		).Admin.Get(
+			"/admin/probe",
+			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+		)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -456,10 +667,22 @@ func TestThePlatformRoleDoesNotOpenTheTenantAdminGate(t *testing.T) {
 	base := "http://" + listener.Addr().String()
 
 	adminToken, _ := jwks.MintRSAJWT(privPEM, tenantID, adminUserID, 3600)
-	require.Equal(t, 204, doRequest(t, "GET", base+"/admin/probe", adminToken, nil).StatusCode, "the tenant admin passes")
+	require.Equal(
+		t,
+		204,
+		doRequest(t, "GET", base+"/admin/probe", adminToken, nil).StatusCode,
+		"the tenant admin passes",
+	)
 	for _, tenant := range []uuid.UUID{uuid.Nil, tenantID} {
 		token, _ := jwks.MintRSAJWT(privPEM, tenant, platformUserID, 3600)
 		res := doRequest(t, "GET", base+"/admin/probe", token, nil)
-		require.Equal(t, 403, res.StatusCode, "platform_admin in tenant %s must not pass the admin gate, got %d", tenant, res.StatusCode)
+		require.Equal(
+			t,
+			403,
+			res.StatusCode,
+			"platform_admin in tenant %s must not pass the admin gate, got %d",
+			tenant,
+			res.StatusCode,
+		)
 	}
 }

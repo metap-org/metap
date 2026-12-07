@@ -11,7 +11,9 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-var cronParser = cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+var cronParser = cron.NewParser(
+	cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor,
+)
 
 // ValidateSchedule validates cronExpr (6-field: sec min hour day-of-month month day-of-week,
 // e.g. "0 */5 * * * *" for every 5 minutes) and timezone (an IANA name) without computing an

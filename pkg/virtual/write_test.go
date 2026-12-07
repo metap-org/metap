@@ -74,7 +74,13 @@ func TestCreateValidatesWritesAndJournals(t *testing.T) {
 	assert.Equal(t, errcode.ValidationFailed, c)
 	assert.Empty(t, spy.written, "a refused write leaves no journal entry")
 
-	dto, err := b.Create(ctx, "ext.events", obj(t, map[string]any{"kind": "login", "zoneId": "z1"}), caller, nil)
+	dto, err := b.Create(
+		ctx,
+		"ext.events",
+		obj(t, map[string]any{"kind": "login", "zoneId": "z1"}),
+		caller,
+		nil,
+	)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, dto.Version)
 	require.Len(t, spy.written, 1)
@@ -109,7 +115,15 @@ func TestUpdateAndDeleteAreBoundToTheRecordsVersion(t *testing.T) {
 	assert.Equal(t, uint16(http.StatusConflict), status)
 	assert.Equal(t, errcode.VersionConflict, c)
 
-	up, err := b.Update(ctx, "ext.events", dto.ID, 1, obj(t, map[string]any{"kind": "b"}), mine, nil)
+	up, err := b.Update(
+		ctx,
+		"ext.events",
+		dto.ID,
+		1,
+		obj(t, map[string]any{"kind": "b"}),
+		mine,
+		nil,
+	)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, up.Version)
 	require.Len(t, spy.written, 2)

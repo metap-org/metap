@@ -31,7 +31,10 @@ type loginBody struct {
 
 // clientOf is where the request came from, for the session row.
 func clientOf(r *http.Request, state *State) signin.Client {
-	return signin.Client{IP: clientIP(r, state), UserAgent: r.UserAgent()}
+	return signin.Client{
+		IP:        clientIP(r, state),
+		UserAgent: r.UserAgent(),
+	}
 }
 
 // requireIssuer answers 501 and returns false on a service that holds no signing key.
@@ -39,7 +42,14 @@ func requireIssuer(w http.ResponseWriter, state *State) bool {
 	if state.CanIssueTokens() {
 		return true
 	}
-	Error(w, action.NewError(http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error()))
+	Error(
+		w,
+		action.NewError(
+			http.StatusNotImplemented,
+			errcode.NotTokenIssuer,
+			ErrNotTokenIssuer.Error(),
+		),
+	)
 	return false
 }
 
@@ -62,7 +72,11 @@ func login(w http.ResponseWriter, r *http.Request, state *State) {
 			body.TenantID = &id
 		}
 	}
-	out, err := state.Signin().Login(r.Context(), signin.LoginRequest{Email: body.Email, Password: body.Password, TenantID: body.TenantID}, clientOf(r, state))
+	out, err := state.Signin().Login(r.Context(), signin.LoginRequest{
+		Email:    body.Email,
+		Password: body.Password,
+		TenantID: body.TenantID,
+	}, clientOf(r, state))
 	if err != nil {
 		Error(w, err)
 		return
@@ -77,10 +91,16 @@ func writeOutcome(w http.ResponseWriter, state *State, out *signin.Outcome) {
 		writeGrant(w, state, out.Session)
 	case out.MFARequired != nil:
 		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-			"mfaRequired": true, "mfaToken": out.MFARequired.Token, "tenantId": out.MFARequired.TenantID}})
+			"mfaRequired": true,
+			"mfaToken":    out.MFARequired.Token,
+			"tenantId":    out.MFARequired.TenantID,
+		}})
 	case out.MFASetupRequired != nil:
 		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-			"mfaSetupRequired": true, "mfaToken": out.MFASetupRequired.Token, "tenantId": out.MFASetupRequired.TenantID}})
+			"mfaSetupRequired": true,
+			"mfaToken":         out.MFASetupRequired.Token,
+			"tenantId":         out.MFASetupRequired.TenantID,
+		}})
 	default:
 		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"selectTenant": true, "tenants": membershipsJSON(out.SelectTenant),
@@ -98,10 +118,18 @@ func membershipsJSON(ms []identity.Membership) []map[string]any {
 
 // setSessionCookies sets the session, CSRF and started-at cookies that carry a Grant.
 func setSessionCookies(w http.ResponseWriter, state *State, g *signin.Grant) {
-	sessionCookie, csrfCookie := SessionCookies(g.Token, uuid.New().String(), int(g.TTLSeconds), state.CookieSecure)
+	sessionCookie, csrfCookie := SessionCookies(
+		g.Token,
+		uuid.New().String(),
+		int(g.TTLSeconds),
+		state.CookieSecure,
+	)
 	http.SetCookie(w, sessionCookie)
 	http.SetCookie(w, csrfCookie)
-	http.SetCookie(w, sessionStartedAtCookie(g.StartedAt.Unix(), int64(g.AbsoluteMaxSeconds), state.CookieSecure))
+	http.SetCookie(
+		w,
+		sessionStartedAtCookie(g.StartedAt.Unix(), int64(g.AbsoluteMaxSeconds), state.CookieSecure),
+	)
 }
 
 // writeGrant sets the cookies and answers {token, tenantId} (plus the recovery codes shown once when
@@ -130,7 +158,8 @@ func changePassword(w http.ResponseWriter, r *http.Request, state *State) {
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().ChangePassword(r.Context(), RC(r), body.CurrentPassword, body.NewPassword, clientOf(r, state))
+	g, err := state.Signin().
+		ChangePassword(r.Context(), RC(r), body.CurrentPassword, body.NewPassword, clientOf(r, state))
 	if err != nil {
 		Error(w, err)
 		return
@@ -160,7 +189,12 @@ func me(w http.ResponseWriter, r *http.Request, state *State) {
 	tryRefreshSession(w, r, state, rc)
 
 	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-		"userId": nullableString(rc.UserID), "tenantId": rc.TenantID, "email": email, "roles": rc.Roles,
+		"userId": nullableString(
+			rc.UserID,
+		),
+		"tenantId": rc.TenantID,
+		"email":    email,
+		"roles":    rc.Roles,
 	}})
 }
 
@@ -182,7 +216,12 @@ func nullableString(s string) any {
 // the cookie in authenticate, so with both present rc is the header's caller — an API key's
 // service account, or another member's token — and re-minting the cookie from it would quietly
 // turn the browser's session into that caller's.
-func tryRefreshSession(w http.ResponseWriter, r *http.Request, state *State, rc *permission.RequestContext) {
+func tryRefreshSession(
+	w http.ResponseWriter,
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+) {
 	if r.Header.Get(standard.HeaderAuthorization) != "" {
 		return
 	}
@@ -207,7 +246,12 @@ func tryRefreshSession(w http.ResponseWriter, r *http.Request, state *State, rc 
 	if !ok {
 		return
 	}
-	session, csrf := SessionCookies(renewal.Token, csrfCookie.Value, int(renewal.TTLSeconds), state.CookieSecure)
+	session, csrf := SessionCookies(
+		renewal.Token,
+		csrfCookie.Value,
+		int(renewal.TTLSeconds),
+		state.CookieSecure,
+	)
 	http.SetCookie(w, session)
 	http.SetCookie(w, csrf)
 }
@@ -218,12 +262,26 @@ func tryRefreshSession(w http.ResponseWriter, r *http.Request, state *State, rc 
 // despite being a GET, since it mints a credential.
 func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
 	if !state.CanIssueTokens() {
-		Error(w, action.NewError(http.StatusNotImplemented, errcode.NotTokenIssuer, ErrNotTokenIssuer.Error()))
+		Error(
+			w,
+			action.NewError(
+				http.StatusNotImplemented,
+				errcode.NotTokenIssuer,
+				ErrNotTokenIssuer.Error(),
+			),
+		)
 		return
 	}
 	rc := RC(r)
 	if !credentialIssuingRequestAllowed(r) {
-		Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, "Missing or invalid CSRF token."))
+		Error(
+			w,
+			action.NewError(
+				http.StatusUnauthorized,
+				errcode.Unauthorized,
+				"Missing or invalid CSRF token.",
+			),
+		)
 		return
 	}
 	token, err := state.Signin().IssueToken(r.Context(), rc)

@@ -77,12 +77,19 @@ type Topic struct {
 // KindOther — not an error: under a catch-all subscription it is the expected case.
 func ParseTopic(routingKey string) Topic {
 	if entity, ok := strings.CutSuffix(routingKey, transitionedSuffix); ok && entity != "" {
-		return Topic{Kind: KindTransitioned, Entity: entity}
+		return Topic{
+			Kind:   KindTransitioned,
+			Entity: entity,
+		}
 	}
 	if i := strings.LastIndex(routingKey, recordInfix); i > 0 {
 		switch action := RecordAction(routingKey[i+len(recordInfix):]); action {
 		case RecordCreated, RecordUpdated, RecordDeleted:
-			return Topic{Kind: KindRecord, Entity: routingKey[:i], Action: action}
+			return Topic{
+				Kind:   KindRecord,
+				Entity: routingKey[:i],
+				Action: action,
+			}
 		}
 	}
 	return Topic{Kind: KindOther}
@@ -100,9 +107,15 @@ func ValidateTopic(topic string) error {
 			return fmt.Errorf("event topic %q has an empty word", topic)
 		}
 		for _, c := range word {
-			ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+			ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+				c == '_' ||
+				c == '-'
 			if !ok {
-				return fmt.Errorf("event topic %q: invalid character %q (wildcards are for subscribers only)", topic, c)
+				return fmt.Errorf(
+					"event topic %q: invalid character %q (wildcards are for subscribers only)",
+					topic,
+					c,
+				)
 			}
 		}
 	}

@@ -26,25 +26,35 @@ const (
 
 func scopedZoneEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.zones", Label: "Zone", TableName: scopedZonesTable,
+		Name:      "test.zones",
+		Label:     "Zone",
+		TableName: scopedZonesTable,
 		Fields: []metadata.EntityField{
 			metadata.NewField("hostname", "Hostname", metadata.KindString).Require(),
 			metadata.NewField("accountId", "Account", metadata.KindString),
 		},
-		Scopes: []permission.ScopeBinding{metadata.ScopeSelf("zone"), metadata.Scope("account", "accountId")},
+		Scopes: []permission.ScopeBinding{
+			metadata.ScopeSelf("zone"),
+			metadata.Scope("account", "accountId"),
+		},
 	}
 }
 
 func scopedRuleEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.zone_rules", Label: "Rule", TableName: scopedRulesTable,
+		Name:      "test.zone_rules",
+		Label:     "Rule",
+		TableName: scopedRulesTable,
 		Fields: []metadata.EntityField{
 			metadata.NewField("name", "Name", metadata.KindString).Require(),
 			metadata.NewField("zoneId", "Zone", metadata.KindString).Require().Index(),
 			metadata.NewField("groupIds", "Groups", metadata.KindJSON),
 			metadata.NewField("hits", "Hits", metadata.KindNumber),
 		},
-		Scopes: []permission.ScopeBinding{metadata.Scope("zone", "zoneId"), metadata.ScopeIn("group", "groupIds")},
+		Scopes: []permission.ScopeBinding{
+			metadata.Scope("zone", "zoneId"),
+			metadata.ScopeIn("group", "groupIds"),
+		},
 	}
 }
 
@@ -61,12 +71,31 @@ func newScopedEnv(t *testing.T) *scopedEnv {
 	pool := testPool(t)
 	svc := newCrudService(pool, scopedZoneEntity(), scopedRuleEntity())
 	tenant := uuid.New()
-	e := &scopedEnv{t: t, svc: svc, tenant: tenant, admin: adminContext(tenant), zones: map[string]uuid.UUID{}, rules: map[string]uuid.UUID{}}
+	e := &scopedEnv{
+		t:      t,
+		svc:    svc,
+		tenant: tenant,
+		admin:  adminContext(tenant),
+		zones:  map[string]uuid.UUID{},
+		rules:  map[string]uuid.UUID{},
+	}
 	ctx := context.Background()
 
 	perms := testPermissions(pool)
 	grant := func(entity, action, role string) {
-		_, err := perms.CreatePolicy(ctx, tenant, entity, action, []string{role}, true, nil, nil, "", nil, permission.EffectAllow)
+		_, err := perms.CreatePolicy(
+			ctx,
+			tenant,
+			entity,
+			action,
+			[]string{role},
+			true,
+			nil,
+			nil,
+			"",
+			nil,
+			permission.EffectAllow,
+		)
 		require.NoError(t, err)
 	}
 	for _, ent := range []string{"test.zones", "test.zone_rules"} {
@@ -78,12 +107,24 @@ func newScopedEnv(t *testing.T) *scopedEnv {
 	grant("test.zone_rules", "delete", "analyst")
 
 	for _, z := range []string{"z1", "z2", "z3"} {
-		rec, err := svc.Create(ctx, "test.zones", Object{"hostname": raw(z + ".example.com"), "accountId": raw("acme")}, e.admin, nil)
+		rec, err := svc.Create(
+			ctx,
+			"test.zones",
+			Object{"hostname": raw(z + ".example.com"), "accountId": raw("acme")},
+			e.admin,
+			nil,
+		)
 		require.NoError(t, err)
 		e.zones[z] = rec.ID
 		for _, n := range []string{"a", "b"} {
-			r, err := svc.Create(ctx, "test.zone_rules", Object{"name": raw(n), "zoneId": raw(rec.ID.String()), "hits": raw(1),
-				"groupIds": raw([]string{"g-" + z})}, e.admin, nil)
+			r, err := svc.Create(
+				ctx,
+				"test.zone_rules",
+				Object{"name": raw(n), "zoneId": raw(rec.ID.String()), "hits": raw(1),
+					"groupIds": raw([]string{"g-" + z})},
+				e.admin,
+				nil,
+			)
 			require.NoError(t, err)
 			e.rules[z+"/"+n] = r.ID
 		}
@@ -92,16 +133,32 @@ func newScopedEnv(t *testing.T) *scopedEnv {
 }
 
 // user is a caller holding the given tenant-wide roles and scoped roles.
-func (e *scopedEnv) user(wide []string, scoped ...permission.ScopedRole) *permission.RequestContext {
-	return &permission.RequestContext{TenantID: e.tenant.String(), UserID: uuid.New().String(), Roles: wide, HasRoles: true, ScopedRoles: scoped}
+func (e *scopedEnv) user(
+	wide []string,
+	scoped ...permission.ScopedRole,
+) *permission.RequestContext {
+	return &permission.RequestContext{
+		TenantID:    e.tenant.String(),
+		UserID:      uuid.New().String(),
+		Roles:       wide,
+		HasRoles:    true,
+		ScopedRoles: scoped,
+	}
 }
 
 func (e *scopedEnv) scoped(role, zone string) permission.ScopedRole {
-	return permission.ScopedRole{Role: role, ScopeType: "zone", ScopeID: e.zones[zone].String()}
+	return permission.ScopedRole{
+		Role:      role,
+		ScopeType: "zone",
+		ScopeID:   e.zones[zone].String(),
+	}
 }
 
 func (e *scopedEnv) listRules(rc *permission.RequestContext) []string {
-	res, err := e.svc.List(context.Background(), "test.zone_rules", query.ListInput{Limit: 100, WithTotal: true}, rc)
+	res, err := e.svc.List(context.Background(), "test.zone_rules", query.ListInput{
+		Limit:     100,
+		WithTotal: true,
+	}, rc)
 	require.NoError(e.t, err)
 	var out []string
 	for _, r := range res.Data {
@@ -141,7 +198,10 @@ func TestScopedRoleSeesOnlyItsScope(t *testing.T) {
 	require.NoError(t, err)
 	_, err = e.svc.Get(ctx, "test.zone_rules", e.rules["z2/a"], u)
 	assert.Error(t, err, "a rule of another zone")
-	zones, err := e.svc.List(ctx, "test.zones", query.ListInput{Limit: 100, WithTotal: true}, u)
+	zones, err := e.svc.List(ctx, "test.zones", query.ListInput{
+		Limit:     100,
+		WithTotal: true,
+	}, u)
 	require.NoError(t, err)
 	require.Len(t, zones.Data, 1, "the zone itself is in its own scope")
 	assert.Equal(t, e.zones["z1"], zones.Data[0].ID)
@@ -153,10 +213,18 @@ func TestScopedRoleSeesOnlyItsScope(t *testing.T) {
 	assert.Equal(t, map[string]int{"z1": 2, "z3": 2}, e.ruleZones(u2))
 
 	// a scope that matches nothing yields nothing, not everything.
-	none := e.user(nil, permission.ScopedRole{Role: "viewer", ScopeType: "zone", ScopeID: uuid.NewString()})
+	none := e.user(nil, permission.ScopedRole{
+		Role:      "viewer",
+		ScopeType: "zone",
+		ScopeID:   uuid.NewString(),
+	})
 	assert.Empty(t, e.ruleZones(none))
 	// a scope type the entity has no binding for reaches nothing.
-	other := e.user(nil, permission.ScopedRole{Role: "viewer", ScopeType: "planet", ScopeID: "mars"})
+	other := e.user(nil, permission.ScopedRole{
+		Role:      "viewer",
+		ScopeType: "planet",
+		ScopeID:   "mars",
+	})
 	assert.Empty(t, e.ruleZones(other))
 }
 
@@ -170,11 +238,35 @@ func TestScopedRoleDoesNotLeakAcrossScopes(t *testing.T) {
 	assert.Equal(t, map[string]int{"z1": 2, "z2": 2}, e.ruleZones(u))
 
 	// update inside the analyst scope works; inside the viewer scope it must not.
-	_, err := e.svc.Update(ctx, "test.zone_rules", e.rules["z1/a"], 1, Object{"hits": raw(5)}, u, nil)
+	_, err := e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z1/a"],
+		1,
+		Object{"hits": raw(5)},
+		u,
+		nil,
+	)
 	require.NoError(t, err, "analyst on z1")
-	_, err = e.svc.Update(ctx, "test.zone_rules", e.rules["z2/a"], 1, Object{"hits": raw(5)}, u, nil)
+	_, err = e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z2/a"],
+		1,
+		Object{"hits": raw(5)},
+		u,
+		nil,
+	)
 	assert.Error(t, err, "viewer on z2 must not inherit analyst's update from z1")
-	_, err = e.svc.Update(ctx, "test.zone_rules", e.rules["z3/a"], 1, Object{"hits": raw(5)}, u, nil)
+	_, err = e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z3/a"],
+		1,
+		Object{"hits": raw(5)},
+		u,
+		nil,
+	)
 	assert.Error(t, err, "outside every scope")
 
 	// delete likewise.
@@ -197,27 +289,59 @@ func TestScopedCreateAndMove(t *testing.T) {
 	ctx := context.Background()
 	u := e.user(nil, e.scoped("analyst", "z1"))
 
-	_, err := e.svc.Create(ctx, "test.zone_rules", Object{"name": raw("new"), "zoneId": raw(e.zones["z1"].String())}, u, nil)
+	_, err := e.svc.Create(
+		ctx,
+		"test.zone_rules",
+		Object{"name": raw("new"), "zoneId": raw(e.zones["z1"].String())},
+		u,
+		nil,
+	)
 	require.NoError(t, err, "inside the scope")
-	_, err = e.svc.Create(ctx, "test.zone_rules", Object{"name": raw("new"), "zoneId": raw(e.zones["z2"].String())}, u, nil)
+	_, err = e.svc.Create(
+		ctx,
+		"test.zone_rules",
+		Object{"name": raw("new"), "zoneId": raw(e.zones["z2"].String())},
+		u,
+		nil,
+	)
 	assert.Error(t, err, "into another zone")
 
 	// An update cannot move a record out of the caller's scope either.
-	_, err = e.svc.Update(ctx, "test.zone_rules", e.rules["z1/a"], 1, Object{"zoneId": raw(e.zones["z2"].String())}, u, nil)
+	_, err = e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z1/a"],
+		1,
+		Object{"zoneId": raw(e.zones["z2"].String())},
+		u,
+		nil,
+	)
 	assert.Error(t, err, "moving a rule into zone z2 puts it out of the analyst's reach")
 }
 
 func TestScopedByArrayAndAccountBindings(t *testing.T) {
 	e := newScopedEnv(t)
 	// "group g-z2" reaches z2's rules through the list field; "account acme" reaches every zone.
-	g := e.user(nil, permission.ScopedRole{Role: "viewer", ScopeType: "group", ScopeID: "g-z2"})
+	g := e.user(nil, permission.ScopedRole{
+		Role:      "viewer",
+		ScopeType: "group",
+		ScopeID:   "g-z2",
+	})
 	assert.Equal(t, map[string]int{"z2": 2}, e.ruleZones(g))
 
-	acct := e.user(nil, permission.ScopedRole{Role: "viewer", ScopeType: "account", ScopeID: "acme"})
+	acct := e.user(nil, permission.ScopedRole{
+		Role:      "viewer",
+		ScopeType: "account",
+		ScopeID:   "acme",
+	})
 	zones, err := e.svc.List(context.Background(), "test.zones", query.ListInput{Limit: 100}, acct)
 	require.NoError(t, err)
 	assert.Len(t, zones.Data, 3, "the account binding reaches every zone of the account")
-	assert.Empty(t, e.ruleZones(acct), "but zone_rules declares no account binding, so nothing there")
+	assert.Empty(
+		t,
+		e.ruleZones(acct),
+		"but zone_rules declares no account binding, so nothing there",
+	)
 }
 
 func TestTenantWideAndScopedRolesCombine(t *testing.T) {
@@ -226,9 +350,25 @@ func TestTenantWideAndScopedRolesCombine(t *testing.T) {
 	// viewer everywhere, analyst on z1 only.
 	u := e.user([]string{"viewer"}, e.scoped("analyst", "z1"))
 	assert.Equal(t, map[string]int{"z1": 2, "z2": 2, "z3": 2}, e.ruleZones(u))
-	_, err := e.svc.Update(ctx, "test.zone_rules", e.rules["z1/a"], 1, Object{"hits": raw(2)}, u, nil)
+	_, err := e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z1/a"],
+		1,
+		Object{"hits": raw(2)},
+		u,
+		nil,
+	)
 	assert.NoError(t, err)
-	_, err = e.svc.Update(ctx, "test.zone_rules", e.rules["z2/a"], 1, Object{"hits": raw(2)}, u, nil)
+	_, err = e.svc.Update(
+		ctx,
+		"test.zone_rules",
+		e.rules["z2/a"],
+		1,
+		Object{"hits": raw(2)},
+		u,
+		nil,
+	)
 	assert.Error(t, err, "being a tenant-wide viewer gives no write anywhere")
 
 	// A scoped admin is an admin only inside the scope.
@@ -244,7 +384,12 @@ func TestTenantWideAndScopedRolesCombine(t *testing.T) {
 func TestScopedAggregate(t *testing.T) {
 	e := newScopedEnv(t)
 	u := e.user(nil, e.scoped("viewer", "z1"), e.scoped("viewer", "z2"))
-	res, err := e.svc.Aggregate(context.Background(), "test.zone_rules", query.AggregateSpec{Metrics: []string{"count"}}, u)
+	res, err := e.svc.Aggregate(
+		context.Background(),
+		"test.zone_rules",
+		query.AggregateSpec{Metrics: []string{"count"}},
+		u,
+	)
 	require.NoError(t, err)
 	require.Len(t, res, 1)
 	assert.Contains(t, string(res[0]), "4", "z1 and z2, two rules each; z3 stays out of the count")
@@ -255,11 +400,29 @@ func TestScopedRolesResolvedFromTheDatabase(t *testing.T) {
 	ctx := context.Background()
 	tenant, user := uuid.New(), uuid.New()
 	require.NoError(t, rolestore.AssignRole(ctx, pool, tenant, user, "viewer", nil))
-	require.NoError(t, rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil))
-	require.NoError(t, rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil), "a duplicate is a no-op")
-	require.NoError(t, rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "account", "acme", nil))
-	assert.ErrorIs(t, rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "Bad Type", "x", nil), rolestore.ErrInvalidScope)
-	assert.ErrorIs(t, rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "zone", "", nil), rolestore.ErrInvalidScope)
+	require.NoError(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil),
+	)
+	require.NoError(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil),
+		"a duplicate is a no-op",
+	)
+	require.NoError(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "account", "acme", nil),
+	)
+	assert.ErrorIs(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "Bad Type", "x", nil),
+		rolestore.ErrInvalidScope,
+	)
+	assert.ErrorIs(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "zone", "", nil),
+		rolestore.ErrInvalidScope,
+	)
 
 	got, err := rolestore.ScopedRolesForUser(ctx, pool, tenant, user)
 	require.NoError(t, err)
@@ -279,7 +442,10 @@ func TestScopedRolesResolvedFromTheDatabase(t *testing.T) {
 	require.NoError(t, tx.Commit(ctx))
 	assert.Len(t, sr, 2)
 
-	require.NoError(t, rolestore.RevokeScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1"))
+	require.NoError(
+		t,
+		rolestore.RevokeScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1"),
+	)
 	got, _ = rolestore.ScopedRolesForUser(ctx, pool, tenant, user)
 	assert.Len(t, got, 1)
 	// Removing every role of a user takes the scoped ones with it.

@@ -42,8 +42,20 @@ const DefaultAuditPageSize = 50
 // the caller may read on that entry's own record. Returns whatever rows exist regardless of the
 // entity's *current* EntityAuditConfig.Enabled flag — toggling audit off must not make
 // already-recorded history disappear.
-func (s *Service) ListAuditEvents(ctx context.Context, entityName string, recordID uuid.UUID, q AuditQuery, rc *permission.RequestContext) (AuditPage, error) {
-	if err := s.CheckRecordPermission(ctx, entityName, recordID, permission.ActionRead, rc); err != nil {
+func (s *Service) ListAuditEvents(
+	ctx context.Context,
+	entityName string,
+	recordID uuid.UUID,
+	q AuditQuery,
+	rc *permission.RequestContext,
+) (AuditPage, error) {
+	if err := s.CheckRecordPermission(
+		ctx,
+		entityName,
+		recordID,
+		permission.ActionRead,
+		rc,
+	); err != nil {
 		return AuditPage{}, err
 	}
 	if s.auditStore == nil {
@@ -55,9 +67,14 @@ func (s *Service) ListAuditEvents(ctx context.Context, entityName string, record
 	}
 
 	query := audit.Query{
-		Entity: entityName, RecordID: recordID,
-		Entities: q.Entities, Actions: q.Actions, ActorUserID: q.ActorUserID, From: q.From, To: q.To,
-		Limit: q.Limit,
+		Entity:      entityName,
+		RecordID:    recordID,
+		Entities:    q.Entities,
+		Actions:     q.Actions,
+		ActorUserID: q.ActorUserID,
+		From:        q.From,
+		To:          q.To,
+		Limit:       q.Limit,
 	}
 	if query.Limit <= 0 {
 		query.Limit = DefaultAuditPageSize
@@ -68,7 +85,11 @@ func (s *Service) ListAuditEvents(ctx context.Context, entityName string, record
 	if q.Cursor != nil && *q.Cursor != "" {
 		after, ok := audit.DecodeCursor(*q.Cursor)
 		if !ok {
-			return AuditPage{}, NewError(http.StatusBadRequest, errcode.InvalidCursor, "`cursor` is not a cursor this endpoint issued.")
+			return AuditPage{}, NewError(
+				http.StatusBadRequest,
+				errcode.InvalidCursor,
+				"`cursor` is not a cursor this endpoint issued.",
+			)
 		}
 		query.After = &after
 	}
@@ -88,7 +109,10 @@ func (s *Service) ListAuditEvents(ctx context.Context, entityName string, record
 	if len(events) > query.Limit {
 		page.Data = events[:query.Limit]
 		last := page.Data[len(page.Data)-1]
-		next := audit.EncodeCursor(audit.Cursor{OccurredAt: last.OccurredAt, ID: last.ID})
+		next := audit.EncodeCursor(audit.Cursor{
+			OccurredAt: last.OccurredAt,
+			ID:         last.ID,
+		})
 		page.NextCursor = &next
 	}
 
@@ -112,7 +136,12 @@ func (s *Service) ListAuditEvents(ctx context.Context, entityName string, record
 
 // readableAuditChildren lists the entities whose audit parent is entityName and which the caller
 // may read at the entity level.
-func (s *Service) readableAuditChildren(ctx context.Context, tenantID uuid.UUID, entityName string, rc *permission.RequestContext) ([]string, error) {
+func (s *Service) readableAuditChildren(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entityName string,
+	rc *permission.RequestContext,
+) ([]string, error) {
 	registry, err := s.registryFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -141,7 +170,12 @@ type diffVisibility struct {
 	fields  map[string]bool
 }
 
-func (s *Service) auditDiffVisibility(ctx context.Context, entityName string, recordID uuid.UUID, rc *permission.RequestContext) (diffVisibility, error) {
+func (s *Service) auditDiffVisibility(
+	ctx context.Context,
+	entityName string,
+	recordID uuid.UUID,
+	rc *permission.RequestContext,
+) (diffVisibility, error) {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return diffVisibility{}, err

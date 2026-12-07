@@ -101,10 +101,16 @@ func (EnvStore) GetSecret(_ context.Context, secretRef string) (string, error) {
 }
 
 func (EnvStore) PutSecret(_ context.Context, secretRef, _ string) error {
-	return fmt.Errorf("the environment-variable secret backend is read-only: set %s in this deployment's "+
-		"environment, or configure Vault/AWS Secrets Manager/GCP Secret Manager to let tenants manage their own secrets", secretRef)
+	return fmt.Errorf(
+		"the environment-variable secret backend is read-only: set %s in this deployment's "+
+			"environment, or configure Vault/AWS Secrets Manager/GCP Secret Manager to let tenants manage their own secrets",
+		secretRef,
+	)
 }
 
 func (EnvStore) DeleteSecret(_ context.Context, secretRef string) error {
-	return fmt.Errorf("the environment-variable secret backend is read-only: unset %s in this deployment's environment", secretRef)
+	return fmt.Errorf(
+		"the environment-variable secret backend is read-only: unset %s in this deployment's environment",
+		secretRef,
+	)
 }

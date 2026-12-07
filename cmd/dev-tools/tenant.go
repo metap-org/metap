@@ -41,7 +41,14 @@ func seedAdmin(args []string) error {
 		return fmt.Errorf("failed to resolve tenant %s's database: %w", tenantID, err)
 	}
 	defer tx.Rollback(ctx)
-	if err := rolestore.AssignRole(ctx, tx, tenantID, userID, permission.RoleAdmin, nil); err != nil {
+	if err := rolestore.AssignRole(
+		ctx,
+		tx,
+		tenantID,
+		userID,
+		permission.RoleAdmin,
+		nil,
+	); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

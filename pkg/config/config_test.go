@@ -41,13 +41,26 @@ func TestANonNumericStoredValueFallsBackInsteadOfZeroingALimit(t *testing.T) {
 }
 
 func TestOnlyOperatorKeysThatNameAVariableAreReadFromTheEnvironment(t *testing.T) {
-	env := map[string]string{"RATE_LIMIT_BURST": " 40 ", "CORS_ORIGINS": `["https://evil.example"]`, "AUTH_SESSION_TTL_SECONDS": "60"}
+	env := map[string]string{
+		"RATE_LIMIT_BURST":         " 40 ",
+		"CORS_ORIGINS":             `["https://evil.example"]`,
+		"AUTH_SESSION_TTL_SECONDS": "60",
+	}
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	snap, err := SnapshotFromEnv(lookup)
 	require.NoError(t, err)
 	require.EqualValues(t, 40, snap.GetU64(HTTPRateLimitBurst))
-	require.Empty(t, snap.GetStrings(CORSOrigins), "an operator key with no Env name is read elsewhere, never from here")
-	require.EqualValues(t, 3600, snap.GetU64(AuthSessionTTLSeconds), "a tenant key is not an environment setting")
+	require.Empty(
+		t,
+		snap.GetStrings(CORSOrigins),
+		"an operator key with no Env name is read elsewhere, never from here",
+	)
+	require.EqualValues(
+		t,
+		3600,
+		snap.GetU64(AuthSessionTTLSeconds),
+		"a tenant key is not an environment setting",
+	)
 }
 
 func TestEveryProcessWideKeyNamesItsVariableAndIsNotTenantWritable(t *testing.T) {
@@ -99,9 +112,18 @@ func TestThePublicViewContainsOnlyKeysDeclaredPublic(t *testing.T) {
 		public[item.Key] = true
 	}
 	require.True(t, public[ThemeDisplayName], "expected ThemeDisplayName in the public view")
-	require.False(t, public[AuthSessionTTLSeconds], "a tenant-tier key that is not declared public must never reach the unauthenticated surface")
+	require.False(
+		t,
+		public[AuthSessionTTLSeconds],
+		"a tenant-tier key that is not declared public must never reach the unauthenticated surface",
+	)
 	for _, def := range Registry {
-		require.False(t, !def.Public && public[def.Key], "%s reached the public view without being declared public", def.Key)
+		require.False(
+			t,
+			!def.Public && public[def.Key],
+			"%s reached the public view without being declared public",
+			def.Key,
+		)
 	}
 }
 

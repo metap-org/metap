@@ -26,16 +26,28 @@ func TestApplyUsersAgainstPostgres(t *testing.T) {
 	tenant := uuid.New()
 	b := Bootstrap{
 		Roles: []string{"analyst"},
-		Users: []User{{Email: "Soc@Example.io", Roles: []string{"analyst"}, SecretRef: "BOOTSTRAP_SOC_PW"}},
+		Users: []User{
+			{Email: "Soc@Example.io", Roles: []string{"analyst"}, SecretRef: "BOOTSTRAP_SOC_PW"},
+		},
 	}
 	t.Setenv("BOOTSTRAP_SOC_PW", "correct horse battery staple")
-	deps := Deps{Registry: registry(t), Policies: &fakePolicies{}, Identity: PgIdentity{DB: pool}}
+	deps := Deps{
+		Registry: registry(t),
+		Policies: &fakePolicies{},
+		Identity: PgIdentity{DB: pool},
+	}
 
 	res, err := Apply(ctx, deps, tenant, b, Options{Production: true})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Soc@Example.io"}, res.UsersCreated)
 
-	user, err := identity.VerifyCredentials(ctx, pool, "Soc@Example.io", "correct horse battery staple", nil)
+	user, err := identity.VerifyCredentials(
+		ctx,
+		pool,
+		"Soc@Example.io",
+		"correct horse battery staple",
+		nil,
+	)
 	require.NoError(t, err)
 	require.NotNil(t, user)
 	roles, err := rolestore.GetRolesForUser(ctx, pool, tenant, user.ID)
@@ -56,8 +68,17 @@ func TestApplyPoliciesAgainstPostgres(t *testing.T) {
 	tenant := uuid.New()
 	router := tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
-	deps := Deps{Registry: registry(t, "waf.zones", "waf.rules"), Policies: perms, Identity: PgIdentity{DB: pool}}
-	b := Bootstrap{Roles: []string{"analyst"}, Grants: []Grant{{Role: "analyst", Entities: []string{"waf.*"}, Actions: []string{"read", "update"}}}}
+	deps := Deps{
+		Registry: registry(t, "waf.zones", "waf.rules"),
+		Policies: perms,
+		Identity: PgIdentity{DB: pool},
+	}
+	b := Bootstrap{
+		Roles: []string{"analyst"},
+		Grants: []Grant{
+			{Role: "analyst", Entities: []string{"waf.*"}, Actions: []string{"read", "update"}},
+		},
+	}
 
 	res, err := Apply(ctx, deps, tenant, b, Options{})
 	require.NoError(t, err)

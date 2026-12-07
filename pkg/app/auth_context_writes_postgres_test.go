@@ -33,8 +33,12 @@ func TestSettingASystemFieldOfTheContextEntityInvalidates(t *testing.T) {
 	ctx := context.Background()
 	system := field("level", metadata.KindString)
 	system.System = yes()
-	entity := metadata.EntityDefinition{Name: "ctxt.levels", Label: "Level", TableName: "ctxt.levels",
-		Fields: []metadata.EntityField{field("userId", metadata.KindString), system}}
+	entity := metadata.EntityDefinition{
+		Name:      "ctxt.levels",
+		Label:     "Level",
+		TableName: "ctxt.levels",
+		Fields:    []metadata.EntityField{field("userId", metadata.KindString), system},
+	}
 	_, err := reconciler.Reconcile(ctx, pool, uuid.Nil, entity, nil)
 	require.NoError(t, err)
 	registry := metadata.NewMetadataRegistry()
@@ -47,7 +51,12 @@ func TestSettingASystemFieldOfTheContextEntityInvalidates(t *testing.T) {
 		WithContextInvalidation(entity.Name, &spy)
 
 	tenant, member := uuid.New(), uuid.New()
-	rc := &permission.RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: []string{"admin"}, HasRoles: true}
+	rc := &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	}
 	raw, err := json.Marshal(member.String())
 	require.NoError(t, err)
 	record, err := service.Create(ctx, entity.Name, action.Object{"userId": raw}, rc, nil)
@@ -55,7 +64,13 @@ func TestSettingASystemFieldOfTheContextEntityInvalidates(t *testing.T) {
 	assert.Equal(t, forgotten{member}, spy, "create")
 
 	spy = nil
-	found, err := service.SetSystemFields(ctx, tenant, entity.Name, record.ID, action.Object{"level": json.RawMessage(`"gold"`)})
+	found, err := service.SetSystemFields(
+		ctx,
+		tenant,
+		entity.Name,
+		record.ID,
+		action.Object{"level": json.RawMessage(`"gold"`)},
+	)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, forgotten{member}, spy)
@@ -70,9 +85,16 @@ func TestTheAuthContextCacheTTL(t *testing.T) {
 
 	off := state()
 	require.NoError(t, useAuthContext(off, &config.App{AuthContextCacheTTLSeconds: 0}, "a.b"))
-	assert.Nil(t, off.ContextAttributesCache, "0 reads on every request; to the cache underneath it would mean for ever")
+	assert.Nil(
+		t,
+		off.ContextAttributesCache,
+		"0 reads on every request; to the cache underneath it would mean for ever",
+	)
 	negative := int64(-1)
-	assert.Error(t, useAuthContext(state(), &config.App{AuthContextCacheTTLSeconds: uint64(negative)}, "a.b"))
+	assert.Error(
+		t,
+		useAuthContext(state(), &config.App{AuthContextCacheTTLSeconds: uint64(negative)}, "a.b"),
+	)
 
 	unset := state()
 	require.NoError(t, useAuthContext(unset, &config.App{}, ""))

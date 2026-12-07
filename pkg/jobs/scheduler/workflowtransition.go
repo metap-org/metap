@@ -26,7 +26,9 @@ func serviceContext() *permission.RequestContext {
 
 func requireTargetBackend(backend action.Backend) (action.Backend, error) {
 	if backend == nil {
-		return nil, fmt.Errorf("CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs cannot run")
+		return nil, fmt.Errorf(
+			"CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs cannot run",
+		)
 	}
 	return backend, nil
 }
@@ -38,7 +40,11 @@ type workflowTransitionConfig struct {
 }
 
 // RunWorkflowTransition runs one "workflow_transition" target firing (or step).
-func RunWorkflowTransition(ctx context.Context, backend action.Backend, targetConfig json.RawMessage) (json.RawMessage, error) {
+func RunWorkflowTransition(
+	ctx context.Context,
+	backend action.Backend,
+	targetConfig json.RawMessage,
+) (json.RawMessage, error) {
 	var cfg workflowTransitionConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
 		return nil, err
@@ -60,7 +66,11 @@ type bulkQueryActionConfig struct {
 // cfg.Entity matching cfg.Filter (same metadata-constrained query path every other caller of
 // ListInput uses), then transitions each one with cfg.Action, collecting per-record failures
 // rather than failing the whole firing on the first one.
-func RunBulkQueryAction(ctx context.Context, backend action.Backend, targetConfig json.RawMessage) (json.RawMessage, error) {
+func RunBulkQueryAction(
+	ctx context.Context,
+	backend action.Backend,
+	targetConfig json.RawMessage,
+) (json.RawMessage, error) {
 	var cfg bulkQueryActionConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
 		return nil, err
@@ -74,7 +84,10 @@ func RunBulkQueryAction(ctx context.Context, backend action.Backend, targetConfi
 	for k, v := range cfg.Filter {
 		filters = append(filters, [2]string{k, v})
 	}
-	input := query.ListInput{Limit: bulkQueryPageLimit, Filters: filters}
+	input := query.ListInput{
+		Limit:   bulkQueryPageLimit,
+		Filters: filters,
+	}
 	page, err := b.List(ctx, cfg.Entity, input, serviceContext())
 	if err != nil {
 		return nil, err
@@ -91,13 +104,21 @@ func RunBulkQueryAction(ctx context.Context, backend action.Backend, targetConfi
 		}
 	}
 
-	return json.Marshal(map[string]any{"matched": len(records), "succeeded": succeeded, "failed": failed})
+	return json.Marshal(
+		map[string]any{"matched": len(records), "succeeded": succeeded, "failed": failed},
+	)
 }
 
 // transitionOne is get-then-transition: the transition RPC requires the record's current
 // version for optimistic locking, so this always reads first — same two-step every other
 // transition caller (the frontend included) has to do.
-func transitionOne(ctx context.Context, backend action.Backend, entity string, recordID uuid.UUID, verb string) (action.Record, error) {
+func transitionOne(
+	ctx context.Context,
+	backend action.Backend,
+	entity string,
+	recordID uuid.UUID,
+	verb string,
+) (action.Record, error) {
 	b, err := requireTargetBackend(backend)
 	if err != nil {
 		return action.Record{}, err

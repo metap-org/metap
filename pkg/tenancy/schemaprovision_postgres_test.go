@@ -70,21 +70,34 @@ func TestTheBaselineHoldsWhatTheMigrationsBuild(t *testing.T) {
 	migrated := structureOf(t, pool, "public")
 	fromBaseline := structureOf(t, pool, "t_baselinecheck")
 	require.NotEmpty(t, migrated)
-	require.Equal(t, migrated, fromBaseline, "the baseline is behind the migrations: run `dev-tools gen-baseline` on a migrated database")
+	require.Equal(
+		t,
+		migrated,
+		fromBaseline,
+		"the baseline is behind the migrations: run `dev-tools gen-baseline` on a migrated database",
+	)
 
 	ms, err := migrate.LoadMigrationsFS(migrations.FS)
 	require.NoError(t, err)
 	m := regexp.MustCompile(`baseline-version: (\d+)`).FindStringSubmatch(migrations.Baseline)
 	require.NotNil(t, m)
 	version, _ := strconv.ParseInt(m[1], 10, 64)
-	require.Equal(t, ms[len(ms)-1].Version, version, "the baseline names an older migration than the latest one")
+	require.Equal(
+		t,
+		ms[len(ms)-1].Version,
+		version,
+		"the baseline names an older migration than the latest one",
+	)
 }
 
 func TestProvisioningTheSameSchemaTwiceChangesNothing(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	require.NoError(t, ProvisionSchema(ctx, pool, "t_twice"))
-	_, err := pool.Exec(ctx, `INSERT INTO t_twice.meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'a@x.io', 'a', 'active')`)
+	_, err := pool.Exec(
+		ctx,
+		`INSERT INTO t_twice.meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'a@x.io', 'a', 'active')`,
+	)
 	require.NoError(t, err)
 	require.NoError(t, ProvisionSchema(ctx, pool, "t_twice"))
 	var n int
@@ -97,14 +110,24 @@ func TestAProvisionedSchemaHasTheBuiltInRolesAndRecordedMigrations(t *testing.T)
 	ctx := context.Background()
 	require.NoError(t, ProvisionSchema(ctx, pool, "t_seed"))
 	var roles, recorded int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM t_seed.meta_roles WHERE builtin`).Scan(&roles))
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM t_seed.metap_go_migrations`).Scan(&recorded))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM t_seed.meta_roles WHERE builtin`).Scan(&roles),
+	)
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM t_seed.metap_go_migrations`).Scan(&recorded),
+	)
 	ms, _ := migrate.LoadMigrationsFS(migrations.FS)
 	require.Equal(t, 2, roles)
 	require.Equal(t, len(ms), recorded)
 	var parts int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = 't_seed' AND c.relname ~ '^meta_audit_trail_entries_20'`).Scan(&parts))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 't_seed' AND c.relname ~ '^meta_audit_trail_entries_20'`).
+			Scan(&parts),
+	)
 	require.GreaterOrEqual(t, parts, 12)
 }
 
@@ -130,7 +153,10 @@ func TestTenantsInSeparateSchemasNeverSeeEachOthersRows(t *testing.T) {
 		{uuid.New(), "t_leakb", "b@b.io"},
 	}
 	// A row in the shared public table too: a tenant that fell back to public would see it.
-	_, err := pool.Exec(ctx, `INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'public@x.io', 'p', 'active')`)
+	_, err := pool.Exec(
+		ctx,
+		`INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'public@x.io', 'p', 'active')`,
+	)
 	require.NoError(t, err)
 
 	for _, tn := range tenants {
@@ -139,9 +165,17 @@ func TestTenantsInSeparateSchemasNeverSeeEachOthersRows(t *testing.T) {
 		insertTenant(t, pool, tn.id, "schema", &s, "active")
 		tx, err := router.Begin(ctx, tn.id)
 		require.NoError(t, err)
-		_, err = tx.Exec(ctx, `INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), $1, 'x', 'active')`, tn.email)
+		_, err = tx.Exec(
+			ctx,
+			`INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), $1, 'x', 'active')`,
+			tn.email,
+		)
 		require.NoError(t, err)
-		_, err = tx.Exec(ctx, `INSERT INTO meta_user_roles (user_id, role) SELECT id, 'admin' FROM meta_users WHERE email = $1`, tn.email)
+		_, err = tx.Exec(
+			ctx,
+			`INSERT INTO meta_user_roles (user_id, role) SELECT id, 'admin' FROM meta_users WHERE email = $1`,
+			tn.email,
+		)
 		require.NoError(t, err)
 		require.NoError(t, tx.Commit(ctx))
 	}
@@ -160,13 +194,22 @@ func TestTenantsInSeparateSchemasNeverSeeEachOthersRows(t *testing.T) {
 		}
 		rows.Close()
 		require.NoError(t, tx.Rollback(ctx))
-		require.Equal(t, []string{tn.email}, got, "tenant %s must see only its own users", tn.schema)
+		require.Equal(
+			t,
+			[]string{tn.email},
+			got,
+			"tenant %s must see only its own users",
+			tn.schema,
+		)
 
 		// Through the tenant's pool.
 		p, err := router.PoolFor(ctx, tn.id)
 		require.NoError(t, err)
 		var n int
-		require.NoError(t, p.QueryRow(ctx, `SELECT count(*) FROM meta_users WHERE email <> $1`, tn.email).Scan(&n))
+		require.NoError(
+			t,
+			p.QueryRow(ctx, `SELECT count(*) FROM meta_users WHERE email <> $1`, tn.email).Scan(&n),
+		)
 		require.Zero(t, n, "tenant %s's pool must not reach another schema or public", tn.schema)
 		var roles int
 		require.NoError(t, p.QueryRow(ctx, `SELECT count(*) FROM meta_user_roles`).Scan(&roles))
@@ -201,12 +244,19 @@ func TestTheSchemaDoesNotFollowAConnectionToTheNextCaller(t *testing.T) {
 	}
 	txA, err := router.Begin(ctx, a)
 	require.NoError(t, err)
-	_, err = txA.Exec(ctx, `INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'only-a@x.io', 'a', 'active')`)
+	_, err = txA.Exec(
+		ctx,
+		`INSERT INTO meta_users (id, email, display_name, status) VALUES (gen_random_uuid(), 'only-a@x.io', 'a', 'active')`,
+	)
 	require.NoError(t, err)
 	require.NoError(t, txA.Commit(ctx))
 
 	var inPublic int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM meta_users WHERE email = 'only-a@x.io'`).Scan(&inPublic))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_users WHERE email = 'only-a@x.io'`).
+			Scan(&inPublic),
+	)
 	require.Zero(t, inPublic, "a plain query after tenant A's transaction must not see A's schema")
 
 	txB, err := router.Begin(ctx, b)

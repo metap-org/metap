@@ -145,10 +145,14 @@ func LoadApp() (*App, error) {
 	if jwksKeysDir == "" && jwksURL == "" {
 		// Legacy static-RSA mode: every service signs and verifies with the shared keypair.
 		if authJWTPublicKeyPath == "" {
-			return nil, errors.New("AUTH_JWT_PUBLIC_KEY_PATH is required (or configure JWKS_KEYS_DIR / JWKS_URL)")
+			return nil, errors.New(
+				"AUTH_JWT_PUBLIC_KEY_PATH is required (or configure JWKS_KEYS_DIR / JWKS_URL)",
+			)
 		}
 		if authJWTPrivateKeyPath == "" {
-			return nil, errors.New("AUTH_JWT_PRIVATE_KEY_PATH is required (or configure JWKS_KEYS_DIR / JWKS_URL)")
+			return nil, errors.New(
+				"AUTH_JWT_PRIVATE_KEY_PATH is required (or configure JWKS_KEYS_DIR / JWKS_URL)",
+			)
 		}
 	}
 
@@ -179,21 +183,39 @@ func LoadApp() (*App, error) {
 	publicAppURL, _ := env.Lookup("PUBLIC_APP_URL")
 
 	return &App{
-		NodeEnv: nodeEnv, Host: hostStr, Port: port,
-		DatabaseURL: databaseURL, OutboxDatabaseURL: outboxDatabaseURL, RabbitMQURL: rabbitmqURL,
-		CORSOrigins: corsOrigins, TrustedProxies: trustedProxies,
-		AuthJWTPublicKeyPath: authJWTPublicKeyPath, AuthJWTPrivateKeyPath: authJWTPrivateKeyPath,
-		JWKSKeysDir: jwksKeysDir, JWKSURL: jwksURL,
-		StaticDir: staticDir,
-		VaultAddr: vaultAddr, VaultToken: vaultToken, VaultRoleID: vaultRoleID,
-		VaultSecretID: vaultSecretID, VaultApproleMount: vaultApproleMount,
-		AWSSecretsRegion: awsSecretsRegion, AWSSecretsAccessKey: awsSecretsAccessKey,
-		AWSSecretsSecretKey: awsSecretsSecretKey, AWSSecretsEndpointURL: awsSecretsEndpointURL,
-		GCPSecretsProjectID: gcpSecretsProjectID,
-		AuthContextEntity:   authContextEntity, AuthContextCacheTTLSeconds: authContextCacheTTLSeconds,
-		PolicyCacheRedisURL: policyCacheRedisURL, PolicyCacheTTLSeconds: policyCacheTTLSeconds,
-		SMTPHost: smtpHost, SMTPPort: smtpPort, SMTPUser: smtpUser, SMTPPassword: smtpPassword, SMTPFrom: smtpFrom,
-		PublicAppURL: publicAppURL,
-		CookieSecure: cookieSecure(),
+		NodeEnv:                    nodeEnv,
+		Host:                       hostStr,
+		Port:                       port,
+		DatabaseURL:                databaseURL,
+		OutboxDatabaseURL:          outboxDatabaseURL,
+		RabbitMQURL:                rabbitmqURL,
+		CORSOrigins:                corsOrigins,
+		TrustedProxies:             trustedProxies,
+		AuthJWTPublicKeyPath:       authJWTPublicKeyPath,
+		AuthJWTPrivateKeyPath:      authJWTPrivateKeyPath,
+		JWKSKeysDir:                jwksKeysDir,
+		JWKSURL:                    jwksURL,
+		StaticDir:                  staticDir,
+		VaultAddr:                  vaultAddr,
+		VaultToken:                 vaultToken,
+		VaultRoleID:                vaultRoleID,
+		VaultSecretID:              vaultSecretID,
+		VaultApproleMount:          vaultApproleMount,
+		AWSSecretsRegion:           awsSecretsRegion,
+		AWSSecretsAccessKey:        awsSecretsAccessKey,
+		AWSSecretsSecretKey:        awsSecretsSecretKey,
+		AWSSecretsEndpointURL:      awsSecretsEndpointURL,
+		GCPSecretsProjectID:        gcpSecretsProjectID,
+		AuthContextEntity:          authContextEntity,
+		AuthContextCacheTTLSeconds: authContextCacheTTLSeconds,
+		PolicyCacheRedisURL:        policyCacheRedisURL,
+		PolicyCacheTTLSeconds:      policyCacheTTLSeconds,
+		SMTPHost:                   smtpHost,
+		SMTPPort:                   smtpPort,
+		SMTPUser:                   smtpUser,
+		SMTPPassword:               smtpPassword,
+		SMTPFrom:                   smtpFrom,
+		PublicAppURL:               publicAppURL,
+		CookieSecure:               cookieSecure(),
 	}, nil
 }

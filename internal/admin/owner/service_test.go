@@ -34,7 +34,14 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) OwnerID(context.Context, uuid.UUID) (uuid.UUID, error) { return f.owner, nil }
-func (f *fakeStore) SetOwner(_ context.Context, _, m uuid.UUID) error      { f.owner = m; return nil }
+
+func (f *fakeStore) SetOwner(
+	_ context.Context,
+	_, m uuid.UUID,
+) error {
+	f.owner = m
+	return nil
+}
 func (f *fakeStore) people(ids []uuid.UUID) []identity.Member {
 	var out []identity.Member
 	for _, id := range ids {
@@ -58,7 +65,13 @@ func (f *fakeStore) PendingRecovery(context.Context, uuid.UUID) (*identity.Owner
 	}
 	return f.recovery, nil
 }
-func (f *fakeStore) CancelRecovery(context.Context, uuid.UUID, uuid.UUID, time.Time) (*identity.OwnerRecovery, error) {
+
+func (f *fakeStore) CancelRecovery(
+	context.Context,
+	uuid.UUID,
+	uuid.UUID,
+	time.Time,
+) (*identity.OwnerRecovery, error) {
 	r := f.recovery
 	if r == nil {
 		return nil, identity.ErrNoRecovery
@@ -108,7 +121,14 @@ func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.entries = append(a.entries, e)
 	return nil
 }
-func (a *spy) Query(context.Context, uuid.UUID, audit.Query) ([]audit.Row, error) { return nil, nil }
+
+func (a *spy) Query(
+	context.Context,
+	uuid.UUID,
+	audit.Query,
+) ([]audit.Row, error) {
+	return nil, nil
+}
 func (a *spy) Search(context.Context, uuid.UUID, audit.SearchQuery) ([]audit.Row, error) {
 	return nil, nil
 }
@@ -125,23 +145,51 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: &fakeStore{members: map[uuid.UUID]*identity.Member{}, name: "Acme"}, audit: &spy{}, tenant: uuid.New()}
+	w := &world{
+		store: &fakeStore{
+			members: map[uuid.UUID]*identity.Member{},
+			name:    "Acme",
+		},
+		audit:  &spy{},
+		tenant: uuid.New(),
+	}
 	add := func(email string, age time.Duration) *identity.Member {
-		m := &identity.Member{ID: uuid.New(), Email: email, Status: identity.StatusActive, CreatedAt: time.Now().Add(-age)}
+		m := &identity.Member{
+			ID:        uuid.New(),
+			Email:     email,
+			Status:    identity.StatusActive,
+			CreatedAt: time.Now().Add(-age),
+		}
 		w.store.members[m.ID] = m
 		return m
 	}
-	w.alice, w.bob, w.vendor = add("alice@acme.io", 2*time.Hour), add("bob@acme.io", time.Hour), add("agent@vendor.io", time.Hour)
+	w.alice, w.bob, w.vendor = add(
+		"alice@acme.io",
+		2*time.Hour,
+	), add(
+		"bob@acme.io",
+		time.Hour,
+	), add(
+		"agent@vendor.io",
+		time.Hour,
+	)
 	w.store.admins = []uuid.UUID{w.alice.ID, w.bob.ID}
-	deps := kernel.Deps{Cfg: kernel.Config{Audit: w.audit}, NowFor: time.Now,
-		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil }}
+	deps := kernel.Deps{
+		Cfg:       kernel.Config{Audit: w.audit},
+		NowFor:    time.Now,
+		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
+	}
 	w.svc = New(w.store, nil, deps)
 	return w
 }
 
 func (w *world) as(tenant, self uuid.UUID, role string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: tenant.String(), UserID: self.String(), Roles: []string{role}, HasRoles: true})
+		TenantID: tenant.String(),
+		UserID:   self.String(),
+		Roles:    []string{role},
+		HasRoles: true,
+	})
 }
 
 func statusOf(err error) int {
@@ -171,24 +219,46 @@ func TestEnsureNamesTheOldestAdminOnce(t *testing.T) {
 
 func TestGuardProtectsTheOwnerFromOtherAdmins(t *testing.T) {
 	w := newWorld()
-	c := kernel.Caller{Tenant: w.tenant, Self: w.bob.ID}
+	c := kernel.Caller{
+		Tenant: w.tenant,
+		Self:   w.bob.ID,
+	}
 	err := Guard(context.Background(), w.store, c, w.alice.ID, "demote")
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	assert.NoError(t, Guard(context.Background(), w.store, c, w.bob.ID, "demote"), "another admin is not protected")
-	assert.NoError(t, Guard(context.Background(), w.store, kernel.Caller{Tenant: w.tenant, Self: w.alice.ID}, w.alice.ID, "demote"), "the owner may")
+	assert.NoError(
+		t,
+		Guard(context.Background(), w.store, c, w.bob.ID, "demote"),
+		"another admin is not protected",
+	)
+	assert.NoError(t, Guard(context.Background(), w.store, kernel.Caller{
+		Tenant: w.tenant,
+		Self:   w.alice.ID,
+	}, w.alice.ID, "demote"), "the owner may")
 }
 
 func TestOnlyTheOwnerTransfersToAnAdmin(t *testing.T) {
 	w := newWorld()
-	_, err := w.svc.Transfer(w.as(w.tenant, w.bob.ID, "admin"), &TransferOwnershipRequest{MemberId: w.bob.ID.String()})
+	_, err := w.svc.Transfer(
+		w.as(w.tenant, w.bob.ID, "admin"),
+		&TransferOwnershipRequest{MemberId: w.bob.ID.String()},
+	)
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 
-	outsider := &identity.Member{ID: uuid.New(), Status: identity.StatusActive}
+	outsider := &identity.Member{
+		ID:     uuid.New(),
+		Status: identity.StatusActive,
+	}
 	w.store.members[outsider.ID] = outsider
-	_, err = w.svc.Transfer(w.as(w.tenant, w.alice.ID, "admin"), &TransferOwnershipRequest{MemberId: outsider.ID.String()})
+	_, err = w.svc.Transfer(
+		w.as(w.tenant, w.alice.ID, "admin"),
+		&TransferOwnershipRequest{MemberId: outsider.ID.String()},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the new owner must be an admin")
 
-	st, err := w.svc.Transfer(w.as(w.tenant, w.alice.ID, "admin"), &TransferOwnershipRequest{MemberId: w.bob.ID.String()})
+	st, err := w.svc.Transfer(
+		w.as(w.tenant, w.alice.ID, "admin"),
+		&TransferOwnershipRequest{MemberId: w.bob.ID.String()},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, w.bob.ID.String(), st.OwnerMemberId)
 	require.Len(t, w.audit.entries, 1)
@@ -198,29 +268,60 @@ func TestOnlyTheOwnerTransfersToAnAdmin(t *testing.T) {
 func TestWorkspaceDeletionNeedsTheNamePasswordAndMFA(t *testing.T) {
 	w := newWorld()
 	ctx := w.as(w.tenant, w.alice.ID, "admin")
-	_, err := w.svc.RequestWorkspaceDeletion(w.as(w.tenant, w.bob.ID, "admin"), &RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "x"})
+	_, err := w.svc.RequestWorkspaceDeletion(
+		w.as(w.tenant, w.bob.ID, "admin"),
+		&RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme",
+			Password:    "x",
+		},
+	)
 	assert.Equal(t, http.StatusForbidden, statusOf(err), "only the owner")
-	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "acme", Password: "x"})
+	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+		ConfirmName: "acme",
+		Password:    "x",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "the name must match exactly")
-	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "Acme"})
+	_, err = w.svc.RequestWorkspaceDeletion(
+		ctx,
+		&RequestWorkspaceDeletionRequest{ConfirmName: "Acme"},
+	)
 	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a password is required")
-	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "wrong"})
+	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+		ConfirmName: "Acme",
+		Password:    "wrong",
+	})
 	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 	assert.False(t, w.store.deleted)
 
 	w.store.pwOK, w.store.mfa = true, true
-	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok"})
-	assert.Equal(t, http.StatusBadRequest, statusOf(err), "a second factor is required when enrolled")
+	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+		ConfirmName: "Acme",
+		Password:    "ok",
+	})
+	assert.Equal(
+		t,
+		http.StatusBadRequest,
+		statusOf(err),
+		"a second factor is required when enrolled",
+	)
 	assert.False(t, w.store.deleted)
 
 	w.store.mfaOK = true
-	out, err := w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok", MfaCode: "123456"})
+	out, err := w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+		ConfirmName: "Acme",
+		Password:    "ok",
+		MfaCode:     "123456",
+	})
 	require.NoError(t, err)
 	assert.True(t, w.store.deleted)
 	assert.Contains(t, out.CancelLink, "tok", "no mailer: the owner gets the cancel link")
 	assert.NotEmpty(t, out.EffectiveAt)
 
-	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok", MfaCode: "123456"})
+	_, err = w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+		ConfirmName: "Acme",
+		Password:    "ok",
+		MfaCode:     "123456",
+	})
 	assert.Equal(t, http.StatusConflict, statusOf(err), "already scheduled")
 	_ = mail.OwnerRecoveryNotice{}
 }

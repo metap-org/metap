@@ -23,7 +23,11 @@ const ResourcePrefix = "resource:"
 func ResourceKey(name string) string { return ResourcePrefix + name }
 
 // ResourceNameFromKey is the inverse of ResourceKey; ok is false for an ordinary entity key.
-func ResourceNameFromKey(key string) (string, bool) { return strings.CutPrefix(key, ResourcePrefix) }
+func ResourceNameFromKey(
+	key string,
+) (string, bool) {
+	return strings.CutPrefix(key, ResourcePrefix)
+}
 
 var (
 	resourceNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
@@ -62,7 +66,12 @@ var (
 // is a programming error found at start-up, not a runtime condition.
 func DeclareResource(r Resource) {
 	if !resourceNamePattern.MatchString(r.Name) || len(r.Name) > 100 {
-		panic(fmt.Sprintf("permission: invalid resource name %q (lower-case words joined by dots)", r.Name))
+		panic(
+			fmt.Sprintf(
+				"permission: invalid resource name %q (lower-case words joined by dots)",
+				r.Name,
+			),
+		)
 	}
 	if len(r.Actions) == 0 {
 		panic(fmt.Sprintf("permission: resource %q declares no actions", r.Name))
@@ -129,7 +138,9 @@ func (c *RequestContext) ScopePermitsResource(resource, action string) bool {
 	}
 	for _, t := range tokens {
 		switch t {
-		case ResourceScopeToken + ":*", ResourceScopeToken + ":" + resource + ":*", ResourceScopeToken + ":" + resource + ":" + action:
+		case ResourceScopeToken + ":*",
+			ResourceScopeToken + ":" + resource + ":*",
+			ResourceScopeToken + ":" + resource + ":" + action:
 			return true
 		}
 	}
@@ -140,24 +151,42 @@ func (c *RequestContext) ScopePermitsResource(resource, action string) bool {
 // Order matches entity checks: the OAuth2 scope first (it narrows even an admin), then the admin
 // bypass, then the tenant's policies. An undeclared resource or action is an error — a typo in
 // code must not silently deny (or allow) anything.
-func (s *PermissionService) CheckResource(goCtx context.Context, ctx *RequestContext, resource, action string) (PermissionDecision, error) {
+func (s *PermissionService) CheckResource(
+	goCtx context.Context,
+	ctx *RequestContext,
+	resource, action string,
+) (PermissionDecision, error) {
 	return s.checkResource(goCtx, ctx, resource, action, nil)
 }
 
 // CheckResourceIn is CheckResource for an action that is about one scope, e.g. "view request data
 // of zone Z": it also accepts a role held only on exactly that scope. A role held on another scope
 // never counts.
-func (s *PermissionService) CheckResourceIn(goCtx context.Context, ctx *RequestContext, resource, action string, scope ScopeRef) (PermissionDecision, error) {
+func (s *PermissionService) CheckResourceIn(
+	goCtx context.Context,
+	ctx *RequestContext,
+	resource, action string,
+	scope ScopeRef,
+) (PermissionDecision, error) {
 	return s.checkResource(goCtx, ctx, resource, action, &scope)
 }
 
-func (s *PermissionService) checkResource(goCtx context.Context, ctx *RequestContext, resource, action string, scope *ScopeRef) (PermissionDecision, error) {
+func (s *PermissionService) checkResource(
+	goCtx context.Context,
+	ctx *RequestContext,
+	resource, action string,
+	scope *ScopeRef,
+) (PermissionDecision, error) {
 	def, ok := LookupResource(resource)
 	if !ok {
 		return PermissionDecision{}, fmt.Errorf("permission: resource %q is not declared", resource)
 	}
 	if !def.HasAction(action) {
-		return PermissionDecision{}, fmt.Errorf("permission: resource %q has no action %q", resource, action)
+		return PermissionDecision{}, fmt.Errorf(
+			"permission: resource %q has no action %q",
+			resource,
+			action,
+		)
 	}
 	if !ctx.ScopePermitsResource(resource, action) {
 		return Forbidden(), nil

@@ -54,7 +54,11 @@ func TestCreateListGetDeleteRoundTripAgainstTheSharedTable(t *testing.T) {
 
 func TestDeletingAMissingAttachmentIsNotAnError(t *testing.T) {
 	pool := testPool(t)
-	require.NoError(t, DeleteAttachment(context.Background(), pool, "meta_attachments", uuid.New(), uuid.New()), "unexpected error")
+	require.NoError(
+		t,
+		DeleteAttachment(context.Background(), pool, "meta_attachments", uuid.New(), uuid.New()),
+		"unexpected error",
+	)
 }
 
 func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
@@ -68,7 +72,19 @@ func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
 	require.NoError(t, EnsureDedicatedTable(ctx, pool, table), "second call must be a no-op, got")
 
 	tenant, record := uuid.New(), uuid.New()
-	if _, err := CreateAttachment(ctx, pool, table, tenant, "waf.zones", record, "report.pdf", "k2", 42, nil, nil); err != nil {
+	if _, err := CreateAttachment(
+		ctx,
+		pool,
+		table,
+		tenant,
+		"waf.zones",
+		record,
+		"report.pdf",
+		"k2",
+		42,
+		nil,
+		nil,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 	list, err := ListAttachments(ctx, pool, table, tenant, "waf.zones", record)
@@ -78,7 +94,13 @@ func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
 	// The shared default table must be completely unaffected by writes to the dedicated one.
 	sharedList, err := ListAttachments(ctx, pool, "meta_attachments", tenant, "waf.zones", record)
 	require.NoError(t, err)
-	require.Len(t, sharedList, 0, "expected the shared table to be untouched, got %d rows", len(sharedList))
+	require.Len(
+		t,
+		sharedList,
+		0,
+		"expected the shared table to be untouched, got %d rows",
+		len(sharedList),
+	)
 
 	_, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table)
 }

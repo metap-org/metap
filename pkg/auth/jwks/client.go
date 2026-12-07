@@ -98,7 +98,8 @@ func (c *JwksClient) PublicKeyFor(ctx context.Context, kid string) (ed25519.Publ
 	}
 
 	c.mu.Lock()
-	throttled := c.MinRefreshInterval > 0 && !c.lastAttempt.IsZero() && time.Since(c.lastAttempt) < c.MinRefreshInterval
+	throttled := c.MinRefreshInterval > 0 && !c.lastAttempt.IsZero() &&
+		time.Since(c.lastAttempt) < c.MinRefreshInterval
 	if !throttled {
 		c.lastAttempt = time.Now()
 	}
@@ -120,7 +121,11 @@ func (c *JwksClient) PublicKeyFor(ctx context.Context, kid string) (ed25519.Publ
 }
 
 // Decode verifies an EdDSA token against the issuer's published keys.
-func (c *JwksClient) Decode(ctx context.Context, tokenString string, leeway time.Duration) (*AccessClaims, error) {
+func (c *JwksClient) Decode(
+	ctx context.Context,
+	tokenString string,
+	leeway time.Duration,
+) (*AccessClaims, error) {
 	return DecodeEdDSA(ctx, tokenString, c, leeway)
 }
 

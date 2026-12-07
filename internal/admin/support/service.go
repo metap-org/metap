@@ -25,17 +25,29 @@ type Service struct {
 }
 
 // New is the service over store; deps carry the clock, the audit sink and the caller checks.
-func New(store Store, deps kernel.Deps) *Service { return &Service{store: store, deps: deps} }
+func New(store Store, deps kernel.Deps) *Service {
+	return &Service{
+		store: store,
+		deps:  deps,
+	}
+}
 
 // Grant lets platform support in for req.Hours with the given role, for a reason. A person grants
 // it, not a service account.
-func (s *Service) Grant(ctx context.Context, req *GrantSupportAccessRequest) (*SupportGrant, error) {
+func (s *Service) Grant(
+	ctx context.Context,
+	req *GrantSupportAccessRequest,
+) (*SupportGrant, error) {
 	c, err := s.deps.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if c.Self == uuid.Nil {
-		return nil, kernel.Err(http.StatusForbidden, errcode.Forbidden, "Support access is granted by a person, not a service account.")
+		return nil, kernel.Err(
+			http.StatusForbidden,
+			errcode.Forbidden,
+			"Support access is granted by a person, not a service account.",
+		)
 	}
 	role := req.Role
 	known, err := s.store.KnownRoles(ctx, c.Tenant)
@@ -43,20 +55,44 @@ func (s *Service) Grant(ctx context.Context, req *GrantSupportAccessRequest) (*S
 		return nil, err
 	}
 	if kernel.UnknownRoles(known, []string{role}) != nil || role == "" {
-		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, "`role` must be a role of this tenant.")
+		return nil, kernel.Err(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			"`role` must be a role of this tenant.",
+		)
 	}
 	now := s.deps.Now()
 	// The grant's id is made by the insert, and the audit entry names it, so both are made in the
 	// change; the entry's record id is filled in once the grant exists.
 	var g *identity.SupportGrant
-	err = s.deps.ChangeNew(ctx, c, AuditEntity, audit.ActionCreate, func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-		var err error
-		if g, err = s.store.CreateGrant(ctx, c.Tenant, c.Self, req.Reason, role, int(req.Hours), now); err != nil {
-			return uuid.Nil, nil, mapErr(err)
-		}
-		return g.ID, map[string][2]any{
-			"reason": {nil, g.Reason}, "role": {nil, g.Role}, "expiresAt": {nil, g.ExpiresAt.UTC().Format(time.RFC3339)}}, nil
-	})
+	err = s.deps.ChangeNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionCreate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			var err error
+			if g, err = s.store.CreateGrant(
+				ctx,
+				c.Tenant,
+				c.Self,
+				req.Reason,
+				role,
+				int(req.Hours),
+				now,
+			); err != nil {
+				return uuid.Nil, nil, mapErr(err)
+			}
+			return g.ID, map[string][2]any{
+				"reason": {
+					nil,
+					g.Reason,
+				},
+				"role":      {nil, g.Role},
+				"expiresAt": {nil, g.ExpiresAt.UTC().Format(time.RFC3339)},
+			}, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -97,13 +133,23 @@ func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*Supp
 	}
 	now := s.deps.Now()
 	var members []uuid.UUID
-	err = s.deps.Change(ctx, c, AuditEntity, id, audit.ActionUpdate, func(ctx context.Context) (map[string][2]any, error) {
-		var err error
-		if members, err = s.store.RevokeGrant(ctx, c.Tenant, id, now); err != nil {
-			return nil, mapErr(err)
-		}
-		return map[string][2]any{"revoked": {false, true}, "sessionsEnded": {nil, len(members)}}, nil
-	})
+	err = s.deps.Change(
+		ctx,
+		c,
+		AuditEntity,
+		id,
+		audit.ActionUpdate,
+		func(ctx context.Context) (map[string][2]any, error) {
+			var err error
+			if members, err = s.store.RevokeGrant(ctx, c.Tenant, id, now); err != nil {
+				return nil, mapErr(err)
+			}
+			return map[string][2]any{
+				"revoked":       {false, true},
+				"sessionsEnded": {nil, len(members)},
+			}, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

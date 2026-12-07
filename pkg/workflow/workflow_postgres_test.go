@@ -39,20 +39,70 @@ func TestRecordEventWritesAnAppendOnlyAuditRow(t *testing.T) {
 	ctx := context.Background()
 	entity := wfTestEntity()
 	recordID := uuid.New()
-	rctx := &permission.RequestContext{TenantID: uuid.NewString(), UserID: uuid.NewString()}
+	rctx := &permission.RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   uuid.NewString(),
+	}
 
-	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx))
+	require.NoError(
+		t,
+		RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx),
+	)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events WHERE record_id = $1", recordID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_workflow_events WHERE record_id = $1",
+			recordID,
+		)
 	})
 
 	var gotEntity, gotAction, gotFrom, gotTo string
-	row := pool.QueryRow(ctx, "SELECT entity, action, from_state, to_state FROM meta_workflow_events WHERE record_id = $1", recordID)
+	row := pool.QueryRow(
+		ctx,
+		"SELECT entity, action, from_state, to_state FROM meta_workflow_events WHERE record_id = $1",
+		recordID,
+	)
 	require.NoError(t, row.Scan(&gotEntity, &gotAction, &gotFrom, &gotTo))
-	require.Equal(t, "test.widgets", gotEntity, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
-	require.Equal(t, "activate", gotAction, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
-	require.Equal(t, "draft", gotFrom, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
-	require.Equal(t, "active", gotTo, "got entity=%q action=%q from=%q to=%q", gotEntity, gotAction, gotFrom, gotTo)
+	require.Equal(
+		t,
+		"test.widgets",
+		gotEntity,
+		"got entity=%q action=%q from=%q to=%q",
+		gotEntity,
+		gotAction,
+		gotFrom,
+		gotTo,
+	)
+	require.Equal(
+		t,
+		"activate",
+		gotAction,
+		"got entity=%q action=%q from=%q to=%q",
+		gotEntity,
+		gotAction,
+		gotFrom,
+		gotTo,
+	)
+	require.Equal(
+		t,
+		"draft",
+		gotFrom,
+		"got entity=%q action=%q from=%q to=%q",
+		gotEntity,
+		gotAction,
+		gotFrom,
+		gotTo,
+	)
+	require.Equal(
+		t,
+		"active",
+		gotTo,
+		"got entity=%q action=%q from=%q to=%q",
+		gotEntity,
+		gotAction,
+		gotFrom,
+		gotTo,
+	)
 }
 
 func TestEmitTransitionedAndEmitCreatedEnqueueOutboxRowsWithCorrectTopics(t *testing.T) {
@@ -62,14 +112,25 @@ func TestEmitTransitionedAndEmitCreatedEnqueueOutboxRowsWithCorrectTopics(t *tes
 	recordID := uuid.New()
 	tenantID := uuid.New()
 
-	require.NoError(t, EmitTransitioned(ctx, pool, entity, tenantID, recordID, "activate", "draft", "active", nil))
+	require.NoError(
+		t,
+		EmitTransitioned(ctx, pool, entity, tenantID, recordID, "activate", "draft", "active", nil),
+	)
 	data := JSONObject{"name": mustRaw("Acme")}
 	require.NoError(t, EmitCreated(ctx, pool, entity, tenantID, recordID, data))
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_outbox_events WHERE aggregate_id = $1", recordID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_outbox_events WHERE aggregate_id = $1",
+			recordID,
+		)
 	})
 
-	rows, err := pool.Query(ctx, "SELECT topic, payload FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at", recordID)
+	rows, err := pool.Query(
+		ctx,
+		"SELECT topic, payload FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at",
+		recordID,
+	)
 	require.NoError(t, err)
 	defer rows.Close()
 
@@ -84,17 +145,41 @@ func TestEmitTransitionedAndEmitCreatedEnqueueOutboxRowsWithCorrectTopics(t *tes
 		got = append(got, r)
 	}
 	require.Len(t, got, 2, "expected 2 outbox rows, got %d", len(got))
-	require.Equal(t, "test.widgets.workflow.transitioned", got[0].topic, "got topic %q", got[0].topic)
+	require.Equal(
+		t,
+		"test.widgets.workflow.transitioned",
+		got[0].topic,
+		"got topic %q",
+		got[0].topic,
+	)
 	require.Equal(t, "test.widgets.record.created", got[1].topic, "got topic %q", got[1].topic)
 
 	var transitionedPayload map[string]any
 	require.NoError(t, json.Unmarshal(got[0].payload, &transitionedPayload))
-	require.Equal(t, tenantID.String(), transitionedPayload["tenantId"], "got tenantId %v", transitionedPayload["tenantId"])
+	require.Equal(
+		t,
+		tenantID.String(),
+		transitionedPayload["tenantId"],
+		"got tenantId %v",
+		transitionedPayload["tenantId"],
+	)
 
 	var createdPayload map[string]any
 	require.NoError(t, json.Unmarshal(got[1].payload, &createdPayload))
-	require.Equal(t, "Acme", createdPayload["data"].(map[string]any)["name"], "got data.name %v", createdPayload["data"])
-	require.Equal(t, tenantID.String(), createdPayload["tenantId"], "got tenantId %v", createdPayload["tenantId"])
+	require.Equal(
+		t,
+		"Acme",
+		createdPayload["data"].(map[string]any)["name"],
+		"got data.name %v",
+		createdPayload["data"],
+	)
+	require.Equal(
+		t,
+		tenantID.String(),
+		createdPayload["tenantId"],
+		"got tenantId %v",
+		createdPayload["tenantId"],
+	)
 }
 
 func TestListEventsReturnsHistoryInChronologicalOrder(t *testing.T) {
@@ -106,14 +191,35 @@ func TestListEventsReturnsHistoryInChronologicalOrder(t *testing.T) {
 	rctx := &permission.RequestContext{TenantID: tenantID.String()}
 
 	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "create", "", "draft", rctx))
-	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx))
+	require.NoError(
+		t,
+		RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx),
+	)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_workflow_events WHERE record_id = $1", recordID)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_workflow_events WHERE record_id = $1",
+			recordID,
+		)
 	})
 
 	events, err := ListEvents(ctx, pool, tenantID, entity.Name, recordID)
 	require.NoError(t, err)
 	require.Len(t, events, 2, "expected 2 events, got %d", len(events))
-	require.Equal(t, "create", events[0].Action, "expected chronological order, got %q then %q", events[0].Action, events[1].Action)
-	require.Equal(t, "activate", events[1].Action, "expected chronological order, got %q then %q", events[0].Action, events[1].Action)
+	require.Equal(
+		t,
+		"create",
+		events[0].Action,
+		"expected chronological order, got %q then %q",
+		events[0].Action,
+		events[1].Action,
+	)
+	require.Equal(
+		t,
+		"activate",
+		events[1].Action,
+		"expected chronological order, got %q then %q",
+		events[0].Action,
+		events[1].Action,
+	)
 }

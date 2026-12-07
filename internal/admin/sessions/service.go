@@ -37,8 +37,22 @@ func (s *Service) WithSink(sink action.Sink) *Service {
 	return s
 }
 
-func (s *Service) change(ctx context.Context, c kernel.Caller, fn func(ctx context.Context) (map[string][2]any, error)) error {
-	return kernel.Change(ctx, s.sink, s.audit, s.now, c, AuditEntityUsers, c.Self, audit.ActionUpdate, fn)
+func (s *Service) change(
+	ctx context.Context,
+	c kernel.Caller,
+	fn func(ctx context.Context) (map[string][2]any, error),
+) error {
+	return kernel.Change(
+		ctx,
+		s.sink,
+		s.audit,
+		s.now,
+		c,
+		AuditEntityUsers,
+		c.Self,
+		audit.ActionUpdate,
+		fn,
+	)
 }
 
 // New is the service over store. auditor records the revocations (nil records nothing); now is the
@@ -47,7 +61,11 @@ func New(store Store, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, audit: auditor, now: now}
+	return &Service{
+		store: store,
+		audit: auditor,
+		now:   now,
+	}
 }
 
 // own is the caller and the person behind them.
@@ -59,7 +77,11 @@ func (s *Service) own(ctx context.Context) (kernel.Caller, uuid.UUID, error) {
 	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
-			return kernel.Caller{}, uuid.Nil, kernel.Err(http.StatusNotFound, errcode.NotFound, "No account for this caller.")
+			return kernel.Caller{}, uuid.Nil, kernel.Err(
+				http.StatusNotFound,
+				errcode.NotFound,
+				"No account for this caller.",
+			)
 		}
 		return kernel.Caller{}, uuid.Nil, err
 	}
@@ -112,7 +134,12 @@ func (s *Service) RevokeOthers(ctx context.Context) (int, error) {
 	var n int
 	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		if n, err = s.store.RevokeOthers(ctx, id, keepSession(c.RC.SessionID), s.now()); err != nil {
+		if n, err = s.store.RevokeOthers(
+			ctx,
+			id,
+			keepSession(c.RC.SessionID),
+			s.now(),
+		); err != nil {
 			return nil, err
 		}
 		return map[string][2]any{"sessions": {n, "revoked"}}, nil

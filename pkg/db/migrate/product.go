@@ -46,7 +46,11 @@ func (p Product) rows(ctx context.Context, q querier) (map[int64]productRow, err
 	if err != nil || !ok {
 		return out, err
 	}
-	rows, err := q.Query(ctx, "SELECT version, checksum, completed, statements_done FROM "+productLedger+" WHERE product = $1", p.Name)
+	rows, err := q.Query(
+		ctx,
+		"SELECT version, checksum, completed, statements_done FROM "+productLedger+" WHERE product = $1",
+		p.Name,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +76,11 @@ func (p Product) load() ([]Migration, error) {
 	return LoadMigrationsFS(p.FS)
 }
 
-func (p Product) state(ctx context.Context, q querier, migrations []Migration) (State, map[int64]productRow, error) {
+func (p Product) state(
+	ctx context.Context,
+	q querier,
+	migrations []Migration,
+) (State, map[int64]productRow, error) {
 	rows, err := p.rows(ctx, q)
 	if err != nil {
 		return State{}, nil, err
@@ -127,8 +135,16 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 		}
 		for _, m := range state.Pending {
 			if !NoTransaction(m.SQL) {
-				if err := inTx(ctx, conn, m.SQL, "INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
-					p.Name, m.Version, m.Description, m.Checksum[:]); err != nil {
+				if err := inTx(
+					ctx,
+					conn,
+					m.SQL,
+					"INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
+					p.Name,
+					m.Version,
+					m.Description,
+					m.Checksum[:],
+				); err != nil {
 					return fmt.Errorf("applying %s (nothing of it was kept): %w", m.Filename, err)
 				}
 				applied = append(applied, m.Version)
@@ -146,14 +162,30 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 			statements := Statements(m.SQL)
 			for i := row.done; i < len(statements); i++ {
 				if _, err := conn.Exec(ctx, statements[i]); err != nil {
-					return fmt.Errorf("applying %s, statement %d of %d (the earlier ones are kept; fix the cause and run up again, or run down): %w",
-						m.Filename, i+1, len(statements), err)
+					return fmt.Errorf(
+						"applying %s, statement %d of %d (the earlier ones are kept; fix the cause and run up again, or run down): %w",
+						m.Filename,
+						i+1,
+						len(statements),
+						err,
+					)
 				}
-				if _, err := conn.Exec(ctx, "UPDATE "+productLedger+" SET statements_done = $3 WHERE product = $1 AND version = $2", p.Name, m.Version, i+1); err != nil {
+				if _, err := conn.Exec(
+					ctx,
+					"UPDATE "+productLedger+" SET statements_done = $3 WHERE product = $1 AND version = $2",
+					p.Name,
+					m.Version,
+					i+1,
+				); err != nil {
 					return err
 				}
 			}
-			if _, err := conn.Exec(ctx, "UPDATE "+productLedger+" SET completed = true, installed_on = now() WHERE product = $1 AND version = $2", p.Name, m.Version); err != nil {
+			if _, err := conn.Exec(
+				ctx,
+				"UPDATE "+productLedger+" SET completed = true, installed_on = now() WHERE product = $1 AND version = $2",
+				p.Name,
+				m.Version,
+			); err != nil {
 				return err
 			}
 			applied = append(applied, m.Version)
@@ -168,7 +200,12 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 // not nil, is given what is about to run and what that destroys, and can refuse. A no-transaction down script runs statement
 // by statement; until it finishes the migration counts as part-way, and running down again (or up)
 // repeats statements, so they must tolerate that (generated ones do).
-func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, to int64, plan func(RollbackPlan) error) ([]int64, error) {
+func (p Product) Down(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	to int64,
+	plan func(RollbackPlan) error,
+) ([]int64, error) {
 	migrations, err := p.load()
 	if err != nil {
 		return nil, err
@@ -200,13 +237,22 @@ func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, to int64, plan fu
 		for _, m := range targets {
 			if !NoTransaction(m.Down) {
 				if err := inTx(ctx, conn, m.Down, forget, p.Name, m.Version); err != nil {
-					return fmt.Errorf("rolling back %s (nothing of it was undone): %w", m.Filename, err)
+					return fmt.Errorf(
+						"rolling back %s (nothing of it was undone): %w",
+						m.Filename,
+						err,
+					)
 				}
 			} else {
 				// From here the migration is only partly in place: recorded as such first, so a failure
 				// leaves it visible and neither status nor boot takes it for applied. Up then runs it
 				// again from its first statement, down finishes undoing it.
-				if _, err := conn.Exec(ctx, "UPDATE "+productLedger+" SET completed = false, statements_done = 0 WHERE product = $1 AND version = $2", p.Name, m.Version); err != nil {
+				if _, err := conn.Exec(
+					ctx,
+					"UPDATE "+productLedger+" SET completed = false, statements_done = 0 WHERE product = $1 AND version = $2",
+					p.Name,
+					m.Version,
+				); err != nil {
 					return err
 				}
 				for i, statement := range Statements(m.Down) {
@@ -229,7 +275,11 @@ func (p Product) Down(ctx context.Context, pool *pgxpool.Pool, to int64, plan fu
 // tables already exist (one a service used to reconcile at boot). verify must confirm the database
 // really has what the migrations would create; it may use the pool, so it runs before the lock is
 // taken. Nothing is created until it passes.
-func (p Product) Baseline(ctx context.Context, pool *pgxpool.Pool, verify func(context.Context) error) ([]int64, error) {
+func (p Product) Baseline(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	verify func(context.Context) error,
+) ([]int64, error) {
 	migrations, err := p.load()
 	if err != nil {
 		return nil, err
@@ -237,7 +287,10 @@ func (p Product) Baseline(ctx context.Context, pool *pgxpool.Pool, verify func(c
 	unrecorded := func(q querier) (State, error) {
 		state, rows, err := p.state(ctx, q, migrations)
 		if err == nil && len(rows) > 0 {
-			err = fmt.Errorf("%s already has migrations recorded: baseline is only for a database that has none", p.Name)
+			err = fmt.Errorf(
+				"%s already has migrations recorded: baseline is only for a database that has none",
+				p.Name,
+			)
 		}
 		return state, err
 	}
@@ -262,8 +315,14 @@ func (p Product) Baseline(ctx context.Context, pool *pgxpool.Pool, verify func(c
 		}
 		defer tx.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck
 		for _, m := range state.Pending {
-			if _, err := tx.Exec(ctx, "INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
-				p.Name, m.Version, m.Description, m.Checksum[:]); err != nil {
+			if _, err := tx.Exec(
+				ctx,
+				"INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
+				p.Name,
+				m.Version,
+				m.Description,
+				m.Checksum[:],
+			); err != nil {
 				return err
 			}
 			recorded = append(recorded, m.Version)

@@ -34,7 +34,12 @@ func TestDecodeJSONOrFail(t *testing.T) {
 		{"ok", `{"A":"x"}`, 0, ""},
 		{"malformed", `{`, 400, "invalid_request_body"},
 		{"empty", ``, 400, "invalid_request_body"},
-		{"too large", `{"A":"` + strings.Repeat("x", int(DefaultMaxBodyBytes)) + `"}`, 413, "payload_too_large"},
+		{
+			"too large",
+			`{"A":"` + strings.Repeat("x", int(DefaultMaxBodyBytes)) + `"}`,
+			413,
+			"payload_too_large",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -59,7 +64,11 @@ func TestRecoverReturnsTheStandardEnvelope(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	assert.Equal(t, 500, rec.Code)
-	assert.JSONEq(t, `{"error":{"code":"internal_error","message":"Internal server error."}}`, rec.Body.String())
+	assert.JSONEq(
+		t,
+		`{"error":{"code":"internal_error","message":"Internal server error."}}`,
+		rec.Body.String(),
+	)
 }
 
 func TestRecoverLeavesAStartedResponseAlone(t *testing.T) {
@@ -74,7 +83,9 @@ func TestRecoverLeavesAStartedResponseAlone(t *testing.T) {
 }
 
 func TestRecoverRepanicsAbortHandler(t *testing.T) {
-	h := Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	h := Recover(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }),
+	)
 	assert.PanicsWithValue(t, http.ErrAbortHandler, func() {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 	})

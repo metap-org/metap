@@ -16,7 +16,10 @@ import (
 func writePEM(t *testing.T, blockType string, der []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "key.pem")
-	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}), 0o600))
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{
+		Type:  blockType,
+		Bytes: der,
+	}), 0o600))
 	return path
 }
 

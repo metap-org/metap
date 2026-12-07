@@ -71,8 +71,15 @@ func webhookHTTPClient() *http.Client {
 }
 
 // RunWebhook runs one "webhook" target firing (or step).
-func RunWebhook(ctx context.Context, policy WebhookPolicy, store secrets.Store, tenantID, jobID, runID uuid.UUID,
-	triggerEntity *string, triggerRecordID *uuid.UUID, targetConfig json.RawMessage) (json.RawMessage, error) {
+func RunWebhook(
+	ctx context.Context,
+	policy WebhookPolicy,
+	store secrets.Store,
+	tenantID, jobID, runID uuid.UUID,
+	triggerEntity *string,
+	triggerRecordID *uuid.UUID,
+	targetConfig json.RawMessage,
+) (json.RawMessage, error) {
 	var cfg webhookConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
 		return nil, err
@@ -108,24 +115,36 @@ func RunWebhook(ctx context.Context, policy WebhookPolicy, store secrets.Store, 
 			return nil, fmt.Errorf("invalid credentialId %q", cfg.CredentialID)
 		}
 		if store == nil {
-			return nil, fmt.Errorf("this job uses a stored credential, but no secret backend is configured for cron-scheduler")
+			return nil, fmt.Errorf(
+				"this job uses a stored credential, but no secret backend is configured for cron-scheduler",
+			)
 		}
 		secretRef := secrets.TenantCredentialRef(tenantID, credentialID)
 		value, serr := store.GetSecret(ctx, secretRef)
 		if serr != nil {
-			return nil, fmt.Errorf("could not read credential %s (deleted, or its secret store is unreachable): %w", credentialID, serr)
+			return nil, fmt.Errorf(
+				"could not read credential %s (deleted, or its secret store is unreachable): %w",
+				credentialID,
+				serr,
+			)
 		}
 		credential, hasCredential = secrets.AuthorizationFromCredential(value), true
 	} else if cfg.AuthorizationFromSecret {
 		if store == nil {
-			return nil, fmt.Errorf("this job requests its tenant's stored credential, but no secret backend is configured for cron-scheduler")
+			return nil, fmt.Errorf(
+				"this job requests its tenant's stored credential, but no secret backend is configured for cron-scheduler",
+			)
 		}
 		secretRef := secrets.TenantSecretRef(tenantID, webhookAuthorizationKey)
 		value, serr := store.GetSecret(ctx, secretRef)
 		if serr != nil {
 			// The reference is safe to name (it is derivable from the tenant id); the value is
 			// not, and never reaches this string.
-			return nil, fmt.Errorf("could not resolve this tenant's webhook credential (%s): %w", secretRef, serr)
+			return nil, fmt.Errorf(
+				"could not resolve this tenant's webhook credential (%s): %w",
+				secretRef,
+				serr,
+			)
 		}
 		credential, hasCredential = value, true
 	}

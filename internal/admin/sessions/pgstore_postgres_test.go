@@ -21,14 +21,28 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 		return fixture{
 			Store: NewPgStore(pool),
 			person: func(tenant uuid.UUID) uuid.UUID {
-				m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "password-1"})
+				m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+					TenantID: tenant,
+					Email:    uuid.NewString() + "@example.com",
+					Password: "password-1",
+				})
 				require.NoError(t, err)
 				return m.ID
 			},
 			signIn: func(tenant, member uuid.UUID, ttl time.Duration, now time.Time) uuid.UUID {
 				id, err := identity.AccountOf(ctx, pool, tenant, member)
 				require.NoError(t, err)
-				sid, err := identity.CreateSession(ctx, pool, id, member, tenant, ttl, "203.0.113.7", "test", now)
+				sid, err := identity.CreateSession(
+					ctx,
+					pool,
+					id,
+					member,
+					tenant,
+					ttl,
+					"203.0.113.7",
+					"test",
+					now,
+				)
 				require.NoError(t, err)
 				return sid
 			},

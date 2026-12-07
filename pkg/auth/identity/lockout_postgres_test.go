@@ -47,7 +47,11 @@ func guessInParallel(n int, guess func() error) map[error]int {
 func lockoutMember(t *testing.T) (context.Context, identity.DBTX, *identity.Member) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
-	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: uuid.New(), Email: "lock@example.com", Password: "right-password-1"})
+	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: uuid.New(),
+		Email:    "lock@example.com",
+		Password: "right-password-1",
+	})
 	require.NoError(t, err)
 	return ctx, pool, m
 }
@@ -60,8 +64,19 @@ func TestParallelWrongGuessesCannotOutrunTheLockout(t *testing.T) {
 	got := guessInParallel(40, func() error {
 		return identity.VerifyCurrentPassword(ctx, db, m.AccountID, "wrong-guess", now)
 	})
-	assert.Equal(t, map[error]int{identity.ErrInvalidCredentials: identity.MaxFailedLogins, identity.ErrLocked: 40 - identity.MaxFailedLogins}, got)
-	assert.ErrorIs(t, identity.VerifyCurrentPassword(ctx, db, m.AccountID, "right-password-1", now), identity.ErrLocked)
+	assert.Equal(
+		t,
+		map[error]int{
+			identity.ErrInvalidCredentials: identity.MaxFailedLogins,
+			identity.ErrLocked:             40 - identity.MaxFailedLogins,
+		},
+		got,
+	)
+	assert.ErrorIs(
+		t,
+		identity.VerifyCurrentPassword(ctx, db, m.AccountID, "right-password-1", now),
+		identity.ErrLocked,
+	)
 }
 
 func TestParallelSignInGuessesLockTheAccount(t *testing.T) {

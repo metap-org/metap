@@ -72,7 +72,10 @@ func WithErrorWriter(w ErrorWriter) Option { return func(s *shared) { s.onError 
 
 // New returns an empty Router.
 func New(opts ...Option) *Router {
-	s := &shared{mux: http.NewServeMux(), onError: defaultErrorWriter}
+	s := &shared{
+		mux:     http.NewServeMux(),
+		onError: defaultErrorWriter,
+	}
 	for _, o := range opts {
 		o(s)
 	}
@@ -139,7 +142,12 @@ func (s *shared) dispatch(w http.ResponseWriter, req *http.Request) {
 		if allow := probe.header.Get("Allow"); allow != "" {
 			w.Header().Set("Allow", allow)
 		}
-		httpx.WriteError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+		httpx.WriteError(
+			w,
+			http.StatusMethodNotAllowed,
+			"method_not_allowed",
+			"Method not allowed.",
+		)
 	case http.StatusNotFound:
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "No such route.")
 	default:
@@ -174,7 +182,12 @@ func (p *probeWriter) Write(b []byte) (int, error) {
 
 // Group returns a Router whose routes also pass through mw (after the parent's middleware).
 func (r *Router) Group(mw ...Middleware) *Router {
-	return &Router{s: r.s, prefix: r.prefix, mws: append(append([]Middleware{}, r.mws...), mw...), labels: r.labels}
+	return &Router{
+		s:      r.s,
+		prefix: r.prefix,
+		mws:    append(append([]Middleware{}, r.mws...), mw...),
+		labels: r.labels,
+	}
 }
 
 // Labelled is Group that also records label on every route registered through it, so Routes
@@ -208,7 +221,10 @@ func (r *Router) Handle(pattern string, h http.Handler) {
 		h = r.mws[i](h)
 	}
 	r.s.mux.Handle(full, h)
-	r.s.routes = append(r.s.routes, Route{Pattern: full, Labels: append([]string{}, r.labels...)})
+	r.s.routes = append(r.s.routes, Route{
+		Pattern: full,
+		Labels:  append([]string{}, r.labels...),
+	})
 }
 
 // HandleFunc is Handle for a function. Its signature is ServeMux's own, so a Router can stand in for

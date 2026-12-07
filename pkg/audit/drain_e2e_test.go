@@ -15,15 +15,25 @@ import (
 func pendingCount(t *testing.T, s *PostgresStore) int {
 	t.Helper()
 	var n int
-	require.NoError(t, s.pool.QueryRow(context.Background(),
-		`SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND published_at IS NULL`, Topic).Scan(&n))
+	require.NoError(t, s.pool.QueryRow(
+		context.Background(),
+		`SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND published_at IS NULL`,
+		Topic,
+	).Scan(&n))
 	return n
 }
 
 func sampleEntry(tenant uuid.UUID, action AuditAction) Entry {
 	name := "zone.verified"
-	return Entry{TenantID: tenant, Entity: "waf.zones", RecordID: uuid.New(), Action: action, TransitionAction: &name,
-		Diff: JsonObject{"detail": json.RawMessage(`{"ok":true}`)}, OccurredAt: time.Now().UTC()}
+	return Entry{
+		TenantID:         tenant,
+		Entity:           "waf.zones",
+		RecordID:         uuid.New(),
+		Action:           action,
+		TransitionAction: &name,
+		Diff:             JsonObject{"detail": json.RawMessage(`{"ok":true}`)},
+		OccurredAt:       time.Now().UTC(),
+	}
 }
 
 // An entry written to the outbox is not in the chain until the drain moves it, and then lands
@@ -64,7 +74,11 @@ func TestDrainingTheSameRowTwiceWritesItOnce(t *testing.T) {
 
 	var id uuid.UUID
 	var payload []byte
-	require.NoError(t, pool.QueryRow(ctx, `SELECT id, payload FROM meta_outbox_events WHERE topic = $1 AND published_at IS NULL`, Topic).Scan(&id, &payload))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT id, payload FROM meta_outbox_events WHERE topic = $1 AND published_at IS NULL`, Topic).
+			Scan(&id, &payload),
+	)
 	entry, err := decodePending(payload)
 	require.NoError(t, err)
 	require.NoError(t, s.RecordOnce(ctx, tenant, id, entry))
@@ -105,14 +119,23 @@ func TestAnUndecodableRowIsSetAsideAndDoesNotBlockTheOthers(t *testing.T) {
 	s := NewPostgresStore(pool)
 	ctx := context.Background()
 	tenant := uuid.New()
-	_, err := pool.Exec(ctx, `INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload) VALUES ($1, 'x', $2, '{"v":1,"entry":{"action":"nonsense"}}')`, Topic, uuid.New())
+	_, err := pool.Exec(
+		ctx,
+		`INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload) VALUES ($1, 'x', $2, '{"v":1,"entry":{"action":"nonsense"}}')`,
+		Topic,
+		uuid.New(),
+	)
 	require.NoError(t, err)
 	require.NoError(t, Enqueue(ctx, pool, sampleEntry(tenant, ActionCustom)))
 
 	require.NoError(t, DrainAll(ctx, pool, s))
 	require.Equal(t, 0, pendingCount(t, s))
 	var failed int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND last_error LIKE 'undecodable%'`, Topic).Scan(&failed))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND last_error LIKE 'undecodable%'`, Topic).
+			Scan(&failed),
+	)
 	require.Equal(t, 1, failed)
 	rows, err := s.Search(ctx, tenant, SearchQuery{})
 	require.NoError(t, err)

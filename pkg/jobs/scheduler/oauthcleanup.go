@@ -27,11 +27,17 @@ func RunOAuthCleanup(ctx context.Context, pool *pgxpool.Pool, interval time.Dura
 	present, err := oauthTablesPresent(ctx, pool)
 	switch {
 	case err != nil:
-		slog.Warn("could not check for oauth2 tables — expired-token cleanup disabled", standard.LogError, err)
+		slog.Warn(
+			"could not check for oauth2 tables — expired-token cleanup disabled",
+			standard.LogError,
+			err,
+		)
 		<-ctx.Done()
 		return
 	case !present:
-		slog.Info("oauth2 tables not present (migration 0034 not applied) — expired-token cleanup disabled")
+		slog.Info(
+			"oauth2 tables not present (migration 0034 not applied) — expired-token cleanup disabled",
+		)
 		<-ctx.Done()
 		return
 	}

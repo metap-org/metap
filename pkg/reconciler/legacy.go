@@ -21,8 +21,17 @@ import (
 
 // MigrateLegacy runs steps 1 of the move. Resumable: a crash leaves the backfill ledger at the
 // last completed batch and a second call continues from there.
-func MigrateLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entity metadata.EntityDefinition, scope BackfillScope) (ReconcileOutcome, error) {
-	return ReconcileWithOptions(ctx, pool, tenantID, entity, nil, ReconcileOptions{Scope: scope, MigrateLegacy: true})
+func MigrateLegacy(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+	scope BackfillScope,
+) (ReconcileOutcome, error) {
+	return ReconcileWithOptions(ctx, pool, tenantID, entity, nil, ReconcileOptions{
+		Scope:         scope,
+		MigrateLegacy: true,
+	})
 }
 
 // LegacyReport is VerifyLegacy's result.
@@ -52,7 +61,12 @@ func (r LegacyReport) Ok() bool {
 	return true
 }
 
-func VerifyLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entity metadata.EntityDefinition) (LegacyReport, error) {
+func VerifyLegacy(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+) (LegacyReport, error) {
 	desired, err := Compile(entity)
 	if err != nil {
 		return LegacyReport{}, err
@@ -68,7 +82,8 @@ func VerifyLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 	report.StillHasLegacyData = actual.HasLegacyData
 	report.SyncTriggersLeft = actual.LegacySyncTriggers
 	t := quoteQualifiedIdent(desired.Table)
-	if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s", t)).Scan(&report.Rows); err != nil {
+	if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s", t)).
+		Scan(&report.Rows); err != nil {
 		return LegacyReport{}, err
 	}
 	if !actual.HasLegacyData {
@@ -82,7 +97,11 @@ func VerifyLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 			// Column not even added yet: every row holding a value for it is missing.
 			var n int64
 			if err := pool.QueryRow(ctx, fmt.Sprintf(
-				"SELECT count(*) FROM %s t WHERE t.data ? %s AND jsonb_typeof(t.data -> %s) <> 'null'", t, quoteLiteral(name), quoteLiteral(name))).Scan(&n); err != nil {
+				"SELECT count(*) FROM %s t WHERE t.data ? %s AND jsonb_typeof(t.data -> %s) <> 'null'",
+				t,
+				quoteLiteral(name),
+				quoteLiteral(name),
+			)).Scan(&n); err != nil {
 				return LegacyReport{}, err
 			}
 			report.MissingByField[name] = n
@@ -91,7 +110,11 @@ func VerifyLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 		var n int64
 		q := fmt.Sprintf(
 			"SELECT count(*) FROM %s t WHERE t.data ? %s AND jsonb_typeof(t.data -> %s) <> 'null' AND t.%s IS NULL",
-			t, quoteLiteral(name), quoteLiteral(name), quoteIdent(name))
+			t,
+			quoteLiteral(name),
+			quoteLiteral(name),
+			quoteIdent(name),
+		)
 		if err := pool.QueryRow(ctx, q).Scan(&n); err != nil {
 			return LegacyReport{}, err
 		}
@@ -102,7 +125,12 @@ func VerifyLegacy(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, e
 
 // DropLegacyData is the irreversible step: it refuses unless VerifyLegacy is clean, so the data
 // column can never be dropped while a value exists only there.
-func DropLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entity metadata.EntityDefinition) error {
+func DropLegacyData(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+) error {
 	report, err := VerifyLegacy(ctx, pool, tenantID, entity)
 	if err != nil {
 		return err
@@ -111,13 +139,21 @@ func DropLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 		return nil
 	}
 	if !report.Ok() {
-		return fmt.Errorf("%s: refusing to drop the data column: missing %v, sync triggers left %v", entity.Name, report.MissingByField, report.SyncTriggersLeft)
+		return fmt.Errorf(
+			"%s: refusing to drop the data column: missing %v, sync triggers left %v",
+			entity.Name,
+			report.MissingByField,
+			report.SyncTriggersLeft,
+		)
 	}
 	desired, err := Compile(entity)
 	if err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, fmt.Sprintf("ALTER TABLE %s DROP COLUMN data", quoteQualifiedIdent(desired.Table)))
+	_, err = pool.Exec(
+		ctx,
+		fmt.Sprintf("ALTER TABLE %s DROP COLUMN data", quoteQualifiedIdent(desired.Table)),
+	)
 	return err
 }
 
@@ -133,7 +169,13 @@ func DropLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID,
 //
 // The native columns are left in place; the old code ignores columns it does not know. Indexes the old
 // code builds on data are recreated by its own reconcile at boot.
-func RestoreLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, entity metadata.EntityDefinition, scope BackfillScope) (LegacyReport, error) {
+func RestoreLegacyData(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entity metadata.EntityDefinition,
+	scope BackfillScope,
+) (LegacyReport, error) {
 	desired, err := Compile(entity)
 	if err != nil {
 		return LegacyReport{}, err
@@ -143,11 +185,17 @@ func RestoreLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 		return LegacyReport{}, err
 	}
 	if actual == nil {
-		return LegacyReport{}, fmt.Errorf("%s: table does not exist, nothing to restore", desired.Table)
+		return LegacyReport{}, fmt.Errorf(
+			"%s: table does not exist, nothing to restore",
+			desired.Table,
+		)
 	}
 	t := quoteQualifiedIdent(desired.Table)
 	if !actual.HasLegacyData {
-		if _, err := pool.Exec(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN data jsonb NOT NULL DEFAULT '{}'::jsonb", t)); err != nil {
+		if _, err := pool.Exec(
+			ctx,
+			fmt.Sprintf("ALTER TABLE %s ADD COLUMN data jsonb NOT NULL DEFAULT '{}'::jsonb", t),
+		); err != nil {
 			return LegacyReport{}, err
 		}
 	}
@@ -161,7 +209,17 @@ func RestoreLegacyData(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 		entity.Name, opID, "backfill:"+desired.Table+":%"); err != nil {
 		return LegacyReport{}, err
 	}
-	if err := RunBatchedUpdate(ctx, pool, tenantID, entity.Name, desired.Table, opID, "data = "+columnsAsJSON(entity), "", scope); err != nil {
+	if err := RunBatchedUpdate(
+		ctx,
+		pool,
+		tenantID,
+		entity.Name,
+		desired.Table,
+		opID,
+		"data = "+columnsAsJSON(entity),
+		"",
+		scope,
+	); err != nil {
 		return LegacyReport{}, err
 	}
 
@@ -182,7 +240,8 @@ func frameworkFieldNeedsNoTrigger(name string) bool { return name == "code" || n
 
 // hadRealColumnBefore: which fields the pre-Phase-106 code gave a real, trigger-synced column.
 func hadRealColumnBefore(f metadata.EntityField) bool {
-	return (f.Kind == metadata.KindReference && f.RefEntity != nil) || (f.Storage != nil && *f.Storage == metadata.StorageColumn)
+	return (f.Kind == metadata.KindReference && f.RefEntity != nil) ||
+		(f.Storage != nil && *f.Storage == metadata.StorageColumn)
 }
 
 // columnsAsJSON is the SQL expression, over the row aliased t, that builds the old data object from
@@ -199,14 +258,26 @@ func columnsAsJSON(entity metadata.EntityDefinition) string {
 		}
 		pairs = append(pairs, fmt.Sprintf("(%s, to_jsonb(%s))", quoteLiteral(f.Name), col))
 	}
-	return "(SELECT COALESCE(jsonb_object_agg(x.k, x.v), '{}'::jsonb) FROM (VALUES " + strings.Join(pairs, ", ") + ") AS x(k, v) WHERE x.v IS NOT NULL)"
+	return "(SELECT COALESCE(jsonb_object_agg(x.k, x.v), '{}'::jsonb) FROM (VALUES " + strings.Join(
+		pairs,
+		", ",
+	) + ") AS x(k, v) WHERE x.v IS NOT NULL)"
 }
 
 // verifyRestored counts, per field, rows where the column has a value that data lacks.
-func verifyRestored(ctx context.Context, pool *pgxpool.Pool, desired PhysicalSchema, entity metadata.EntityDefinition) (LegacyReport, error) {
+func verifyRestored(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	desired PhysicalSchema,
+	entity metadata.EntityDefinition,
+) (LegacyReport, error) {
 	t := quoteQualifiedIdent(desired.Table)
-	report := LegacyReport{MissingByField: map[string]int64{}, StillHasLegacyData: true}
-	if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s", t)).Scan(&report.Rows); err != nil {
+	report := LegacyReport{
+		MissingByField:     map[string]int64{},
+		StillHasLegacyData: true,
+	}
+	if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s", t)).
+		Scan(&report.Rows); err != nil {
 		return LegacyReport{}, err
 	}
 	for _, f := range entity.Fields {
@@ -215,7 +286,12 @@ func verifyRestored(ctx context.Context, pool *pgxpool.Pool, desired PhysicalSch
 			col = "t." + f.Name
 		}
 		var n int64
-		q := fmt.Sprintf("SELECT count(*) FROM %s t WHERE %s IS NOT NULL AND NOT (t.data ? %s)", t, col, quoteLiteral(f.Name))
+		q := fmt.Sprintf(
+			"SELECT count(*) FROM %s t WHERE %s IS NOT NULL AND NOT (t.data ? %s)",
+			t,
+			col,
+			quoteLiteral(f.Name),
+		)
 		if err := pool.QueryRow(ctx, q).Scan(&n); err != nil {
 			return LegacyReport{}, err
 		}

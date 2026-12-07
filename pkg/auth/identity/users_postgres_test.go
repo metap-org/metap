@@ -35,20 +35,40 @@ func TestCreateUserAndVerifyCredentialsRoundTrip(t *testing.T) {
 	ok, err := VerifyCredentials(ctx, pool, email, "correct-password", nil)
 	require.NoError(t, err, "expected the correct password to verify, got %+v err=", ok)
 	require.NotNil(t, ok, "expected the correct password to verify, got %+v err=%v", ok, err)
-	require.Equal(t, created.ID, ok.ID, "expected the correct password to verify, got %+v err=%v", ok, err)
+	require.Equal(
+		t,
+		created.ID,
+		ok.ID,
+		"expected the correct password to verify, got %+v err=%v",
+		ok,
+		err,
+	)
 
 	wrong, err := VerifyCredentials(ctx, pool, email, "wrong-password", nil)
 	require.NoError(t, err)
 	require.Nil(t, wrong, "expected a wrong password to fail verification")
 
-	missing, err := VerifyCredentials(ctx, pool, "does-not-exist-"+uuid.NewString()+"@example.com", "anything", nil)
+	missing, err := VerifyCredentials(
+		ctx,
+		pool,
+		"does-not-exist-"+uuid.NewString()+"@example.com",
+		"anything",
+		nil,
+	)
 	require.NoError(t, err)
 	require.Nil(t, missing, "expected an unknown email to fail verification, not error")
 
 	found, err := FindUserByID(ctx, pool, tenantID, created.ID)
 	require.NoError(t, err, "expected to find the user by id, got %+v err=", found)
 	require.NotNil(t, found, "expected to find the user by id, got %+v err=%v", found, err)
-	require.Equal(t, email, found.Email, "expected to find the user by id, got %+v err=%v", found, err)
+	require.Equal(
+		t,
+		email,
+		found.Email,
+		"expected to find the user by id, got %+v err=%v",
+		found,
+		err,
+	)
 
 	listed, err := ListTenantUsers(ctx, pool, tenantID)
 	require.NoError(t, err)
@@ -69,7 +89,14 @@ func TestLocalePreferencesRoundTrip(t *testing.T) {
 
 	locale, err := GetLocale(ctx, pool, tenantID, userID)
 	require.NoError(t, err)
-	require.Equal(t, DefaultLocale, locale, "expected default locale %q, got %q", DefaultLocale, locale)
+	require.Equal(
+		t,
+		DefaultLocale,
+		locale,
+		"expected default locale %q, got %q",
+		DefaultLocale,
+		locale,
+	)
 
 	require.NoError(t, SetLocale(ctx, pool, tenantID, userID, "vi"))
 	locale, err = GetLocale(ctx, pool, tenantID, userID)
@@ -102,8 +129,13 @@ func TestFetchContextAttributesReadsTheCallersOwnRecordByUserID(t *testing.T) {
 	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+tableName) })
 
 	recordID := uuid.New()
-	if _, err := pool.Exec(ctx, "INSERT INTO "+tableName+" (id, tenant_id, \"userId\", department) VALUES ($1, $2, $3, 'security')",
-		recordID, tenantID, userID); err != nil {
+	if _, err := pool.Exec(
+		ctx,
+		"INSERT INTO "+tableName+" (id, tenant_id, \"userId\", department) VALUES ($1, $2, $3, 'security')",
+		recordID,
+		tenantID,
+		userID,
+	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
 

@@ -70,7 +70,11 @@ func (r *Registry) Invoke(ctx context.Context, call Call) (Object, error) {
 	h, ok := r.handlers[actionKey(call.Entity, call.Name)]
 	r.mu.RUnlock()
 	if !ok {
-		return nil, NewError(http.StatusNotFound, errcode.ActionNotFound, fmt.Sprintf("No action %q on entity %q.", call.Name, call.Entity))
+		return nil, NewError(
+			http.StatusNotFound,
+			errcode.ActionNotFound,
+			fmt.Sprintf("No action %q on entity %q.", call.Name, call.Entity),
+		)
 	}
 	return h(ctx, call)
 }

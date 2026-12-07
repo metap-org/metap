@@ -4,11 +4,11 @@ package account
 // lived in package admin.
 
 type Me struct {
-	UserId      string   `json:"userId" required:"false"`
-	TenantId    string   `json:"tenantId" required:"false"`
-	Email       string   `json:"email" required:"false"`
+	UserId      string   `json:"userId"      required:"false"`
+	TenantId    string   `json:"tenantId"    required:"false"`
+	Email       string   `json:"email"       required:"false"`
 	DisplayName string   `json:"displayName" required:"false"`
-	Roles       []string `json:"roles" required:"false"`
+	Roles       []string `json:"roles"       required:"false"`
 }
 
 type UpdateProfileRequest struct {
@@ -23,8 +23,8 @@ type ListTenantUsersRequest struct {
 }
 
 type TenantUser struct {
-	Id          string `json:"id" required:"false"`
-	Email       string `json:"email" required:"false"`
+	Id          string `json:"id"          required:"false"`
+	Email       string `json:"email"       required:"false"`
 	DisplayName string `json:"displayName" required:"false"`
 }
 

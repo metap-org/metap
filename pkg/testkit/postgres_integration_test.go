@@ -42,7 +42,10 @@ func TestNewEmptyDatabaseURLHasNoMigrationsApplied(t *testing.T) {
 	defer conn.Close(ctx)
 
 	var hasUsers bool
-	require.NoError(t, conn.QueryRow(ctx, `SELECT to_regclass('meta_users') IS NOT NULL`).Scan(&hasUsers))
+	require.NoError(
+		t,
+		conn.QueryRow(ctx, `SELECT to_regclass('meta_users') IS NOT NULL`).Scan(&hasUsers),
+	)
 	require.False(t, hasUsers)
 }
 
@@ -54,6 +57,10 @@ func TestMigratedDatabaseHoldsPlatformTablesWithoutSchemas(t *testing.T) {
 	var n int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM meta_users`).Scan(&n))
 	var schemas int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname IN ('metadata', 'control')`).Scan(&schemas))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname IN ('metadata', 'control')`).
+			Scan(&schemas),
+	)
 	require.Zero(t, schemas)
 }

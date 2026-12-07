@@ -27,7 +27,11 @@ import (
 func yes() *bool { v := true; return &v }
 
 func field(name string, kind metadata.FieldKind) metadata.EntityField {
-	return metadata.EntityField{Name: name, Label: name, Kind: kind}
+	return metadata.EntityField{
+		Name:  name,
+		Label: name,
+		Kind:  kind,
+	}
 }
 
 // Two entities, the child declared first: generation must still create the parent's table before
@@ -37,8 +41,18 @@ func shop(itemFields []metadata.EntityField) []metadata.EntityDefinition {
 	ref := field("shopId", metadata.KindReference)
 	ref.RefEntity = &parent
 	return []metadata.EntityDefinition{
-		{Name: "mig.items", Label: "Item", TableName: "migt.mig_items", Fields: append([]metadata.EntityField{ref}, itemFields...)},
-		{Name: parent, Label: "Shop", TableName: "migt.mig_shops", Fields: []metadata.EntityField{field("name", metadata.KindString)}},
+		{
+			Name:      "mig.items",
+			Label:     "Item",
+			TableName: "migt.mig_items",
+			Fields:    append([]metadata.EntityField{ref}, itemFields...),
+		},
+		{
+			Name:      parent,
+			Label:     "Shop",
+			TableName: "migt.mig_shops",
+			Fields:    []metadata.EntityField{field("name", metadata.KindString)},
+		},
 	}
 }
 
@@ -63,10 +77,20 @@ func secondItemFields() []metadata.EntityField {
 }
 
 func serviceOptions(dir string, entities []metadata.EntityDefinition) Options {
-	return Options{Name: "mig-service", Entities: entities, Migrations: os.DirFS(dir), MigrationsDir: dir}
+	return Options{
+		Name:          "mig-service",
+		Entities:      entities,
+		Migrations:    os.DirFS(dir),
+		MigrationsDir: dir,
+	}
 }
 
-func generate(t *testing.T, dir, name string, entities []metadata.EntityDefinition, opts reconciler.GenerateOptions) {
+func generate(
+	t *testing.T,
+	dir, name string,
+	entities []metadata.EntityDefinition,
+	opts reconciler.GenerateOptions,
+) {
 	t.Helper()
 	var out bytes.Buffer
 	require.NoError(t, generateMigration(dir, name, entities, opts, false, &out), out.String())
@@ -81,8 +105,11 @@ func problems(t *testing.T, pool *pgxpool.Pool, opts Options) []string {
 
 func columns(t *testing.T, pool *pgxpool.Pool, table string) map[string]string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(),
-		"SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'migt' AND table_name = $1", table)
+	rows, err := pool.Query(
+		context.Background(),
+		"SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'migt' AND table_name = $1",
+		table,
+	)
 	require.NoError(t, err)
 	defer rows.Close()
 	out := map[string]string{}
@@ -98,8 +125,10 @@ func columns(t *testing.T, pool *pgxpool.Pool, table string) map[string]string {
 func indexes(t *testing.T, pool *pgxpool.Pool) []string {
 	t.Helper()
 	var names []string
-	require.NoError(t, pool.QueryRow(context.Background(),
-		`SELECT coalesce(array_agg(indexname || ' ' || indexdef ORDER BY indexname), '{}') FROM pg_indexes WHERE schemaname = 'migt'`).Scan(&names))
+	require.NoError(t, pool.QueryRow(
+		context.Background(),
+		`SELECT coalesce(array_agg(indexname || ' ' || indexdef ORDER BY indexname), '{}') FROM pg_indexes WHERE schemaname = 'migt'`,
+	).Scan(&names))
 	return names
 }
 
@@ -111,7 +140,12 @@ func TestAFreshDatabaseTakesTheGeneratedSQLAndGivesItBack(t *testing.T) {
 	opts := serviceOptions(dir, entities)
 
 	err := requireSchema(ctx, pool, opts, entities)
-	require.ErrorIs(t, err, ErrSchemaNotReady, "an entity with no table and no migration stops the boot")
+	require.ErrorIs(
+		t,
+		err,
+		ErrSchemaNotReady,
+		"an entity with no table and no migration stops the boot",
+	)
 	assert.Contains(t, err.Error(), "mig.items: missing table migt.mig_items")
 	assert.Contains(t, err.Error(), "migrate generate")
 	assert.Empty(t, columns(t, pool, "mig_items"), "the boot check changes nothing")
@@ -132,7 +166,10 @@ func TestAFreshDatabaseTakesTheGeneratedSQLAndGivesItBack(t *testing.T) {
 	}
 
 	var again bytes.Buffer
-	require.NoError(t, generateMigration(dir, "again", entities, reconciler.GenerateOptions{}, true, &again))
+	require.NoError(
+		t,
+		generateMigration(dir, "again", entities, reconciler.GenerateOptions{}, true, &again),
+	)
 	assert.Contains(t, again.String(), "no changes")
 
 	_, err = opts.product().Down(ctx, pool, 0, nil)
@@ -151,19 +188,32 @@ func TestAChangeToALiveTableAppliesAndRollsBackKeepingItsRows(t *testing.T) {
 	before := shop(firstItemFields())
 	generate(t, dir, "init", before, reconciler.GenerateOptions{})
 	require.NoError(t, migrateUp(ctx, pool, serviceOptions(dir, before), false, &bytes.Buffer{}))
-	_, err := pool.Exec(ctx, `INSERT INTO migt.mig_items (sku, title, qty) VALUES ('a', 'first', '7')`)
+	_, err := pool.Exec(
+		ctx,
+		`INSERT INTO migt.mig_items (sku, title, qty) VALUES ('a', 'first', '7')`,
+	)
 	require.NoError(t, err)
 	columnsBefore, indexesBefore := columns(t, pool, "mig_items"), indexes(t, pool)
 
 	after := shop(secondItemFields())
 	var out bytes.Buffer
-	require.ErrorIs(t, generateMigration(dir, "change", after, reconciler.GenerateOptions{}, false, &out), reconciler.ErrColumnTypeChanged)
-	generate(t, dir, "change", after, reconciler.GenerateOptions{AllowTypeChange: true,
-		Renames: []reconciler.Rename{{Table: "migt.mig_items", From: "title", To: "name"}}})
+	require.ErrorIs(
+		t,
+		generateMigration(dir, "change", after, reconciler.GenerateOptions{}, false, &out),
+		reconciler.ErrColumnTypeChanged,
+	)
+	generate(t, dir, "change", after, reconciler.GenerateOptions{
+		AllowTypeChange: true,
+		Renames:         []reconciler.Rename{{Table: "migt.mig_items", From: "title", To: "name"}},
+	})
 	opts := serviceOptions(dir, after)
 	up, err := os.ReadFile(filepath.Join(dir, "0002_change.up.sql"))
 	require.NoError(t, err)
-	assert.True(t, migrate.NoTransaction(string(up)), "indexes on a live table are built concurrently")
+	assert.True(
+		t,
+		migrate.NoTransaction(string(up)),
+		"indexes on a live table are built concurrently",
+	)
 
 	require.ErrorIs(t, requireSchema(ctx, pool, opts, after), ErrSchemaNotReady)
 	require.NoError(t, migrateUp(ctx, pool, opts, false, &bytes.Buffer{}), string(up))
@@ -173,7 +223,11 @@ func TestAChangeToALiveTableAppliesAndRollsBackKeepingItsRows(t *testing.T) {
 	assert.Zero(t, out2.OpsApplied)
 	var name string
 	var qty float64
-	require.NoError(t, pool.QueryRow(ctx, "SELECT name, qty FROM migt.mig_items WHERE sku = 'a'").Scan(&name, &qty))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT name, qty FROM migt.mig_items WHERE sku = 'a'").
+			Scan(&name, &qty),
+	)
 	assert.Equal(t, "first", name)
 	assert.EqualValues(t, 7, qty)
 
@@ -198,13 +252,25 @@ func TestAChangeToALiveTableAppliesAndRollsBackKeepingItsRows(t *testing.T) {
 	assert.Equal(t, columnsBefore, columns(t, pool, "mig_items"))
 	assert.Equal(t, indexesBefore, indexes(t, pool))
 	var title, qtyText string
-	require.NoError(t, pool.QueryRow(ctx, "SELECT title, qty FROM migt.mig_items WHERE sku = 'a'").Scan(&title, &qtyText))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT title, qty FROM migt.mig_items WHERE sku = 'a'").
+			Scan(&title, &qtyText),
+	)
 	assert.Equal(t, "first", title)
 	previous := serviceOptions(dir, before)
 	previous.Migrations = only(t, dir, "0001_")
-	require.NoError(t, requireSchema(ctx, pool, previous, before), "the previous build runs on the rolled-back database")
+	require.NoError(
+		t,
+		requireSchema(ctx, pool, previous, before),
+		"the previous build runs on the rolled-back database",
+	)
 
-	require.NoError(t, migrateUp(ctx, pool, opts, false, &bytes.Buffer{}), "and the change applies again")
+	require.NoError(
+		t,
+		migrateUp(ctx, pool, opts, false, &bytes.Buffer{}),
+		"and the change applies again",
+	)
 	require.NoError(t, requireSchema(ctx, pool, opts, after))
 }
 
@@ -212,11 +278,18 @@ func TestAMigrationOutsideATransactionResumesWhereItStopped(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	files := fstest.MapFS{
-		"0001_two.up.sql": {Data: []byte(migrate.NoTransactionDirective + "\nCREATE TABLE public.mig_a (id int);\n" +
-			migrate.StatementBreak + "\nINSERT INTO public.mig_a SELECT id FROM public.mig_source;\n")},
+		"0001_two.up.sql": {
+			Data: []byte(
+				migrate.NoTransactionDirective + "\nCREATE TABLE public.mig_a (id int);\n" +
+					migrate.StatementBreak + "\nINSERT INTO public.mig_a SELECT id FROM public.mig_source;\n",
+			),
+		},
 		"0001_two.down.sql": {Data: []byte("DROP TABLE IF EXISTS public.mig_a;\n")},
 	}
-	product := migrate.Product{Name: "mig-resume", FS: files}
+	product := migrate.Product{
+		Name: "mig-resume",
+		FS:   files,
+	}
 
 	_, err := product.Up(ctx, pool)
 	require.ErrorContains(t, err, "statement 2 of 2")
@@ -225,7 +298,10 @@ func TestAMigrationOutsideATransactionResumesWhereItStopped(t *testing.T) {
 	require.Len(t, state.Pending, 1)
 	assert.Equal(t, 1, state.PartialDone)
 
-	_, err = pool.Exec(ctx, "CREATE TABLE public.mig_source (id int); INSERT INTO public.mig_source VALUES (1)")
+	_, err = pool.Exec(
+		ctx,
+		"CREATE TABLE public.mig_source (id int); INSERT INTO public.mig_source VALUES (1)",
+	)
 	require.NoError(t, err)
 	applied, err := product.Up(ctx, pool)
 	require.NoError(t, err, "statement 1 would fail if it ran again")
@@ -234,7 +310,9 @@ func TestAMigrationOutsideATransactionResumesWhereItStopped(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM public.mig_a").Scan(&n))
 	assert.Equal(t, 1, n)
 
-	files["0001_two.up.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE public.mig_a (id bigint);")}
+	files["0001_two.up.sql"] = &fstest.MapFile{
+		Data: []byte("CREATE TABLE public.mig_a (id bigint);"),
+	}
 	_, err = product.State(ctx, pool)
 	assert.ErrorContains(t, err, "checksum mismatch", "an applied file must not change")
 }
@@ -242,13 +320,23 @@ func TestAMigrationOutsideATransactionResumesWhereItStopped(t *testing.T) {
 func TestAFailedTransactionalMigrationLeavesNothing(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
-	product := migrate.Product{Name: "mig-atomic", FS: fstest.MapFS{
-		"0001_bad.up.sql": {Data: []byte("CREATE TABLE public.mig_kept (id int);\nSELECT * FROM public.does_not_exist;")},
-	}}
+	product := migrate.Product{
+		Name: "mig-atomic",
+		FS: fstest.MapFS{
+			"0001_bad.up.sql": {
+				Data: []byte(
+					"CREATE TABLE public.mig_kept (id int);\nSELECT * FROM public.does_not_exist;",
+				),
+			},
+		},
+	}
 	_, err := product.Up(ctx, pool)
 	require.Error(t, err)
 	var exists bool
-	require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass('public.mig_kept') IS NOT NULL").Scan(&exists))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, "SELECT to_regclass('public.mig_kept') IS NOT NULL").Scan(&exists),
+	)
 	assert.False(t, exists)
 	_, err = product.Down(ctx, pool, 0, nil)
 	assert.NoError(t, err, "nothing is recorded, so there is nothing to undo")
@@ -265,7 +353,12 @@ func TestADatabaseReconciledAtBootIsAdoptedByBaseline(t *testing.T) {
 	}
 	generate(t, dir, "init", entities, reconciler.GenerateOptions{})
 	opts := serviceOptions(dir, entities)
-	require.ErrorIs(t, requireSchema(ctx, pool, opts, entities), ErrSchemaNotReady, "the tables exist but nothing is recorded")
+	require.ErrorIs(
+		t,
+		requireSchema(ctx, pool, opts, entities),
+		ErrSchemaNotReady,
+		"the tables exist but nothing is recorded",
+	)
 
 	_, err := pool.Exec(ctx, "ALTER TABLE migt.mig_items DROP COLUMN qty")
 	require.NoError(t, err)
@@ -288,7 +381,13 @@ func TestADatabaseReconciledAtBootIsAdoptedByBaseline(t *testing.T) {
 
 func TestPlatformMigrationsUpToTheBaselineCannotBeRolledBack(t *testing.T) {
 	pool := testkit.NewPostgres(t)
-	_, err := migrate.Rollback(context.Background(), pool, platformFiles(), migrate.PlatformBaseline-1, nil)
+	_, err := migrate.Rollback(
+		context.Background(),
+		pool,
+		platformFiles(),
+		migrate.PlatformBaseline-1,
+		nil,
+	)
 	require.ErrorContains(t, err, "has no down script")
 }
 
@@ -315,20 +414,37 @@ func only(t *testing.T, dir, prefix string) fstest.MapFS {
 func TestRunningARollbackTwiceUndoesNoMore(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
-	product := migrate.Product{Name: "mig-twice", FS: fstest.MapFS{
-		"0001_init.up.sql":    {Data: []byte("CREATE TABLE public.twice_zones (id int, name text);")},
-		"0001_init.down.sql":  {Data: []byte("DROP TABLE IF EXISTS public.twice_zones;")},
-		"0002_notes.up.sql":   {Data: []byte("ALTER TABLE public.twice_zones ADD COLUMN note text;")},
-		"0002_notes.down.sql": {Data: []byte("ALTER TABLE public.twice_zones DROP COLUMN IF EXISTS note;")},
-	}}
+	product := migrate.Product{
+		Name: "mig-twice",
+		FS: fstest.MapFS{
+			"0001_init.up.sql": {
+				Data: []byte("CREATE TABLE public.twice_zones (id int, name text);"),
+			},
+			"0001_init.down.sql": {Data: []byte("DROP TABLE IF EXISTS public.twice_zones;")},
+			"0002_notes.up.sql": {
+				Data: []byte("ALTER TABLE public.twice_zones ADD COLUMN note text;"),
+			},
+			"0002_notes.down.sql": {
+				Data: []byte("ALTER TABLE public.twice_zones DROP COLUMN IF EXISTS note;"),
+			},
+		},
+	}
 	_, err := product.Up(ctx, pool)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, "INSERT INTO public.twice_zones (id, name, note) VALUES (1, 'a', NULL), (2, 'b', 'kept')")
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO public.twice_zones (id, name, note) VALUES (1, 'a', NULL), (2, 'b', 'kept')",
+	)
 	require.NoError(t, err)
 
 	var plans []migrate.RollbackPlan
 	run := func() []int64 {
-		done, err := product.Down(ctx, pool, 1, func(p migrate.RollbackPlan) error { plans = append(plans, p); return nil })
+		done, err := product.Down(
+			ctx,
+			pool,
+			1,
+			func(p migrate.RollbackPlan) error { plans = append(plans, p); return nil },
+		)
 		require.NoError(t, err)
 		return done
 	}
@@ -336,7 +452,13 @@ func TestRunningARollbackTwiceUndoesNoMore(t *testing.T) {
 	assert.Empty(t, run())
 	require.Len(t, plans, 1, "with nothing to undo nobody is asked")
 	assert.False(t, plans[0].IncludesFirst)
-	assert.Equal(t, []migrate.Loss{{Migration: "0002_notes.down.sql", What: "column public.twice_zones.note", Rows: 1}}, plans[0].Losses)
+	assert.Equal(
+		t,
+		[]migrate.Loss{
+			{Migration: "0002_notes.down.sql", What: "column public.twice_zones.note", Rows: 1},
+		},
+		plans[0].Losses,
+	)
 	var rows int
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM public.twice_zones").Scan(&rows))
 	assert.Equal(t, 2, rows)

@@ -101,7 +101,10 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (action.AuditQuery, 
 
 func mountAuditEvents(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
-	acc.Authenticated.Get("/api/{entity}/{recordId}/audit-events", func(w http.ResponseWriter, r *http.Request) {
-		listRecordAuditEvents(w, r, state)
-	})
+	acc.Authenticated.Get(
+		"/api/{entity}/{recordId}/audit-events",
+		func(w http.ResponseWriter, r *http.Request) {
+			listRecordAuditEvents(w, r, state)
+		},
+	)
 }

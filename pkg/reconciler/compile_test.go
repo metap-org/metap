@@ -10,12 +10,18 @@ import (
 )
 
 func plainField(name string, kind metadata.FieldKind) metadata.EntityField {
-	return metadata.EntityField{Name: name, Label: name, Kind: kind}
+	return metadata.EntityField{
+		Name:  name,
+		Label: name,
+		Kind:  kind,
+	}
 }
 
 func testEntity(name string, fields []metadata.EntityField) metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: name, Label: name, TableName: QualifiedTableNameFor(name),
+		Name:      name,
+		Label:     name,
+		TableName: QualifiedTableNameFor(name),
 		Fields:    fields,
 		ListViews: []metadata.EntityListView{{Name: "default", Label: "Default", MaxLimit: 50}},
 	}
@@ -32,7 +38,12 @@ func TestTableNameManglesDots(t *testing.T) {
 func TestQualifiedTableNameForDefaultsToEntitySchema(t *testing.T) {
 	got := QualifiedTableNameFor("hr.employees")
 	require.Equal(t, "entities.hr_employees", got, "got %q", got)
-	require.Equal(t, QualifiedTableNameIn("hr.employees", EntitySchema), QualifiedTableNameFor("hr.employees"), "expected equal")
+	require.Equal(
+		t,
+		QualifiedTableNameIn("hr.employees", EntitySchema),
+		QualifiedTableNameFor("hr.employees"),
+		"expected equal",
+	)
 }
 
 func TestQualifiedTableNameInHonorsADifferentSchema(t *testing.T) {
@@ -51,7 +62,9 @@ func TestFrameworkColumnsAlwaysPresent(t *testing.T) {
 }
 
 func TestPlainFieldGetsAColumnButNoIndex(t *testing.T) {
-	schema, err := Compile(testEntity("t.e", []metadata.EntityField{plainField("notes", metadata.KindString)}))
+	schema, err := Compile(
+		testEntity("t.e", []metadata.EntityField{plainField("notes", metadata.KindString)}),
+	)
 	require.NoError(t, err)
 	require.Len(t, schema.Columns, len(frameworkColumns)+1, "got %d columns", len(schema.Columns))
 	if len(fieldIdx(schema)) != 0 {
@@ -196,7 +209,13 @@ func TestSearchableAndUniqueFieldGetsBothAGinIndexAndAPartialUniqueIndex(t *test
 }
 
 func TestCompositeUniqueConstraintBuildsOnePartialUniqueIndexOverBothFields(t *testing.T) {
-	e := testEntity("t.e", []metadata.EntityField{plainField("type", metadata.KindString), plainField("value", metadata.KindString)})
+	e := testEntity(
+		"t.e",
+		[]metadata.EntityField{
+			plainField("type", metadata.KindString),
+			plainField("value", metadata.KindString),
+		},
+	)
 	e.UniqueConstraints = []metadata.EntityUniqueConstraint{{Fields: []string{"type", "value"}}}
 	schema, err := Compile(e)
 	require.NoError(t, err)
@@ -219,7 +238,9 @@ func TestCompositeUniqueIndexNameIsDeterministicallyTruncatedWhenTooLong(t *test
 }
 
 func TestFieldNameCollidingWithAFrameworkColumnIsRejected(t *testing.T) {
-	_, err := Compile(testEntity("t.e", []metadata.EntityField{plainField("version", metadata.KindString)}))
+	_, err := Compile(
+		testEntity("t.e", []metadata.EntityField{plainField("version", metadata.KindString)}),
+	)
 	require.Error(t, err, "got %v", err)
 	require.Contains(t, err.Error(), "version", "got %v", err)
 }
@@ -255,7 +276,15 @@ func TestNoIndexLeadsWithOrIsOnTenantID(t *testing.T) {
 	slug.Unique = boolp(true)
 	dept := plainField("departmentId", metadata.KindString)
 	dept.Indexed = boolp(true)
-	e := testEntity("t.e", []metadata.EntityField{slug, dept, plainField("type", metadata.KindString), plainField("value", metadata.KindString)})
+	e := testEntity(
+		"t.e",
+		[]metadata.EntityField{
+			slug,
+			dept,
+			plainField("type", metadata.KindString),
+			plainField("value", metadata.KindString),
+		},
+	)
 	e.UniqueConstraints = []metadata.EntityUniqueConstraint{{Fields: []string{"type", "value"}}}
 	schema, err := Compile(e)
 	require.NoError(t, err)
@@ -264,7 +293,11 @@ func TestNoIndexLeadsWithOrIsOnTenantID(t *testing.T) {
 		require.NotContains(t, idx.Expression, "tenant_id", "index %s", name)
 	}
 	require.Equal(t, `"slug"`, schema.Indexes[indexName("t.e", "slug", "uniq")].Expression)
-	require.Equal(t, `"type", "value"`, schema.Indexes[compositeUniqueIndexName("t.e", []string{"type", "value"})].Expression)
+	require.Equal(
+		t,
+		`"type", "value"`,
+		schema.Indexes[compositeUniqueIndexName("t.e", []string{"type", "value"})].Expression,
+	)
 }
 
 func TestNonUniqueFkColumnKeepsSingleColumnIndex(t *testing.T) {

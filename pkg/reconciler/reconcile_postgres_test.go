@@ -25,7 +25,10 @@ func reconcilerTestPool(t *testing.T) *pgxpool.Pool {
 // dropReconcilerTableIfExists: table is a bare name — every table-per-entity table lives in
 // EntitySchema, never public.
 func dropReconcilerTableIfExists(t *testing.T, pool *pgxpool.Pool, table string) {
-	_, err := pool.Exec(context.Background(), fmt.Sprintf(`DROP TABLE IF EXISTS %q.%q CASCADE`, EntitySchema, table))
+	_, err := pool.Exec(
+		context.Background(),
+		fmt.Sprintf(`DROP TABLE IF EXISTS %q.%q CASCADE`, EntitySchema, table),
+	)
 	require.NoError(t, err)
 }
 
@@ -57,11 +60,23 @@ func TestReconcileConvergesToZeroOpsOnASecondPass(t *testing.T) {
 
 	second, err := Reconcile(ctx, pool, tenantID, def, nil)
 	require.NoError(t, err)
-	require.Equal(t, 0, second.OpsApplied, "second reconcile against the same desired state must be a no-op, got %d ops", second.OpsApplied)
+	require.Equal(
+		t,
+		0,
+		second.OpsApplied,
+		"second reconcile against the same desired state must be a no-op, got %d ops",
+		second.OpsApplied,
+	)
 
 	third, err := Reconcile(ctx, pool, tenantID, def, nil)
 	require.NoError(t, err)
-	require.Equal(t, 0, third.OpsApplied, "convergence must hold indefinitely, got %d ops", third.OpsApplied)
+	require.Equal(
+		t,
+		0,
+		third.OpsApplied,
+		"convergence must hold indefinitely, got %d ops",
+		third.OpsApplied,
+	)
 }
 
 // Regression for the real, twice-hit "transition-state" bug: a unique:true field still enforced
@@ -94,7 +109,13 @@ func TestUniqueFieldConvergesFromALegacyBlanketConstraintToAPartialIndexInOnePas
 	// under the *same* name, no partial predicate.
 	_, err = pool.Exec(ctx, fmt.Sprintf(`DROP INDEX CONCURRENTLY "entities".%q`, indexName))
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, fmt.Sprintf(`ALTER TABLE entities.test_reconciler_unique_transition ADD CONSTRAINT %q UNIQUE (sku)`, indexName))
+	_, err = pool.Exec(
+		ctx,
+		fmt.Sprintf(
+			`ALTER TABLE entities.test_reconciler_unique_transition ADD CONSTRAINT %q UNIQUE (sku)`,
+			indexName,
+		),
+	)
 	require.NoError(t, err)
 
 	// Pass 2: reconcile against the same desired state again.
@@ -103,12 +124,20 @@ func TestUniqueFieldConvergesFromALegacyBlanketConstraintToAPartialIndexInOnePas
 
 	third, err := Reconcile(ctx, pool, tenantID, def, nil)
 	require.NoError(t, err)
-	require.Equal(t, 0, third.OpsApplied, "must converge within 1 corrective pass, got %d ops", third.OpsApplied)
+	require.Equal(
+		t,
+		0,
+		third.OpsApplied,
+		"must converge within 1 corrective pass, got %d ops",
+		third.OpsApplied,
+	)
 
 	var isPartial bool
-	err = pool.QueryRow(ctx,
+	err = pool.QueryRow(
+		ctx,
 		`SELECT indpred IS NOT NULL FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1`,
-		indexName).Scan(&isPartial)
+		indexName,
+	).Scan(&isPartial)
 	require.NoError(t, err)
 	require.True(t, isPartial, "must end up a partial index, not still the blanket constraint")
 }
@@ -147,9 +176,17 @@ func legacyEntity(entityName string) metadata.EntityDefinition {
 func seedLegacyRows(t *testing.T, pool *pgxpool.Pool, bare string, tenants ...uuid.UUID) {
 	t.Helper()
 	for i := range tenants {
-		_, err := pool.Exec(context.Background(), fmt.Sprintf(
-			`INSERT INTO entities.%s (data) VALUES ($1::jsonb)`, bare),
-			fmt.Sprintf(`{"amount":"%d.50","title":"row %d","due":"2026-01-%02d","done":true,"extra":{"a":[1,2]}}`, 10+i, i, i+1))
+		_, err := pool.Exec(
+			context.Background(),
+			fmt.Sprintf(
+				`INSERT INTO entities.%s (data) VALUES ($1::jsonb)`, bare),
+			fmt.Sprintf(
+				`{"amount":"%d.50","title":"row %d","due":"2026-01-%02d","done":true,"extra":{"a":[1,2]}}`,
+				10+i,
+				i,
+				i+1,
+			),
+		)
 		require.NoError(t, err)
 	}
 	// A row with most fields absent and a JSON null: neither may become a value.
@@ -173,7 +210,12 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 	def := legacyEntity(entityName)
 
 	_, err := Reconcile(ctx, pool, sentinel, def, nil)
-	require.ErrorIs(t, err, ErrLegacyDataColumn, "a normal reconcile must refuse a table that still has data")
+	require.ErrorIs(
+		t,
+		err,
+		ErrLegacyDataColumn,
+		"a normal reconcile must refuse a table that still has data",
+	)
 
 	out, err := MigrateLegacy(ctx, pool, sentinel, def, ScopeAllTenants)
 	require.NoError(t, err)
@@ -185,7 +227,9 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 	var due *string
 	var extra *string
 	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(
-		`SELECT title, amount::float8, done, due::text, extra::text FROM %s WHERE title = 'row 1'`, table)).
+		`SELECT title, amount::float8, done, due::text, extra::text FROM %s WHERE title = 'row 1'`,
+		table,
+	)).
 		Scan(&title, &amount, &done, &due, &extra))
 	require.Equal(t, "row 1", *title)
 	require.Equal(t, 11.5, *amount)
@@ -194,13 +238,24 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 	require.JSONEq(t, `{"a":[1,2]}`, *extra)
 
 	var nullDue bool
-	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(`SELECT due IS NULL AND amount IS NULL FROM %s WHERE title = 'sparse'`, table)).Scan(&nullDue))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, fmt.Sprintf(`SELECT due IS NULL AND amount IS NULL FROM %s WHERE title = 'sparse'`, table)).
+			Scan(&nullDue),
+	)
 	require.True(t, nullDue, "an absent field and a JSON null must both stay NULL")
 
 	var triggers int
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT count(*) FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`, table).Scan(&triggers))
-	require.Zero(t, triggers, "the old sync trigger must be gone, or it would overwrite native writes with NULL")
+	require.NoError(t, pool.QueryRow(
+		ctx,
+		`SELECT count(*) FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`,
+		table,
+	).Scan(&triggers))
+	require.Zero(
+		t,
+		triggers,
+		"the old sync trigger must be gone, or it would overwrite native writes with NULL",
+	)
 
 	report, err := VerifyLegacy(ctx, pool, sentinel, def)
 	require.NoError(t, err)
@@ -209,16 +264,27 @@ func TestLegacyTableMovesToNativeColumnsAcrossTenantsThenDropsData(t *testing.T)
 
 	require.NoError(t, DropLegacyData(ctx, pool, sentinel, def))
 	var hasData bool
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = $1 AND column_name = 'data')`, bare).Scan(&hasData))
+	require.NoError(t, pool.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = $1 AND column_name = 'data')`,
+		bare,
+	).Scan(&hasData))
 	require.False(t, hasData)
 
 	converged, err := Reconcile(ctx, pool, sentinel, def, nil)
 	require.NoError(t, err)
-	require.Zero(t, converged.OpsApplied, "a migrated table must converge to zero ops, got %d", converged.OpsApplied)
+	require.Zero(
+		t,
+		converged.OpsApplied,
+		"a migrated table must converge to zero ops, got %d",
+		converged.OpsApplied,
+	)
 
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s`, table)).Scan(&count))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %s`, table)).Scan(&count),
+	)
 	require.Equal(t, 3, count, "no row may be lost by the move")
 }
 
@@ -235,7 +301,11 @@ func TestNewEntityTableHasNoDataColumn(t *testing.T) {
 	require.NoError(t, err)
 
 	var cols []string
-	rows, err := pool.Query(ctx, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = $1`, bare)
+	rows, err := pool.Query(
+		ctx,
+		`SELECT column_name FROM information_schema.columns WHERE table_schema = 'entities' AND table_name = $1`,
+		bare,
+	)
 	require.NoError(t, err)
 	for rows.Next() {
 		var c string
@@ -244,7 +314,11 @@ func TestNewEntityTableHasNoDataColumn(t *testing.T) {
 	}
 	rows.Close()
 	require.NotContains(t, cols, "data")
-	require.Subset(t, cols, []string{"amount", "title", "due", "done", "extra", "id", "version", "deleted"})
+	require.Subset(
+		t,
+		cols,
+		[]string{"amount", "title", "due", "done", "extra", "id", "version", "deleted"},
+	)
 
 	again, err := Reconcile(ctx, pool, uuid.New(), def, nil)
 	require.NoError(t, err)
@@ -263,7 +337,10 @@ func TestReferenceFieldGetsARealFkOnceBothEntitiesAreTables(t *testing.T) {
 		dropReconcilerTableIfExists(t, pool, "test_reconciler_departments")
 	})
 
-	departments := testEntity("test.reconciler_departments", []metadata.EntityField{plainField("name", metadata.KindString)})
+	departments := testEntity(
+		"test.reconciler_departments",
+		[]metadata.EntityField{plainField("name", metadata.KindString)},
+	)
 	if _, err := Reconcile(ctx, pool, tenantID, departments, nil); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
@@ -290,7 +367,9 @@ func insertRawRow(ctx context.Context, pool *pgxpool.Pool, table string, data st
 	// data is a JSON object keyed by column name; jsonb_populate_record spreads it over the table's
 	// own columns, so the helper does not care which fields a test entity declares.
 	_, err := pool.Exec(ctx, fmt.Sprintf(
-		`INSERT INTO %[1]s SELECT r.* FROM jsonb_populate_record(NULL::%[1]s, $2::jsonb || jsonb_build_object('id', $1::text, 'version', 1, 'deleted', false, 'created_at', now()::text, 'updated_at', now()::text)) r`, table),
+		`INSERT INTO %[1]s SELECT r.* FROM jsonb_populate_record(NULL::%[1]s, $2::jsonb || jsonb_build_object('id', $1::text, 'version', 1, 'deleted', false, 'created_at', now()::text, 'updated_at', now()::text)) r`,
+		table,
+	),
 		uuid.New(), data)
 	return err
 }
@@ -324,15 +403,27 @@ func TestUniqueMeansUniqueInTheDatabase(t *testing.T) {
 	require.NoError(t, err)
 	again, err := Reconcile(ctx, pool, uuid.Nil, def, nil)
 	require.NoError(t, err)
-	require.Equal(t, 0, again.OpsApplied, "must converge within 1 corrective pass, got %d ops", again.OpsApplied)
+	require.Equal(
+		t,
+		0,
+		again.OpsApplied,
+		"must converge within 1 corrective pass, got %d ops",
+		again.OpsApplied,
+	)
 
 	require.NoError(t, insertRawRow(ctx, pool, table, `{"slug":"web"}`))
-	require.Error(t, insertRawRow(ctx, pool, table, `{"slug":"web"}`), "the same value must be refused")
+	require.Error(
+		t,
+		insertRawRow(ctx, pool, table, `{"slug":"web"}`),
+		"the same value must be refused",
+	)
 
 	var tenantIndexes int
-	require.NoError(t, pool.QueryRow(ctx,
+	require.NoError(t, pool.QueryRow(
+		ctx,
 		`SELECT count(*) FROM pg_indexes WHERE schemaname = 'entities' AND tablename = $1 AND indexdef LIKE '%tenant_id%'`,
-		bare).Scan(&tenantIndexes))
+		bare,
+	).Scan(&tenantIndexes))
 	require.Equal(t, 0, tenantIndexes, "no index may mention tenant_id")
 }
 
@@ -361,7 +452,10 @@ func TestRestoreLegacyDataRebuildsDataAfterTheDropAndCanRollForwardAgain(t *test
 	require.NoError(t, DropLegacyData(ctx, pool, sentinel, def))
 
 	// The new code writes a row natively: columns only.
-	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (title, amount, done) VALUES ('native', 99.5, true)`, table))
+	_, err = pool.Exec(
+		ctx,
+		fmt.Sprintf(`INSERT INTO %s (title, amount, done) VALUES ('native', 99.5, true)`, table),
+	)
 	require.NoError(t, err)
 
 	report, err := RestoreLegacyData(ctx, pool, sentinel, def, ScopeAllTenants)
@@ -372,18 +466,36 @@ func TestRestoreLegacyDataRebuildsDataAfterTheDropAndCanRollForwardAgain(t *test
 	}
 
 	var data string
-	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(`SELECT data::text FROM %s WHERE title = 'native'`, table)).Scan(&data))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, fmt.Sprintf(`SELECT data::text FROM %s WHERE title = 'native'`, table)).
+			Scan(&data),
+	)
 	require.JSONEq(t, `{"title":"native","amount":99.5,"done":true}`, data)
 	var richer string
-	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(`SELECT data::text FROM %s WHERE title = 'row 0'`, table)).Scan(&richer))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, fmt.Sprintf(`SELECT data::text FROM %s WHERE title = 'row 0'`, table)).
+			Scan(&richer),
+	)
 	require.Contains(t, richer, `"extra": {"a": [1, 2]}`, "a JSON field comes back whole")
 
 	var triggers int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`, table).Scan(&triggers))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`, table).
+			Scan(&triggers),
+	)
 	require.Equal(t, 1, triggers, "the old sync trigger for the Storage: column field is back")
 
 	// The old code now runs and writes data only; the trigger keeps its column in step.
-	_, err = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (data) VALUES ('{"title":"old code","amount":"5.25"}'::jsonb)`, table))
+	_, err = pool.Exec(
+		ctx,
+		fmt.Sprintf(
+			`INSERT INTO %s (data) VALUES ('{"title":"old code","amount":"5.25"}'::jsonb)`,
+			table,
+		),
+	)
 	require.NoError(t, err)
 
 	// Roll forward again: refused until migrated, then the old-code row reaches its columns.
@@ -393,7 +505,11 @@ func TestRestoreLegacyDataRebuildsDataAfterTheDropAndCanRollForwardAgain(t *test
 	require.NoError(t, err)
 	var title string
 	var amount float64
-	require.NoError(t, pool.QueryRow(ctx, fmt.Sprintf(`SELECT title, amount::float8 FROM %s WHERE title = 'old code'`, table)).Scan(&title, &amount))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, fmt.Sprintf(`SELECT title, amount::float8 FROM %s WHERE title = 'old code'`, table)).
+			Scan(&title, &amount),
+	)
 	require.Equal(t, 5.25, amount)
 	require.NoError(t, DropLegacyData(ctx, pool, sentinel, def))
 }
@@ -410,14 +526,21 @@ func TestChangingAFieldsKindIsRefusedNotIgnored(t *testing.T) {
 	_, err := Reconcile(ctx, pool, uuid.New(), asText, nil)
 	require.NoError(t, err)
 
-	asNumber := testEntity(entityName, []metadata.EntityField{plainField("qty", metadata.KindNumber)})
+	asNumber := testEntity(
+		entityName,
+		[]metadata.EntityField{plainField("qty", metadata.KindNumber)},
+	)
 	_, err = Reconcile(ctx, pool, uuid.New(), asNumber, nil)
 	require.ErrorIs(t, err, ErrColumnTypeChanged)
 	require.Contains(t, err.Error(), "qty")
 
 	// With the explicit widen_type migration the type changes, and the same reconcile then converges.
 	_, err = RunMigration(ctx, pool, uuid.New(), entityName, "entities."+bare,
-		MigrationOp{Kind: MigWidenType, WidenField: "qty", WidenToSQLType: "double precision"}, QuarantinePolicy{Kind: PolicyBlock}, "kind-change")
+		MigrationOp{
+			Kind:           MigWidenType,
+			WidenField:     "qty",
+			WidenToSQLType: "double precision",
+		}, QuarantinePolicy{Kind: PolicyBlock}, "kind-change")
 	require.NoError(t, err)
 	out, err := Reconcile(ctx, pool, uuid.New(), asNumber, nil)
 	require.NoError(t, err)

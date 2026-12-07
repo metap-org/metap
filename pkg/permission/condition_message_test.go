@@ -10,11 +10,19 @@ import (
 
 func TestConditionMessageRoundTripsThroughJSON(t *testing.T) {
 	c := AllCondition(
-		AttributeCondition("a", OpEq, LiteralValue(json.RawMessage("1"))).WithMessage("A must be 1"),
+		AttributeCondition(
+			"a",
+			OpEq,
+			LiteralValue(json.RawMessage("1")),
+		).WithMessage("A must be 1"),
 	).WithMessage("group")
 	raw, err := json.Marshal(c)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"all":[{"attribute":"a","op":"eq","value":{"literal":1},"message":"A must be 1"}],"message":"group"}`, string(raw))
+	assert.JSONEq(
+		t,
+		`{"all":[{"attribute":"a","op":"eq","value":{"literal":1},"message":"A must be 1"}],"message":"group"}`,
+		string(raw),
+	)
 
 	var back PolicyCondition
 	require.NoError(t, json.Unmarshal(raw, &back))
@@ -37,12 +45,22 @@ func TestFailureNamesTheLeafAndKeepsTheTechnicalReason(t *testing.T) {
 	assert.Equal(t, "status", f.Attribute)
 	assert.JSONEq(t, `"bad"`, string(f.Actual))
 	reason, _ := result.Reason()
-	assert.Contains(t, reason, "condition failed", "callers that only read Reason keep the old text")
+	assert.Contains(
+		t,
+		reason,
+		"condition failed",
+		"callers that only read Reason keep the old text",
+	)
 }
 
 func TestMessageKeyRoundTripsThroughJSON(t *testing.T) {
 	c := AllCondition(
-		AttributeCondition("a", OpEq, LiteralValue(json.RawMessage("1"))).WithMessage("m").WithMessageKey("k.leaf"),
+		AttributeCondition(
+			"a",
+			OpEq,
+			LiteralValue(json.RawMessage("1")),
+		).WithMessage("m").
+			WithMessageKey("k.leaf"),
 	).WithMessageKey("k.group")
 	raw, err := json.Marshal(c)
 	require.NoError(t, err)

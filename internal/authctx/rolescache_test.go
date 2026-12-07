@@ -58,7 +58,12 @@ func TestRolesAreKeyedByTenantAndUser(t *testing.T) {
 	_, _ = c.get(context.Background(), tenant, user, counting(&calls, "a"))
 	_, _ = c.get(context.Background(), other, user, counting(&calls, "b"))
 	_, _ = c.get(context.Background(), tenant, uuid.New(), counting(&calls, "c"))
-	require.Equal(t, 3, calls, "the same user in another tenant, and another user, are separate entries")
+	require.Equal(
+		t,
+		3,
+		calls,
+		"the same user in another tenant, and another user, are separate entries",
+	)
 }
 
 func TestRolesAreReadAgainAfterTheTTL(t *testing.T) {
@@ -107,7 +112,10 @@ func TestACallerEditingItsRolesDoesNotChangeTheNextRequest(t *testing.T) {
 	first.roles[0] = "admin"
 	scoped := []permission.ScopedRole{{Role: "analyst"}}
 	_, _ = c.get(context.Background(), tenant, user, func(context.Context) (callerRoles, error) {
-		return callerRoles{roles: []string{"viewer"}, scoped: scoped}, nil
+		return callerRoles{
+			roles:  []string{"viewer"},
+			scoped: scoped,
+		}, nil
 	})
 	second, _ := c.get(context.Background(), tenant, user, counting(&calls, "unused"))
 	require.Equal(t, []string{"viewer"}, second.roles)

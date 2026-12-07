@@ -43,22 +43,40 @@ func newCreateFixture(t *testing.T, entities ...metadata.EntityDefinition) creat
 	router := NewMockTxBeginner(t)
 	perms := NewMockPermissionChecker(t)
 	tenantID := uuid.New()
-	rc := &permission.RequestContext{TenantID: tenantID.String(), UserID: uuid.NewString(), Roles: []string{"admin"}, HasRoles: true}
-	return createFixture{svc: NewService(router, &md, perms), router: router, perms: perms, tenantID: tenantID, rc: rc}
+	rc := &permission.RequestContext{
+		TenantID: tenantID.String(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{"admin"},
+		HasRoles: true,
+	}
+	return createFixture{
+		svc:      NewService(router, &md, perms),
+		router:   router,
+		perms:    perms,
+		tenantID: tenantID,
+		rc:       rc,
+	}
 }
 
 // allowUpToBegin sets up the permission calls a Create makes before opening a transaction.
 func (f createFixture) allowUpToBegin(entity string) {
 	f.perms.EXPECT().ScopedTenant(f.rc).Return(f.tenantID, nil)
 	f.perms.EXPECT().CanCreateEntity(mock.Anything, f.rc, entity).Return(permission.Allowed(), nil)
-	f.perms.EXPECT().LoadSnapshot(mock.Anything, f.tenantID, entity).Return(&permission.PermissionSnapshot{}, nil)
+	f.perms.EXPECT().
+		LoadSnapshot(mock.Anything, f.tenantID, entity).
+		Return(&permission.PermissionSnapshot{}, nil)
 }
 
 func widgetEntity() metadata.EntityDefinition {
 	system := true
 	return ventity(
 		vfield("name", metadata.KindString, true),
-		metadata.EntityField{Name: "lastUsedAt", Label: "lastUsedAt", Kind: metadata.KindString, System: &system},
+		metadata.EntityField{
+			Name:   "lastUsedAt",
+			Label:  "lastUsedAt",
+			Kind:   metadata.KindString,
+			System: &system,
+		},
 	)
 }
 
@@ -66,7 +84,13 @@ func TestCreateUnknownEntityIs404WithoutCheckingPermissions(t *testing.T) {
 	f := newCreateFixture(t, widgetEntity())
 	f.perms.EXPECT().ScopedTenant(f.rc).Return(f.tenantID, nil)
 
-	_, err := f.svc.Create(context.Background(), "test.nope", vobj(map[string]any{"name": "x"}), f.rc, nil)
+	_, err := f.svc.Create(
+		context.Background(),
+		"test.nope",
+		vobj(map[string]any{"name": "x"}),
+		f.rc,
+		nil,
+	)
 	var resErr *Error
 	require.ErrorAs(t, err, &resErr)
 	assert.EqualValues(t, 404, resErr.Status)
@@ -77,9 +101,18 @@ func TestCreateDeniedByEntityPolicyIs403AndNeverOpensATransaction(t *testing.T) 
 	f := newCreateFixture(t, widgetEntity())
 	f.perms.EXPECT().ScopedTenant(f.rc).Return(f.tenantID, nil)
 	f.perms.EXPECT().CanCreateEntity(mock.Anything, f.rc, "test.widgets").
-		Return(permission.PermissionDecision{Allowed: false, Reason: "no_create_policy"}, nil)
+		Return(permission.PermissionDecision{
+			Allowed: false,
+			Reason:  "no_create_policy",
+		}, nil)
 
-	_, err := f.svc.Create(context.Background(), "test.widgets", vobj(map[string]any{"name": "x"}), f.rc, nil)
+	_, err := f.svc.Create(
+		context.Background(),
+		"test.widgets",
+		vobj(map[string]any{"name": "x"}),
+		f.rc,
+		nil,
+	)
 	var resErr *Error
 	require.ErrorAs(t, err, &resErr)
 	assert.EqualValues(t, 403, resErr.Status)
@@ -127,9 +160,17 @@ func TestCreateMapsAnUnavailableTenantToAClientFacingStatus(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			f := newCreateFixture(t, widgetEntity())
 			f.allowUpToBegin("test.widgets")
-			f.router.EXPECT().Begin(mock.Anything, f.tenantID).Return(nil, &tenancy.RouterError{Kind: tc.kind})
+			f.router.EXPECT().
+				Begin(mock.Anything, f.tenantID).
+				Return(nil, &tenancy.RouterError{Kind: tc.kind})
 
-			_, err := f.svc.Create(context.Background(), "test.widgets", vobj(map[string]any{"name": "x"}), f.rc, nil)
+			_, err := f.svc.Create(
+				context.Background(),
+				"test.widgets",
+				vobj(map[string]any{"name": "x"}),
+				f.rc,
+				nil,
+			)
 			var resErr *Error
 			require.ErrorAs(t, err, &resErr)
 			assert.Equal(t, tc.status, resErr.Status)
@@ -144,7 +185,13 @@ func TestCreatePropagatesAnUnexpectedRouterError(t *testing.T) {
 	boom := errors.New("connection refused")
 	f.router.EXPECT().Begin(mock.Anything, f.tenantID).Return(nil, boom)
 
-	_, err := f.svc.Create(context.Background(), "test.widgets", vobj(map[string]any{"name": "x"}), f.rc, nil)
+	_, err := f.svc.Create(
+		context.Background(),
+		"test.widgets",
+		vobj(map[string]any{"name": "x"}),
+		f.rc,
+		nil,
+	)
 	require.ErrorIs(t, err, boom)
 }
 
@@ -153,6 +200,12 @@ func TestCreatePropagatesATenantScopingError(t *testing.T) {
 	boom := errors.New("tenant mismatch")
 	f.perms.EXPECT().ScopedTenant(f.rc).Return(uuid.Nil, boom)
 
-	_, err := f.svc.Create(context.Background(), "test.widgets", vobj(map[string]any{"name": "x"}), f.rc, nil)
+	_, err := f.svc.Create(
+		context.Background(),
+		"test.widgets",
+		vobj(map[string]any{"name": "x"}),
+		f.rc,
+		nil,
+	)
 	require.ErrorIs(t, err, boom)
 }

@@ -29,7 +29,19 @@ func (s *loaderStore) load(_ context.Context, tenant uuid.UUID) ([]PolicyRow, er
 	return s.rows[tenant], nil
 }
 
-func (s *loaderStore) CreatePolicy(context.Context, uuid.UUID, string, string, []string, bool, *PolicyCondition, *uuid.UUID, string, *PolicySubject, PolicyEffect) (PolicyRow, error) {
+func (s *loaderStore) CreatePolicy(
+	context.Context,
+	uuid.UUID,
+	string,
+	string,
+	[]string,
+	bool,
+	*PolicyCondition,
+	*uuid.UUID,
+	string,
+	*PolicySubject,
+	PolicyEffect,
+) (PolicyRow, error) {
 	s.created++
 	return PolicyRow{}, nil
 }
@@ -37,13 +49,26 @@ func (s *loaderStore) DeletePolicy(context.Context, uuid.UUID, uuid.UUID) error 
 	s.deleted++
 	return nil
 }
-func (s *loaderStore) SyncBasicPolicies(context.Context, uuid.UUID, string, []RoleActionGrant, *uuid.UUID) ([]PolicyRow, error) {
+
+func (s *loaderStore) SyncBasicPolicies(
+	context.Context,
+	uuid.UUID,
+	string,
+	[]RoleActionGrant,
+	*uuid.UUID,
+) ([]PolicyRow, error) {
 	s.synced++
 	return nil, nil
 }
 
 func policy(entity, action string, effect PolicyEffect, roles ...string) PolicyRow {
-	return PolicyRow{Entity: entity, Action: action, Roles: roles, HasRoles: len(roles) > 0, Effect: effect}
+	return PolicyRow{
+		Entity:   entity,
+		Action:   action,
+		Roles:    roles,
+		HasRoles: len(roles) > 0,
+		Effect:   effect,
+	}
 }
 
 func newMatrix(t *testing.T, s *loaderStore, ttl time.Duration) (*MatrixStore, *time.Time) {
@@ -80,7 +105,11 @@ func TestMatrixLoadsATenantOncePerTTLAndAnswersByEntityAndAction(t *testing.T) {
 	require.Len(t, update, 2)
 	none, err := m.FindContextPolicies(context.Background(), tenant, "waf.zones", "delete")
 	require.NoError(t, err)
-	require.Empty(t, none, "no policy for an action means no rows, which the check turns into a deny")
+	require.Empty(
+		t,
+		none,
+		"no policy for an action means no rows, which the check turns into a deny",
+	)
 	require.Equal(t, 1, s.loads)
 }
 
@@ -100,7 +129,11 @@ func TestMatrixKeepsTenantsApart(t *testing.T) {
 
 func TestMatrixReloadsAfterTheTTL(t *testing.T) {
 	tenant := uuid.New()
-	s := &loaderStore{rows: map[uuid.UUID][]PolicyRow{tenant: {policy("waf.zones", "read", EffectAllow, "viewer")}}}
+	s := &loaderStore{
+		rows: map[uuid.UUID][]PolicyRow{
+			tenant: {policy("waf.zones", "read", EffectAllow, "viewer")},
+		},
+	}
 	m, clock := newMatrix(t, s, 45*time.Second)
 
 	_, _ = m.FindContextPolicies(context.Background(), tenant, "waf.zones", "read")
@@ -133,12 +166,28 @@ func TestMatrixFailedLoadIsAnErrorAndNotCached(t *testing.T) {
 
 func TestMatrixWritesGoThroughAndDropTheTenant(t *testing.T) {
 	tenant := uuid.New()
-	s := &loaderStore{rows: map[uuid.UUID][]PolicyRow{tenant: {policy("waf.zones", "read", EffectAllow, "viewer")}}}
+	s := &loaderStore{
+		rows: map[uuid.UUID][]PolicyRow{
+			tenant: {policy("waf.zones", "read", EffectAllow, "viewer")},
+		},
+	}
 	m, _ := newMatrix(t, s, time.Hour)
 	ctx := context.Background()
 
 	_, _ = m.FindContextPolicies(ctx, tenant, "waf.zones", "read")
-	_, err := m.CreatePolicy(ctx, tenant, "waf.zones", "read", nil, false, nil, nil, "", nil, EffectAllow)
+	_, err := m.CreatePolicy(
+		ctx,
+		tenant,
+		"waf.zones",
+		"read",
+		nil,
+		false,
+		nil,
+		nil,
+		"",
+		nil,
+		EffectAllow,
+	)
 	require.NoError(t, err)
 	_, _ = m.FindContextPolicies(ctx, tenant, "waf.zones", "read")
 	require.Equal(t, 2, s.loads, "CreatePolicy dropped the matrix")
@@ -159,7 +208,11 @@ func TestMatrixWritesGoThroughAndDropTheTenant(t *testing.T) {
 
 func TestMatrixCallerCannotChangeWhatTheNextCheckReads(t *testing.T) {
 	tenant := uuid.New()
-	s := &loaderStore{rows: map[uuid.UUID][]PolicyRow{tenant: {policy("waf.zones", "read", EffectAllow, "viewer")}}}
+	s := &loaderStore{
+		rows: map[uuid.UUID][]PolicyRow{
+			tenant: {policy("waf.zones", "read", EffectAllow, "viewer")},
+		},
+	}
 	m, _ := newMatrix(t, s, time.Minute)
 
 	first, _ := m.FindContextPolicies(context.Background(), tenant, "waf.zones", "read")
@@ -186,25 +239,50 @@ func TestPermissionDecisionsAreTheSameThroughTheMatrix(t *testing.T) {
 		roles []string
 		check func(*PermissionService, *RequestContext) (PermissionDecision, error)
 	}{
-		{"viewer reads", []string{"viewer"}, func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
-			return p.CanReadEntity(context.Background(), rc, "waf.zones")
-		}},
-		{"viewer cannot update", []string{"viewer"}, func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
-			return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
-		}},
-		{"analyst updates", []string{"analyst"}, func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
-			return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
-		}},
-		{"deny wins over allow", []string{"analyst", "intern"}, func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
-			return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
-		}},
-		{"no policy is a deny", []string{"viewer"}, func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
-			return p.CanDeleteEntity(context.Background(), rc, "waf.zones")
-		}},
+		{
+			"viewer reads",
+			[]string{"viewer"},
+			func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
+				return p.CanReadEntity(context.Background(), rc, "waf.zones")
+			},
+		},
+		{
+			"viewer cannot update",
+			[]string{"viewer"},
+			func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
+				return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
+			},
+		},
+		{
+			"analyst updates",
+			[]string{"analyst"},
+			func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
+				return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
+			},
+		},
+		{
+			"deny wins over allow",
+			[]string{"analyst", "intern"},
+			func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
+				return p.CanUpdateEntity(context.Background(), rc, "waf.zones")
+			},
+		},
+		{
+			"no policy is a deny",
+			[]string{"viewer"},
+			func(p *PermissionService, rc *RequestContext) (PermissionDecision, error) {
+				return p.CanDeleteEntity(context.Background(), rc, "waf.zones")
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rc := &RequestContext{TenantID: tenant.String(), UserID: uuid.NewString(), Roles: c.roles, HasRoles: true}
+			rc := &RequestContext{
+				TenantID: tenant.String(),
+				UserID:   uuid.NewString(),
+				Roles:    c.roles,
+				HasRoles: true,
+			}
 			want, err := c.check(direct, rc)
 			require.NoError(t, err)
 			got, err := c.check(viaMatrix, rc)
@@ -220,7 +298,11 @@ type directStore struct {
 	rows map[uuid.UUID][]PolicyRow
 }
 
-func (d directStore) FindContextPolicies(_ context.Context, tenant uuid.UUID, entity, action string) ([]PolicyRow, error) {
+func (d directStore) FindContextPolicies(
+	_ context.Context,
+	tenant uuid.UUID,
+	entity, action string,
+) ([]PolicyRow, error) {
 	var out []PolicyRow
 	for _, r := range d.rows[tenant] {
 		if r.Entity == entity && r.Action == action {

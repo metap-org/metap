@@ -137,7 +137,8 @@ func ResolveFieldStorageTier(field EntityField) FieldStorageTier {
 		}
 		return TierGeneratedColumn
 	}
-	if boolVal(field.Indexed) || boolVal(field.Sortable) || boolVal(field.Unique) || boolVal(field.Searchable) {
+	if boolVal(field.Indexed) || boolVal(field.Sortable) || boolVal(field.Unique) ||
+		boolVal(field.Searchable) {
 		return TierGeneratedColumn
 	}
 	return TierJsonb

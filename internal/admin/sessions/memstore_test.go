@@ -25,7 +25,10 @@ type memSession struct {
 }
 
 func newMemStore() *memStore {
-	return &memStore{identities: map[[2]uuid.UUID]uuid.UUID{}, sessions: map[uuid.UUID]*memSession{}}
+	return &memStore{
+		identities: map[[2]uuid.UUID]uuid.UUID{},
+		sessions:   map[uuid.UUID]*memSession{},
+	}
 }
 
 func (m *memStore) person(tenant uuid.UUID) (member uuid.UUID) {
@@ -41,8 +44,15 @@ func (m *memStore) signIn(tenant, member uuid.UUID, ttl time.Duration, now time.
 	defer m.mu.Unlock()
 	id := uuid.New()
 	m.sessions[id] = &memSession{Session: identity.Session{
-		ID: id, AccountID: m.identities[[2]uuid.UUID{tenant, member}], MemberID: member, TenantID: tenant,
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ttl), IP: "203.0.113.7", UserAgent: "test",
+		ID:         id,
+		AccountID:  m.identities[[2]uuid.UUID{tenant, member}],
+		MemberID:   member,
+		TenantID:   tenant,
+		CreatedAt:  now,
+		LastSeenAt: now,
+		ExpiresAt:  now.Add(ttl),
+		IP:         "203.0.113.7",
+		UserAgent:  "test",
 	}}
 	return id
 }
@@ -57,7 +67,11 @@ func (m *memStore) AccountOf(_ context.Context, tenant, member uuid.UUID) (uuid.
 	return id, nil
 }
 
-func (m *memStore) List(_ context.Context, accountID uuid.UUID, now time.Time) ([]identity.Session, error) {
+func (m *memStore) List(
+	_ context.Context,
+	accountID uuid.UUID,
+	now time.Time,
+) ([]identity.Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []identity.Session{}
@@ -81,7 +95,11 @@ func (m *memStore) Revoke(_ context.Context, accountID, sessionID uuid.UUID, _ t
 	return nil
 }
 
-func (m *memStore) RevokeOthers(_ context.Context, accountID, keep uuid.UUID, now time.Time) (int, error) {
+func (m *memStore) RevokeOthers(
+	_ context.Context,
+	accountID, keep uuid.UUID,
+	now time.Time,
+) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0

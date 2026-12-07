@@ -16,7 +16,12 @@ import (
 )
 
 func serviceErr(status uint16, code, message string, fieldErrors map[string][]string) error {
-	return &action.Error{Status: status, Code: code, Message: message, FieldErrors: fieldErrors}
+	return &action.Error{
+		Status:      status,
+		Code:        code,
+		Message:     message,
+		FieldErrors: fieldErrors,
+	}
 }
 
 // IdentityError maps pkg/identity's sign-in and password errors onto the platform error envelope;
@@ -24,13 +29,23 @@ func serviceErr(status uint16, code, message string, fieldErrors map[string][]st
 func IdentityError(err error) error {
 	switch {
 	case errors.Is(err, identity.ErrInvalidCredentials):
-		return serviceErr(http.StatusUnauthorized, errcode.InvalidCredentials, "Invalid email or password.", nil)
+		return serviceErr(
+			http.StatusUnauthorized,
+			errcode.InvalidCredentials,
+			"Invalid email or password.",
+			nil,
+		)
 	case errors.Is(err, identity.ErrLocked):
 		return serviceErr(http.StatusTooManyRequests, errcode.AccountLocked, err.Error(), nil)
 	case errors.Is(err, identity.ErrDisabled):
 		return serviceErr(http.StatusForbidden, errcode.AccountDisabled, err.Error(), nil)
 	case errors.Is(err, identity.ErrWeakPassword):
-		return serviceErr(http.StatusBadRequest, errcode.WeakPassword, err.Error(), map[string][]string{"password": {err.Error()}})
+		return serviceErr(
+			http.StatusBadRequest,
+			errcode.WeakPassword,
+			err.Error(),
+			map[string][]string{"password": {err.Error()}},
+		)
 	}
 	return err
 }
@@ -84,25 +99,51 @@ func SameOrigin(raw, base string) bool {
 	if err != nil || err2 != nil || u.Host == "" || b.Host == "" {
 		return false
 	}
-	return (u.Scheme == "https" || u.Scheme == "http") && u.Scheme == b.Scheme && strings.EqualFold(u.Host, b.Host)
+	return (u.Scheme == "https" || u.Scheme == "http") && u.Scheme == b.Scheme &&
+		strings.EqualFold(u.Host, b.Host)
 }
 
 func errSSONotSetUp() error {
-	return serviceErr(http.StatusNotFound, errcode.NotFound, "Single sign-on is not set up for this workspace.", nil)
+	return serviceErr(
+		http.StatusNotFound,
+		errcode.NotFound,
+		"Single sign-on is not set up for this workspace.",
+		nil,
+	)
 }
 
 func errSSOUnavailable() error {
-	return serviceErr(http.StatusServiceUnavailable, errcode.SSOFailed, "Single sign-on is not available right now.", nil)
+	return serviceErr(
+		http.StatusServiceUnavailable,
+		errcode.SSOFailed,
+		"Single sign-on is not available right now.",
+		nil,
+	)
 }
 
 func errSSOUnreachable() error {
-	return serviceErr(http.StatusBadGateway, errcode.SSOFailed, "The identity provider could not be reached.", nil)
+	return serviceErr(
+		http.StatusBadGateway,
+		errcode.SSOFailed,
+		"The identity provider could not be reached.",
+		nil,
+	)
 }
 
 func errSSOUnverified() error {
-	return serviceErr(http.StatusForbidden, errcode.SSOFailed, "The identity provider's answer could not be verified.", nil)
+	return serviceErr(
+		http.StatusForbidden,
+		errcode.SSOFailed,
+		"The identity provider's answer could not be verified.",
+		nil,
+	)
 }
 
 func errSSOState() error {
-	return serviceErr(http.StatusBadRequest, errcode.SSOFailed, "The sign-in link is unknown, used or expired. Start again.", nil)
+	return serviceErr(
+		http.StatusBadRequest,
+		errcode.SSOFailed,
+		"The sign-in link is unknown, used or expired. Start again.",
+		nil,
+	)
 }

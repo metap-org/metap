@@ -48,7 +48,11 @@ const codeColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::uuid
 // CreateAuthorizationCode is issued by the authorize endpoint once the caller (an
 // already-authenticated session) is treated as approving the client's request. Returns (row,
 // rawCode): rawCode is what actually goes on the redirect URL, never persisted — only its hash is.
-func CreateAuthorizationCode(ctx context.Context, db DBTX, input CreateCodeInput) (*AuthorizationCode, string, error) {
+func CreateAuthorizationCode(
+	ctx context.Context,
+	db DBTX,
+	input CreateCodeInput,
+) (*AuthorizationCode, string, error) {
 	rawCode, err := GenerateOpaqueToken()
 	if err != nil {
 		return nil, "", err
@@ -88,7 +92,13 @@ func CreateAuthorizationCode(ctx context.Context, db DBTX, input CreateCodeInput
 // single-use regardless of whether the PKCE check that follows passes.
 //
 // Returns (nil, nil) when no row matches.
-func ConsumeAuthorizationCode(ctx context.Context, db DBTX, rawCode string, clientID uuid.UUID, redirectURI string) (*AuthorizationCode, error) {
+func ConsumeAuthorizationCode(
+	ctx context.Context,
+	db DBTX,
+	rawCode string,
+	clientID uuid.UUID,
+	redirectURI string,
+) (*AuthorizationCode, error) {
 	row := db.QueryRow(ctx,
 		`UPDATE meta_oauth_authorization_codes SET used_at = now()
 		 WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3

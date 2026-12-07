@@ -34,7 +34,12 @@ func HasKid(token string) bool {
 
 // DecodeEdDSA verifies token's signature with the key its kid names in src, plus the standard
 // audience/issuer/expiry checks, and returns its claims.
-func DecodeEdDSA(ctx context.Context, tokenString string, src KeySource, leeway time.Duration) (*AccessClaims, error) {
+func DecodeEdDSA(
+	ctx context.Context,
+	tokenString string,
+	src KeySource,
+	leeway time.Duration,
+) (*AccessClaims, error) {
 	unverified, _, err := jwt.NewParser().ParseUnverified(tokenString, jwt.MapClaims{})
 	if err != nil {
 		return nil, err
@@ -48,7 +53,10 @@ func DecodeEdDSA(ctx context.Context, tokenString string, src KeySource, leeway 
 		return nil, err
 	}
 	var wire jwksClaims
-	_, err = jwt.ParseWithClaims(tokenString, &wire, func(t *jwt.Token) (any, error) { return key, nil },
+	_, err = jwt.ParseWithClaims(
+		tokenString,
+		&wire,
+		func(t *jwt.Token) (any, error) { return key, nil },
 		jwt.WithValidMethods([]string{"EdDSA"}),
 		jwt.WithAudience(JWTAudience),
 		jwt.WithIssuer(JWTIssuer),

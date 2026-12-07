@@ -15,7 +15,15 @@ import (
 
 // Update changes a record: resolve, authorize the entity, load the record, authorize it, prepare
 // the merged data, persist.
-func (s *Service) Update(ctx context.Context, entityName string, id uuid.UUID, expectedVersion int32, rawData Object, rc *permission.RequestContext, reason *string) (Record, error) {
+func (s *Service) Update(
+	ctx context.Context,
+	entityName string,
+	id uuid.UUID,
+	expectedVersion int32,
+	rawData Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	c, err := s.resolve(ctx, rc, entityName)
 	if err != nil {
 		return Record{}, err
@@ -47,18 +55,30 @@ func (s *Service) Update(ctx context.Context, entityName string, id uuid.UUID, e
 		extraSet += ", status = " + quoteLit(*sv)
 	}
 	return s.persist(ctx, c, snapshot, write{
-		userID: userID, reason: reason,
+		userID:    userID,
+		reason:    reason,
 		sql:       buildUpdateSQL(c.entity, extraSet),
 		args:      []any{json.RawMessage(p.dataJSON), userID, id, expectedVersion, p.code},
 		unique:    true,
 		versioned: true,
 		emit: func(ctx context.Context, tx pgx.Tx, record Record) error {
-			return workflow.EmitUpdated(ctx, tx, c.entity, c.tenantID, record.ID, p.data, record.Version)
+			return workflow.EmitUpdated(
+				ctx,
+				tx,
+				c.entity,
+				c.tenantID,
+				record.ID,
+				p.data,
+				record.Version,
+			)
 		},
 		previous:    cur.record.Data,
 		auditAction: audit.ActionUpdate,
 		diff: func(Record) audit.JsonObject {
-			return audit.DiffJSONObjects(audit.JsonObject(cur.record.Data), audit.JsonObject(p.data))
+			return audit.DiffJSONObjects(
+				audit.JsonObject(cur.record.Data),
+				audit.JsonObject(p.data),
+			)
 		},
 	})
 }
@@ -71,11 +91,22 @@ type updated struct {
 }
 
 // prepareUpdate merges the caller's changes onto the stored record and checks the result. No I/O.
-func prepareUpdate(entity metadata.EntityDefinition, snapshot *permission.PermissionSnapshot, rc *permission.RequestContext, existing *Record, raw Object) (updated, error) {
+func prepareUpdate(
+	entity metadata.EntityDefinition,
+	snapshot *permission.PermissionSnapshot,
+	rc *permission.RequestContext,
+	existing *Record,
+	raw Object,
+) (updated, error) {
 	if fe := rejectSystemFields(entity, raw); fe != nil {
 		return updated{}, BadRequest("").WithFields(fe)
 	}
-	if d := snapshot.AssertWritableFields(rc, keysOf(raw), permission.JsonObject(existing.Data), true); !d.Allowed {
+	if d := snapshot.AssertWritableFields(
+		rc,
+		keysOf(raw),
+		permission.JsonObject(existing.Data),
+		true,
+	); !d.Allowed {
 		return updated{}, forbiddenWithField(d)
 	}
 
@@ -103,7 +134,15 @@ func prepareUpdate(entity metadata.EntityDefinition, snapshot *permission.Permis
 	// The record as it will be must still be reachable: an update cannot move a record out of the
 	// caller's scopes (nor into one they have no update right in).
 	if len(rc.ScopedRoles) > 0 {
-		if d := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, existing.ID.String(), permission.JsonObject(data), permission.ActionUpdate, ""); !d.Allowed {
+		if d := snapshot.CanAccessRecord(
+			rc,
+			entity.Name,
+			entity.Scopes,
+			existing.ID.String(),
+			permission.JsonObject(data),
+			permission.ActionUpdate,
+			"",
+		); !d.Allowed {
 			return updated{}, forbidden(d)
 		}
 	}
@@ -112,5 +151,9 @@ func prepareUpdate(entity metadata.EntityDefinition, snapshot *permission.Permis
 	if err != nil {
 		return updated{}, err
 	}
-	return updated{data: data, dataJSON: dataJSON, code: codeOf(data)}, nil
+	return updated{
+		data:     data,
+		dataJSON: dataJSON,
+		code:     codeOf(data),
+	}, nil
 }

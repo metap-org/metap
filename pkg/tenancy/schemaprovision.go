@@ -35,7 +35,8 @@ func ProvisionSchema(ctx context.Context, pool *pgxpool.Pool, schemaName string)
 
 	var present bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $1 AND c.relname = 'meta_users')`, schemaName).Scan(&present); err != nil {
+		WHERE n.nspname = $1 AND c.relname = 'meta_users')`, schemaName).
+		Scan(&present); err != nil {
 		return err
 	}
 	if present {

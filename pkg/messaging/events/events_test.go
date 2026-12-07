@@ -16,10 +16,25 @@ func TestParseTopic(t *testing.T) {
 		rk   string
 		want Topic
 	}{
-		{"crm.customers.workflow.transitioned", Topic{Kind: KindTransitioned, Entity: "crm.customers"}},
-		{"crm.customers.record.created", Topic{Kind: KindRecord, Entity: "crm.customers", Action: RecordCreated}},
-		{"waf.zones.record.updated", Topic{Kind: KindRecord, Entity: "waf.zones", Action: RecordUpdated}},
-		{"waf.zones.record.deleted", Topic{Kind: KindRecord, Entity: "waf.zones", Action: RecordDeleted}},
+		{"crm.customers.workflow.transitioned", Topic{
+			Kind:   KindTransitioned,
+			Entity: "crm.customers",
+		}},
+		{"crm.customers.record.created", Topic{
+			Kind:   KindRecord,
+			Entity: "crm.customers",
+			Action: RecordCreated,
+		}},
+		{"waf.zones.record.updated", Topic{
+			Kind:   KindRecord,
+			Entity: "waf.zones",
+			Action: RecordUpdated,
+		}},
+		{"waf.zones.record.deleted", Topic{
+			Kind:   KindRecord,
+			Entity: "waf.zones",
+			Action: RecordDeleted,
+		}},
 		{"waf.zones.record.exploded", Topic{Kind: KindOther}},
 		{".workflow.transitioned", Topic{Kind: KindOther}},
 		{"cron.job.due", Topic{Kind: KindOther}},
@@ -31,8 +46,15 @@ func TestParseTopic(t *testing.T) {
 }
 
 func TestBuildersRoundTripThroughParse(t *testing.T) {
-	assert.Equal(t, Topic{Kind: KindTransitioned, Entity: "a.b"}, ParseTopic(WorkflowTransitioned("a.b")))
-	assert.Equal(t, Topic{Kind: KindRecord, Entity: "a.b", Action: RecordDeleted}, ParseTopic(Record("a.b", RecordDeleted)))
+	assert.Equal(t, Topic{
+		Kind:   KindTransitioned,
+		Entity: "a.b",
+	}, ParseTopic(WorkflowTransitioned("a.b")))
+	assert.Equal(t, Topic{
+		Kind:   KindRecord,
+		Entity: "a.b",
+		Action: RecordDeleted,
+	}, ParseTopic(Record("a.b", RecordDeleted)))
 	assert.Equal(t, "waf.*.record.*", RecordPattern("waf.*", ""))
 }
 
@@ -53,14 +75,27 @@ func (r *recordingTx) Exec(_ context.Context, _ string, args ...any) (pgconn.Com
 func TestEmitRejectsInvalidAndWritesValidEvents(t *testing.T) {
 	tx := &recordingTx{}
 	id := uuid.New()
-	require.Error(t, Emit(context.Background(), tx, Event{Topic: "a.*", AggregateType: "x", AggregateID: id}))
-	require.Error(t, Emit(context.Background(), tx, Event{Topic: "a.b", AggregateType: "", AggregateID: id}))
+	require.Error(t, Emit(context.Background(), tx, Event{
+		Topic:         "a.*",
+		AggregateType: "x",
+		AggregateID:   id,
+	}))
+	require.Error(t, Emit(context.Background(), tx, Event{
+		Topic:         "a.b",
+		AggregateType: "",
+		AggregateID:   id,
+	}))
 	assert.Nil(t, tx.args, "nothing is written for a rejected event")
 
 	type paid struct {
 		Amount int `json:"amount"`
 	}
-	require.NoError(t, Emit(context.Background(), tx, Event{Topic: "billing.invoice.paid", AggregateType: "invoice", AggregateID: id, Payload: paid{42}}))
+	require.NoError(t, Emit(context.Background(), tx, Event{
+		Topic:         "billing.invoice.paid",
+		AggregateType: "invoice",
+		AggregateID:   id,
+		Payload:       paid{42},
+	}))
 	assert.Equal(t, "billing.invoice.paid", tx.args[0])
 	assert.JSONEq(t, `{"amount":42}`, string(tx.args[3].(json.RawMessage)))
 }
@@ -68,7 +103,13 @@ func TestEmitRejectsInvalidAndWritesValidEvents(t *testing.T) {
 func TestPlatformPayloadsCarryVersionAndDecode(t *testing.T) {
 	tx := &recordingTx{}
 	tenant, rec := uuid.New(), uuid.New()
-	require.NoError(t, EmitTransitioned(context.Background(), tx, "a.b", Transitioned{TenantID: tenant, RecordID: rec, Action: "go", From: "x", To: "y"}))
+	require.NoError(t, EmitTransitioned(context.Background(), tx, "a.b", Transitioned{
+		TenantID: tenant,
+		RecordID: rec,
+		Action:   "go",
+		From:     "x",
+		To:       "y",
+	}))
 	p, err := Decode[Transitioned](tx.args[3].(json.RawMessage))
 	require.NoError(t, err)
 	assert.Equal(t, PayloadVersion, p.Version)

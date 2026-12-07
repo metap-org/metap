@@ -22,7 +22,11 @@ type Renewal struct {
 // login (startedAt) gets a fresh auth.sessionTtlSeconds window. It reports false, changing nothing,
 // for every reason not to renew (past the absolute cap, a subject that is not a person, a token that
 // cannot be minted): the caller keeps what it has.
-func (s *Service) Renew(ctx context.Context, rc *permission.RequestContext, startedAt time.Time) (*Renewal, bool) {
+func (s *Service) Renew(
+	ctx context.Context,
+	rc *permission.RequestContext,
+	startedAt time.Time,
+) (*Renewal, bool) {
 	tenantID, err := uuid.Parse(rc.TenantID)
 	if err != nil {
 		return nil, false
@@ -43,7 +47,10 @@ func (s *Service) Renew(ctx context.Context, rc *permission.RequestContext, star
 	if sid, err := uuid.Parse(rc.SessionID); err == nil {
 		_ = s.store.ExtendSession(ctx, sid, time.Duration(ttl)*time.Second, s.now())
 	}
-	return &Renewal{Token: token, TTLSeconds: ttl}, true
+	return &Renewal{
+		Token:      token,
+		TTLSeconds: ttl,
+	}, true
 }
 
 // IssueToken mints a fresh Bearer token for the caller's own identity and session, for a browser
@@ -57,10 +64,20 @@ func (s *Service) IssueToken(ctx context.Context, rc *permission.RequestContext)
 	if err != nil {
 		return "", err
 	}
-	token, err := s.d.MintSession(tenantID, userID, s.d.Effective(ctx, tenantID).GetU64(config.AuthSessionTTLSeconds), rc.SessionID)
+	token, err := s.d.MintSession(
+		tenantID,
+		userID,
+		s.d.Effective(ctx, tenantID).GetU64(config.AuthSessionTTLSeconds),
+		rc.SessionID,
+	)
 	if err != nil {
 		if isNotIssuer(err) {
-			return "", serviceErr(http.StatusNotImplemented, errcode.NotTokenIssuer, err.Error(), nil)
+			return "", serviceErr(
+				http.StatusNotImplemented,
+				errcode.NotTokenIssuer,
+				err.Error(),
+				nil,
+			)
 		}
 		return "", err
 	}

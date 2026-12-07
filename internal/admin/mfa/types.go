@@ -4,12 +4,12 @@ package mfa
 // package admin.
 
 type MfaStatus struct {
-	Enabled           bool  `json:"enabled" required:"false"`
+	Enabled           bool  `json:"enabled"           required:"false"`
 	RecoveryCodesLeft int32 `json:"recoveryCodesLeft" required:"false"`
 }
 
 type MfaEnrollment struct {
-	Secret     string `json:"secret" required:"false"`
+	Secret     string `json:"secret"     required:"false"`
 	OtpauthUri string `json:"otpauthUri" required:"false"`
 }
 

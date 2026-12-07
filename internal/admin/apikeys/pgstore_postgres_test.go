@@ -20,7 +20,10 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 			Store: NewPgStore(pool),
 			member: func(tenant uuid.UUID) uuid.UUID {
 				m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
-					TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "password-1"})
+					TenantID: tenant,
+					Email:    uuid.NewString() + "@example.com",
+					Password: "password-1",
+				})
 				require.NoError(t, err)
 				return m.ID
 			},

@@ -23,7 +23,12 @@ type Store interface {
 	// Status says whether a confirmed factor exists and how many recovery codes are unused (0 when off).
 	Status(ctx context.Context, id uuid.UUID) (on bool, codesLeft int, err error)
 	// Begin starts (or restarts) enrolment and returns the secret and the otpauth URI the app scans.
-	Begin(ctx context.Context, id uuid.UUID, account string, now time.Time) (secret, uri string, err error)
+	Begin(
+		ctx context.Context,
+		id uuid.UUID,
+		account string,
+		now time.Time,
+	) (secret, uri string, err error)
 	// Confirm checks the first code from the app, turns the factor on and returns the recovery codes.
 	Confirm(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error)
 	// Disable checks a current or recovery code and turns the factor off.

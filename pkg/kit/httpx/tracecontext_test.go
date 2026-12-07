@@ -12,8 +12,20 @@ func TestParsesAWellFormedTraceparent(t *testing.T) {
 	h := http.Header{}
 	h.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 	ctx := TraceContextFromHeaders(h)
-	require.Equal(t, "4bf92f3577b34da6a3ce929d0e0e4736", ctx.TraceID, "got trace id %q", ctx.TraceID)
-	require.Equal(t, "00f067aa0ba902b7", ctx.ParentSpanID, "got parent span id %q", ctx.ParentSpanID)
+	require.Equal(
+		t,
+		"4bf92f3577b34da6a3ce929d0e0e4736",
+		ctx.TraceID,
+		"got trace id %q",
+		ctx.TraceID,
+	)
+	require.Equal(
+		t,
+		"00f067aa0ba902b7",
+		ctx.ParentSpanID,
+		"got parent span id %q",
+		ctx.ParentSpanID,
+	)
 	require.True(t, ctx.Sampled, "expected sampled")
 	require.Equal(t, 16, len(ctx.SpanID), "got span id length %d", len(ctx.SpanID))
 }
@@ -39,7 +51,11 @@ func TestRejectsAllZeroTraceID(t *testing.T) {
 }
 
 func TestToTraceparentHeaderRoundTrips(t *testing.T) {
-	ctx := TraceContext{TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Sampled: true}
+	ctx := TraceContext{
+		TraceID: "4bf92f3577b34da6a3ce929d0e0e4736",
+		SpanID:  "00f067aa0ba902b7",
+		Sampled: true,
+	}
 	header := ctx.ToTraceparentHeader()
 	traceID, parentID, sampled, ok := parseTraceparent(header)
 	require.True(t, ok, "expected to parse")

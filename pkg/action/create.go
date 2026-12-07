@@ -13,7 +13,13 @@ import (
 )
 
 // Create writes a new record: resolve, authorize the entity, prepare the data, persist.
-func (s *Service) Create(ctx context.Context, entityName string, rawData Object, rc *permission.RequestContext, reason *string) (Record, error) {
+func (s *Service) Create(
+	ctx context.Context,
+	entityName string,
+	rawData Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (Record, error) {
 	c, err := s.resolve(ctx, rc, entityName)
 	if err != nil {
 		return Record{}, err
@@ -34,7 +40,8 @@ func (s *Service) Create(ctx context.Context, entityName string, rawData Object,
 		return Record{}, err
 	}
 	return s.persist(ctx, c, snapshot, write{
-		userID: userID, reason: reason,
+		userID: userID,
+		reason: reason,
 		sql:    buildInsertSQL(c.entity),
 		args:   []any{p.code, p.status, userID, userID, json.RawMessage(p.dataJSON)},
 		unique: true,
@@ -59,7 +66,12 @@ type created struct {
 }
 
 // prepareCreate turns the caller's payload into the row to insert, or says why it cannot. No I/O.
-func prepareCreate(entity metadata.EntityDefinition, snapshot *permission.PermissionSnapshot, rc *permission.RequestContext, raw Object) (created, error) {
+func prepareCreate(
+	entity metadata.EntityDefinition,
+	snapshot *permission.PermissionSnapshot,
+	rc *permission.RequestContext,
+	raw Object,
+) (created, error) {
 	if d := snapshot.AssertWritableFields(rc, keysOf(raw), nil, false); !d.Allowed {
 		return created{}, forbiddenWithField(d)
 	}
@@ -73,7 +85,12 @@ func prepareCreate(entity metadata.EntityDefinition, snapshot *permission.Permis
 	recomputeFields(entity, data)
 
 	// A caller whose role is scoped may create only inside their scopes (roadmap 115 M1).
-	if d := snapshot.CanCreateInScope(rc, entity.Name, entity.Scopes, permission.JsonObject(data)); !d.Allowed {
+	if d := snapshot.CanCreateInScope(
+		rc,
+		entity.Name,
+		entity.Scopes,
+		permission.JsonObject(data),
+	); !d.Allowed {
 		return created{}, forbidden(d)
 	}
 
@@ -97,7 +114,12 @@ func prepareCreate(entity metadata.EntityDefinition, snapshot *permission.Permis
 	if err != nil {
 		return created{}, err
 	}
-	return created{data: data, dataJSON: dataJSON, status: statusArg, code: codeOf(data)}, nil
+	return created{
+		data:     data,
+		dataJSON: dataJSON,
+		status:   statusArg,
+		code:     codeOf(data),
+	}, nil
 }
 
 // keysOf lists a payload's field names.

@@ -45,7 +45,11 @@ func TestTheMigrateCommandAdoptsAnExistingDatabase(t *testing.T) {
 	}
 	ledger := func() bool {
 		var ok bool
-		require.NoError(t, pool.QueryRow(context.Background(), "SELECT to_regclass('metadata.metap_product_migrations') IS NOT NULL").Scan(&ok))
+		require.NoError(
+			t,
+			pool.QueryRow(context.Background(), "SELECT to_regclass('metadata.metap_product_migrations') IS NOT NULL").
+				Scan(&ok),
+		)
 		return ok
 	}
 
@@ -78,7 +82,10 @@ func TestTheMigrateCommandAdoptsAnExistingDatabase(t *testing.T) {
 	_, err = run("down", "--to", "0", "--yes")
 	require.ErrorContains(t, err, "add --include-first", "--yes alone does not drop every table")
 
-	_, err = pool.Exec(context.Background(), `INSERT INTO migt.mig_shops DEFAULT VALUES; INSERT INTO migt.mig_shops DEFAULT VALUES`)
+	_, err = pool.Exec(
+		context.Background(),
+		`INSERT INTO migt.mig_shops DEFAULT VALUES; INSERT INTO migt.mig_shops DEFAULT VALUES`,
+	)
 	require.NoError(t, err)
 	out, err = run("down", "--to", "0")
 	require.ErrorIs(t, err, migrate.ErrNotConfirmed)

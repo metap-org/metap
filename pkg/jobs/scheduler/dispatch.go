@@ -32,13 +32,22 @@ const executorDeferDelay = 15 * time.Second
 // at the message level. The one thing the message waits for is a run it cannot take yet: it is
 // deferred until the holder finishes (then it is acked as a duplicate) or the holder's lease runs
 // out (then it runs the job).
-func RunExecutor(ctx context.Context, connect func() (eventbus.EventBus, error), pool *pgxpool.Pool, config *ExecutorConfig) error {
+func RunExecutor(
+	ctx context.Context,
+	connect func() (eventbus.EventBus, error),
+	pool *pgxpool.Pool,
+	config *ExecutorConfig,
+) error {
 	policy := &eventbus.RetryPolicy{Delays: []time.Duration{executorDeferDelay}}
 	return eventbus.RunResilientConsumer(ctx, ExecutorQueue, cron.RoutingKey, policy, connect,
 		func(ctx context.Context, event *eventbus.ConsumedEvent) {
 			var payload cron.CronJobDuePayload
 			if err := json.Unmarshal(event.Payload, &payload); err != nil {
-				slog.Warn("malformed cron.job.due payload, routed to dead-letter queue", standard.LogError, err)
+				slog.Warn(
+					"malformed cron.job.due payload, routed to dead-letter queue",
+					standard.LogError,
+					err,
+				)
 				event.NackLogged(false)
 				return
 			}
@@ -47,7 +56,13 @@ func RunExecutor(ctx context.Context, connect func() (eventbus.EventBus, error),
 				return
 			}
 			if err := event.Defer(ctx, policy); err != nil {
-				slog.Warn("failed to defer cron.job.due, leaving it to be redelivered", standard.LogRunID, payload.RunID, standard.LogError, err)
+				slog.Warn(
+					"failed to defer cron.job.due, leaving it to be redelivered",
+					standard.LogRunID,
+					payload.RunID,
+					standard.LogError,
+					err,
+				)
 				event.NackLogged(true)
 			}
 		})
@@ -80,7 +95,12 @@ const (
 // request, so there is no ambient trace otherwise — a fresh root trace means every outbound
 // workflow_transition/bulk_query_action/webhook call this job makes propagates onward, and a
 // record written by a cron job is traceable back to the run that caused it.
-func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, payload *cron.CronJobDuePayload) ExecuteResult {
+func Execute(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	config *ExecutorConfig,
+	payload *cron.CronJobDuePayload,
+) ExecuteResult {
 	tc := httpx.TraceContextFromHeaders(http.Header{})
 	ctx = httpx.WithTraceContext(ctx, tc)
 	if payload.TenantID == uuid.Nil {
@@ -90,14 +110,31 @@ func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, pa
 	token, claim, err := cron.ClaimRun(ctx, pool, payload.RunID, config.runLease())
 	switch {
 	case err != nil:
-		slog.Error("failed to claim cron job run", standard.LogRunID, payload.RunID, standard.LogError, err)
+		slog.Error(
+			"failed to claim cron job run",
+			standard.LogRunID,
+			payload.RunID,
+			standard.LogError,
+			err,
+		)
 		return ExecuteDeferred
 	case claim == cron.ClaimSettled:
-		slog.Warn("cron job run already completed or waiting, skipping duplicate dispatch (redelivered message)",
-			standard.LogRunID, payload.RunID, standard.LogJobID, payload.JobID)
+		slog.Warn(
+			"cron job run already completed or waiting, skipping duplicate dispatch (redelivered message)",
+			standard.LogRunID,
+			payload.RunID,
+			standard.LogJobID,
+			payload.JobID,
+		)
 		return ExecuteSkipped
 	case claim == cron.ClaimHeld:
-		slog.Info("cron job run is held by another worker", standard.LogRunID, payload.RunID, standard.LogJobID, payload.JobID)
+		slog.Info(
+			"cron job run is held by another worker",
+			standard.LogRunID,
+			payload.RunID,
+			standard.LogJobID,
+			payload.JobID,
+		)
 		return ExecuteDeferred
 	}
 
@@ -110,7 +147,13 @@ func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, pa
 		// run_steps already wrote cron_job_runs.status = "waiting" (via PauseWorkflowRun) before
 		// returning this — nothing left to record here, and finishing the run would
 		// incorrectly mark it finished while it's still durably paused.
-		slog.Info("cron job chain paused on wait_event", standard.LogJobID, payload.JobID, standard.LogRunID, payload.RunID)
+		slog.Info(
+			"cron job chain paused on wait_event",
+			standard.LogJobID,
+			payload.JobID,
+			standard.LogRunID,
+			payload.RunID,
+		)
 		return ExecuteRan
 	}
 
@@ -121,21 +164,53 @@ func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, pa
 		status = cron.RunFailed
 		msg := dispatchErr.Error()
 		errMsg = &msg
-		slog.Warn("cron job execution failed", standard.LogJobID, payload.JobID, standard.LogRunID, payload.RunID, standard.LogError, msg)
+		slog.Warn(
+			"cron job execution failed",
+			standard.LogJobID,
+			payload.JobID,
+			standard.LogRunID,
+			payload.RunID,
+			standard.LogError,
+			msg,
+		)
 	} else {
 		responseSummary = summary
-		slog.Info("cron job executed", standard.LogJobID, payload.JobID, standard.LogRunID, payload.RunID)
+		slog.Info(
+			"cron job executed",
+			standard.LogJobID,
+			payload.JobID,
+			standard.LogRunID,
+			payload.RunID,
+		)
 	}
 
 	recordCtx, end := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer end()
-	recorded, err := cron.FinishClaimedRun(recordCtx, pool, payload, token, status, errMsg, responseSummary)
+	recorded, err := cron.FinishClaimedRun(
+		recordCtx,
+		pool,
+		payload,
+		token,
+		status,
+		errMsg,
+		responseSummary,
+	)
 	if err != nil {
-		slog.Error("failed to record cron job run result", standard.LogRunID, payload.RunID, standard.LogError, err)
+		slog.Error(
+			"failed to record cron job run result",
+			standard.LogRunID,
+			payload.RunID,
+			standard.LogError,
+			err,
+		)
 		return ExecuteDeferred
 	}
 	if !recorded {
-		slog.Warn("cron job run was taken over before its result was recorded", standard.LogRunID, payload.RunID)
+		slog.Warn(
+			"cron job run was taken over before its result was recorded",
+			standard.LogRunID,
+			payload.RunID,
+		)
 		return ExecuteDeferred
 	}
 	return ExecuteRan
@@ -143,7 +218,12 @@ func Execute(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, pa
 
 // dispatch routes payload.TargetType to the matching Run*/RunSteps function. Returns
 // (summary, waiting, err) — waiting is a Steps-only outcome (see RunSteps's doc comment).
-func dispatch(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, payload *cron.CronJobDuePayload) (json.RawMessage, bool, error) {
+func dispatch(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	config *ExecutorConfig,
+	payload *cron.CronJobDuePayload,
+) (json.RawMessage, bool, error) {
 	targetType, ok := cron.ParseTargetType(payload.TargetType)
 	if !ok {
 		return nil, false, fmt.Errorf("unknown target_type %q", payload.TargetType)
@@ -156,16 +236,32 @@ func dispatch(ctx context.Context, pool *pgxpool.Pool, config *ExecutorConfig, p
 		summary, err := RunBulkQueryAction(ctx, config.TargetBackend, payload.TargetConfig)
 		return summary, false, err
 	case cron.TargetWebhook:
-		summary, err := RunWebhook(ctx, config.Webhook, config.Secrets, payload.TenantID, payload.JobID, payload.RunID,
-			payload.TriggerEntity, payload.TriggerRecordID, payload.TargetConfig)
+		summary, err := RunWebhook(
+			ctx,
+			config.Webhook,
+			config.Secrets,
+			payload.TenantID,
+			payload.JobID,
+			payload.RunID,
+			payload.TriggerEntity,
+			payload.TriggerRecordID,
+			payload.TargetConfig,
+		)
 		return summary, false, err
 	case cron.TargetEmail:
-		summary, err := RunEmail(config.SMTP, payload.TriggerEntity, payload.TriggerRecordID, payload.TargetConfig)
+		summary, err := RunEmail(
+			config.SMTP,
+			payload.TriggerEntity,
+			payload.TriggerRecordID,
+			payload.TargetConfig,
+		)
 		return summary, false, err
 	case cron.TargetSteps:
 		return RunSteps(ctx, pool, config, payload)
 	case cron.TargetWaitEvent:
-		return nil, false, fmt.Errorf(`"wait_event" is not a valid top-level targetType, only a step inside a "steps" chain`)
+		return nil, false, fmt.Errorf(
+			`"wait_event" is not a valid top-level targetType, only a step inside a "steps" chain`,
+		)
 	}
 	return nil, false, fmt.Errorf("unknown target_type %q", payload.TargetType)
 }

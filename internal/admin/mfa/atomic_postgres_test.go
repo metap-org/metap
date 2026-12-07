@@ -25,8 +25,12 @@ import (
 func outboxAudits(t *testing.T, pool *pgxpool.Pool, member uuid.UUID) int {
 	t.Helper()
 	var n int
-	require.NoError(t, pool.QueryRow(context.Background(),
-		"SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2", audit.Topic, member).Scan(&n))
+	require.NoError(t, pool.QueryRow(
+		context.Background(),
+		"SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2",
+		audit.Topic,
+		member,
+	).Scan(&n))
 	return n
 }
 
@@ -44,12 +48,22 @@ func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
 
 	tenant := uuid.New()
 	m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
-		TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "password-1"})
+		TenantID: tenant,
+		Email:    uuid.NewString() + "@example.com",
+		Password: "password-1",
+	})
 	require.NoError(t, err)
-	svc := New(NewPgStore(kernel.IdentityDB{Pool: small}), nil, nil).WithSink(action.NewSink(router))
+	svc := New(
+		NewPgStore(kernel.IdentityDB{Pool: small}),
+		nil,
+		nil,
+	).WithSink(action.NewSink(router))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ctx = kernel.WithCaller(ctx, &permission.RequestContext{TenantID: tenant.String(), UserID: m.ID.String()})
+	ctx = kernel.WithCaller(ctx, &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   m.ID.String(),
+	})
 
 	enrol, err := svc.Begin(ctx)
 	require.NoError(t, err)
@@ -68,6 +82,11 @@ func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
 	_, err = svc.RegenerateRecoveryCodes(ctx, &MfaCodeRequest{Code: "000000"})
 	se, ok := action.AsError(err)
 	require.True(t, ok)
-	require.EqualValues(t, http.StatusTooManyRequests, se.Status, "the wrong attempts were kept, so the account is locked")
+	require.EqualValues(
+		t,
+		http.StatusTooManyRequests,
+		se.Status,
+		"the wrong attempts were kept, so the account is locked",
+	)
 	require.Equal(t, 1, outboxAudits(t, pool, m.ID), "a refused code writes no entry")
 }

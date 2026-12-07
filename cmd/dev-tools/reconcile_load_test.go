@@ -16,7 +16,9 @@ func writeTemp(t *testing.T, content string) string {
 }
 
 func TestLoadEntityFromFileAcceptsWrappedAndBare(t *testing.T) {
-	wrapped, err := loadEntityFromFile(writeTemp(t, `{"data":{"name":"a.b","tableName":"s.t","fields":[]}}`))
+	wrapped, err := loadEntityFromFile(
+		writeTemp(t, `{"data":{"name":"a.b","tableName":"s.t","fields":[]}}`),
+	)
 	require.NoError(t, err)
 	require.Equal(t, "a.b", wrapped.Name)
 	bare, err := loadEntityFromFile(writeTemp(t, `{"name":"a.b","tableName":"s.t","fields":[]}`))

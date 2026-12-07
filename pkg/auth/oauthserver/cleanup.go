@@ -43,7 +43,11 @@ func DeleteExpired(ctx context.Context, pool *pgxpool.Pool) (CleanupCounts, erro
 
 // DeleteExpiredInBatches is DeleteExpired with an explicit batch size (clamped to at least 1) —
 // exists so a test can prove the batch loop covers every row without inserting thousands.
-func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize int64) (CleanupCounts, error) {
+func DeleteExpiredInBatches(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	batchSize int64,
+) (CleanupCounts, error) {
 	if batchSize < 1 {
 		batchSize = 1
 	}
@@ -54,7 +58,14 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 	// Every authorization code is single-use and short-lived (60s) — once its own expires_at plus
 	// the grace period has passed it's worthless whether or not used_at was ever set, so this
 	// doesn't need to distinguish "expired unused" from "already redeemed".
-	codes, err := deleteInBatches(ctx, pool, "meta_oauth_authorization_codes", "expires_at < $1", cutoff, batchSize)
+	codes, err := deleteInBatches(
+		ctx,
+		pool,
+		"meta_oauth_authorization_codes",
+		"expires_at < $1",
+		cutoff,
+		batchSize,
+	)
 	if err != nil {
 		return CleanupCounts{}, err
 	}
@@ -74,7 +85,14 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 	// Already single-use and short-lived (10min) like authorization codes above — a pending
 	// authorization abandoned mid-decision (tab closed, browser crash) is worthless once expired,
 	// whether or not the user ever saw the screen.
-	pending, err := deleteInBatches(ctx, pool, "meta_oauth_pending_authorizations", "expires_at < $1", cutoff, batchSize)
+	pending, err := deleteInBatches(
+		ctx,
+		pool,
+		"meta_oauth_pending_authorizations",
+		"expires_at < $1",
+		cutoff,
+		batchSize,
+	)
 	if err != nil {
 		return CleanupCounts{}, err
 	}
@@ -91,7 +109,13 @@ func DeleteExpiredInBatches(ctx context.Context, pool *pgxpool.Pool, batchSize i
 // predicate are always caller literals from this file — never request input. SKIP LOCKED lets
 // two concurrent sweeps split the work instead of one blocking on the other's row locks. Every
 // table here has a uuid primary key id.
-func deleteInBatches(ctx context.Context, pool *pgxpool.Pool, table, predicate string, cutoff time.Time, batchSize int64) (int64, error) {
+func deleteInBatches(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	table, predicate string,
+	cutoff time.Time,
+	batchSize int64,
+) (int64, error) {
 	sql := "DELETE FROM " + table + " WHERE id IN (SELECT id FROM " + table + " WHERE " + predicate +
 		" LIMIT $2 FOR UPDATE SKIP LOCKED)"
 	var total int64

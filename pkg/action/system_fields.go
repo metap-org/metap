@@ -36,7 +36,13 @@ func rejectSystemFields(entity metadata.EntityDefinition, data Object) FieldErro
 // touched a counter), does not change updated_at/updated_by, emits no outbox event and writes no
 // audit entry. Every key must be a declared System field of the entity and pass that field's
 // kind validation. Returns found=false when no live record matches.
-func (s *Service) SetSystemFields(ctx context.Context, tenantID uuid.UUID, entityName string, id uuid.UUID, fields Object) (found bool, err error) {
+func (s *Service) SetSystemFields(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entityName string,
+	id uuid.UUID,
+	fields Object,
+) (found bool, err error) {
 	registry, err := s.registryFor(ctx, tenantID)
 	if err != nil {
 		return false, err
@@ -60,7 +66,10 @@ func (s *Service) SetSystemFields(ctx context.Context, tenantID uuid.UUID, entit
 			return false, fmt.Errorf("field %q of %q is not a system field", name, entityName)
 		}
 	}
-	validated, fieldErrors := ValidatePayload(metadata.EntityDefinition{Name: entity.Name, Fields: declared}, fields)
+	validated, fieldErrors := ValidatePayload(metadata.EntityDefinition{
+		Name:   entity.Name,
+		Fields: declared,
+	}, fields)
 	if fieldErrors != nil {
 		return false, fmt.Errorf("invalid system field values for %q: %v", entityName, fieldErrors)
 	}
@@ -81,7 +90,8 @@ func (s *Service) SetSystemFields(ctx context.Context, tenantID uuid.UUID, entit
 	var before, after *string
 	watched := s.contextInvalidation != nil && s.contextInvalidation.entityName == entityName
 	userOf := func(into **string) error {
-		err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT to_jsonb(t) ->> 'userId' FROM %s t WHERE t.id = $1`, entity.TableName), id).Scan(into)
+		err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT to_jsonb(t) ->> 'userId' FROM %s t WHERE t.id = $1`, entity.TableName), id).
+			Scan(into)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -93,10 +103,17 @@ func (s *Service) SetSystemFields(ctx context.Context, tenantID uuid.UUID, entit
 			return false, err
 		}
 	}
-	tag, err := tx.Exec(ctx,
-		fmt.Sprintf(`UPDATE %s AS t SET %s FROM jsonb_to_record($1::jsonb) AS r(%s) WHERE t.id = $2 AND t.deleted = false`,
-			entity.TableName, strings.Join(sets, ", "), recordTypeList(declared)),
-		json.RawMessage(patch), id)
+	tag, err := tx.Exec(
+		ctx,
+		fmt.Sprintf(
+			`UPDATE %s AS t SET %s FROM jsonb_to_record($1::jsonb) AS r(%s) WHERE t.id = $2 AND t.deleted = false`,
+			entity.TableName,
+			strings.Join(sets, ", "),
+			recordTypeList(declared),
+		),
+		json.RawMessage(patch),
+		id,
+	)
 	if err != nil {
 		tx.Rollback(ctx) //nolint:errcheck
 		return false, err

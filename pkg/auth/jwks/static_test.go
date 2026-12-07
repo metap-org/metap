@@ -16,7 +16,10 @@ func generateTestRSAKeyPair(t *testing.T) (privatePEM string, publicKey *rsa.Pub
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	der := x509.MarshalPKCS1PrivateKey(key)
-	block := &pem.Block{Type: "RSA PRIVATE KEY", Bytes: der}
+	block := &pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: der,
+	}
 	return string(pem.EncodeToMemory(block)), &key.PublicKey
 }
 
@@ -30,8 +33,22 @@ func TestMintJWTAndDecodeAccessTokenRoundTrip(t *testing.T) {
 
 	claims, err := DecodeAccessToken(token, publicKey, 0)
 	require.NoError(t, err)
-	require.Equal(t, userID.String(), claims.Subject, "expected sub=%s, got %s", userID, claims.Subject)
-	require.Equal(t, tenantID.String(), claims.TenantID, "expected tenantId=%s, got %s", tenantID, claims.TenantID)
+	require.Equal(
+		t,
+		userID.String(),
+		claims.Subject,
+		"expected sub=%s, got %s",
+		userID,
+		claims.Subject,
+	)
+	require.Equal(
+		t,
+		tenantID.String(),
+		claims.TenantID,
+		"expected tenantId=%s, got %s",
+		tenantID,
+		claims.TenantID,
+	)
 	require.NotNil(t, claims.JTI, "expected a non-empty jti")
 	require.NotEqual(t, "", *claims.JTI, "expected a non-empty jti")
 	require.Nil(t, claims.Scope, "expected no scope on a plain session token")
@@ -42,7 +59,14 @@ func TestMintOAuthAccessTokenCarriesScopeAndClientID(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	token, err := MintRSAOAuthAccessToken(privatePEM, tenantID, userID, 3600, "read:zones", "mcl_abc123")
+	token, err := MintRSAOAuthAccessToken(
+		privatePEM,
+		tenantID,
+		userID,
+		3600,
+		"read:zones",
+		"mcl_abc123",
+	)
 	require.NoError(t, err)
 
 	claims, err := DecodeAccessToken(token, publicKey, 0)
@@ -50,7 +74,13 @@ func TestMintOAuthAccessTokenCarriesScopeAndClientID(t *testing.T) {
 	require.NotNil(t, claims.Scope, "expected scope=read:zones, got %v", claims.Scope)
 	require.Equal(t, "read:zones", *claims.Scope, "expected scope=read:zones, got %v", claims.Scope)
 	require.NotNil(t, claims.ClientID, "expected clientId=mcl_abc123, got %v", claims.ClientID)
-	require.Equal(t, "mcl_abc123", *claims.ClientID, "expected clientId=mcl_abc123, got %v", claims.ClientID)
+	require.Equal(
+		t,
+		"mcl_abc123",
+		*claims.ClientID,
+		"expected clientId=mcl_abc123, got %v",
+		claims.ClientID,
+	)
 }
 
 func TestDecodeAccessTokenRejectsATokenSignedByADifferentKey(t *testing.T) {

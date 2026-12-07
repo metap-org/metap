@@ -30,7 +30,8 @@ func requestHostname(r *http.Request) (string, bool) {
 func publicConfig(w http.ResponseWriter, r *http.Request, state *State) {
 	var effective *config.EffectiveConfig
 	if host, ok := requestHostname(r); ok {
-		tenantID, found, err := tenancy.LifecycleOrNone(state.Lifecycle).TenantForHostname(r.Context(), host)
+		tenantID, found, err := tenancy.LifecycleOrNone(state.Lifecycle).
+			TenantForHostname(r.Context(), host)
 		if err == nil && found {
 			effective = state.EffectiveConfig(r.Context(), tenantID)
 		}
@@ -53,5 +54,8 @@ func publicConfig(w http.ResponseWriter, r *http.Request, state *State) {
 
 func mountPublicConfig(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
-	acc.Public.Get("/public/config", func(w http.ResponseWriter, r *http.Request) { publicConfig(w, r, state) })
+	acc.Public.Get(
+		"/public/config",
+		func(w http.ResponseWriter, r *http.Request) { publicConfig(w, r, state) },
+	)
 }

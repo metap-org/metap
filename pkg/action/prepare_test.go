@@ -19,20 +19,35 @@ import (
 func prepareEntity() metadata.EntityDefinition {
 	required := true
 	return metadata.EntityDefinition{
-		Name: "test.orders", Label: "Order", TableName: "test.orders",
+		Name:      "test.orders",
+		Label:     "Order",
+		TableName: "test.orders",
 		Fields: []metadata.EntityField{
 			{Name: "name", Label: "Name", Kind: metadata.KindString, Required: &required},
-			{Name: "status", Label: "Status", Kind: metadata.KindEnum, EnumValues: []string{"draft", "active"}},
+			{
+				Name:       "status",
+				Label:      "Status",
+				Kind:       metadata.KindEnum,
+				EnumValues: []string{"draft", "active"},
+			},
 		},
 		Workflow: &metadata.EntityWorkflow{
-			StateField: "status", InitialState: "draft",
-			Transitions: []metadata.WorkflowTransition{{Action: "activate", From: "draft", To: "active", Label: "Activate"}},
+			StateField:   "status",
+			InitialState: "draft",
+			Transitions: []metadata.WorkflowTransition{
+				{Action: "activate", From: "draft", To: "active", Label: "Activate"},
+			},
 		},
 	}
 }
 
 func prepareAdmin() *permission.RequestContext {
-	return &permission.RequestContext{TenantID: uuid.NewString(), UserID: uuid.NewString(), Roles: []string{permission.RoleAdmin}, HasRoles: true}
+	return &permission.RequestContext{
+		TenantID: uuid.NewString(),
+		UserID:   uuid.NewString(),
+		Roles:    []string{permission.RoleAdmin},
+		HasRoles: true,
+	}
 }
 
 func prepareSnapshot() *permission.PermissionSnapshot {
@@ -67,16 +82,31 @@ func requireServiceError(t *testing.T, err error, status int, code string) *Erro
 }
 
 func TestPrepareCreateStartsAWorkflowEntityInItsInitialState(t *testing.T) {
-	p, err := prepareCreate(prepareEntity(), prepareSnapshot(), prepareAdmin(), obj(t, map[string]any{"name": "first"}))
+	p, err := prepareCreate(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		obj(t, map[string]any{"name": "first"}),
+	)
 	require.NoError(t, err)
 	require.NotNil(t, p.status)
 	require.Equal(t, "draft", *p.status, "the status column is the workflow's initial state")
-	require.Equal(t, "draft", asString(t, p.data["status"]), "and the state field is written into the data so the two agree")
+	require.Equal(
+		t,
+		"draft",
+		asString(t, p.data["status"]),
+		"and the state field is written into the data so the two agree",
+	)
 	require.JSONEq(t, string(p.dataJSON), mustMarshal(t, p.data))
 }
 
 func TestPrepareCreateRefusesMissingRequiredFieldWithAFieldError(t *testing.T) {
-	_, err := prepareCreate(prepareEntity(), prepareSnapshot(), prepareAdmin(), obj(t, map[string]any{}))
+	_, err := prepareCreate(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		obj(t, map[string]any{}),
+	)
 	se := requireServiceError(t, err, http.StatusBadRequest, "validation_failed")
 	require.Contains(t, se.FieldErrors, "name")
 }
@@ -86,37 +116,74 @@ func TestPrepareCreateFindsTheRecordCode(t *testing.T) {
 	got := codeOf(obj(t, map[string]any{"code": "ORD-1"}))
 	require.NotNil(t, got)
 	require.Equal(t, "ORD-1", *got)
-	require.Nil(t, codeOf(obj(t, map[string]any{"code": 7})), "a code that is not a string is not a code")
+	require.Nil(
+		t,
+		codeOf(obj(t, map[string]any{"code": 7})),
+		"a code that is not a string is not a code",
+	)
 }
 
 func storedOrder(t *testing.T, state string) *Record {
 	t.Helper()
-	return &Record{ID: uuid.New(), Entity: "test.orders", Data: obj(t, map[string]any{"name": "first", "status": state}), Version: 3}
+	return &Record{
+		ID:      uuid.New(),
+		Entity:  "test.orders",
+		Data:    obj(t, map[string]any{"name": "first", "status": state}),
+		Version: 3,
+	}
 }
 
 func TestPrepareUpdateKeepsWhatTheCallerDidNotSend(t *testing.T) {
-	p, err := prepareUpdate(prepareEntity(), prepareSnapshot(), prepareAdmin(), storedOrder(t, "draft"), obj(t, map[string]any{"name": "renamed"}))
+	p, err := prepareUpdate(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		storedOrder(t, "draft"),
+		obj(t, map[string]any{"name": "renamed"}),
+	)
 	require.NoError(t, err)
 	require.Equal(t, "renamed", asString(t, p.data["name"]))
 	require.Equal(t, "draft", asString(t, p.data["status"]))
 }
 
 func TestPrepareUpdateCannotMoveTheWorkflowState(t *testing.T) {
-	p, err := prepareUpdate(prepareEntity(), prepareSnapshot(), prepareAdmin(), storedOrder(t, "draft"),
-		obj(t, map[string]any{"status": "active"}))
+	p, err := prepareUpdate(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		storedOrder(t, "draft"),
+		obj(t, map[string]any{"status": "active"}),
+	)
 	require.NoError(t, err)
-	require.Equal(t, "draft", asString(t, p.data["status"]), "only create and transition move the state field")
+	require.Equal(
+		t,
+		"draft",
+		asString(t, p.data["status"]),
+		"only create and transition move the state field",
+	)
 }
 
 func TestPrepareUpdateValidatesTheMergedRecord(t *testing.T) {
-	_, err := prepareUpdate(prepareEntity(), prepareSnapshot(), prepareAdmin(), storedOrder(t, "draft"),
-		obj(t, map[string]any{"name": nil}))
+	_, err := prepareUpdate(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		storedOrder(t, "draft"),
+		obj(t, map[string]any{"name": nil}),
+	)
 	requireServiceError(t, err, http.StatusBadRequest, "validation_failed")
 }
 
 func TestPrepareTransitionMovesTheStateAndSaysFromAndTo(t *testing.T) {
 	cur := &current{record: storedOrder(t, "draft")}
-	p, err := prepareTransition(prepareEntity(), prepareSnapshot(), prepareAdmin(), cur, "activate", nil)
+	p, err := prepareTransition(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		cur,
+		"activate",
+		nil,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "draft", p.fromState)
 	require.Equal(t, "active", p.toState)
@@ -128,7 +195,14 @@ func TestPrepareTransitionMovesTheStateAndSaysFromAndTo(t *testing.T) {
 
 func TestPrepareTransitionAppliesThePayloadOntoTheRecord(t *testing.T) {
 	cur := &current{record: storedOrder(t, "draft")}
-	p, err := prepareTransition(prepareEntity(), prepareSnapshot(), prepareAdmin(), cur, "activate", obj(t, map[string]any{"name": "approved"}))
+	p, err := prepareTransition(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		cur,
+		"activate",
+		obj(t, map[string]any{"name": "approved"}),
+	)
 	require.NoError(t, err)
 	var data map[string]string
 	require.NoError(t, json.Unmarshal(p.dataJSON, &data))
@@ -137,7 +211,14 @@ func TestPrepareTransitionAppliesThePayloadOntoTheRecord(t *testing.T) {
 
 func TestPrepareTransitionRefusesAnActionTheCurrentStateDoesNotHave(t *testing.T) {
 	cur := &current{record: storedOrder(t, "active")} // activate goes from draft
-	_, err := prepareTransition(prepareEntity(), prepareSnapshot(), prepareAdmin(), cur, "activate", nil)
+	_, err := prepareTransition(
+		prepareEntity(),
+		prepareSnapshot(),
+		prepareAdmin(),
+		cur,
+		"activate",
+		nil,
+	)
 	requireServiceError(t, err, http.StatusConflict, "invalid_transition")
 }
 

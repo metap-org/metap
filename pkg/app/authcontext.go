@@ -29,8 +29,14 @@ func authContextEntity(name string, stored []metadata.EntityDefinition) (string,
 	if i < 0 {
 		return "", fmt.Errorf("AUTH_CONTEXT_ENTITY %q is not an entity this service stores", name)
 	}
-	if !slices.ContainsFunc(stored[i].Fields, func(f metadata.EntityField) bool { return f.Name == "userId" }) {
-		return "", fmt.Errorf("AUTH_CONTEXT_ENTITY %q has no userId field to find the caller's record by", name)
+	if !slices.ContainsFunc(
+		stored[i].Fields,
+		func(f metadata.EntityField) bool { return f.Name == "userId" },
+	) {
+		return "", fmt.Errorf(
+			"AUTH_CONTEXT_ENTITY %q has no userId field to find the caller's record by",
+			name,
+		)
 	}
 	return name, nil
 }
@@ -43,7 +49,10 @@ func useAuthContext(state *web.State, cfg *config.App, entity string) error {
 		return nil
 	}
 	if cfg.AuthContextCacheTTLSeconds > maxAuthContextTTLSeconds {
-		return fmt.Errorf("AUTH_CONTEXT_CACHE_TTL_SECONDS must be between 0 and %d", maxAuthContextTTLSeconds)
+		return fmt.Errorf(
+			"AUTH_CONTEXT_CACHE_TTL_SECONDS must be between 0 and %d",
+			maxAuthContextTTLSeconds,
+		)
 	}
 	ttl := time.Duration(cfg.AuthContextCacheTTLSeconds) * time.Second
 	state.AuthContextEntity = entity

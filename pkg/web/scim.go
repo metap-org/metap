@@ -32,7 +32,10 @@ import (
 type SCIMAuthenticator func(r *http.Request) (*permission.RequestContext, error)
 
 func SCIMHandler(svc *users.Service, auth SCIMAuthenticator) http.Handler {
-	h := &scimHandler{users: svc, auth: auth}
+	h := &scimHandler{
+		users: svc,
+		auth:  auth,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ServiceProviderConfig", h.serviceProviderConfig)
 	mux.HandleFunc("GET /ResourceTypes", h.resourceTypes)
@@ -64,7 +67,11 @@ func scimWrite(w http.ResponseWriter, code int, v any) {
 func scimProblem(w http.ResponseWriter, p *scim.Problem) { scimWrite(w, p.Status, p.Body()) }
 
 func scimFail(w http.ResponseWriter, code int, scimType, detail string) {
-	scimProblem(w, &scim.Problem{Status: code, Type: scimType, Detail: detail})
+	scimProblem(w, &scim.Problem{
+		Status: code,
+		Type:   scimType,
+		Detail: detail,
+	})
 }
 
 // scimFromErr reports a failed in-process call the way SCIM clients expect.
@@ -88,27 +95,52 @@ func (h *scimHandler) ctx(w http.ResponseWriter, r *http.Request) (context.Conte
 
 func (h *scimHandler) serviceProviderConfig(w http.ResponseWriter, _ *http.Request) {
 	scimWrite(w, http.StatusOK, map[string]any{
-		"schemas":        []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
-		"patch":          map[string]any{"supported": true},
-		"bulk":           map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
+		"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
+		"patch":   map[string]any{"supported": true},
+		"bulk": map[string]any{
+			"supported":      false,
+			"maxOperations":  0,
+			"maxPayloadSize": 0,
+		},
 		"filter":         map[string]any{"supported": true, "maxResults": scim.MaxCount},
 		"changePassword": map[string]any{"supported": false},
 		"sort":           map[string]any{"supported": false},
 		"etag":           map[string]any{"supported": false},
-		"authenticationSchemes": []map[string]any{{"type": "oauthbearertoken", "name": "API key",
-			"description": "An API key (mk_...) of an admin service account, sent as a bearer token.", "primary": true}},
+		"authenticationSchemes": []map[string]any{
+			{
+				"type":        "oauthbearertoken",
+				"name":        "API key",
+				"description": "An API key (mk_...) of an admin service account, sent as a bearer token.",
+				"primary":     true,
+			},
+		},
 	})
 }
 
 func (h *scimHandler) resourceTypes(w http.ResponseWriter, _ *http.Request) {
-	scimWrite(w, http.StatusOK, map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": 1, "startIndex": 1,
-		"itemsPerPage": 1, "Resources": []map[string]any{{"id": "User", "name": "User", "endpoint": "/Users", "schema": scim.UserSchema}}})
+	scimWrite(
+		w,
+		http.StatusOK,
+		map[string]any{
+			"schemas":      []string{scim.ListSchema},
+			"totalResults": 1,
+			"startIndex":   1,
+			"itemsPerPage": 1,
+			"Resources": []map[string]any{
+				{"id": "User", "name": "User", "endpoint": "/Users", "schema": scim.UserSchema},
+			},
+		},
+	)
 }
 
 func (h *scimHandler) schemas(w http.ResponseWriter, _ *http.Request) {
-	scimWrite(w, http.StatusOK, map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": 1, "startIndex": 1,
-		"itemsPerPage": 1, "Resources": []map[string]any{{"id": scim.UserSchema, "name": "User",
-			"description": "A member of the tenant (userName is the email address)."}}})
+	scimWrite(
+		w,
+		http.StatusOK,
+		map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": 1, "startIndex": 1,
+			"itemsPerPage": 1, "Resources": []map[string]any{{"id": scim.UserSchema, "name": "User",
+				"description": "A member of the tenant (userName is the email address)."}}},
+	)
 }
 
 func (h *scimHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +154,10 @@ func (h *scimHandler) list(w http.ResponseWriter, r *http.Request) {
 		scimProblem(w, prob)
 		return
 	}
-	req := &users.ListUsersRequest{Limit: page.Limit, Offset: page.Offset}
+	req := &users.ListUsersRequest{
+		Limit:  page.Limit,
+		Offset: page.Offset,
+	}
 	exact := ""
 	if f := q.Get("filter"); f != "" {
 		address, ok := scim.ExactFilter(f)
@@ -167,8 +202,12 @@ func (h *scimHandler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		total = int(res.Total)
 	}
-	scimWrite(w, http.StatusOK, map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": total,
-		"startIndex": page.Start, "itemsPerPage": len(resources), "Resources": resources})
+	scimWrite(
+		w,
+		http.StatusOK,
+		map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": total,
+			"startIndex": page.Start, "itemsPerPage": len(resources), "Resources": resources},
+	)
 }
 
 func (h *scimHandler) get(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +224,8 @@ func (h *scimHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *scimHandler) decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, httpx.DefaultMaxBodyBytes)).Decode(dst); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, httpx.DefaultMaxBodyBytes)).
+		Decode(dst); err != nil {
 		scimFail(w, http.StatusBadRequest, "invalidSyntax", "The body is not valid SCIM JSON.")
 		return false
 	}
@@ -206,7 +246,10 @@ func (h *scimHandler) create(w http.ResponseWriter, r *http.Request) {
 		scimFail(w, http.StatusBadRequest, "invalidValue", "`userName` is required.")
 		return
 	}
-	res, err := h.users.Invite(ctx, &users.InviteUserRequest{Email: email, DisplayName: body.Display()})
+	res, err := h.users.Invite(ctx, &users.InviteUserRequest{
+		Email:       email,
+		DisplayName: body.Display(),
+	})
 	if err != nil {
 		scimFromErr(w, err)
 		return
@@ -227,7 +270,10 @@ func (h *scimHandler) apply(ctx context.Context, id string, c scim.Change) (*use
 	var u *users.User
 	var err error
 	if c.Display != nil {
-		if u, err = h.users.Update(ctx, &users.UpdateUserRequest{Id: id, DisplayName: *c.Display}); err != nil {
+		if u, err = h.users.Update(ctx, &users.UpdateUserRequest{
+			Id:          id,
+			DisplayName: *c.Display,
+		}); err != nil {
 			return nil, err
 		}
 	}

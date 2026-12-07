@@ -94,11 +94,21 @@ func TestFallbackIsReadWhenTheEnvironmentHasNoValue(t *testing.T) {
 
 	t.Setenv("FB_BOTH", "from-env")
 	assert.Equal(t, "from-file", env.String("FB_NAME", "default"))
-	assert.Equal(t, "from-env", env.String("FB_BOTH", "default"), "the environment wins over the fallback")
+	assert.Equal(
+		t,
+		"from-env",
+		env.String("FB_BOTH", "default"),
+		"the environment wins over the fallback",
+	)
 	assert.Equal(t, 7, env.Int("FB_N", 1))
 	assert.True(t, env.Bool("FB_ON"))
 	assert.Equal(t, "default", env.String("FB_MISSING", "default"))
 
 	t.Setenv("FB_NAME", "")
-	assert.Equal(t, "from-file", env.String("FB_NAME", "default"), "an empty variable counts as unset")
+	assert.Equal(
+		t,
+		"from-file",
+		env.String("FB_NAME", "default"),
+		"an empty variable counts as unset",
+	)
 }

@@ -13,9 +13,17 @@ const (
 )
 
 func TestVerifyPKCEMatchesTheRFCWorkedExample(t *testing.T) {
-	require.True(t, VerifyPKCE(pkceTestVerifier, pkceTestChallenge), "expected the RFC worked example to verify")
+	require.True(
+		t,
+		VerifyPKCE(pkceTestVerifier, pkceTestChallenge),
+		"expected the RFC worked example to verify",
+	)
 }
 
 func TestVerifyPKCERejectsAWrongVerifier(t *testing.T) {
-	require.False(t, VerifyPKCE("wrong-verifier", pkceTestChallenge), "expected a wrong verifier to fail")
+	require.False(
+		t,
+		VerifyPKCE("wrong-verifier", pkceTestChallenge),
+		"expected a wrong verifier to fail",
+	)
 }

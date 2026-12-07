@@ -48,7 +48,12 @@ func IsPermanent(err error) bool { var p permanentError; return errors.As(err, &
 // anything else requeues. A failed ack or nack is logged, never lost.
 func Handle(h MessageHandler) Handler {
 	return func(ctx context.Context, event *ConsumedEvent) {
-		err := h(ctx, Message{RoutingKey: event.RoutingKey, Payload: event.Payload, ID: event.MessageID(), Retries: event.RetryCount()})
+		err := h(ctx, Message{
+			RoutingKey: event.RoutingKey,
+			Payload:    event.Payload,
+			ID:         event.MessageID(),
+			Retries:    event.RetryCount(),
+		})
 		settle(err, event.RoutingKey, event.AckLogged, event.NackLogged)
 	}
 }
@@ -58,10 +63,22 @@ func settle(err error, routingKey string, ack func(), nack func(requeue bool)) {
 	case err == nil:
 		ack()
 	case IsPermanent(err):
-		slog.Error("event dropped: it can never be handled", standard.LogRoutingKey, routingKey, standard.LogError, err)
+		slog.Error(
+			"event dropped: it can never be handled",
+			standard.LogRoutingKey,
+			routingKey,
+			standard.LogError,
+			err,
+		)
 		nack(false)
 	default:
-		slog.Warn("event not handled, requeueing", standard.LogRoutingKey, routingKey, standard.LogError, err)
+		slog.Warn(
+			"event not handled, requeueing",
+			standard.LogRoutingKey,
+			routingKey,
+			standard.LogError,
+			err,
+		)
 		nack(true)
 	}
 }

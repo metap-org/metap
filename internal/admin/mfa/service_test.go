@@ -28,7 +28,14 @@ type spyEntry struct {
 	diff   map[string][2]any
 }
 
-func (s *spyAudit) Record(_ context.Context, _ kernel.Caller, entity string, id uuid.UUID, verb audit.AuditAction, diff map[string][2]any) {
+func (s *spyAudit) Record(
+	_ context.Context,
+	_ kernel.Caller,
+	entity string,
+	id uuid.UUID,
+	verb audit.AuditAction,
+	diff map[string][2]any,
+) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries = append(s.entries, spyEntry{entity, id, verb, diff})
@@ -42,13 +49,20 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newMemStore(), audit: &spyAudit{}, tenant: uuid.New()}
+	w := &world{
+		store:  newMemStore(),
+		audit:  &spyAudit{},
+		tenant: uuid.New(),
+	}
 	w.svc = New(w.store, w.audit, func() time.Time { return time.Now() })
 	return w
 }
 
 func (w *world) as(member uuid.UUID) context.Context {
-	return kernel.WithCaller(context.Background(), &permission.RequestContext{TenantID: w.tenant.String(), UserID: member.String()})
+	return kernel.WithCaller(context.Background(), &permission.RequestContext{
+		TenantID: w.tenant.String(),
+		UserID:   member.String(),
+	})
 }
 
 func status(err error) int {
@@ -135,7 +149,11 @@ func TestDisablingNeedsACodeAndIsAudited(t *testing.T) {
 	w.turnOn(t, ctx)
 	w.audit.entries = nil
 
-	require.Equal(t, http.StatusUnauthorized, status(w.svc.Disable(ctx, &MfaCodeRequest{Code: "wrong"})))
+	require.Equal(
+		t,
+		http.StatusUnauthorized,
+		status(w.svc.Disable(ctx, &MfaCodeRequest{Code: "wrong"})),
+	)
 	on, _ := w.svc.Status(ctx)
 	require.True(t, on.Enabled)
 	require.Empty(t, w.audit.entries, "a refused disable is not a change")
@@ -179,10 +197,19 @@ func TestTooManyWrongCodesLockItWithTooManyRequests(t *testing.T) {
 	ctx := w.as(w.store.person(w.tenant))
 	w.turnOn(t, ctx)
 	for i := 0; i < 5; i++ {
-		require.Equal(t, http.StatusUnauthorized, status(w.svc.Disable(ctx, &MfaCodeRequest{Code: "wrong"})))
+		require.Equal(
+			t,
+			http.StatusUnauthorized,
+			status(w.svc.Disable(ctx, &MfaCodeRequest{Code: "wrong"})),
+		)
 	}
 	err := w.svc.Disable(ctx, &MfaCodeRequest{Code: goodCode})
-	require.Equal(t, http.StatusTooManyRequests, status(err), "even the right code is refused while locked")
+	require.Equal(
+		t,
+		http.StatusTooManyRequests,
+		status(err),
+		"even the right code is refused while locked",
+	)
 	require.Equal(t, "account_locked", code(err))
 }
 

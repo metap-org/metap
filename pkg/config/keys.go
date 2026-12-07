@@ -185,7 +185,9 @@ func headerCredential(v json.RawMessage) error {
 			continue
 		}
 		if c < ' ' || c > '~' {
-			return fmt.Errorf("must contain only printable ASCII (no newlines, no control characters)")
+			return fmt.Errorf(
+				"must contain only printable ASCII (no newlines, no control characters)",
+			)
 		}
 	}
 	return nil
@@ -237,50 +239,129 @@ const (
 // Registry is every key the platform knows. Adding one here is the only way to make it settable.
 var Registry = []KeyDef{
 	// --- Process-wide, set by the operator through the environment (formerly platform-admin writable) ---
-	{Key: HTTPRateLimitPerMs, Level: LevelOperator, Env: "RATE_LIMIT_PER_MS", Default: func() json.RawMessage { return num(200) },
-		Validate: positiveIntIn(1, 60_000)},
-	{Key: HTTPRateLimitBurst, Level: LevelOperator, Env: "RATE_LIMIT_BURST", Default: func() json.RawMessage { return num(300) },
-		Validate: positiveIntIn(1, 100_000)},
+	{
+		Key:      HTTPRateLimitPerMs,
+		Level:    LevelOperator,
+		Env:      "RATE_LIMIT_PER_MS",
+		Default:  func() json.RawMessage { return num(200) },
+		Validate: positiveIntIn(1, 60_000),
+	},
+	{
+		Key:      HTTPRateLimitBurst,
+		Level:    LevelOperator,
+		Env:      "RATE_LIMIT_BURST",
+		Default:  func() json.RawMessage { return num(300) },
+		Validate: positiveIntIn(1, 100_000),
+	},
 	// The stricter per-IP bucket for the public routes a guesser would hammer (login, MFA code,
 	// signup, invitation, password reset): one token every 3s, burst 20, shared by all of them.
-	{Key: HTTPAuthRateLimitPerMs, Level: LevelOperator, Env: "AUTH_RATE_LIMIT_PER_MS", Default: func() json.RawMessage { return num(3000) },
-		Validate: positiveIntIn(1, 3_600_000)},
-	{Key: HTTPAuthRateLimitBurst, Level: LevelOperator, Env: "AUTH_RATE_LIMIT_BURST", Default: func() json.RawMessage { return num(20) },
-		Validate: positiveIntIn(1, 10_000)},
+	{
+		Key:      HTTPAuthRateLimitPerMs,
+		Level:    LevelOperator,
+		Env:      "AUTH_RATE_LIMIT_PER_MS",
+		Default:  func() json.RawMessage { return num(3000) },
+		Validate: positiveIntIn(1, 3_600_000),
+	},
+	{
+		Key:      HTTPAuthRateLimitBurst,
+		Level:    LevelOperator,
+		Env:      "AUTH_RATE_LIMIT_BURST",
+		Default:  func() json.RawMessage { return num(20) },
+		Validate: positiveIntIn(1, 10_000),
+	},
 	// --- Tenant: written by the tenant's own admin ---
-	{Key: AuthSessionTTLSeconds, Level: LevelTenant, Default: func() json.RawMessage { return num(3600) },
-		Validate: positiveIntIn(60, 2_592_000)},
+	{
+		Key:      AuthSessionTTLSeconds,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return num(3600) },
+		Validate: positiveIntIn(60, 2_592_000),
+	},
 	// The shortest password a member of the tenant may choose (roadmap 113 P2). A person in several
 	// tenants must satisfy the strictest of them: their password is one, shared by every tenant.
-	{Key: AuthPasswordMinLength, Level: LevelTenant, Default: func() json.RawMessage { return num(8) },
-		Validate: positiveIntIn(8, 128)},
+	{
+		Key:      AuthPasswordMinLength,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return num(8) },
+		Validate: positiveIntIn(8, 128),
+	},
 	// Every member signing in to this tenant must pass a second factor (roadmap 115 M3); one who has
 	// none is made to set it up first.
-	{Key: AuthRequireMFA, Level: LevelTenant, Default: func() json.RawMessage { return json.RawMessage("false") },
-		Validate: boolValue},
+	{
+		Key:      AuthRequireMFA,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return json.RawMessage("false") },
+		Validate: boolValue,
+	},
 	// The longest an API key of this tenant may live (roadmap 115 M11). 0 = no tenant cap (the
 	// platform's own 3650-day limit still applies); with a cap set, a key must carry an expiry and
 	// it may not exceed the cap.
-	{Key: AuthAPIKeyMaxLifetimeDays, Level: LevelTenant, Default: func() json.RawMessage { return num(0) },
-		Validate: positiveIntIn(0, 3650)},
-	{Key: AuthSessionAbsoluteMaxSeconds, Level: LevelOperator, Env: "AUTH_SESSION_ABSOLUTE_MAX_SECONDS", Default: func() json.RawMessage { return num(86_400) },
-		Validate: positiveIntIn(3600, 2_592_000)},
+	{
+		Key:      AuthAPIKeyMaxLifetimeDays,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return num(0) },
+		Validate: positiveIntIn(0, 3650),
+	},
+	{
+		Key:      AuthSessionAbsoluteMaxSeconds,
+		Level:    LevelOperator,
+		Env:      "AUTH_SESSION_ABSOLUTE_MAX_SECONDS",
+		Default:  func() json.RawMessage { return num(86_400) },
+		Validate: positiveIntIn(3600, 2_592_000),
+	},
 	// --- Tenant + secret ---
-	{Key: CronWebhookAuthorization, Level: LevelTenant, Default: emptyObjectMarker, Validate: headerCredential, Secret: true},
+	{
+		Key:      CronWebhookAuthorization,
+		Level:    LevelTenant,
+		Default:  emptyObjectMarker,
+		Validate: headerCredential,
+		Secret:   true,
+	},
 	// --- Tenant + public ---
-	{Key: ThemePrimaryColor, Level: LevelTenant, Default: func() json.RawMessage { return str("") }, Public: true,
+	{
+		Key:     ThemePrimaryColor,
+		Level:   LevelTenant,
+		Default: func() json.RawMessage { return str("") },
+		Public:  true,
 		Validate: func(v json.RawMessage) error {
 			if s, ok := jsonString(v); ok && s == "" {
 				return nil
 			}
 			return hexColor(v)
-		}},
-	{Key: ThemeLogoURL, Level: LevelTenant, Default: func() json.RawMessage { return str("") }, Public: true, Validate: logoURL},
-	{Key: ThemeDisplayName, Level: LevelTenant, Default: func() json.RawMessage { return str("") }, Public: true, Validate: displayText(64)},
+		},
+	},
+	{
+		Key:      ThemeLogoURL,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return str("") },
+		Public:   true,
+		Validate: logoURL,
+	},
+	{
+		Key:      ThemeDisplayName,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return str("") },
+		Public:   true,
+		Validate: displayText(64),
+	},
 	// --- Operator: declared only so the write surface can refuse them by name ---
-	{Key: CronWebhookAllowPrivateTargets, Level: LevelOperator, Default: func() json.RawMessage { return json.RawMessage("false") }, Validate: operatorOnly},
-	{Key: CronWebhookAllowedHosts, Level: LevelOperator, Default: func() json.RawMessage { return json.RawMessage("[]") }, Validate: operatorOnly},
-	{Key: CORSOrigins, Level: LevelOperator, Default: func() json.RawMessage { return json.RawMessage("[]") }, Validate: operatorOnly},
+	{
+		Key:      CronWebhookAllowPrivateTargets,
+		Level:    LevelOperator,
+		Default:  func() json.RawMessage { return json.RawMessage("false") },
+		Validate: operatorOnly,
+	},
+	{
+		Key:      CronWebhookAllowedHosts,
+		Level:    LevelOperator,
+		Default:  func() json.RawMessage { return json.RawMessage("[]") },
+		Validate: operatorOnly,
+	},
+	{
+		Key:      CORSOrigins,
+		Level:    LevelOperator,
+		Default:  func() json.RawMessage { return json.RawMessage("[]") },
+		Validate: operatorOnly,
+	},
 }
 
 // Lookup returns the KeyDef for key, or nil if it isn't declared.

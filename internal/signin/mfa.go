@@ -17,7 +17,12 @@ import (
 // mfaGate sits between "the password was right" and "mint a session" (roadmap 115 M3): a person
 // with a second factor gets a challenge to answer, a person without one in a tenant that requires
 // MFA gets one to enrol through. setup says which. Both nil means no second step is needed.
-func (s *Service) mfaGate(ctx context.Context, ident *identity.Account, m identity.Membership, now time.Time) (ch *Challenge, setup bool, err error) {
+func (s *Service) mfaGate(
+	ctx context.Context,
+	ident *identity.Account,
+	m identity.Membership,
+	now time.Time,
+) (ch *Challenge, setup bool, err error) {
 	enabled, err := s.store.MFAEnabled(ctx, ident.ID)
 	if err != nil {
 		return nil, false, err
@@ -37,12 +42,23 @@ func (s *Service) mfaGate(ctx context.Context, ident *identity.Account, m identi
 	if err != nil {
 		return nil, false, err
 	}
-	return &Challenge{Token: token, TenantID: m.TenantID}, setup, nil
+	return &Challenge{
+		Token:    token,
+		TenantID: m.TenantID,
+	}, setup, nil
 }
 
 // membershipFor finds the identity's membership in the challenge's tenant, still active.
-func (s *Service) membershipFor(ctx context.Context, c *identity.Challenge) (identity.Membership, error) {
-	noAccess := serviceErr(http.StatusForbidden, errcode.NoTenantAccess, "This account has no access to that tenant.", nil)
+func (s *Service) membershipFor(
+	ctx context.Context,
+	c *identity.Challenge,
+) (identity.Membership, error) {
+	noAccess := serviceErr(
+		http.StatusForbidden,
+		errcode.NoTenantAccess,
+		"This account has no access to that tenant.",
+		nil,
+	)
 	ms, err := s.store.Memberships(ctx, c.AccountID)
 	if err != nil {
 		return identity.Membership{}, err
@@ -80,7 +96,10 @@ func (s *Service) LoginMFA(ctx context.Context, token, code string, c Client) (*
 }
 
 // MFASetupStart begins enrolment for a person the tenant forces to have a second factor.
-func (s *Service) MFASetupStart(ctx context.Context, token string) (secret, otpauthURI string, err error) {
+func (s *Service) MFASetupStart(
+	ctx context.Context,
+	token string,
+) (secret, otpauthURI string, err error) {
 	now := s.now()
 	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
 	if err != nil {
@@ -99,7 +118,11 @@ func (s *Service) MFASetupStart(ctx context.Context, token string) (secret, otpa
 
 // MFASetupConfirm checks the first code, turns the factor on and finishes the sign-in that was
 // waiting on it; the recovery codes come back once, in the Grant.
-func (s *Service) MFASetupConfirm(ctx context.Context, token, code string, c Client) (*Grant, error) {
+func (s *Service) MFASetupConfirm(
+	ctx context.Context,
+	token, code string,
+	c Client,
+) (*Grant, error) {
 	now := s.now()
 	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
 	if err != nil {

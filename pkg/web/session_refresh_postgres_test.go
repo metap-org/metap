@@ -22,19 +22,39 @@ func TestMeRefreshesOnlyTheCookiesOwnSession(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
-	alice, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "alice-password"})
+	alice, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    uuid.NewString() + "@example.com",
+		Password: "alice-password",
+	})
 	require.NoError(t, err)
-	bob, _, err := identity.AddMember(ctx, pool, identity.NewMember{TenantID: tenant, Email: uuid.NewString() + "@example.com", Password: "bob-password"})
+	bob, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    uuid.NewString() + "@example.com",
+		Password: "bob-password",
+	})
 	require.NoError(t, err)
 
 	state, _ := newTestState(t, pool, httpTestEntity())
 	base := startTestServer(t, state, nil)
 
-	res := doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": alice.Email, "password": "alice-password"})
+	res := doRequest(
+		t,
+		"POST",
+		base+"/auth/login",
+		"",
+		map[string]any{"email": alice.Email, "password": "alice-password"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	aliceCookies := res.Cookies()
 	require.NotEmpty(t, aliceCookies)
-	res = doRequest(t, "POST", base+"/auth/login", "", map[string]any{"email": bob.Email, "password": "bob-password"})
+	res = doRequest(
+		t,
+		"POST",
+		base+"/auth/login",
+		"",
+		map[string]any{"email": bob.Email, "password": "bob-password"},
+	)
 	require.Equal(t, 200, res.StatusCode)
 	bobToken := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
 

@@ -22,7 +22,10 @@ type memStore struct {
 }
 
 func newMemStore() *memStore {
-	return &memStore{members: map[[2]uuid.UUID]bool{}, support: map[[2]uuid.UUID]bool{}}
+	return &memStore{
+		members: map[[2]uuid.UUID]bool{},
+		support: map[[2]uuid.UUID]bool{},
+	}
 }
 
 func (m *memStore) member(tenant uuid.UUID) uuid.UUID {
@@ -41,15 +44,30 @@ func (m *memStore) supportMember(tenant uuid.UUID) uuid.UUID {
 	return id
 }
 
-func (m *memStore) Create(_ context.Context, tenant, member uuid.UUID, name string, expires *time.Time, createdBy *uuid.UUID, now time.Time) (string, *identity.APIKey, error) {
+func (m *memStore) Create(
+	_ context.Context,
+	tenant, member uuid.UUID,
+	name string,
+	expires *time.Time,
+	createdBy *uuid.UUID,
+	now time.Time,
+) (string, *identity.APIKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.members[[2]uuid.UUID{tenant, member}] {
 		return "", nil, identity.ErrNotFound
 	}
 	token := identity.APIKeyPrefix + strings.ReplaceAll(uuid.NewString(), "-", "")
-	k := &identity.APIKey{ID: uuid.New(), TenantID: tenant, MemberID: member, Name: strings.TrimSpace(name),
-		Prefix: token[:len(identity.APIKeyPrefix)+5], ExpiresAt: expires, CreatedBy: createdBy, CreatedAt: now}
+	k := &identity.APIKey{
+		ID:        uuid.New(),
+		TenantID:  tenant,
+		MemberID:  member,
+		Name:      strings.TrimSpace(name),
+		Prefix:    token[:len(identity.APIKeyPrefix)+5],
+		ExpiresAt: expires,
+		CreatedBy: createdBy,
+		CreatedAt: now,
+	}
 	m.keys = append(m.keys, k)
 	copy := *k
 	return token, &copy, nil

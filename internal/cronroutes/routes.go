@@ -78,7 +78,12 @@ type onRecordEventTriggerConfig struct {
 // timezone; "on_transition" needs triggerConfig to parse as {entity, action} with both
 // non-empty; "on_record_event" needs triggerConfig as {entity, event} with event one of
 // created/updated/deleted. Returns ("", true) on success, else the error message to send.
-func validateTrigger(triggerType string, triggerConfig json.RawMessage, cronExpr *string, timezone string) (string, bool) {
+func validateTrigger(
+	triggerType string,
+	triggerConfig json.RawMessage,
+	cronExpr *string,
+	timezone string,
+) (string, bool) {
 	tt, ok := cron.ParseTriggerType(triggerType)
 	if !ok {
 		return "`triggerType` must be one of: schedule, on_transition, on_record_event.", false
@@ -133,10 +138,14 @@ type stepActivity struct {
 func validateWaitEventConfig(index int, targetConfig json.RawMessage) (string, bool) {
 	var cfg cron.WaitEventTargetConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
-		return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetConfig` must be `{ entity: string, action?: string, event?: string }`.", false
+		return "`targetConfig.steps[" + strconv.Itoa(
+			index,
+		) + "].targetConfig` must be `{ entity: string, action?: string, event?: string }`.", false
 	}
 	if strings.TrimSpace(cfg.Entity) == "" {
-		return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetConfig.entity` must not be empty.", false
+		return "`targetConfig.steps[" + strconv.Itoa(
+			index,
+		) + "].targetConfig.entity` must not be empty.", false
 	}
 	switch {
 	case cfg.Action != nil && cfg.Event == nil && strings.TrimSpace(*cfg.Action) != "":
@@ -144,9 +153,13 @@ func validateWaitEventConfig(index int, targetConfig json.RawMessage) (string, b
 	case cfg.Action == nil && cfg.Event != nil && (*cfg.Event == "created" || *cfg.Event == "updated" || *cfg.Event == "deleted"):
 		return "", true
 	case cfg.Action == nil && cfg.Event != nil:
-		return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetConfig.event` must be one of: created, updated, deleted.", false
+		return "`targetConfig.steps[" + strconv.Itoa(
+			index,
+		) + "].targetConfig.event` must be one of: created, updated, deleted.", false
 	default:
-		return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetConfig` must set exactly one of `action`/`event`.", false
+		return "`targetConfig.steps[" + strconv.Itoa(
+			index,
+		) + "].targetConfig` must set exactly one of `action`/`event`.", false
 	}
 }
 
@@ -172,14 +185,20 @@ func validateTargetConfig(targetType string, targetConfig json.RawMessage) (stri
 	for index, step := range obj.Steps {
 		var activity stepActivity
 		if err := json.Unmarshal(step, &activity); err != nil {
-			return "`targetConfig.steps[" + strconv.Itoa(index) + "]` must be `{ targetType: string, targetConfig: object }`.", false
+			return "`targetConfig.steps[" + strconv.Itoa(
+				index,
+			) + "]` must be `{ targetType: string, targetConfig: object }`.", false
 		}
 		stepType, ok := cron.ParseTargetType(activity.TargetType)
 		switch {
 		case !ok:
-			return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, wait_event.", false
+			return "`targetConfig.steps[" + strconv.Itoa(
+				index,
+			) + "].targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, wait_event.", false
 		case stepType == cron.TargetSteps:
-			return "`targetConfig.steps[" + strconv.Itoa(index) + "].targetType` cannot be \"steps\" (chains cannot nest).", false
+			return "`targetConfig.steps[" + strconv.Itoa(
+				index,
+			) + "].targetType` cannot be \"steps\" (chains cannot nest).", false
 		case stepType == cron.TargetWaitEvent:
 			if msg, ok := validateWaitEventConfig(index, activity.TargetConfig); !ok {
 				return msg, false
@@ -202,18 +221,29 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	if _, ok := cron.ParseTargetType(body.TargetType); !ok {
-		cronValidationError(w, "`targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, steps.")
+		cronValidationError(
+			w,
+			"`targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, steps.",
+		)
 		return
 	}
 	if msg, ok := validateTargetConfig(body.TargetType, body.TargetConfig); !ok {
 		cronValidationError(w, msg)
 		return
 	}
-	if missing, bad, err := cron.MissingCredential(r.Context(), state.Pool, tenantID, cron.ReferencedCredentials(body.TargetType, body.TargetConfig)); err != nil {
+	if missing, bad, err := cron.MissingCredential(
+		r.Context(),
+		state.Pool,
+		tenantID,
+		cron.ReferencedCredentials(body.TargetType, body.TargetConfig),
+	); err != nil {
 		web.Error(w, err)
 		return
 	} else if bad {
-		cronValidationError(w, "`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.")
+		cronValidationError(
+			w,
+			"`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.",
+		)
 		return
 	}
 	if _, ok := cron.ParseDispatchMode(body.DispatchMode); !ok {
@@ -228,17 +258,29 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		cronValidationError(w, "`retryBackoffSeconds` must be non-negative.")
 		return
 	}
-	if msg, ok := validateTrigger(body.TriggerType, body.TriggerConfig, body.CronExpr, body.Timezone); !ok {
+	if msg, ok := validateTrigger(
+		body.TriggerType,
+		body.TriggerConfig,
+		body.CronExpr,
+		body.Timezone,
+	); !ok {
 		cronValidationError(w, msg)
 		return
 	}
 
 	createdBy := web.ParseOptionalUUID(rc.UserID)
 	input := cron.NewCronJob{
-		Name: body.Name, TriggerType: body.TriggerType, TriggerConfig: body.TriggerConfig, CronExpr: body.CronExpr,
-		Timezone: body.Timezone, TargetType: body.TargetType, TargetConfig: body.TargetConfig,
-		DispatchMode: body.DispatchMode, MaxAttempts: body.MaxAttempts, RetryBackoffSeconds: body.RetryBackoffSeconds,
-		Enabled: body.enabled(),
+		Name:                body.Name,
+		TriggerType:         body.TriggerType,
+		TriggerConfig:       body.TriggerConfig,
+		CronExpr:            body.CronExpr,
+		Timezone:            body.Timezone,
+		TargetType:          body.TargetType,
+		TargetConfig:        body.TargetConfig,
+		DispatchMode:        body.DispatchMode,
+		MaxAttempts:         body.MaxAttempts,
+		RetryBackoffSeconds: body.RetryBackoffSeconds,
+		Enabled:             body.enabled(),
 	}
 	job, err := cron.CreateJob(r.Context(), state.Pool, tenantID, input, createdBy)
 	if err != nil {
@@ -319,7 +361,10 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 	if body.TargetType != nil {
 		if _, ok := cron.ParseTargetType(*body.TargetType); !ok {
-			cronValidationError(w, "`targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, steps.")
+			cronValidationError(
+				w,
+				"`targetType` must be one of: workflow_transition, bulk_query_action, webhook, email, steps.",
+			)
 			return
 		}
 	}
@@ -339,11 +384,19 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		} else if existing != nil {
 			targetType = existing.TargetType
 		}
-		if missing, bad, err := cron.MissingCredential(r.Context(), state.Pool, tenantID, cron.ReferencedCredentials(targetType, body.TargetConfig)); err != nil {
+		if missing, bad, err := cron.MissingCredential(
+			r.Context(),
+			state.Pool,
+			tenantID,
+			cron.ReferencedCredentials(targetType, body.TargetConfig),
+		); err != nil {
 			web.Error(w, err)
 			return
 		} else if bad {
-			cronValidationError(w, "`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.")
+			cronValidationError(
+				w,
+				"`targetConfig.credentialId` "+missing.String()+" is not one of this workspace's credentials.",
+			)
 			return
 		}
 	}
@@ -359,7 +412,8 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	// Validate the *effective* trigger (existing value if the request didn't change it) so an
 	// update can't leave a job with a schedule that can't be computed, or a malformed
 	// on_transition triggerConfig.
-	if body.TriggerType != nil || body.TriggerConfig != nil || body.CronExpr != nil || body.Timezone != nil {
+	if body.TriggerType != nil || body.TriggerConfig != nil || body.CronExpr != nil ||
+		body.Timezone != nil {
 		existing, err := cron.GetJob(r.Context(), state.Pool, tenantID, id)
 		if err != nil {
 			web.Error(w, err)
@@ -416,10 +470,17 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 	}
 
 	update := cron.JobUpdate{
-		Name: body.Name, TriggerType: body.TriggerType, TriggerConfig: body.TriggerConfig, CronExpr: body.CronExpr,
-		Timezone: body.Timezone, TargetType: body.TargetType, TargetConfig: body.TargetConfig,
-		DispatchMode: body.DispatchMode, MaxAttempts: body.MaxAttempts, RetryBackoffSeconds: body.RetryBackoffSeconds,
-		Enabled: body.Enabled,
+		Name:                body.Name,
+		TriggerType:         body.TriggerType,
+		TriggerConfig:       body.TriggerConfig,
+		CronExpr:            body.CronExpr,
+		Timezone:            body.Timezone,
+		TargetType:          body.TargetType,
+		TargetConfig:        body.TargetConfig,
+		DispatchMode:        body.DispatchMode,
+		MaxAttempts:         body.MaxAttempts,
+		RetryBackoffSeconds: body.RetryBackoffSeconds,
+		Enabled:             body.Enabled,
 	}
 	job, err := cron.UpdateJob(r.Context(), state.Pool, tenantID, id, update)
 	if err != nil {
@@ -485,12 +546,26 @@ func getWorkflowRun(w http.ResponseWriter, r *http.Request, state *web.State) {
 	rc := web.RC(r)
 	jobID, err := uuid.Parse(r.PathValue("jobId"))
 	if err != nil {
-		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusNotFound,
+				"workflow_run_not_found",
+				"Workflow run not found.",
+			),
+		)
 		return
 	}
 	runID, err := uuid.Parse(r.PathValue("runId"))
 	if err != nil {
-		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusNotFound,
+				"workflow_run_not_found",
+				"Workflow run not found.",
+			),
+		)
 		return
 	}
 	tenantID, err := state.Permissions.ScopedTenant(rc)
@@ -504,7 +579,14 @@ func getWorkflowRun(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	if run == nil || run.JobID != jobID {
-		web.Error(w, action.NewError(http.StatusNotFound, "workflow_run_not_found", "Workflow run not found."))
+		web.Error(
+			w,
+			action.NewError(
+				http.StatusNotFound,
+				"workflow_run_not_found",
+				"Workflow run not found.",
+			),
+		)
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": run})

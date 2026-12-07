@@ -42,7 +42,10 @@ func storedEntities(opts Options, registry *metadata.MetadataRegistry) []metadat
 }
 
 func (o Options) product() dbmigrate.Product {
-	return dbmigrate.Product{Name: o.Name, FS: o.Migrations}
+	return dbmigrate.Product{
+		Name: o.Name,
+		FS:   o.Migrations,
+	}
 }
 
 // ErrSchemaNotReady: the database lacks something this build needs; nothing was changed.
@@ -55,7 +58,12 @@ type schemaReport struct {
 
 // inspectSchema reads where the database stands: the platform's migrations, the product's, and
 // then every entity's real table. It changes nothing.
-func inspectSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entities []metadata.EntityDefinition) (schemaReport, error) {
+func inspectSchema(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	entities []metadata.EntityDefinition,
+) (schemaReport, error) {
 	var r schemaReport
 	platform, err := dbmigrate.PlatformState(ctx, pool, migrations.FS)
 	if err != nil {
@@ -65,7 +73,13 @@ func inspectSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entiti
 		r.problems = append(r.problems, "platform migration not applied: "+m.Filename)
 	}
 	if len(platform.Unknown) > 0 {
-		r.warnings = append(r.warnings, fmt.Sprintf("the database has platform migrations this build does not: %v", platform.Unknown))
+		r.warnings = append(
+			r.warnings,
+			fmt.Sprintf(
+				"the database has platform migrations this build does not: %v",
+				platform.Unknown,
+			),
+		)
 	}
 	product, err := opts.product().State(ctx, pool)
 	if err != nil {
@@ -73,13 +87,28 @@ func inspectSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entiti
 	}
 	for _, m := range product.Pending {
 		if m.Version == product.Partial.Version {
-			r.problems = append(r.problems, fmt.Sprintf("migration stopped part-way: %s (%d of %d statements ran)", m.Filename, product.PartialDone, len(dbmigrate.Statements(m.SQL))))
+			r.problems = append(
+				r.problems,
+				fmt.Sprintf(
+					"migration stopped part-way: %s (%d of %d statements ran)",
+					m.Filename,
+					product.PartialDone,
+					len(dbmigrate.Statements(m.SQL)),
+				),
+			)
 			continue
 		}
 		r.problems = append(r.problems, "migration not applied: "+m.Filename)
 	}
 	if len(product.Unknown) > 0 {
-		r.warnings = append(r.warnings, fmt.Sprintf("the database has %s migrations this build does not: %v", opts.Name, product.Unknown))
+		r.warnings = append(
+			r.warnings,
+			fmt.Sprintf(
+				"the database has %s migrations this build does not: %v",
+				opts.Name,
+				product.Unknown,
+			),
+		)
 	}
 	// Reading the tables themselves also catches an entity changed without a migration, and an
 	// object dropped behind the ledger's back.
@@ -100,7 +129,12 @@ func inspectSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entiti
 
 // requireSchema is the boot check: it logs the warnings, and with a problem returns
 // ErrSchemaNotReady saying what is missing and what to run.
-func requireSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entities []metadata.EntityDefinition) error {
+func requireSchema(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	entities []metadata.EntityDefinition,
+) error {
 	r, err := inspectSchema(ctx, pool, opts, entities)
 	if err != nil {
 		return err
@@ -113,7 +147,10 @@ func requireSchema(ctx context.Context, pool *pgxpool.Pool, opts Options, entiti
 	}
 	shown := r.problems
 	if len(shown) > 20 {
-		shown = append(append([]string(nil), shown[:20]...), fmt.Sprintf("... and %d more (see `migrate status`)", len(r.problems)-20))
+		shown = append(
+			append([]string(nil), shown[:20]...),
+			fmt.Sprintf("... and %d more (see `migrate status`)", len(r.problems)-20),
+		)
 	}
 	return fmt.Errorf("%w (%s does not migrate on its own):\n  - %s\n"+
 		"Run `<this binary> migrate status`, then `<this binary> migrate up`.\n"+
@@ -190,7 +227,10 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 
 	switch command {
 	case "generate":
-		return generateMigration(*dir, name, entities, reconciler.GenerateOptions{Renames: renames, AllowTypeChange: *allowType}, *check, out)
+		return generateMigration(*dir, name, entities, reconciler.GenerateOptions{
+			Renames:         renames,
+			AllowTypeChange: *allowType,
+		}, *check, out)
 	case "new":
 		return newMigration(*dir, name, out)
 	case "status", "up", "down", "baseline":
@@ -245,14 +285,29 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 			return err
 		}
 		if *to < 0 {
-			return fmt.Errorf("name the version to return to with --to (%s has applied %v; the one before the newest undoes just that one)", set, state.Applied)
+			return fmt.Errorf(
+				"name the version to return to with --to (%s has applied %v; the one before the newest undoes just that one)",
+				set,
+				state.Applied,
+			)
 		}
 		// Which database, before anything is read as being about to happen to it. No password.
 		target := pool.Config().ConnConfig
-		fmt.Fprintf(out, "Database %q on %s:%d, %s migrations\n", target.Database, target.Host, target.Port, set)
+		fmt.Fprintf(
+			out,
+			"Database %q on %s:%d, %s migrations\n",
+			target.Database,
+			target.Host,
+			target.Port,
+			set,
+		)
 		show := func(plan dbmigrate.RollbackPlan) error {
 			plan.Describe(out)
-			return plan.Confirm(dbmigrate.Confirmation{Yes: *yes, AllowDataLoss: *allowDataLoss, IncludeFirst: *includeFirst})
+			return plan.Confirm(dbmigrate.Confirmation{
+				Yes:           *yes,
+				AllowDataLoss: *allowDataLoss,
+				IncludeFirst:  *includeFirst,
+			})
 		}
 		var done []int64
 		if *platform {
@@ -276,7 +331,10 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 				return err
 			}
 			if len(state.Pending) > 0 {
-				return fmt.Errorf("%d platform migrations are not applied: apply them first", len(state.Pending))
+				return fmt.Errorf(
+					"%d platform migrations are not applied: apply them first",
+					len(state.Pending),
+				)
 			}
 			var missing []string
 			for _, entity := range entities {
@@ -289,10 +347,15 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 				}
 			}
 			if len(missing) > 0 {
-				return fmt.Errorf("the database does not have everything, so its migrations cannot be recorded as applied:\n  - %s", strings.Join(missing, "\n  - "))
+				return fmt.Errorf(
+					"the database does not have everything, so its migrations cannot be recorded as applied:\n  - %s",
+					strings.Join(missing, "\n  - "),
+				)
 			}
 			if !*yes {
-				return errors.New("the database has every table, column, index and constraint. Nothing was recorded: repeat with --yes")
+				return errors.New(
+					"the database has every table, column, index and constraint. Nothing was recorded: repeat with --yes",
+				)
 			}
 			return nil
 		}
@@ -305,7 +368,13 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 	}
 }
 
-func migrateUp(ctx context.Context, pool *pgxpool.Pool, opts Options, dryRun bool, out io.Writer) error {
+func migrateUp(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	dryRun bool,
+	out io.Writer,
+) error {
 	if dryRun {
 		platform, err := dbmigrate.PlatformState(ctx, pool, migrations.FS)
 		if err != nil {
@@ -346,7 +415,11 @@ func (f *renameFlags) Set(v string) error {
 	if !ok || !ok2 || table == "" || from == "" || to == "" {
 		return fmt.Errorf("want table:old=new, got %q", v)
 	}
-	*f = append(*f, reconciler.Rename{Table: table, From: from, To: to})
+	*f = append(*f, reconciler.Rename{
+		Table: table,
+		From:  from,
+		To:    to,
+	})
 	return nil
 }
 
@@ -433,7 +506,13 @@ func writePair(dir string, version int64, name, up, down string, out io.Writer) 
 	return nil
 }
 
-func generateMigration(dir, name string, entities []metadata.EntityDefinition, opts reconciler.GenerateOptions, check bool, out io.Writer) error {
+func generateMigration(
+	dir, name string,
+	entities []metadata.EntityDefinition,
+	opts reconciler.GenerateOptions,
+	check bool,
+	out io.Writer,
+) error {
 	if err := migrationDir(dir, name, !check); err != nil {
 		return err
 	}
@@ -450,16 +529,28 @@ func generateMigration(dir, name string, entities []metadata.EntityDefinition, o
 		return nil
 	}
 	if check {
-		return fmt.Errorf("the entities need a migration that is not written (%d statements): run `migrate generate <name>`", len(script.Up))
+		return fmt.Errorf(
+			"the entities need a migration that is not written (%d statements): run `migrate generate <name>`",
+			len(script.Up),
+		)
 	}
 	version, err := nextMigration(dir)
 	if err != nil {
 		return err
 	}
 	header := "-- Generated by `migrate generate`. Review it. It must not change once it has been applied anywhere.\n"
-	if err := writePair(dir, version, name,
+	if err := writePair(
+		dir,
+		version,
+		name,
 		render(header, script.Up, script.UpNoTransaction),
-		render(header+"-- Undoes the .up.sql of the same number.\n", script.Down, script.DownNoTransaction), out); err != nil {
+		render(
+			header+"-- Undoes the .up.sql of the same number.\n",
+			script.Down,
+			script.DownNoTransaction,
+		),
+		out,
+	); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(script.Next, "", "  ")
@@ -469,7 +560,13 @@ func generateMigration(dir, name string, entities []metadata.EntityDefinition, o
 	if err := os.WriteFile(filepath.Join(dir, snapshotFile), append(raw, '\n'), 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "updated "+filepath.Join(dir, snapshotFile)+"; review the SQL, commit the three files, rebuild, then `migrate up`")
+	fmt.Fprintln(
+		out,
+		"updated "+filepath.Join(
+			dir,
+			snapshotFile,
+		)+"; review the SQL, commit the three files, rebuild, then `migrate up`",
+	)
 	return nil
 }
 
@@ -481,7 +578,12 @@ func newMigration(dir, name string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return writePair(dir, version, name,
+	return writePair(
+		dir,
+		version,
+		name,
 		"-- Written by hand. To run outside a transaction add the line \""+dbmigrate.NoTransactionDirective+"\" and\n-- separate statements with \""+dbmigrate.StatementBreak+"\".\n",
-		"-- Undoes the .up.sql of the same number. A file left without a statement cannot be rolled back.\n", out)
+		"-- Undoes the .up.sql of the same number. A file left without a statement cannot be rolled back.\n",
+		out,
+	)
 }

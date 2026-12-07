@@ -16,9 +16,18 @@ import (
 
 func TestOldest(t *testing.T) {
 	now := time.Now()
-	a := identity.Member{ID: uuid.New(), CreatedAt: now}
-	b := identity.Member{ID: uuid.New(), CreatedAt: now.Add(-time.Hour)}
-	c := identity.Member{ID: uuid.New(), CreatedAt: now.Add(time.Hour)}
+	a := identity.Member{
+		ID:        uuid.New(),
+		CreatedAt: now,
+	}
+	b := identity.Member{
+		ID:        uuid.New(),
+		CreatedAt: now.Add(-time.Hour),
+	}
+	c := identity.Member{
+		ID:        uuid.New(),
+		CreatedAt: now.Add(time.Hour),
+	}
 	assert.Equal(t, b.ID, oldest([]identity.Member{a, b, c}).ID)
 	assert.Equal(t, a.ID, oldest([]identity.Member{a}).ID)
 }
@@ -46,7 +55,14 @@ func TestStepUpErr(t *testing.T) {
 
 func TestRecoveryView(t *testing.T) {
 	now := time.Now()
-	r := &identity.OwnerRecovery{ID: uuid.New(), NewOwnerMember: uuid.New(), RequestedByEmail: "v@vendor.io", Reason: "lost", EffectiveAt: now, CreatedAt: now}
+	r := &identity.OwnerRecovery{
+		ID:               uuid.New(),
+		NewOwnerMember:   uuid.New(),
+		RequestedByEmail: "v@vendor.io",
+		Reason:           "lost",
+		EffectiveAt:      now,
+		CreatedAt:        now,
+	}
 	v := recoveryView(r)
 	assert.Equal(t, r.ID.String(), v.Id)
 	assert.Empty(t, v.CompletedAt)

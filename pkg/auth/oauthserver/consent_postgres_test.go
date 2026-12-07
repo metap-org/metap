@@ -60,12 +60,21 @@ func TestConsumePendingAuthorizationRejectsAMismatchedUser(t *testing.T) {
 
 	wrongUser, err := ConsumePendingAuthorization(ctx, pool, pending.ID, tenantID, otherUserID)
 	require.NoError(t, err)
-	require.Nil(t, wrongUser, "a different user must not be able to consume someone else's pending authorization")
+	require.Nil(
+		t,
+		wrongUser,
+		"a different user must not be able to consume someone else's pending authorization",
+	)
 
 	// The real owner can still decide it — the mismatched attempt must not have burned the row.
 	rightUser, err := ConsumePendingAuthorization(ctx, pool, pending.ID, tenantID, userID)
 	require.NoError(t, err, "expected the real owner to still be able to consume it, err=")
-	require.NotNil(t, rightUser, "expected the real owner to still be able to consume it, err=%v", err)
+	require.NotNil(
+		t,
+		rightUser,
+		"expected the real owner to still be able to consume it, err=%v",
+		err,
+	)
 }
 
 func TestConsentWidensRatherThanReplacesTheGrantedScope(t *testing.T) {
@@ -83,7 +92,15 @@ func TestConsentWidensRatherThanReplacesTheGrantedScope(t *testing.T) {
 	scope, ok, err := GetConsentScope(ctx, pool, client.ID, userID)
 	require.NoError(t, err, "expected scope=read:widgets, got %q ok=%v err=", scope, ok)
 	require.True(t, ok, "expected scope=read:widgets, got %q ok=%v err=%v", scope, ok, err)
-	require.Equal(t, "read:widgets", scope, "expected scope=read:widgets, got %q ok=%v err=%v", scope, ok, err)
+	require.Equal(
+		t,
+		"read:widgets",
+		scope,
+		"expected scope=read:widgets, got %q ok=%v err=%v",
+		scope,
+		ok,
+		err,
+	)
 
 	// Approving a *narrower* re-request must not shrink the previously wider grant.
 	require.NoError(t, RecordConsent(ctx, pool, tenantID, client.ID, userID, "read:widgets"))
@@ -92,6 +109,16 @@ func TestConsentWidensRatherThanReplacesTheGrantedScope(t *testing.T) {
 	scope, ok, err = GetConsentScope(ctx, pool, client.ID, userID)
 	require.NoError(t, err, "expected a consent row, ok=%v err=", ok)
 	require.True(t, ok, "expected a consent row, ok=%v err=%v", ok, err)
-	require.True(t, ScopeIsSubset("read:widgets write:widgets", scope), "expected the merged scope to be exactly {read:widgets, write:widgets}, got %q", scope)
-	require.True(t, ScopeIsSubset(scope, "read:widgets write:widgets"), "expected the merged scope to be exactly {read:widgets, write:widgets}, got %q", scope)
+	require.True(
+		t,
+		ScopeIsSubset("read:widgets write:widgets", scope),
+		"expected the merged scope to be exactly {read:widgets, write:widgets}, got %q",
+		scope,
+	)
+	require.True(
+		t,
+		ScopeIsSubset(scope, "read:widgets write:widgets"),
+		"expected the merged scope to be exactly {read:widgets, write:widgets}, got %q",
+		scope,
+	)
 }

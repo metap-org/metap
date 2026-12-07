@@ -55,7 +55,11 @@ func (f *fakeStore) TenantView(_ context.Context, tenant uuid.UUID) []TenantEntr
 		d := &config.Registry[i]
 		if d.Level == config.LevelTenant {
 			v, over := f.tenant[[2]string{tenant.String(), d.Key}]
-			out = append(out, TenantEntry{Def: d, Value: v, Overridden: over})
+			out = append(out, TenantEntry{
+				Def:        d,
+				Value:      v,
+				Overridden: over,
+			})
 		}
 	}
 	return out
@@ -66,7 +70,13 @@ func (f *fakeStore) TenantValue(_ context.Context, tenant uuid.UUID, key string)
 	}
 	return f.tenant[[2]string{tenant.String(), key}]
 }
-func (f *fakeStore) SetTenant(_ context.Context, tenant uuid.UUID, key string, v json.RawMessage) error {
+
+func (f *fakeStore) SetTenant(
+	_ context.Context,
+	tenant uuid.UUID,
+	key string,
+	v json.RawMessage,
+) error {
 	if f.failWith != nil {
 		return f.failWith
 	}
@@ -81,7 +91,11 @@ func (f *fakeStore) DefaultFor(key string) json.RawMessage { return json.RawMess
 
 type fixedScope struct{ tenant uuid.UUID }
 
-func (f fixedScope) ScopedTenant(*permission.RequestContext) (uuid.UUID, error) { return f.tenant, nil }
+func (f fixedScope) ScopedTenant(
+	*permission.RequestContext,
+) (uuid.UUID, error) {
+	return f.tenant, nil
+}
 
 type world struct {
 	svc    *Service
@@ -91,14 +105,22 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{store: newFake(), audit: &auditSpy{}, tenant: uuid.New()}
+	w := &world{
+		store:  newFake(),
+		audit:  &auditSpy{},
+		tenant: uuid.New(),
+	}
 	w.svc = New(w.store, fixedScope{w.tenant}, kernel.Deps{Cfg: kernel.Config{Audit: w.audit}})
 	return w
 }
 
 func (w *world) as(tenant uuid.UUID, roles ...string) context.Context {
 	return kernel.WithCaller(context.Background(), &permission.RequestContext{
-		TenantID: tenant.String(), UserID: uuid.NewString(), Roles: roles, HasRoles: true})
+		TenantID: tenant.String(),
+		UserID:   uuid.NewString(),
+		Roles:    roles,
+		HasRoles: true,
+	})
 }
 
 func (w *world) root(roles ...string) context.Context {
@@ -115,8 +137,16 @@ func status(err error) int {
 // A change to a credential key records that it changed, never to what.
 func TestAConfigChangeNeverRecordsTheValueOfASecretKey(t *testing.T) {
 	require.NotNil(t, config.Lookup(config.CronWebhookAuthorization))
-	require.True(t, config.Lookup(config.CronWebhookAuthorization).Secret, "the premise: this key is a credential")
-	d := diff(config.CronWebhookAuthorization, json.RawMessage(`"Bearer old-secret"`), json.RawMessage(`"Bearer new-secret"`))
+	require.True(
+		t,
+		config.Lookup(config.CronWebhookAuthorization).Secret,
+		"the premise: this key is a credential",
+	)
+	d := diff(
+		config.CronWebhookAuthorization,
+		json.RawMessage(`"Bearer old-secret"`),
+		json.RawMessage(`"Bearer new-secret"`),
+	)
 	raw, _ := json.Marshal(d)
 	require.NotContains(t, string(raw), "old-secret")
 	require.NotContains(t, string(raw), "new-secret")
@@ -125,7 +155,11 @@ func TestAConfigChangeNeverRecordsTheValueOfASecretKey(t *testing.T) {
 
 func TestADiffHasBeforeAndAfterAndNullWhereThereWasNothing(t *testing.T) {
 	d := diff("auth.passwordMinLength", json.RawMessage(`8`), json.RawMessage(`12`))
-	require.Equal(t, [2]any{json.RawMessage(`8`), json.RawMessage(`12`)}, d["auth.passwordMinLength"])
+	require.Equal(
+		t,
+		[2]any{json.RawMessage(`8`), json.RawMessage(`12`)},
+		d["auth.passwordMinLength"],
+	)
 	d = diff("auth.passwordMinLength", nil, json.RawMessage(`12`))
 	require.Nil(t, d["auth.passwordMinLength"][0])
 }
@@ -133,7 +167,11 @@ func TestADiffHasBeforeAndAfterAndNullWhereThereWasNothing(t *testing.T) {
 func TestConfigErrorsAreMappedToTheirStatuses(t *testing.T) {
 	for kind, want := range map[config.ErrorKind]int{
 		config.ErrUnknownKey: http.StatusNotFound, config.ErrNotWritable: http.StatusForbidden, config.ErrInvalid: http.StatusUnprocessableEntity} {
-		require.Equal(t, want, status(mapErr(&config.Error{Kind: kind, Key: "k", Reason: "r"})), int(kind))
+		require.Equal(t, want, status(mapErr(&config.Error{
+			Kind:   kind,
+			Key:    "k",
+			Reason: "r",
+		})), int(kind))
 	}
 	boom := context.Canceled
 	require.Equal(t, boom, mapErr(boom), "not a config error: unchanged")
@@ -141,8 +179,15 @@ func TestConfigErrorsAreMappedToTheirStatuses(t *testing.T) {
 
 func TestARefusedChangeIsNotAudited(t *testing.T) {
 	w := newWorld()
-	w.store.failWith = &config.Error{Kind: config.ErrInvalid, Key: "auth.passwordMinLength", Reason: "too small"}
-	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{Key: "auth.passwordMinLength", Value: []byte(`1`)})
+	w.store.failWith = &config.Error{
+		Kind:   config.ErrInvalid,
+		Key:    "auth.passwordMinLength",
+		Reason: "too small",
+	}
+	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{
+		Key:   "auth.passwordMinLength",
+		Value: []byte(`1`),
+	})
 	require.Equal(t, http.StatusUnprocessableEntity, status(err))
 	require.Empty(t, w.audit.entries)
 }
@@ -150,15 +195,24 @@ func TestARefusedChangeIsNotAudited(t *testing.T) {
 func TestAnUnknownKeyHasNoValueToAuditAndIsReportedByTheStore(t *testing.T) {
 	w := newWorld()
 	require.Nil(t, w.store.TenantValue(context.Background(), w.tenant, "not.a.real.key"))
-	w.store.failWith = &config.Error{Kind: config.ErrUnknownKey, Key: "not.a.real.key"}
-	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{Key: "not.a.real.key", Value: []byte(`1`)})
+	w.store.failWith = &config.Error{
+		Kind: config.ErrUnknownKey,
+		Key:  "not.a.real.key",
+	}
+	_, err := w.svc.SetTenant(w.as(w.tenant, "admin"), &SetConfigRequest{
+		Key:   "not.a.real.key",
+		Value: []byte(`1`),
+	})
 	require.Equal(t, http.StatusNotFound, status(err))
 }
 
 func TestResetFallsBackToTheDeclaredDefaultAndIsAudited(t *testing.T) {
 	w := newWorld()
 	w.store.tenant[[2]string{w.tenant.String(), "auth.passwordMinLength"}] = json.RawMessage(`12`)
-	res, err := w.svc.ResetTenant(w.as(w.tenant, "admin"), &ConfigKeyRequest{Key: "auth.passwordMinLength"})
+	res, err := w.svc.ResetTenant(
+		w.as(w.tenant, "admin"),
+		&ConfigKeyRequest{Key: "auth.passwordMinLength"},
+	)
 	require.NoError(t, err)
 	require.NotNil(t, res.Data)
 	require.NotContains(t, w.store.tenant, [2]string{w.tenant.String(), "auth.passwordMinLength"})
@@ -174,7 +228,10 @@ func TestAnyMemberReadsTheTenantsConfigButOnlyAnAdminWritesIt(t *testing.T) {
 	_, err = w.svc.ListTenant(context.Background())
 	require.Equal(t, http.StatusUnauthorized, status(err))
 
-	_, err = w.svc.SetTenant(member, &SetConfigRequest{Key: "auth.sessionTtlSeconds", Value: []byte(`3600`)})
+	_, err = w.svc.SetTenant(member, &SetConfigRequest{
+		Key:   "auth.sessionTtlSeconds",
+		Value: []byte(`3600`),
+	})
 	require.Equal(t, http.StatusForbidden, status(err))
 	_, err = w.svc.ResetTenant(member, &ConfigKeyRequest{Key: "auth.sessionTtlSeconds"})
 	require.Equal(t, http.StatusForbidden, status(err))
@@ -183,7 +240,10 @@ func TestAnyMemberReadsTheTenantsConfigButOnlyAnAdminWritesIt(t *testing.T) {
 func TestATenantOverrideIsAuditedInTheTenantsOwnTrailAndMarkedOverridden(t *testing.T) {
 	w := newWorld()
 	admin := w.as(w.tenant, "admin")
-	res, err := w.svc.SetTenant(admin, &SetConfigRequest{Key: "auth.sessionTtlSeconds", Value: []byte(`3600`)})
+	res, err := w.svc.SetTenant(admin, &SetConfigRequest{
+		Key:   "auth.sessionTtlSeconds",
+		Value: []byte(`3600`),
+	})
 	require.NoError(t, err)
 	require.True(t, res.Data.Overridden)
 	require.Len(t, w.audit.entries, 1)
@@ -203,5 +263,10 @@ func TestATenantOverrideIsAuditedInTheTenantsOwnTrailAndMarkedOverridden(t *test
 	back, err := w.svc.ResetTenant(admin, &ConfigKeyRequest{Key: "auth.sessionTtlSeconds"})
 	require.NoError(t, err)
 	require.False(t, back.Data.Overridden)
-	require.JSONEq(t, `"declared"`, string(back.Data.Value), "what the key reads back once the override is gone")
+	require.JSONEq(
+		t,
+		`"declared"`,
+		string(back.Data.Value),
+		"what the key reads back once the override is gone",
+	)
 }

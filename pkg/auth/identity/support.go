@@ -38,7 +38,11 @@ type SupportGrant struct {
 }
 
 // Active reports whether the grant can still be used at now.
-func (g SupportGrant) Active(now time.Time) bool { return g.RevokedAt == nil && g.ExpiresAt.After(now) }
+func (g SupportGrant) Active(
+	now time.Time,
+) bool {
+	return g.RevokedAt == nil && g.ExpiresAt.After(now)
+}
 
 // SupportSession is one started use of a grant: the member and key that were created for it.
 type SupportSession struct {
@@ -55,7 +59,16 @@ const supportGrantColumns = `id, '00000000-0000-0000-0000-000000000000'::uuid, g
 
 func scanSupportGrant(row pgx.Row) (*SupportGrant, error) {
 	var g SupportGrant
-	if err := row.Scan(&g.ID, &g.TenantID, &g.GrantedBy, &g.Reason, &g.Role, &g.ExpiresAt, &g.RevokedAt, &g.CreatedAt); err != nil {
+	if err := row.Scan(
+		&g.ID,
+		&g.TenantID,
+		&g.GrantedBy,
+		&g.Reason,
+		&g.Role,
+		&g.ExpiresAt,
+		&g.RevokedAt,
+		&g.CreatedAt,
+	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -66,7 +79,14 @@ func scanSupportGrant(row pgx.Row) (*SupportGrant, error) {
 
 // CreateSupportGrant records the tenant's permission; hours is clamped to 1..SupportMaxHours
 // (0 means the default).
-func CreateSupportGrant(ctx context.Context, db DBTX, tenantID, grantedBy uuid.UUID, reason, role string, hours int, now time.Time) (*SupportGrant, error) {
+func CreateSupportGrant(
+	ctx context.Context,
+	db DBTX,
+	tenantID, grantedBy uuid.UUID,
+	reason, role string,
+	hours int,
+	now time.Time,
+) (*SupportGrant, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > 500 {
 		return nil, ErrSupportReason
@@ -82,8 +102,10 @@ func CreateSupportGrant(ctx context.Context, db DBTX, tenantID, grantedBy uuid.U
 
 // GetSupportGrant returns one grant of the tenant with its sessions.
 func GetSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID) (*SupportGrant, error) {
-	g, err := scanSupportGrant(db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM meta_support_grants
-		WHERE id = $1`, id))
+	g, err := scanSupportGrant(
+		db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM meta_support_grants
+		WHERE id = $1`, id),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -96,9 +118,16 @@ func GetSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID) (*Sup
 }
 
 // LatestActiveSupportGrant is the tenant's newest grant that is neither revoked nor expired.
-func LatestActiveSupportGrant(ctx context.Context, db DBTX, tenantID uuid.UUID, now time.Time) (*SupportGrant, error) {
-	return scanSupportGrant(db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM meta_support_grants
-		WHERE revoked_at IS NULL AND expires_at > $1 ORDER BY created_at DESC LIMIT 1`, now))
+func LatestActiveSupportGrant(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	now time.Time,
+) (*SupportGrant, error) {
+	return scanSupportGrant(
+		db.QueryRow(ctx, `SELECT `+supportGrantColumns+` FROM meta_support_grants
+		WHERE revoked_at IS NULL AND expires_at > $1 ORDER BY created_at DESC LIMIT 1`, now),
+	)
 }
 
 // ListSupportGrants returns the tenant's grants, newest first, each with its sessions.
@@ -133,20 +162,36 @@ func ListSupportGrants(ctx context.Context, db DBTX, tenantID uuid.UUID) ([]Supp
 	return out, nil
 }
 
-func supportSessions(ctx context.Context, db DBTX, grantIDs []uuid.UUID) (map[uuid.UUID][]SupportSession, error) {
+func supportSessions(
+	ctx context.Context,
+	db DBTX,
+	grantIDs []uuid.UUID,
+) (map[uuid.UUID][]SupportSession, error) {
 	out := map[uuid.UUID][]SupportSession{}
 	if len(grantIDs) == 0 {
 		return out, nil
 	}
-	rows, err := db.Query(ctx, `SELECT id, grant_id, member_id, key_id, started_by, started_by_email, started_at
-		FROM meta_support_sessions WHERE grant_id = ANY($1) ORDER BY started_at`, grantIDs)
+	rows, err := db.Query(
+		ctx,
+		`SELECT id, grant_id, member_id, key_id, started_by, started_by_email, started_at
+		FROM meta_support_sessions WHERE grant_id = ANY($1) ORDER BY started_at`,
+		grantIDs,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var s SupportSession
-		if err := rows.Scan(&s.ID, &s.GrantID, &s.MemberID, &s.KeyID, &s.StartedBy, &s.StartedByEmail, &s.StartedAt); err != nil {
+		if err := rows.Scan(
+			&s.ID,
+			&s.GrantID,
+			&s.MemberID,
+			&s.KeyID,
+			&s.StartedBy,
+			&s.StartedByEmail,
+			&s.StartedAt,
+		); err != nil {
 			return nil, err
 		}
 		out[s.GrantID] = append(out[s.GrantID], s)
@@ -155,7 +200,12 @@ func supportSessions(ctx context.Context, db DBTX, grantIDs []uuid.UUID) (map[uu
 }
 
 // RecordSupportSession links a started session to its grant.
-func RecordSupportSession(ctx context.Context, db DBTX, s SupportSession, tenantID uuid.UUID) error {
+func RecordSupportSession(
+	ctx context.Context,
+	db DBTX,
+	s SupportSession,
+	tenantID uuid.UUID,
+) error {
 	_, err := db.Exec(ctx, `INSERT INTO meta_support_sessions
 		(grant_id, member_id, key_id, started_by, started_by_email, started_at) VALUES ($1,$2,$3,$4,$5,$6)`,
 		s.GrantID, s.MemberID, s.KeyID, s.StartedBy, s.StartedByEmail, s.StartedAt)
@@ -165,7 +215,12 @@ func RecordSupportSession(ctx context.Context, db DBTX, s SupportSession, tenant
 // RevokeSupportGrant ends a grant now: it is marked revoked, every key started under it is
 // revoked and every session member removed, so support loses access at once. Idempotent. Returns
 // the member ids removed (to clear their roles).
-func RevokeSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+func RevokeSupportGrant(
+	ctx context.Context,
+	db DBTX,
+	tenantID, id uuid.UUID,
+	now time.Time,
+) ([]uuid.UUID, error) {
 	g, err := GetSupportGrant(ctx, db, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -179,7 +234,14 @@ func RevokeSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID, no
 		if err := RevokeAPIKey(ctx, db, tenantID, s.KeyID, now); err != nil {
 			return nil, err
 		}
-		if err := RemoveMember(ctx, db, tenantID, s.MemberID, now); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := RemoveMember(
+			ctx,
+			db,
+			tenantID,
+			s.MemberID,
+			now,
+		); err != nil &&
+			!errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 		members = append(members, s.MemberID)
@@ -190,7 +252,12 @@ func RevokeSupportGrant(ctx context.Context, db DBTX, tenantID, id uuid.UUID, no
 // ExpireSupportSessions removes the session members of grants that have lapsed (their keys
 // already stopped working), so the tenant's service-account list does not keep stale "Support"
 // entries. Returns the member ids removed.
-func ExpireSupportSessions(ctx context.Context, db DBTX, tenantID uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+func ExpireSupportSessions(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	now time.Time,
+) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx, `SELECT s.member_id, s.key_id FROM meta_support_sessions s
 		JOIN meta_support_grants g ON g.id = s.grant_id
 		JOIN meta_users u ON u.id = s.member_id AND u.deleted_at IS NULL
@@ -217,7 +284,14 @@ func ExpireSupportSessions(ctx context.Context, db DBTX, tenantID uuid.UUID, now
 		if err := RevokeAPIKey(ctx, db, tenantID, p.key, now); err != nil {
 			return nil, err
 		}
-		if err := RemoveMember(ctx, db, tenantID, p.member, now); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := RemoveMember(
+			ctx,
+			db,
+			tenantID,
+			p.member,
+			now,
+		); err != nil &&
+			!errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 		removed = append(removed, p.member)
@@ -227,9 +301,14 @@ func ExpireSupportSessions(ctx context.Context, db DBTX, tenantID uuid.UUID, now
 
 // IsSupportSessionMember reports whether memberID is a vendor support session's service account in
 // the tenant (whatever the state of its grant).
-func IsSupportSessionMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID) (bool, error) {
+func IsSupportSessionMember(
+	ctx context.Context,
+	db DBTX,
+	tenantID, memberID uuid.UUID,
+) (bool, error) {
 	var yes bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_support_sessions WHERE member_id = $1)`,
-		memberID).Scan(&yes)
+		memberID).
+		Scan(&yes)
 	return yes, err
 }

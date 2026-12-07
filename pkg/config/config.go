@@ -66,7 +66,13 @@ func (s *Snapshot) GetU64(key string) uint64 {
 	if err := json.Unmarshal(v, &n); err == nil && n >= 0 {
 		return uint64(n)
 	}
-	slog.Warn("stored config value is not a positive integer; using default", "key", key, "value", string(v))
+	slog.Warn(
+		"stored config value is not a positive integer; using default",
+		"key",
+		key,
+		"value",
+		string(v),
+	)
 	def := Lookup(key)
 	var defN float64
 	_ = json.Unmarshal(def.Default(), &defN)
@@ -112,7 +118,10 @@ type EffectiveConfig struct {
 }
 
 func NewEffectiveConfig(platform *Snapshot, tenant *TenantSnapshot) *EffectiveConfig {
-	return &EffectiveConfig{platform: platform, tenant: tenant}
+	return &EffectiveConfig{
+		platform: platform,
+		tenant:   tenant,
+	}
 }
 
 // Get returns the tenant override, else the fleet default, else the value declared in Go.
@@ -131,7 +140,13 @@ func (e *EffectiveConfig) GetU64(key string) uint64 {
 	if err := json.Unmarshal(v, &n); err == nil && n >= 0 {
 		return uint64(n)
 	}
-	slog.Warn("stored config value is not a positive integer; using default", "key", key, "value", string(v))
+	slog.Warn(
+		"stored config value is not a positive integer; using default",
+		"key",
+		key,
+		"value",
+		string(v),
+	)
 	def := Lookup(key)
 	var defN float64
 	_ = json.Unmarshal(def.Default(), &defN)
@@ -235,12 +250,32 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Cause }
 
-func unknownKeyErr(key string) error { return &Error{Kind: ErrUnknownKey, Key: key} }
-func notWritableErr(key, reason string) error {
-	return &Error{Kind: ErrNotWritable, Key: key, Reason: reason}
+func unknownKeyErr(key string) error {
+	return &Error{
+		Kind: ErrUnknownKey,
+		Key:  key,
+	}
 }
-func invalidErr(key, reason string) error { return &Error{Kind: ErrInvalid, Key: key, Reason: reason} }
-func dbErr(cause error) error             { return &Error{Kind: ErrDB, Cause: cause} }
+func notWritableErr(key, reason string) error {
+	return &Error{
+		Kind:   ErrNotWritable,
+		Key:    key,
+		Reason: reason,
+	}
+}
+func invalidErr(key, reason string) error {
+	return &Error{
+		Kind:   ErrInvalid,
+		Key:    key,
+		Reason: reason,
+	}
+}
+func dbErr(cause error) error {
+	return &Error{
+		Kind:  ErrDB,
+		Cause: cause,
+	}
+}
 
 // TenantCacheTTL matches control.RegistryCache's 30s for the same reason.
 const TenantCacheTTL = 30 * time.Second
@@ -260,7 +295,10 @@ type Store struct {
 // Unloaded returns a store that has not read the environment yet: every key reads back its declared
 // default. Synchronous construction cannot also read; a caller that never calls Reload keeps the defaults.
 func Unloaded(pool *pgxpool.Pool) *Store {
-	s := &Store{pool: pool, tenants: gocache.New(TenantCacheTTL, TenantCacheTTL*2)}
+	s := &Store{
+		pool:    pool,
+		tenants: gocache.New(TenantCacheTTL, TenantCacheTTL*2),
+	}
 	s.snapshot.Store(newSnapshot(nil))
 	return s
 }
@@ -327,7 +365,11 @@ func (s *Store) CachedTenant(tenantID uuid.UUID) (*TenantSnapshot, bool) {
 
 // LoadTenant reads one tenant's overrides through the caller-supplied tenant-routed executor and
 // caches the result.
-func (s *Store) LoadTenant(ctx context.Context, e executor, tenantID uuid.UUID) (*TenantSnapshot, error) {
+func (s *Store) LoadTenant(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+) (*TenantSnapshot, error) {
 	rows, err := e.Query(ctx, "SELECT key, value FROM meta_tenant_configs")
 	if err != nil {
 		return nil, err
@@ -345,7 +387,11 @@ func (s *Store) LoadTenant(ctx context.Context, e executor, tenantID uuid.UUID) 
 		case def == nil:
 			slog.Warn("ignoring tenant config row for a key not in the registry", "key", key)
 		case def.Level != LevelTenant:
-			slog.Warn("ignoring tenant config row for a key that is no longer tenant-writable", "key", key)
+			slog.Warn(
+				"ignoring tenant config row for a key that is no longer tenant-writable",
+				"key",
+				key,
+			)
 		default:
 			overrides[key] = value
 		}
@@ -373,20 +419,32 @@ func (s *Store) tenantWritableKey(key string) (*KeyDef, error) {
 	case LevelTenant:
 		return def, nil
 	case LevelOperator:
-		return nil, notWritableErr(key, "operator-only, settable through deployment configuration only")
+		return nil, notWritableErr(
+			key,
+			"operator-only, settable through deployment configuration only",
+		)
 	}
 	return nil, notWritableErr(key, "not a tenant setting")
 }
 
 // SetTenant writes one tenant's override for a Tenant-tier key. tenantID must come from the
 // caller's verified identity, never from a request body.
-func (s *Store) SetTenant(ctx context.Context, e executor, tenantID uuid.UUID, key string, value json.RawMessage) error {
+func (s *Store) SetTenant(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+	key string,
+	value json.RawMessage,
+) error {
 	def, err := s.tenantWritableKey(key)
 	if err != nil {
 		return err
 	}
 	if def.Secret {
-		return notWritableErr(key, "holds a credential; write it through the secret path, not as a config value")
+		return notWritableErr(
+			key,
+			"holds a credential; write it through the secret path, not as a config value",
+		)
 	}
 	if err := def.Validate(value); err != nil {
 		return invalidErr(key, err.Error())
@@ -437,7 +495,12 @@ func (s *Store) ValidateTenantSecret(key string, plaintext json.RawMessage) (*Ke
 // SetTenantSecretMarker records that a tenant has a credential stored for key, as
 // {"secretRef": ...}. secretRef must be server-derived — there is no untrusted string for this
 // function to have to distrust.
-func (s *Store) SetTenantSecretMarker(ctx context.Context, e executor, tenantID uuid.UUID, key, secretRef string) error {
+func (s *Store) SetTenantSecretMarker(
+	ctx context.Context,
+	e executor,
+	tenantID uuid.UUID,
+	key, secretRef string,
+) error {
 	def, err := s.tenantWritableKey(key)
 	if err != nil {
 		return err

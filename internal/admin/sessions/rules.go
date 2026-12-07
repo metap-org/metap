@@ -12,9 +12,15 @@ func view(rows []identity.Session, currentSessionID string) []Session {
 	out := make([]Session, 0, len(rows))
 	for _, s := range rows {
 		out = append(out, Session{
-			ID: s.ID.String(), Current: s.ID.String() == currentSessionID, TenantID: s.TenantID.String(),
-			TenantName: s.TenantName, CreatedAt: s.CreatedAt.UTC(), LastSeenAt: s.LastSeenAt.UTC(),
-			ExpiresAt: s.ExpiresAt.UTC(), IP: s.IP, UserAgent: s.UserAgent,
+			ID:         s.ID.String(),
+			Current:    s.ID.String() == currentSessionID,
+			TenantID:   s.TenantID.String(),
+			TenantName: s.TenantName,
+			CreatedAt:  s.CreatedAt.UTC(),
+			LastSeenAt: s.LastSeenAt.UTC(),
+			ExpiresAt:  s.ExpiresAt.UTC(),
+			IP:         s.IP,
+			UserAgent:  s.UserAgent,
 		})
 	}
 	return out

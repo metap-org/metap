@@ -18,7 +18,12 @@ func TestASessionEndsWithTheGrantButNeverAfterTheLongestSession(t *testing.T) {
 	max := now.Add(time.Duration(identity.SupportSessionMaxHours) * time.Hour)
 
 	short := now.Add(time.Hour)
-	require.Equal(t, short, sessionExpiry(short, now), "a grant that ends soon ends the session with it")
+	require.Equal(
+		t,
+		short,
+		sessionExpiry(short, now),
+		"a grant that ends soon ends the session with it",
+	)
 
 	long := now.Add(30 * 24 * time.Hour)
 	require.Equal(t, max, sessionExpiry(long, now), "a long grant does not make a long session")
@@ -29,9 +34,17 @@ func TestASessionEndsWithTheGrantButNeverAfterTheLongestSession(t *testing.T) {
 func TestAGrantViewSaysWhetherItIsActiveAndListsItsSessions(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	started := now.Add(-time.Minute)
-	g := identity.SupportGrant{ID: uuid.New(), Reason: "outage", Role: "admin", GrantedBy: uuid.New(),
-		ExpiresAt: now.Add(time.Hour), CreatedAt: now.Add(-time.Hour),
-		Sessions: []identity.SupportSession{{MemberID: uuid.New(), StartedByEmail: "agent@vendor.io", StartedAt: started}}}
+	g := identity.SupportGrant{
+		ID:        uuid.New(),
+		Reason:    "outage",
+		Role:      "admin",
+		GrantedBy: uuid.New(),
+		ExpiresAt: now.Add(time.Hour),
+		CreatedAt: now.Add(-time.Hour),
+		Sessions: []identity.SupportSession{
+			{MemberID: uuid.New(), StartedByEmail: "agent@vendor.io", StartedAt: started},
+		},
+	}
 
 	v := view(g, now)
 	require.True(t, v.Active)

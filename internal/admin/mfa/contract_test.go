@@ -88,20 +88,33 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		require.ErrorIs(t, err, identity.ErrMFAAlreadyOn, "a confirmed factor is not replaced")
 	})
 
-	t.Run("disabling needs a code: a wrong one leaves it on, the right one turns it off", func(t *testing.T) {
-		f := newFixture(t)
-		id, secret, now := enrolled(t, f)
-		require.ErrorIs(t, f.Disable(ctx, id, "wrong", now), identity.ErrMFAInvalidCode)
-		on, _, _ := f.Status(ctx, id)
-		require.True(t, on)
+	t.Run(
+		"disabling needs a code: a wrong one leaves it on, the right one turns it off",
+		func(t *testing.T) {
+			f := newFixture(t)
+			id, secret, now := enrolled(t, f)
+			require.ErrorIs(t, f.Disable(ctx, id, "wrong", now), identity.ErrMFAInvalidCode)
+			on, _, _ := f.Status(ctx, id)
+			require.True(t, on)
 
-		require.NoError(t, f.Disable(ctx, id, f.code(secret, now), now))
-		on, left, _ := f.Status(ctx, id)
-		require.False(t, on)
-		require.Zero(t, left)
-		_, err := f.Regenerate(ctx, id, f.code(secret, now.Add(time.Minute)), now.Add(time.Minute))
-		require.ErrorIs(t, err, identity.ErrMFANotEnrolled, "nothing to regenerate once it is off")
-	})
+			require.NoError(t, f.Disable(ctx, id, f.code(secret, now), now))
+			on, left, _ := f.Status(ctx, id)
+			require.False(t, on)
+			require.Zero(t, left)
+			_, err := f.Regenerate(
+				ctx,
+				id,
+				f.code(secret, now.Add(time.Minute)),
+				now.Add(time.Minute),
+			)
+			require.ErrorIs(
+				t,
+				err,
+				identity.ErrMFANotEnrolled,
+				"nothing to regenerate once it is off",
+			)
+		},
+	)
 
 	t.Run("regenerating needs a code and gives a full set", func(t *testing.T) {
 		f := newFixture(t)
@@ -128,7 +141,13 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 		f := newFixture(t)
 		id, _, now := enrolled(t, f)
 		for i := 0; i < identity.MaxMFAFailures; i++ {
-			require.ErrorIs(t, f.Disable(ctx, id, "wrong", now), identity.ErrMFAInvalidCode, "attempt %d", i+1)
+			require.ErrorIs(
+				t,
+				f.Disable(ctx, id, "wrong", now),
+				identity.ErrMFAInvalidCode,
+				"attempt %d",
+				i+1,
+			)
 		}
 		require.ErrorIs(t, f.Disable(ctx, id, "wrong", now), identity.ErrMFALocked)
 		on, _, _ := f.Status(ctx, id)
@@ -139,6 +158,10 @@ func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
-		return fixture{Store: m, person: m.person, code: func(string, time.Time) string { return goodCode }}
+		return fixture{
+			Store:  m,
+			person: m.person,
+			code:   func(string, time.Time) string { return goodCode },
+		}
 	})
 }

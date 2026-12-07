@@ -13,7 +13,10 @@ import (
 // panic the consumer.
 func TestNotifyToleratesUnreadablePayload(t *testing.T) {
 	require.NotPanics(t, func() {
-		notify(&eventbus.ConsumedEvent{RoutingKey: "a.b.workflow.transitioned", Payload: []byte(`[1]`)})
+		notify(&eventbus.ConsumedEvent{
+			RoutingKey: "a.b.workflow.transitioned",
+			Payload:    []byte(`[1]`),
+		})
 	})
 }
 

@@ -42,11 +42,21 @@ func (s *PgStore) Status(ctx context.Context, id uuid.UUID) (bool, int, error) {
 	return true, left, err
 }
 
-func (s *PgStore) Begin(ctx context.Context, id uuid.UUID, account string, now time.Time) (string, string, error) {
+func (s *PgStore) Begin(
+	ctx context.Context,
+	id uuid.UUID,
+	account string,
+	now time.Time,
+) (string, string, error) {
 	return identity.BeginMFAEnrollment(ctx, s.db, id, account, now)
 }
 
-func (s *PgStore) Confirm(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error) {
+func (s *PgStore) Confirm(
+	ctx context.Context,
+	id uuid.UUID,
+	code string,
+	now time.Time,
+) ([]string, error) {
 	var codes []string
 	err := s.inTx(ctx, func(db identity.DBTX) error {
 		var err error
@@ -65,7 +75,12 @@ func (s *PgStore) Disable(ctx context.Context, id uuid.UUID, code string, now ti
 	})
 }
 
-func (s *PgStore) Regenerate(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error) {
+func (s *PgStore) Regenerate(
+	ctx context.Context,
+	id uuid.UUID,
+	code string,
+	now time.Time,
+) ([]string, error) {
 	var codes []string
 	err := s.inTx(ctx, func(db identity.DBTX) error {
 		if err := identity.VerifyMFA(ctx, db, id, code, now); err != nil {

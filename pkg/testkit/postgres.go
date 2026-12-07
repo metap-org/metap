@@ -87,7 +87,11 @@ func NewDatabaseURL(t testing.TB) string {
 	t.Helper()
 	templateOnce.Do(func() { templateName, templateErr = ensureTemplate(context.Background()) })
 	if templateErr != nil {
-		t.Fatalf("testkit: preparing migrated template database on %s: %v", redact(BaseDatabaseURL()), templateErr)
+		t.Fatalf(
+			"testkit: preparing migrated template database on %s: %v",
+			redact(BaseDatabaseURL()),
+			templateErr,
+		)
 	}
 	return createDatabase(t, templateName)
 }
@@ -115,7 +119,14 @@ func createDatabase(t testing.TB, template string) string {
 	defer admin.Close(ctx)
 
 	name := "metap_t_" + randomHex(8)
-	if _, err := admin.Exec(ctx, fmt.Sprintf(`CREATE DATABASE %s TEMPLATE %s`, pgx.Identifier{name}.Sanitize(), pgx.Identifier{template}.Sanitize())); err != nil {
+	if _, err := admin.Exec(
+		ctx,
+		fmt.Sprintf(
+			`CREATE DATABASE %s TEMPLATE %s`,
+			pgx.Identifier{name}.Sanitize(),
+			pgx.Identifier{template}.Sanitize(),
+		),
+	); err != nil {
 		t.Fatalf("testkit: creating database %s from %s: %v", name, template, err)
 	}
 	if err := copyDatabaseSettings(ctx, admin, template, name); err != nil {
@@ -134,7 +145,10 @@ func createDatabase(t testing.TB, template string) string {
 			return
 		}
 		defer admin.Close(ctx)
-		if _, err := admin.Exec(ctx, fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, pgx.Identifier{name}.Sanitize())); err != nil {
+		if _, err := admin.Exec(
+			ctx,
+			fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, pgx.Identifier{name}.Sanitize()),
+		); err != nil {
 			t.Logf("testkit: could not drop database %s: %v", name, err)
 		}
 	})
@@ -246,7 +260,8 @@ func ensureTemplate(ctx context.Context) (string, error) {
 	defer admin.Exec(ctx, `SELECT pg_advisory_unlock($1)`, templateLockKey) //nolint:errcheck
 
 	var exists bool
-	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil {
+	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).
+		Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists {
@@ -270,10 +285,16 @@ func ensureTemplate(ctx context.Context) (string, error) {
 		admin.Exec(ctx, `DROP DATABASE IF EXISTS `+scratch+` WITH (FORCE)`) //nolint:errcheck
 		return "", fmt.Errorf("applying migrations to template: %w", migrateErr)
 	}
-	if _, err := admin.Exec(ctx, `ALTER DATABASE `+scratch+` RENAME TO `+pgx.Identifier{name}.Sanitize()); err != nil {
+	if _, err := admin.Exec(
+		ctx,
+		`ALTER DATABASE `+scratch+` RENAME TO `+pgx.Identifier{name}.Sanitize(),
+	); err != nil {
 		return "", err
 	}
-	if _, err := admin.Exec(ctx, `ALTER DATABASE `+pgx.Identifier{name}.Sanitize()+` IS_TEMPLATE true`); err != nil {
+	if _, err := admin.Exec(
+		ctx,
+		`ALTER DATABASE `+pgx.Identifier{name}.Sanitize()+` IS_TEMPLATE true`,
+	); err != nil {
 		return "", err
 	}
 	return name, nil

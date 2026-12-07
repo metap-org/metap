@@ -11,7 +11,12 @@ import (
 	"github.com/metap-org/metap/pkg/query"
 )
 
-func (s *Service) List(ctx context.Context, entityName string, input query.ListInput, rc *permission.RequestContext) (ListResult, error) {
+func (s *Service) List(
+	ctx context.Context,
+	entityName string,
+	input query.ListInput,
+	rc *permission.RequestContext,
+) (ListResult, error) {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return ListResult{}, err
@@ -43,7 +48,14 @@ func (s *Service) List(ctx context.Context, entityName string, input query.ListI
 	if access, ok := snapshot.PlanAccess(rc, entity.Name, permission.ActionRead); ok {
 		planOpts = append(planOpts, query.WithAccessPlan(access))
 	}
-	planned, err := query.PlanList(md, s.permissions, entity.Name, input, rc, recordPolicies, planOpts...)
+	planned, err := query.PlanList(
+		md,
+		s.permissions,
+		entity.Name,
+		input,
+		rc,
+		recordPolicies,
+		planOpts...)
 	if err != nil {
 		var invalidCursor *query.InvalidCursorError
 		var unknownListView *query.UnknownListViewError
@@ -59,7 +71,11 @@ func (s *Service) List(ctx context.Context, entityName string, input query.ListI
 		case errors.As(err, &invalidOffset):
 			return ListResult{}, NewError(http.StatusBadRequest, errcode.InvalidOffset, err.Error())
 		case errors.As(err, &searchUnsupported):
-			return ListResult{}, NewError(http.StatusBadRequest, errcode.SearchNotSupported, err.Error())
+			return ListResult{}, NewError(
+				http.StatusBadRequest,
+				errcode.SearchNotSupported,
+				err.Error(),
+			)
 		case errors.As(err, &unknownFilter):
 			return ListResult{}, unknownFilterError(unknownFilter)
 		case errors.As(err, &unknownListView):
@@ -67,13 +83,26 @@ func (s *Service) List(ctx context.Context, entityName string, input query.ListI
 		case errors.As(err, &invalidJql):
 			return ListResult{}, NewError(http.StatusBadRequest, errcode.InvalidJQL, err.Error())
 		case errors.As(err, &crossRecord), errors.As(err, &unsupportedContains):
-			return ListResult{}, NewError(http.StatusInternalServerError, errcode.UnsupportedPolicyCondition, err.Error())
+			return ListResult{}, NewError(
+				http.StatusInternalServerError,
+				errcode.UnsupportedPolicyCondition,
+				err.Error(),
+			)
 		}
 		return ListResult{}, err
 	}
 
-	sql := fmt.Sprintf("SELECT %s FROM %s t WHERE %s ORDER BY %s LIMIT %d OFFSET %d",
-		recordSelectList(entity), entity.TableName, planned.WhereSQL, planned.OrderBySQL, planned.Limit+1, planned.Offset)
+	sql := fmt.Sprintf(
+		"SELECT %s FROM %s t WHERE %s ORDER BY %s LIMIT %d OFFSET %d",
+		recordSelectList(
+			entity,
+		),
+		entity.TableName,
+		planned.WhereSQL,
+		planned.OrderBySQL,
+		planned.Limit+1,
+		planned.Offset,
+	)
 
 	// Everything that reads permissions happens before the transaction (see loadRelatedAccess).
 	related, err := s.loadRelatedAccess(ctx, entity, rc, tenantID)
@@ -111,7 +140,11 @@ func (s *Service) List(ctx context.Context, entityName string, input query.ListI
 	var total *int64
 	if input.WithTotal && input.Cursor == nil {
 		var n int64
-		countSQL := fmt.Sprintf("SELECT count(*) FROM %s t WHERE %s", entity.TableName, planned.CountWhereSQL)
+		countSQL := fmt.Sprintf(
+			"SELECT count(*) FROM %s t WHERE %s",
+			entity.TableName,
+			planned.CountWhereSQL,
+		)
 		if err := tx.QueryRow(ctx, countSQL, query.ArgsOf(planned.Params)...).Scan(&n); err != nil {
 			return ListResult{}, err
 		}
@@ -152,11 +185,32 @@ func (s *Service) List(ctx context.Context, entityName string, input query.ListI
 	}
 
 	caps := EntityCapabilities{
-		CanCreate: snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionCreate).Allowed,
-		CanUpdate: snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionUpdate).Allowed,
-		CanDelete: snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionDelete).Allowed,
+		CanCreate: snapshot.CanPerformEntityAction(
+			rc,
+			entity.Name,
+			permission.ActionCreate,
+		).Allowed,
+		CanUpdate: snapshot.CanPerformEntityAction(
+			rc,
+			entity.Name,
+			permission.ActionUpdate,
+		).Allowed,
+		CanDelete: snapshot.CanPerformEntityAction(
+			rc,
+			entity.Name,
+			permission.ActionDelete,
+		).Allowed,
 	}
-	return ListResult{Capabilities: caps, Data: data, Page: PageInfo{Limit: planned.Limit, NextCursor: nextCursor, Offset: planned.Offset, Total: total}}, nil
+	return ListResult{
+		Capabilities: caps,
+		Data:         data,
+		Page: PageInfo{
+			Limit:      planned.Limit,
+			NextCursor: nextCursor,
+			Offset:     planned.Offset,
+			Total:      total,
+		},
+	}, nil
 }
 
 // unknownFilterError names the refused filter, so a caller can see which parameter it was.

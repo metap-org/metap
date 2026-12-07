@@ -20,10 +20,24 @@ import (
 
 // PolicyAdmin is the part of *permission.PermissionService Apply needs.
 type PolicyAdmin interface {
-	ListPolicies(ctx context.Context, tenantID uuid.UUID, entity string, hasEntity bool) ([]permission.PolicyRow, error)
-	CreatePolicy(ctx context.Context, tenantID uuid.UUID, entity, action string, roles []string, hasRoles bool,
-		condition *permission.PolicyCondition, createdBy *uuid.UUID, field string, subject *permission.PolicySubject,
-		effect permission.PolicyEffect) (permission.PolicyRow, error)
+	ListPolicies(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity string,
+		hasEntity bool,
+	) ([]permission.PolicyRow, error)
+	CreatePolicy(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity, action string,
+		roles []string,
+		hasRoles bool,
+		condition *permission.PolicyCondition,
+		createdBy *uuid.UUID,
+		field string,
+		subject *permission.PolicySubject,
+		effect permission.PolicyEffect,
+	) (permission.PolicyRow, error)
 }
 
 // Identity creates accounts and role assignments.
@@ -74,7 +88,13 @@ type Result struct {
 // including edits an admin made after an earlier run: a policy row is only created when no
 // identical one exists, and an existing account is never touched (not its password, not its roles).
 // Re-running is therefore always safe.
-func Apply(ctx context.Context, d Deps, tenantID uuid.UUID, b Bootstrap, opts Options) (Result, error) {
+func Apply(
+	ctx context.Context,
+	d Deps,
+	tenantID uuid.UUID,
+	b Bootstrap,
+	opts Options,
+) (Result, error) {
 	var res Result
 	if err := b.Validate(); err != nil {
 		return res, err
@@ -102,9 +122,19 @@ func Apply(ctx context.Context, d Deps, tenantID uuid.UUID, b Bootstrap, opts Op
 		}
 		if !ok {
 			if opts.Production {
-				return res, fmt.Errorf("bootstrap: no password provided for new user %s (ref %q); refusing to continue in production", u.Email, u.SecretRef)
+				return res, fmt.Errorf(
+					"bootstrap: no password provided for new user %s (ref %q); refusing to continue in production",
+					u.Email,
+					u.SecretRef,
+				)
 			}
-			slog.Warn("bootstrap: skipping user without a password", "email", u.Email, "ref", u.SecretRef)
+			slog.Warn(
+				"bootstrap: skipping user without a password",
+				"email",
+				u.Email,
+				"ref",
+				u.SecretRef,
+			)
 			res.UsersSkipped = append(res.UsersSkipped, u.Email)
 			continue
 		}
@@ -130,7 +160,13 @@ func Apply(ctx context.Context, d Deps, tenantID uuid.UUID, b Bootstrap, opts Op
 	return res, nil
 }
 
-func applyGrants(ctx context.Context, d Deps, tenantID uuid.UUID, grants []Grant, res *Result) error {
+func applyGrants(
+	ctx context.Context,
+	d Deps,
+	tenantID uuid.UUID,
+	grants []Grant,
+	res *Result,
+) error {
 	// Concrete (entity, action, role) triples, deduplicated, in a stable order.
 	type triple struct{ entity, action, role string }
 	seen := map[triple]bool{}
@@ -155,14 +191,23 @@ func applyGrants(ctx context.Context, d Deps, tenantID uuid.UUID, grants []Grant
 			}
 			if !matched {
 				// A typo'd or not-yet-deployed entity must not silently grant nothing.
-				return fmt.Errorf("bootstrap: grant for role %q: entity pattern %q matches no registered entity", g.Role, pattern)
+				return fmt.Errorf(
+					"bootstrap: grant for role %q: entity pattern %q matches no registered entity",
+					g.Role,
+					pattern,
+				)
 			}
 		}
 		for _, name := range g.Resources {
 			key := permission.ResourceKey(name)
 			for _, a := range g.Actions {
 				if !permission.ValidResourceGrant(key, a) {
-					return fmt.Errorf("bootstrap: grant for role %q: %q is not a declared resource with action %q", g.Role, name, a)
+					return fmt.Errorf(
+						"bootstrap: grant for role %q: %q is not a declared resource with action %q",
+						g.Role,
+						name,
+						a,
+					)
 				}
 				t := triple{key, a, g.Role}
 				if !seen[t] {
@@ -184,12 +229,26 @@ func applyGrants(ctx context.Context, d Deps, tenantID uuid.UUID, grants []Grant
 			}
 			existing[t.entity] = rows
 		}
-		if slices.ContainsFunc(rows, func(r permission.PolicyRow) bool { return isBasicGrant(r, t.action, t.role) }) {
+		if slices.ContainsFunc(
+			rows,
+			func(r permission.PolicyRow) bool { return isBasicGrant(r, t.action, t.role) },
+		) {
 			res.PoliciesExisting++
 			continue
 		}
-		row, err := d.Policies.CreatePolicy(ctx, tenantID, t.entity, t.action, []string{t.role}, true,
-			nil, nil, "", nil, permission.EffectAllow)
+		row, err := d.Policies.CreatePolicy(
+			ctx,
+			tenantID,
+			t.entity,
+			t.action,
+			[]string{t.role},
+			true,
+			nil,
+			nil,
+			"",
+			nil,
+			permission.EffectAllow,
+		)
 		if err != nil {
 			return fmt.Errorf("bootstrap: grant %s %s on %s: %w", t.role, t.action, t.entity, err)
 		}
@@ -210,7 +269,11 @@ func isBasicGrant(r permission.PolicyRow, action, role string) bool {
 // PgIdentity is the Postgres-backed Identity, over a pool or an open transaction.
 type PgIdentity struct{ DB rolestore.DBTX }
 
-func (p PgIdentity) FindUserByEmail(ctx context.Context, tenantID uuid.UUID, email string) (uuid.UUID, bool, error) {
+func (p PgIdentity) FindUserByEmail(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	email string,
+) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	err := p.DB.QueryRow(ctx, `SELECT u.id FROM meta_users u
 		WHERE lower(u.email) = $1 AND u.deleted_at IS NULL`,
@@ -224,7 +287,11 @@ func (p PgIdentity) FindUserByEmail(ctx context.Context, tenantID uuid.UUID, ema
 	return id, true, nil
 }
 
-func (p PgIdentity) CreateUser(ctx context.Context, tenantID uuid.UUID, email, password string) (uuid.UUID, error) {
+func (p PgIdentity) CreateUser(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	email, password string,
+) (uuid.UUID, error) {
 	u, err := identity.CreateUser(ctx, p.DB, tenantID, email, password)
 	if err != nil {
 		return uuid.Nil, err
@@ -252,15 +319,27 @@ func (s ScopedIdentity) at(ctx context.Context, tenantID uuid.UUID) (PgIdentity,
 	return PgIdentity{DB: db}, nil
 }
 
-func (s ScopedIdentity) FindUserByEmail(ctx context.Context, tenantID uuid.UUID, email string) (uuid.UUID, bool, error) {
+func (s ScopedIdentity) FindUserByEmail(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	email string,
+) (uuid.UUID, bool, error) {
 	return PgIdentity{DB: s.Shared}.FindUserByEmail(ctx, tenantID, email)
 }
 
-func (s ScopedIdentity) CreateUser(ctx context.Context, tenantID uuid.UUID, email, password string) (uuid.UUID, error) {
+func (s ScopedIdentity) CreateUser(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	email, password string,
+) (uuid.UUID, error) {
 	return PgIdentity{DB: s.Shared}.CreateUser(ctx, tenantID, email, password)
 }
 
-func (s ScopedIdentity) AssignRole(ctx context.Context, tenantID, userID uuid.UUID, role string) error {
+func (s ScopedIdentity) AssignRole(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	role string,
+) error {
 	p, err := s.at(ctx, tenantID)
 	if err != nil {
 		return err

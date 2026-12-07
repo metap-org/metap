@@ -13,7 +13,10 @@ func downstreamSigner(t *testing.T) (*TokenSigner, *JwksKeyPair) {
 	t.Helper()
 	key, err := GenerateJwksKeyPair("kid-ds")
 	require.NoError(t, err)
-	return &TokenSigner{Kind: SignerJwks, Key: key}, key
+	return &TokenSigner{
+		Kind: SignerJwks,
+		Key:  key,
+	}, key
 }
 
 func parse(t *testing.T, token string, key *JwksKeyPair, audience string) jwt.MapClaims {
@@ -31,8 +34,11 @@ func TestADownstreamTokenCarriesItsAudienceTenantAndGrant(t *testing.T) {
 	signer, key := downstreamSigner(t)
 	tenant, user := uuid.New(), uuid.New()
 	token, err := MintDownstream(signer, DownstreamToken{
-		Audience: "waap-analytics", TenantID: tenant, UserID: user, TTL: time.Minute,
-		Claims: map[string]any{"zoneAccess": "limited", "zones": []string{"z1", "z2"}},
+		Audience: "waap-analytics",
+		TenantID: tenant,
+		UserID:   user,
+		TTL:      time.Minute,
+		Claims:   map[string]any{"zoneAccess": "limited", "zones": []string{"z1", "z2"}},
 	})
 	require.NoError(t, err)
 
@@ -47,25 +53,44 @@ func TestADownstreamTokenCarriesItsAudienceTenantAndGrant(t *testing.T) {
 
 func TestADownstreamTokenIsNotAnOrdinaryPlatformToken(t *testing.T) {
 	signer, key := downstreamSigner(t)
-	token, err := MintDownstream(signer, DownstreamToken{Audience: "waap-analytics", TenantID: uuid.New(), UserID: uuid.New(), TTL: time.Minute})
+	token, err := MintDownstream(signer, DownstreamToken{
+		Audience: "waap-analytics",
+		TenantID: uuid.New(),
+		UserID:   uuid.New(),
+		TTL:      time.Minute,
+	})
 	require.NoError(t, err)
 	_, err = jwt.Parse(token, func(*jwt.Token) (any, error) { return key.PublicKey(), nil },
 		jwt.WithValidMethods([]string{"EdDSA"}), jwt.WithAudience(JWTAudience))
-	require.Error(t, err, "its audience is the downstream service's, so the platform's own verifier refuses it")
+	require.Error(
+		t,
+		err,
+		"its audience is the downstream service's, so the platform's own verifier refuses it",
+	)
 }
 
 func TestADownstreamTokenCannotShadowAReservedClaim(t *testing.T) {
 	signer, _ := downstreamSigner(t)
 	for _, name := range []string{"iss", "aud", "sub", "exp", "iat", "tenantId"} {
-		_, err := MintDownstream(signer, DownstreamToken{Audience: "x", TenantID: uuid.New(), UserID: uuid.New(), TTL: time.Minute,
-			Claims: map[string]any{name: "forged"}})
+		_, err := MintDownstream(signer, DownstreamToken{
+			Audience: "x",
+			TenantID: uuid.New(),
+			UserID:   uuid.New(),
+			TTL:      time.Minute,
+			Claims:   map[string]any{name: "forged"},
+		})
 		require.ErrorIs(t, err, ErrDownstream, name)
 	}
 }
 
 func TestADownstreamTokenNeedsWhatItsMeaningRests(t *testing.T) {
 	signer, _ := downstreamSigner(t)
-	base := DownstreamToken{Audience: "x", TenantID: uuid.New(), UserID: uuid.New(), TTL: time.Minute}
+	base := DownstreamToken{
+		Audience: "x",
+		TenantID: uuid.New(),
+		UserID:   uuid.New(),
+		TTL:      time.Minute,
+	}
 	for name, mutate := range map[string]func(*DownstreamToken){
 		"no audience": func(d *DownstreamToken) { d.Audience = "" },
 		"no tenant":   func(d *DownstreamToken) { d.TenantID = uuid.Nil },

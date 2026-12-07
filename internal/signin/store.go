@@ -26,7 +26,12 @@ type Store interface {
 
 // People is who can sign in and how they prove it.
 type People interface {
-	Authenticate(ctx context.Context, email, password string, tenant *uuid.UUID, now time.Time) (*identity.Account, error)
+	Authenticate(
+		ctx context.Context,
+		email, password string,
+		tenant *uuid.UUID,
+		now time.Time,
+	) (*identity.Account, error)
 	FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.Account, error)
 	FindAccountByEmail(ctx context.Context, email string) (*identity.Account, error)
 	Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error)
@@ -36,7 +41,12 @@ type People interface {
 	// UserEmail is a member's address through the tenant's own database ("" when there is none).
 	UserEmail(ctx context.Context, tenant, member uuid.UUID) string
 	// VerifyCurrentPassword is a re-authentication: a wrong password counts toward the lockout.
-	VerifyCurrentPassword(ctx context.Context, person uuid.UUID, password string, now time.Time) error
+	VerifyCurrentPassword(
+		ctx context.Context,
+		person uuid.UUID,
+		password string,
+		now time.Time,
+	) error
 	// CheckPassword is nil when password passes the deployment's policy (tenant, when not uuid.Nil,
 	// adds that tenant's own).
 	CheckPassword(ctx context.Context, person uuid.UUID, password string, tenant uuid.UUID) error
@@ -47,7 +57,13 @@ type People interface {
 // Sessions are the rows every sign-in path ends in.
 type Sessions interface {
 	PurgeSessions(ctx context.Context, now time.Time) error
-	CreateSession(ctx context.Context, person, member, tenant uuid.UUID, ttl time.Duration, ip, userAgent string, now time.Time) (uuid.UUID, error)
+	CreateSession(
+		ctx context.Context,
+		person, member, tenant uuid.UUID,
+		ttl time.Duration,
+		ip, userAgent string,
+		now time.Time,
+	) (uuid.UUID, error)
 	RevokeSession(ctx context.Context, person, session uuid.UUID, now time.Time) error
 	ExtendSession(ctx context.Context, session uuid.UUID, ttl time.Duration, now time.Time) error
 	RecordSignIn(ctx context.Context, person, member, tenant uuid.UUID, now time.Time) error
@@ -57,15 +73,35 @@ type Sessions interface {
 type Challenges interface {
 	MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error)
 	PurgeChallenges(ctx context.Context, now time.Time) error
-	CreateChallenge(ctx context.Context, person uuid.UUID, tenant *uuid.UUID, purpose string, now time.Time) (string, error)
-	LookupChallenge(ctx context.Context, token, purpose string, now time.Time) (*identity.Challenge, error)
+	CreateChallenge(
+		ctx context.Context,
+		person uuid.UUID,
+		tenant *uuid.UUID,
+		purpose string,
+		now time.Time,
+	) (string, error)
+	LookupChallenge(
+		ctx context.Context,
+		token, purpose string,
+		now time.Time,
+	) (*identity.Challenge, error)
 	FailChallenge(ctx context.Context, token string) error
 	ConsumeChallenge(ctx context.Context, token string) error
 	// VerifyMFA checks a code; a wrong one is counted across attempts even though the call fails.
 	VerifyMFA(ctx context.Context, person uuid.UUID, code string, now time.Time) error
-	BeginMFAEnrollment(ctx context.Context, person uuid.UUID, account string, now time.Time) (secret, uri string, err error)
+	BeginMFAEnrollment(
+		ctx context.Context,
+		person uuid.UUID,
+		account string,
+		now time.Time,
+	) (secret, uri string, err error)
 	// ConfirmMFAEnrollment turns the factor on and returns the recovery codes, all or nothing.
-	ConfirmMFAEnrollment(ctx context.Context, person uuid.UUID, code string, now time.Time) ([]string, error)
+	ConfirmMFAEnrollment(
+		ctx context.Context,
+		person uuid.UUID,
+		code string,
+		now time.Time,
+	) ([]string, error)
 }
 
 // Joining is how a person gets an account or a way back into one: invitations, password resets,
@@ -75,11 +111,22 @@ type Joining interface {
 	CanSetPasswordOnAccept(ctx context.Context, person, member uuid.UUID) (bool, error)
 	// AcceptInvitation activates the member, sets the password (when setPassword) and the display name
 	// (when not empty): all or none.
-	AcceptInvitation(ctx context.Context, inv *identity.Invitation, setPassword bool, password, displayName string, now time.Time) error
+	AcceptInvitation(
+		ctx context.Context,
+		inv *identity.Invitation,
+		setPassword bool,
+		password, displayName string,
+		now time.Time,
+	) error
 
 	CreatePasswordReset(ctx context.Context, person uuid.UUID, now time.Time) (string, error)
 	// ResetPassword sets the password from a reset token, after validate approves it.
-	ResetPassword(ctx context.Context, token, password string, now time.Time, validate func(person uuid.UUID) error) error
+	ResetPassword(
+		ctx context.Context,
+		token, password string,
+		now time.Time,
+		validate func(person uuid.UUID) error,
+	) error
 
 	ConsumeDeletionCancelToken(ctx context.Context, token string, now time.Time) (uuid.UUID, error)
 	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
@@ -95,15 +142,32 @@ type Federation interface {
 	SamlConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, error)
 	// ClientSecret is the OIDC client secret a configuration's reference points at.
 	ClientSecret(ctx context.Context, ref string) (string, error)
-	CreateSSOState(ctx context.Context, tenant uuid.UUID, state, nonce, verifier string, now time.Time) error
+	CreateSSOState(
+		ctx context.Context,
+		tenant uuid.UUID,
+		state, nonce, verifier string,
+		now time.Time,
+	) error
 	ConsumeSSOState(ctx context.Context, state string, now time.Time) (*sso.SSOState, error)
 	DomainVerifiedFor(ctx context.Context, tenant uuid.UUID, address string) (bool, error)
 
-	FindExternalMember(ctx context.Context, tenant uuid.UUID, provider, subject string) (*identity.Member, error)
+	FindExternalMember(
+		ctx context.Context,
+		tenant uuid.UUID,
+		provider, subject string,
+	) (*identity.Member, error)
 	MemberByEmail(ctx context.Context, tenant uuid.UUID, email string) (*identity.Member, error)
-	LinkExternalSubject(ctx context.Context, tenant, member uuid.UUID, provider, subject string) error
+	LinkExternalSubject(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		provider, subject string,
+	) error
 	// AddExternalMember provisions a member for a provider's subject, with defaultRole when not empty.
-	AddExternalMember(ctx context.Context, tenant uuid.UUID, email, provider, subject, defaultRole string) (*identity.Member, error)
+	AddExternalMember(
+		ctx context.Context,
+		tenant uuid.UUID,
+		email, provider, subject, defaultRole string,
+	) (*identity.Member, error)
 	RolesOf(ctx context.Context, tenant, member uuid.UUID) ([]string, error)
 	AssignRole(ctx context.Context, tenant, member uuid.UUID, role string) error
 	RevokeRole(ctx context.Context, tenant, member uuid.UUID, role string) error

@@ -26,7 +26,10 @@ func rsaPair(t *testing.T) (string, *rsa.PublicKey) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})), &key.PublicKey
+	return string(pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})), &key.PublicKey
 }
 
 func sharedStore(t *testing.T, kid string) *SharedKeyStore {
@@ -53,20 +56,32 @@ func TestAutoVerifierRoutesByKidAndFallsBackToStaticRSAOnlyWhenEnabled(t *testin
 	store := sharedStore(t, "k1")
 	privPEM, pub := rsaPair(t)
 
-	eddsa, err := MintWithSigner(&TokenSigner{Kind: SignerStore, Store: store}, uuid.New(), uuid.New(), nil, 60)
+	eddsa, err := MintWithSigner(&TokenSigner{
+		Kind:  SignerStore,
+		Store: store,
+	}, uuid.New(), uuid.New(), nil, 60)
 	require.NoError(t, err)
 	legacy, err := MintRSAJWT(privPEM, uuid.New(), uuid.New(), 60)
 	require.NoError(t, err)
 	require.True(t, HasKid(eddsa))
 	require.False(t, HasKid(legacy))
 
-	migrating := &TokenVerifier{Kind: VerifierAuto, Keys: store, PublicKey: pub, Leeway: time.Second}
+	migrating := &TokenVerifier{
+		Kind:      VerifierAuto,
+		Keys:      store,
+		PublicKey: pub,
+		Leeway:    time.Second,
+	}
 	_, err = DecodeWithVerifier(ctx, eddsa, migrating, nil)
 	require.NoError(t, err)
 	_, err = DecodeWithVerifier(ctx, legacy, migrating, nil)
 	require.NoError(t, err, "legacy RSA sessions keep working during the cutover")
 
-	jwksOnly := &TokenVerifier{Kind: VerifierAuto, Keys: store, Leeway: time.Second}
+	jwksOnly := &TokenVerifier{
+		Kind:   VerifierAuto,
+		Keys:   store,
+		Leeway: time.Second,
+	}
 	_, err = DecodeWithVerifier(ctx, eddsa, jwksOnly, nil)
 	require.NoError(t, err)
 	_, err = DecodeWithVerifier(ctx, legacy, jwksOnly, nil)
@@ -75,18 +90,30 @@ func TestAutoVerifierRoutesByKidAndFallsBackToStaticRSAOnlyWhenEnabled(t *testin
 
 func TestAutoVerifierRejectsATokenFromAnotherIssuer(t *testing.T) {
 	ours, theirs := sharedStore(t, "k1"), sharedStore(t, "k1") // same kid, different key
-	token, err := MintWithSigner(&TokenSigner{Kind: SignerStore, Store: theirs}, uuid.New(), uuid.New(), nil, 60)
+	token, err := MintWithSigner(&TokenSigner{
+		Kind:  SignerStore,
+		Store: theirs,
+	}, uuid.New(), uuid.New(), nil, 60)
 	require.NoError(t, err)
-	_, err = DecodeWithVerifier(context.Background(), token, &TokenVerifier{Kind: VerifierAuto, Keys: ours}, nil)
+	_, err = DecodeWithVerifier(context.Background(), token, &TokenVerifier{
+		Kind: VerifierAuto,
+		Keys: ours,
+	}, nil)
 	require.Error(t, err)
 }
 
 func TestStoreSignerFollowsARotationWithoutBeingRebuilt(t *testing.T) {
 	store := sharedStore(t, "old")
-	signer := &TokenSigner{Kind: SignerStore, Store: store}
+	signer := &TokenSigner{
+		Kind:  SignerStore,
+		Store: store,
+	}
 	next, err := GenerateJwksKeyPair("new")
 	require.NoError(t, err)
-	require.NoError(t, store.Mutate(func(s *JwksKeyStore) error { s.AddKey(next); return s.Promote("new") }))
+	require.NoError(
+		t,
+		store.Mutate(func(s *JwksKeyStore) error { s.AddKey(next); return s.Promote("new") }),
+	)
 
 	token, err := MintWithSigner(signer, uuid.New(), uuid.New(), nil, 60)
 	require.NoError(t, err)
@@ -97,7 +124,10 @@ func TestStoreSignerFollowsARotationWithoutBeingRebuilt(t *testing.T) {
 func TestClientDropsARetiredKeyAtTheNextRefreshEvenIfItWasCached(t *testing.T) {
 	ctx := context.Background()
 	store := sharedStore(t, "a")
-	token, err := MintWithSigner(&TokenSigner{Kind: SignerStore, Store: store}, uuid.New(), uuid.New(), nil, 600)
+	token, err := MintWithSigner(&TokenSigner{
+		Kind:  SignerStore,
+		Store: store,
+	}, uuid.New(), uuid.New(), nil, 600)
 	require.NoError(t, err)
 	server, _ := countingServer(t, store)
 	client := NewJwksClient(server.URL, 50*time.Millisecond)
@@ -128,7 +158,10 @@ func TestClientThrottlesFetchesForUnknownKids(t *testing.T) {
 
 	attacker := sharedStore(t, "made-up")
 	for i := 0; i < 20; i++ {
-		token, err := MintWithSigner(&TokenSigner{Kind: SignerStore, Store: attacker}, uuid.New(), uuid.New(), nil, 60)
+		token, err := MintWithSigner(&TokenSigner{
+			Kind:  SignerStore,
+			Store: attacker,
+		}, uuid.New(), uuid.New(), nil, 60)
 		require.NoError(t, err)
 		_, err = client.Decode(ctx, token, time.Second)
 		require.Error(t, err)
@@ -139,7 +172,10 @@ func TestClientThrottlesFetchesForUnknownKids(t *testing.T) {
 func TestClientKeepsVerifyingKnownKeysWhileTheIssuerIsDown(t *testing.T) {
 	ctx := context.Background()
 	store := sharedStore(t, "a")
-	token, err := MintWithSigner(&TokenSigner{Kind: SignerStore, Store: store}, uuid.New(), uuid.New(), nil, 600)
+	token, err := MintWithSigner(&TokenSigner{
+		Kind:  SignerStore,
+		Store: store,
+	}, uuid.New(), uuid.New(), nil, 600)
 	require.NoError(t, err)
 	server, _ := countingServer(t, store)
 	client := NewJwksClient(server.URL, 10*time.Millisecond)
@@ -196,12 +232,22 @@ func TestWatchKeyDirAppliesARotationAndIgnoresABrokenEdit(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "signing-kid"), []byte("nope"), 0o644))
 	time.Sleep(40 * time.Millisecond)
-	assert.Equal(t, "k1", shared.SigningKey().Kid, "a broken directory leaves the current key set in force")
+	assert.Equal(
+		t,
+		"k1",
+		shared.SigningKey().Kid,
+		"a broken directory leaves the current key set in force",
+	)
 
 	_, err = GenerateKeyFile(dir, "k2")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "signing-kid"), []byte("k2"), 0o644))
-	require.Eventually(t, func() bool { return shared.SigningKey().Kid == "k2" }, time.Second, 10*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return shared.SigningKey().Kid == "k2" },
+		time.Second,
+		10*time.Millisecond,
+	)
 }
 
 // publicKeySource is a one-key KeySource (tests and single-key verification).

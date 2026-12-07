@@ -23,9 +23,16 @@ func testPool(t *testing.T) *pgxpool.Pool {
 func scheduleJob(name string, enabled bool) NewCronJob {
 	expr := "0 */5 * * * *"
 	return NewCronJob{
-		Name: name, TriggerType: string(TriggerSchedule), CronExpr: &expr, Timezone: "UTC",
-		TargetType: string(TargetWebhook), TargetConfig: []byte(`{"url":"https://example.com"}`),
-		DispatchMode: string(DispatchOutbox), MaxAttempts: 3, RetryBackoffSeconds: 30, Enabled: enabled,
+		Name:                name,
+		TriggerType:         string(TriggerSchedule),
+		CronExpr:            &expr,
+		Timezone:            "UTC",
+		TargetType:          string(TargetWebhook),
+		TargetConfig:        []byte(`{"url":"https://example.com"}`),
+		DispatchMode:        string(DispatchOutbox),
+		MaxAttempts:         3,
+		RetryBackoffSeconds: 30,
+		Enabled:             enabled,
 	}
 }
 
@@ -99,7 +106,12 @@ func TestClaimDueJobsClaimsAnEnabledDueJobAndAdvancesNextRunAt(t *testing.T) {
 
 	// Force it due now regardless of the real schedule.
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(
+		ctx,
+		"UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2",
+		past,
+		job.ID,
+	)
 	require.NoError(t, err)
 
 	result, err := ClaimDueJobs(ctx, pool, time.Now().UTC(), 10)
@@ -108,8 +120,16 @@ func TestClaimDueJobsClaimsAnEnabledDueJobAndAdvancesNextRunAt(t *testing.T) {
 
 	updated, err := GetJob(ctx, pool, tenant, job.ID)
 	require.NoError(t, err)
-	require.NotNil(t, updated.NextRunAt, "expected next_run_at to be advanced past the due occurrence")
-	require.True(t, updated.NextRunAt.After(past), "expected next_run_at to be advanced past the due occurrence")
+	require.NotNil(
+		t,
+		updated.NextRunAt,
+		"expected next_run_at to be advanced past the due occurrence",
+	)
+	require.True(
+		t,
+		updated.NextRunAt.After(past),
+		"expected next_run_at to be advanced past the due occurrence",
+	)
 	require.NotNil(t, updated.LastRunAt, "expected last_run_at to be set")
 
 	runs, err := ListJobRuns(ctx, pool, tenant, job.ID, 10)
@@ -126,7 +146,12 @@ func TestClaimDueJobsSkipsDisabledJobs(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(
+		ctx,
+		"UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2",
+		past,
+		job.ID,
+	)
 	require.NoError(t, err)
 
 	runs, _ := ListJobRuns(ctx, pool, tenant, job.ID, 10)
@@ -148,8 +173,14 @@ func TestRunLifecycleStartFinishAndRetry(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
-		runID, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID,
+		job.ID,
+		string(RunEnqueued),
+		time.Now().UTC(),
+	)
 	require.NoError(t, err)
 
 	status, ok, err := RunStatusOf(ctx, pool, runID)
@@ -162,9 +193,15 @@ func TestRunLifecycleStartFinishAndRetry(t *testing.T) {
 	require.Equal(t, ClaimWon, outcome)
 
 	payload := &CronJobDuePayload{
-		RunID: runID, JobID: job.ID, TenantID: tenant, TargetType: string(TargetWebhook),
-		TargetConfig: job.TargetConfig, Attempt: 1, MaxAttempts: 3, RetryBackoffSeconds: 30,
-		DispatchMode: string(DispatchOutbox),
+		RunID:               runID,
+		JobID:               job.ID,
+		TenantID:            tenant,
+		TargetType:          string(TargetWebhook),
+		TargetConfig:        job.TargetConfig,
+		Attempt:             1,
+		MaxAttempts:         3,
+		RetryBackoffSeconds: 30,
+		DispatchMode:        string(DispatchOutbox),
 	}
 	errMsg := "boom"
 	require.NoError(t, FinishRunWithRetry(ctx, pool, payload, RunFailed, &errMsg, nil))
@@ -190,17 +227,37 @@ func TestFinishRunWithRetryDoesNotRetryOnceMaxAttemptsExhausted(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5)",
-		runID, job.ID, string(RunEnqueued), time.Now().UTC(), 3)
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for, attempt) VALUES ($1, $2, $3, $4, $5)",
+		runID,
+		job.ID,
+		string(RunEnqueued),
+		time.Now().UTC(),
+		3,
+	)
 	require.NoError(t, err)
 
-	payload := &CronJobDuePayload{RunID: runID, JobID: job.ID, TenantID: tenant, Attempt: 3, MaxAttempts: 3, RetryBackoffSeconds: 30}
+	payload := &CronJobDuePayload{
+		RunID:               runID,
+		JobID:               job.ID,
+		TenantID:            tenant,
+		Attempt:             3,
+		MaxAttempts:         3,
+		RetryBackoffSeconds: 30,
+	}
 	errMsg := "final failure"
 	require.NoError(t, FinishRunWithRetry(ctx, pool, payload, RunFailed, &errMsg, nil))
 
 	runs, err := ListJobRuns(ctx, pool, tenant, job.ID, 10)
 	require.NoError(t, err)
-	require.Len(t, runs, 1, "expected no retry row once max_attempts is exhausted, got %d runs", len(runs))
+	require.Len(
+		t,
+		runs,
+		1,
+		"expected no retry row once max_attempts is exhausted, got %d runs",
+		len(runs),
+	)
 }
 
 func TestDispatchOnTransitionMatchesFiresMatchingJobsOnly(t *testing.T) {
@@ -210,20 +267,49 @@ func TestDispatchOnTransitionMatchesFiresMatchingJobsOnly(t *testing.T) {
 
 	triggerConfig := []byte(`{"entity":"crm.customers","action":"approve"}`)
 	job, err := CreateJob(ctx, pool, tenant, NewCronJob{
-		Name: "on transition", TriggerType: string(TriggerOnTransition), TriggerConfig: triggerConfig,
-		Timezone: "UTC", TargetType: string(TargetWebhook), TargetConfig: []byte(`{"url":"https://example.com"}`),
-		DispatchMode: string(DispatchOutbox), MaxAttempts: 1, RetryBackoffSeconds: 30, Enabled: true,
+		Name:                "on transition",
+		TriggerType:         string(TriggerOnTransition),
+		TriggerConfig:       triggerConfig,
+		Timezone:            "UTC",
+		TargetType:          string(TargetWebhook),
+		TargetConfig:        []byte(`{"url":"https://example.com"}`),
+		DispatchMode:        string(DispatchOutbox),
+		MaxAttempts:         1,
+		RetryBackoffSeconds: 30,
+		Enabled:             true,
 	}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
-	result, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "approve", uuid.New(), uuid.Nil)
+	result, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"approve",
+		uuid.New(),
+		uuid.Nil,
+	)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Claimed, "expected 1 match, got %d", result.Claimed)
 
-	noMatch, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "reject", uuid.New(), uuid.Nil)
+	noMatch, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"reject",
+		uuid.New(),
+		uuid.Nil,
+	)
 	require.NoError(t, err)
-	require.Equal(t, 0, noMatch.Claimed, "expected 0 matches for a different action, got %d", noMatch.Claimed)
+	require.Equal(
+		t,
+		0,
+		noMatch.Claimed,
+		"expected 0 matches for a different action, got %d",
+		noMatch.Claimed,
+	)
 }
 
 func TestDirectDispatchModeReturnsClaimedDirectJobsInsteadOfOutboxEvent(t *testing.T) {
@@ -232,15 +318,27 @@ func TestDirectDispatchModeReturnsClaimedDirectJobsInsteadOfOutboxEvent(t *testi
 	tenant := uuid.New()
 	expr := "0 */5 * * * *"
 	job, err := CreateJob(ctx, pool, tenant, NewCronJob{
-		Name: "direct job", TriggerType: string(TriggerSchedule), CronExpr: &expr, Timezone: "UTC",
-		TargetType: string(TargetWebhook), TargetConfig: []byte(`{"url":"https://example.com"}`),
-		DispatchMode: string(DispatchDirect), MaxAttempts: 1, RetryBackoffSeconds: 30, Enabled: true,
+		Name:                "direct job",
+		TriggerType:         string(TriggerSchedule),
+		CronExpr:            &expr,
+		Timezone:            "UTC",
+		TargetType:          string(TargetWebhook),
+		TargetConfig:        []byte(`{"url":"https://example.com"}`),
+		DispatchMode:        string(DispatchDirect),
+		MaxAttempts:         1,
+		RetryBackoffSeconds: 30,
+		Enabled:             true,
 	}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	past := time.Now().UTC().Add(-time.Hour)
-	_, err = pool.Exec(ctx, "UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2", past, job.ID)
+	_, err = pool.Exec(
+		ctx,
+		"UPDATE meta_cron_jobs SET next_run_at = $1 WHERE id = $2",
+		past,
+		job.ID,
+	)
 	require.NoError(t, err)
 
 	result, err := ClaimDueJobs(ctx, pool, time.Now().UTC(), 10)
@@ -263,8 +361,14 @@ func TestWorkflowRunLifecycleStartAdvanceFinish(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
-		runID, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID,
+		job.ID,
+		string(RunEnqueued),
+		time.Now().UTC(),
+	)
 	require.NoError(t, err)
 
 	workflowRunID, err := StartWorkflowRun(ctx, pool, tenant, job.ID, runID, 2)
@@ -289,21 +393,43 @@ func TestWorkflowRunPauseAndResumeOnTransition(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	runID := uuid.New()
-	_, err = pool.Exec(ctx, "INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
-		runID, job.ID, string(RunEnqueued), time.Now().UTC())
+	_, err = pool.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID,
+		job.ID,
+		string(RunEnqueued),
+		time.Now().UTC(),
+	)
 	require.NoError(t, err)
 	workflowRunID, err := StartWorkflowRun(ctx, pool, tenant, job.ID, runID, 2)
 	require.NoError(t, err)
 
 	action := "approve"
-	wait := WaitEventTargetConfig{Entity: "crm.orders", Action: &action}
+	wait := WaitEventTargetConfig{
+		Entity: "crm.orders",
+		Action: &action,
+	}
 	require.NoError(t, PauseWorkflowRun(ctx, pool, workflowRunID, runID, 1, wait))
 
 	paused, err := GetWorkflowRunByCronJobRun(ctx, pool, tenant, runID)
 	require.NoError(t, err)
-	require.EqualValues(t, string(WorkflowWaiting), paused.Status, "expected waiting, got %s", paused.Status)
+	require.EqualValues(
+		t,
+		string(WorkflowWaiting),
+		paused.Status,
+		"expected waiting, got %s",
+		paused.Status,
+	)
 
-	resumed, err := DispatchOnWaitEventTransitionMatches(ctx, pool, tenant, "crm.orders", "approve", uuid.New())
+	resumed, err := DispatchOnWaitEventTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.orders",
+		"approve",
+		uuid.New(),
+	)
 	require.NoError(t, err)
 	require.Len(t, resumed, 1, "got %+v", resumed)
 	require.Equal(t, workflowRunID, resumed[0].WorkflowRunID, "got %+v", resumed)
@@ -311,7 +437,13 @@ func TestWorkflowRunPauseAndResumeOnTransition(t *testing.T) {
 
 	afterResume, err := GetWorkflowRunByCronJobRun(ctx, pool, tenant, runID)
 	require.NoError(t, err)
-	require.EqualValues(t, string(WorkflowRunning), afterResume.Status, "expected running after resume, got %s", afterResume.Status)
+	require.EqualValues(
+		t,
+		string(WorkflowRunning),
+		afterResume.Status,
+		"expected running after resume, got %s",
+		afterResume.Status,
+	)
 }
 
 // A trigger fires once per event: the broker delivers at least once, so the same event can arrive
@@ -321,28 +453,66 @@ func TestARedeliveredEventDoesNotFireTheJobAgain(t *testing.T) {
 	ctx := context.Background()
 	tenant := uuid.New()
 	job, err := CreateJob(ctx, pool, tenant, NewCronJob{
-		Name: "on transition", TriggerType: string(TriggerOnTransition),
-		TriggerConfig: []byte(`{"entity":"crm.customers","action":"approve"}`),
-		Timezone:      "UTC", TargetType: string(TargetWebhook), TargetConfig: []byte(`{"url":"https://example.com"}`),
-		DispatchMode: string(DispatchOutbox), MaxAttempts: 1, RetryBackoffSeconds: 30, Enabled: true,
+		Name:                "on transition",
+		TriggerType:         string(TriggerOnTransition),
+		TriggerConfig:       []byte(`{"entity":"crm.customers","action":"approve"}`),
+		Timezone:            "UTC",
+		TargetType:          string(TargetWebhook),
+		TargetConfig:        []byte(`{"url":"https://example.com"}`),
+		DispatchMode:        string(DispatchOutbox),
+		MaxAttempts:         1,
+		RetryBackoffSeconds: 30,
+		Enabled:             true,
 	}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = DeleteJob(ctx, pool, tenant, job.ID) })
 
 	record, event := uuid.New(), uuid.New()
-	first, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "approve", record, event)
+	first, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"approve",
+		record,
+		event,
+	)
 	require.NoError(t, err)
 	require.Equal(t, 1, first.Claimed)
 
-	again, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "approve", record, event)
+	again, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"approve",
+		record,
+		event,
+	)
 	require.NoError(t, err)
 	require.Equal(t, 0, again.Claimed, "the same event again starts nothing")
 
-	other, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "approve", record, uuid.New())
+	other, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"approve",
+		record,
+		uuid.New(),
+	)
 	require.NoError(t, err)
 	require.Equal(t, 1, other.Claimed, "a different event for the same record is a new firing")
 
-	unknown, err := DispatchOnTransitionMatches(ctx, pool, tenant, "crm.customers", "approve", record, uuid.Nil)
+	unknown, err := DispatchOnTransitionMatches(
+		ctx,
+		pool,
+		tenant,
+		"crm.customers",
+		"approve",
+		record,
+		uuid.Nil,
+	)
 	require.NoError(t, err)
 	require.Equal(t, 1, unknown.Claimed, "an event with no identity cannot be deduplicated")
 

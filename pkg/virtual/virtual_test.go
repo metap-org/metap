@@ -21,7 +21,12 @@ import (
 
 func TestMemoryPassesTheConformanceSuite(t *testing.T) {
 	virtualtest.Run(t, func(*testing.T) (virtual.Repository, virtualtest.Seed) {
-		m := &virtual.Memory{Caps: virtual.Capabilities{Cursor: true, Offset: true, Total: true, Search: true}}
+		m := &virtual.Memory{Caps: virtual.Capabilities{
+			Cursor: true,
+			Offset: true,
+			Total:  true,
+			Search: true,
+		}}
 		return m, m.Add
 	})
 }
@@ -32,33 +37,58 @@ type fakePerms struct {
 	allowed bool
 }
 
-func (f fakePerms) ScopeFor(context.Context, *permission.RequestContext, string, string) (scope.Scope, permission.PermissionDecision, error) {
+func (f fakePerms) ScopeFor(
+	context.Context,
+	*permission.RequestContext,
+	string,
+	string,
+) (scope.Scope, permission.PermissionDecision, error) {
 	if !f.allowed {
 		return scope.Scope{}, permission.Forbidden(), nil
 	}
 	return f.scope, permission.Allowed(), nil
 }
 
-func (f fakePerms) CanReadEntity(context.Context, *permission.RequestContext, string) (permission.PermissionDecision, error) {
+func (f fakePerms) CanReadEntity(
+	context.Context,
+	*permission.RequestContext,
+	string,
+) (permission.PermissionDecision, error) {
 	if f.allowed {
 		return permission.Allowed(), nil
 	}
 	return permission.Forbidden(), nil
 }
 
-func (f fakePerms) CanCreateEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+func (f fakePerms) CanCreateEntity(
+	c context.Context,
+	r *permission.RequestContext,
+	e string,
+) (permission.PermissionDecision, error) {
 	return f.CanReadEntity(c, r, e)
 }
 
-func (f fakePerms) CanUpdateEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+func (f fakePerms) CanUpdateEntity(
+	c context.Context,
+	r *permission.RequestContext,
+	e string,
+) (permission.PermissionDecision, error) {
 	return f.CanReadEntity(c, r, e)
 }
 
-func (f fakePerms) CanDeleteEntity(c context.Context, r *permission.RequestContext, e string) (permission.PermissionDecision, error) {
+func (f fakePerms) CanDeleteEntity(
+	c context.Context,
+	r *permission.RequestContext,
+	e string,
+) (permission.PermissionDecision, error) {
 	return f.CanReadEntity(c, r, e)
 }
 
-func (fakePerms) LoadSnapshot(context.Context, uuid.UUID, string) (*permission.PermissionSnapshot, error) {
+func (fakePerms) LoadSnapshot(
+	context.Context,
+	uuid.UUID,
+	string,
+) (*permission.PermissionSnapshot, error) {
 	return nil, nil
 }
 
@@ -68,7 +98,8 @@ func (fakePerms) ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error) 
 
 func def() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "ext.events", Label: "Events",
+		Name:  "ext.events",
+		Label: "Events",
 		Fields: []metadata.EntityField{
 			metadata.NewField("kind", "Kind", metadata.KindString).Sort(),
 		},
@@ -77,7 +108,12 @@ func def() metadata.EntityDefinition {
 	}
 }
 
-func serve(t *testing.T, caps virtual.Capabilities, access virtual.Access, perms fakePerms) (*virtual.Backend, *virtual.Memory, string) {
+func serve(
+	t *testing.T,
+	caps virtual.Capabilities,
+	access virtual.Access,
+	perms fakePerms,
+) (*virtual.Backend, *virtual.Memory, string) {
 	t.Helper()
 	repo := &virtual.Memory{Caps: caps}
 	e, err := virtual.Declare(def(), readOnlyRepo{repo}, access)
@@ -88,7 +124,11 @@ func serve(t *testing.T, caps virtual.Capabilities, access virtual.Access, perms
 }
 
 func rc(tenant string, roles ...string) *permission.RequestContext {
-	return &permission.RequestContext{TenantID: tenant, UserID: "u", Roles: roles}
+	return &permission.RequestContext{
+		TenantID: tenant,
+		UserID:   "u",
+		Roles:    roles,
+	}
 }
 
 func code(t *testing.T, err error) (uint16, string) {
@@ -135,10 +175,20 @@ func TestDeclareRefusesWhatAStoreCannotHonour(t *testing.T) {
 func TestAccessByRolesLetsInOnlyThoseRoles(t *testing.T) {
 	b, _, tenant := serve(t, virtual.Capabilities{}, virtual.AccessByRoles("analyst"), fakePerms{})
 
-	_, err := b.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant, "analyst"))
+	_, err := b.List(
+		context.Background(),
+		"ext.events",
+		query.ListInput{Limit: 10},
+		rc(tenant, "analyst"),
+	)
 	require.NoError(t, err)
 
-	_, err = b.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant, "viewer"))
+	_, err = b.List(
+		context.Background(),
+		"ext.events",
+		query.ListInput{Limit: 10},
+		rc(tenant, "viewer"),
+	)
 	status, c := code(t, err)
 	assert.Equal(t, uint16(http.StatusForbidden), status)
 	assert.Equal(t, errcode.Forbidden, c)
@@ -146,9 +196,23 @@ func TestAccessByRolesLetsInOnlyThoseRoles(t *testing.T) {
 
 func TestAccessByResourceReadsThroughTheScopeItIsGiven(t *testing.T) {
 	tenant := uuid.NewString()
-	perms := fakePerms{allowed: true, scope: scope.All().Limit("zone", "z1")}
-	b, repo, _ := serve(t, virtual.Capabilities{}, virtual.AccessByResource("waf.security_events", "read"), perms)
-	mine, other := virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}}, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "b"}}
+	perms := fakePerms{
+		allowed: true,
+		scope:   scope.All().Limit("zone", "z1"),
+	}
+	b, repo, _ := serve(
+		t,
+		virtual.Capabilities{},
+		virtual.AccessByResource("waf.security_events", "read"),
+		perms,
+	)
+	mine, other := virtual.Record{
+		ID:   uuid.New(),
+		Data: map[string]any{"kind": "a"},
+	}, virtual.Record{
+		ID:   uuid.New(),
+		Data: map[string]any{"kind": "b"},
+	}
 	repo.Add(map[string]string{"zone": "z1"}, mine)
 	repo.Add(map[string]string{"zone": "z2"}, other)
 
@@ -162,16 +226,29 @@ func TestAccessByResourceReadsThroughTheScopeItIsGiven(t *testing.T) {
 	assert.Equal(t, uint16(http.StatusNotFound), status)
 	assert.Equal(t, errcode.RecordNotFound, c)
 
-	denied, _, _ := serve(t, virtual.Capabilities{}, virtual.AccessByResource("waf.security_events", "read"), fakePerms{})
+	denied, _, _ := serve(
+		t,
+		virtual.Capabilities{},
+		virtual.AccessByResource("waf.security_events", "read"),
+		fakePerms{},
+	)
 	_, err = denied.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))
 	status, _ = code(t, err)
 	assert.Equal(t, uint16(http.StatusForbidden), status)
 }
 
 func TestListValidatesTheRequestLikeThePostgresPlanner(t *testing.T) {
-	b, repo, tenant := serve(t, virtual.Capabilities{}, virtual.AccessByRoles("analyst"), fakePerms{})
+	b, repo, tenant := serve(
+		t,
+		virtual.Capabilities{},
+		virtual.AccessByRoles("analyst"),
+		fakePerms{},
+	)
 	for i := 0; i < 5; i++ {
-		repo.Add(nil, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}})
+		repo.Add(nil, virtual.Record{
+			ID:   uuid.New(),
+			Data: map[string]any{"kind": "a"},
+		})
 	}
 	ctx, caller := context.Background(), rc(tenant, "analyst")
 
@@ -180,10 +257,18 @@ func TestListValidatesTheRequestLikeThePostgresPlanner(t *testing.T) {
 	assert.Len(t, res.Data, 3, "limit is capped by the list view")
 	assert.EqualValues(t, 3, res.Page.Limit)
 
-	_, err = b.List(ctx, "ext.events", query.ListInput{Limit: 5, Filters: [][2]string{{"secret", "x"}}}, caller)
+	_, err = b.List(ctx, "ext.events", query.ListInput{
+		Limit:   5,
+		Filters: [][2]string{{"secret", "x"}},
+	}, caller)
 	status, c := code(t, err)
 	assert.Equal(t, uint16(http.StatusBadRequest), status)
-	assert.Equal(t, errcode.ValidationFailed, c, "a filter the view does not list is refused, not dropped")
+	assert.Equal(
+		t,
+		errcode.ValidationFailed,
+		c,
+		"a filter the view does not list is refused, not dropped",
+	)
 
 	jql := "kind = a"
 	search := "a"
@@ -208,7 +293,11 @@ func TestListValidatesTheRequestLikeThePostgresPlanner(t *testing.T) {
 type readOnlyRepo struct{ virtual.Repository }
 
 func TestWritesAreRefusedAsReadOnly(t *testing.T) {
-	e, err := virtual.Declare(def(), readOnlyRepo{&virtual.Memory{}}, virtual.AccessByRoles("analyst"))
+	e, err := virtual.Declare(
+		def(),
+		readOnlyRepo{&virtual.Memory{}},
+		virtual.AccessByRoles("analyst"),
+	)
 	require.NoError(t, err)
 	b, err := virtual.New(fakePerms{}, e)
 	require.NoError(t, err)
@@ -230,7 +319,11 @@ func TestWritesAreRefusedAsReadOnly(t *testing.T) {
 }
 
 func TestAWritingStoreCannotSitBehindAReadOnlyAccessOption(t *testing.T) {
-	_, err := virtual.Declare(def(), &virtual.Memory{}, virtual.AccessByResource("waf.security_events", "read"))
+	_, err := virtual.Declare(
+		def(),
+		&virtual.Memory{},
+		virtual.AccessByResource("waf.security_events", "read"),
+	)
 	assert.Error(t, err)
 }
 
@@ -238,14 +331,23 @@ func TestAccessAnyUsesTheFirstOptionThatLetsTheCallerIn(t *testing.T) {
 	tenant := uuid.NewString()
 	// Not allowed by the entity, allowed on one zone by the resource.
 	perms := fakePerms{scope: scope.All().Limit("zone", "z1")}
-	either := virtual.AccessAny(virtual.AccessByRoles("nobody"), virtual.AccessByResource("waf.security_events", "read"))
+	either := virtual.AccessAny(
+		virtual.AccessByRoles("nobody"),
+		virtual.AccessByResource("waf.security_events", "read"),
+	)
 	b, repo, _ := serve(t, virtual.Capabilities{}, either, perms)
 	perms.allowed = true
 	b2, err := virtual.New(perms, mustDeclare(t, repo, either))
 	require.NoError(t, err)
 	_ = b
 
-	in, out := virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "a"}}, virtual.Record{ID: uuid.New(), Data: map[string]any{"kind": "b"}}
+	in, out := virtual.Record{
+		ID:   uuid.New(),
+		Data: map[string]any{"kind": "a"},
+	}, virtual.Record{
+		ID:   uuid.New(),
+		Data: map[string]any{"kind": "b"},
+	}
 	repo.Add(map[string]string{"zone": "z1"}, in)
 	repo.Add(map[string]string{"zone": "z2"}, out)
 	res, err := b2.List(context.Background(), "ext.events", query.ListInput{Limit: 10}, rc(tenant))

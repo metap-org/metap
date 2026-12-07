@@ -50,7 +50,10 @@ func NewManager(ctx context.Context, config Config, pool *pgxpool.Pool) (*Manage
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{external: external, kind: kind}
+	m := &Manager{
+		external: external,
+		kind:     kind,
+	}
 	if config.EncryptionKeys != "" {
 		ring, err := ParseKeyring(config.EncryptionKeys)
 		if err != nil {
@@ -63,7 +66,11 @@ func NewManager(ctx context.Context, config Config, pool *pgxpool.Pool) (*Manage
 
 // NewManagerWith assembles a Manager from parts (tests, custom wiring). db may be nil.
 func NewManagerWith(db *DBStore, external secrets.Store, kind string) *Manager {
-	return &Manager{db: db, external: external, kind: kind}
+	return &Manager{
+		db:       db,
+		external: external,
+		kind:     kind,
+	}
 }
 
 func (m *Manager) externalWritable() bool { return m.kind != KindEnv }
@@ -114,7 +121,11 @@ type Capabilities struct {
 }
 
 func (m *Manager) Capabilities() Capabilities {
-	return Capabilities{Database: m.db != nil, External: m.externalWritable(), Kind: m.kind}
+	return Capabilities{
+		Database: m.db != nil,
+		External: m.externalWritable(),
+		Kind:     m.kind,
+	}
 }
 
 // Status of the credential under ref: where it is stored ("" when nowhere) and, for the
@@ -128,7 +139,10 @@ func (m *Manager) Status(ctx context.Context, ref string) (Status, error) {
 	if m.db != nil {
 		at, err := m.db.UpdatedAt(ctx, ref)
 		if err == nil {
-			return Status{Source: SourceDatabase, UpdatedAt: at}, nil
+			return Status{
+				Source:    SourceDatabase,
+				UpdatedAt: at,
+			}, nil
 		}
 		if !errors.Is(err, ErrNotFound) {
 			return Status{}, err
@@ -145,18 +159,25 @@ func (m *Manager) Put(ctx context.Context, ref, source, value string) error {
 	switch source {
 	case SourceDatabase:
 		if m.db == nil {
-			return errors.New("storing credentials in the database is not enabled on this deployment (SECRETS_ENCRYPTION_KEYS is not set)")
+			return errors.New(
+				"storing credentials in the database is not enabled on this deployment (SECRETS_ENCRYPTION_KEYS is not set)",
+			)
 		}
 		if err := m.db.Put(ctx, ref, value); err != nil {
 			return err
 		}
 		if m.externalWritable() {
-			_ = m.external.DeleteSecret(ctx, ref) // best effort: the database copy wins on read anyway
+			_ = m.external.DeleteSecret(
+				ctx,
+				ref,
+			) // best effort: the database copy wins on read anyway
 		}
 		return nil
 	case SourceExternal:
 		if !m.externalWritable() {
-			return fmt.Errorf("no external secret manager is configured on this deployment (set VAULT_ADDR, AWS_SECRETS_REGION or GCP_SECRETS_PROJECT_ID)")
+			return fmt.Errorf(
+				"no external secret manager is configured on this deployment (set VAULT_ADDR, AWS_SECRETS_REGION or GCP_SECRETS_PROJECT_ID)",
+			)
 		}
 		if err := m.external.PutSecret(ctx, ref, value); err != nil {
 			return err

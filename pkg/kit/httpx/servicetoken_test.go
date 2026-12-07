@@ -25,18 +25,30 @@ func TestFailsFastOnARealUnauthorizedResponse(t *testing.T) {
 	defer server.Close()
 
 	started := time.Now()
-	_, err := StartServiceTokenSource(context.Background(), server.Client(), server.URL+"/auth/login",
-		"svc@internal.local", newUUID())
+	_, err := StartServiceTokenSource(
+		context.Background(),
+		server.Client(),
+		server.URL+"/auth/login",
+		"svc@internal.local",
+		newUUID(),
+	)
 	require.Error(t, err, "expected an error")
-	require.False(t, time.Since(started) >= serviceTokenInitialRetryBudget, "a definite 401 must not go through the retry budget")
+	require.False(
+		t,
+		time.Since(started) >= serviceTokenInitialRetryBudget,
+		"a definite 401 must not go through the retry budget",
+	)
 }
 
 // The boot-race case this type exists for: the upstream isn't listening yet at the first
 // attempt, then comes up a moment later — StartServiceTokenSource must ride that out.
 func TestRetriesAConnectionRefusedUntilTheUpstreamComesUp(t *testing.T) {
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"token": "fake-token"}})
-	}))
+	server := httptest.NewUnstartedServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).
+				Encode(map[string]any{"data": map[string]any{"token": "fake-token"}})
+		}),
+	)
 	addr := server.Listener.Addr().String()
 	_ = server.Listener.Close() // nothing listens here yet — the first attempt(s) must see connection-refused
 
@@ -50,8 +62,13 @@ func TestRetriesAConnectionRefusedUntilTheUpstreamComesUp(t *testing.T) {
 		server.Start()
 	}()
 
-	source, err := StartServiceTokenSource(context.Background(), http.DefaultClient, "http://"+addr+"/auth/login",
-		"svc@internal.local", newUUID())
+	source, err := StartServiceTokenSource(
+		context.Background(),
+		http.DefaultClient,
+		"http://"+addr+"/auth/login",
+		"svc@internal.local",
+		newUUID(),
+	)
 	require.NoError(t, err, "should ride out the boot race and eventually log in")
 	if source.Current() != "fake-token" {
 		require.FailNow(t, fmt.Sprintf("got token %q", source.Current()))

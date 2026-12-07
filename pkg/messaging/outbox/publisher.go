@@ -27,7 +27,13 @@ type outboxRow struct {
 // backoff after any publish failure.
 // pool must be the same database EnqueueOutboxEvent actually wrote the rows into for whatever
 // tenant this instance is meant to drain.
-func Run(ctx context.Context, pool *pgxpool.Pool, connect func() (eventbus.EventBus, error), pollMs uint64, batchSize int64) error {
+func Run(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	connect func() (eventbus.EventBus, error),
+	pollMs uint64,
+	batchSize int64,
+) error {
 	var attempt uint32
 
 	bus, err := connectWithBackoff(ctx, connect, &attempt)
@@ -74,13 +80,23 @@ func Run(ctx context.Context, pool *pgxpool.Pool, connect func() (eventbus.Event
 	}
 }
 
-func connectWithBackoff(ctx context.Context, connect func() (eventbus.EventBus, error), attempt *uint32) (eventbus.EventBus, error) {
+func connectWithBackoff(
+	ctx context.Context,
+	connect func() (eventbus.EventBus, error),
+	attempt *uint32,
+) (eventbus.EventBus, error) {
 	for {
 		bus, err := connect()
 		if err == nil {
 			return bus, nil
 		}
-		slog.Warn("failed to connect to event bus, retrying", standard.LogError, err, standard.LogAttempt, *attempt)
+		slog.Warn(
+			"failed to connect to event bus, retrying",
+			standard.LogError,
+			err,
+			standard.LogAttempt,
+			*attempt,
+		)
 		if !eventbus.SleepOrShutdown(ctx, eventbus.BackoffDelay(*attempt)) {
 			return nil, nil
 		}
@@ -93,16 +109,24 @@ func connectWithBackoff(ctx context.Context, connect func() (eventbus.EventBus, 
 // instead of double-publishing them. A per-row publish failure bumps attempts/last_error and
 // leaves the row for the next poll cycle rather than failing the whole batch. Returns
 // (false, nil) when at least one row failed to publish, so Run knows to reconnect the bus.
-func publishPending(ctx context.Context, pool *pgxpool.Pool, bus eventbus.EventBus, batchSize int64) (bool, error) {
+func publishPending(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	bus eventbus.EventBus,
+	batchSize int64,
+) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback(ctx)
 
-	rows, err := tx.Query(ctx,
+	rows, err := tx.Query(
+		ctx,
 		"SELECT id, topic, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic <> $2 ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
-		batchSize, AuditTopic)
+		batchSize,
+		AuditTopic,
+	)
 	if err != nil {
 		return false, err
 	}
@@ -122,12 +146,24 @@ func publishPending(ctx context.Context, pool *pgxpool.Pool, bus eventbus.EventB
 
 	allPublished := true
 	for _, row := range batch {
-		if pubErr := bus.Publish(eventbus.WithMessageID(ctx, row.id.String()), row.topic, row.payload); pubErr == nil {
+		if pubErr := bus.Publish(
+			eventbus.WithMessageID(ctx, row.id.String()),
+			row.topic,
+			row.payload,
+		); pubErr == nil {
 			if err := markPublished(ctx, tx, row.id); err != nil {
 				return false, err
 			}
 		} else {
-			slog.Warn("failed to publish outbox event, will retry next poll", "outbox_id", row.id, "topic", row.topic, standard.LogError, pubErr)
+			slog.Warn(
+				"failed to publish outbox event, will retry next poll",
+				"outbox_id",
+				row.id,
+				"topic",
+				row.topic,
+				standard.LogError,
+				pubErr,
+			)
 			if err := markFailed(ctx, tx, row.id, pubErr.Error()); err != nil {
 				return false, err
 			}
@@ -142,12 +178,20 @@ func publishPending(ctx context.Context, pool *pgxpool.Pool, bus eventbus.EventB
 }
 
 func markPublished(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, "UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1", id)
+	_, err := tx.Exec(
+		ctx,
+		"UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1",
+		id,
+	)
 	return err
 }
 
 func markFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, errMsg string) error {
-	_, err := tx.Exec(ctx, "UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $1 WHERE id = $2 AND published_at IS NULL",
-		errMsg, id)
+	_, err := tx.Exec(
+		ctx,
+		"UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $1 WHERE id = $2 AND published_at IS NULL",
+		errMsg,
+		id,
+	)
 	return err
 }

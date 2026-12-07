@@ -18,20 +18,37 @@ import (
 
 // RunAuditPartitionMaintenance runs audit.EnsurePartitions once at start and then every
 // interval until ctx is canceled. Stays idle if migration 0038 is not applied.
-func RunAuditPartitionMaintenance(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, monthsAhead int) {
+func RunAuditPartitionMaintenance(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	interval time.Duration,
+	monthsAhead int,
+) {
 	present, err := audit.PartitioningPresent(ctx, pool)
 	switch {
 	case err != nil:
-		slog.Warn("could not check for partitioned audit table — partition maintenance disabled", standard.LogError, err)
+		slog.Warn(
+			"could not check for partitioned audit table — partition maintenance disabled",
+			standard.LogError,
+			err,
+		)
 		<-ctx.Done()
 		return
 	case !present:
-		slog.Info("partitioned audit table not present (migration 0038 not applied) — partition maintenance disabled")
+		slog.Info(
+			"partitioned audit table not present (migration 0038 not applied) — partition maintenance disabled",
+		)
 		<-ctx.Done()
 		return
 	}
 
-	slog.Info("audit partition maintenance running", "interval_secs", int(interval.Seconds()), "months_ahead", monthsAhead)
+	slog.Info(
+		"audit partition maintenance running",
+		"interval_secs",
+		int(interval.Seconds()),
+		"months_ahead",
+		monthsAhead,
+	)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {

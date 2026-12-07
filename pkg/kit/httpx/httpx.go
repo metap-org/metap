@@ -34,7 +34,10 @@ const (
 // ReadHeaderTimeout a client that opens a connection and dribbles headers pins it forever
 // (slowloris).
 func NewServer(addr string, handler http.Handler) *http.Server {
-	s := &http.Server{Addr: addr, Handler: handler}
+	s := &http.Server{
+		Addr:    addr,
+		Handler: handler,
+	}
 	ApplyServerDefaults(s)
 	return s
 }

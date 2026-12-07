@@ -33,7 +33,11 @@ type Service struct {
 
 // New is the service over store; deps carry the audit sink and store, and the clock.
 func New(store Store, scope TenantScoper, deps kernel.Deps) *Service {
-	return &Service{store: store, scope: scope, deps: deps}
+	return &Service{
+		store: store,
+		scope: scope,
+		deps:  deps,
+	}
 }
 
 // change runs fn (the write) and records it: atomically with a sink, on the tenant's own database,
@@ -65,44 +69,70 @@ func (s *Service) ListTenant(ctx context.Context) (*TenantConfigList, error) {
 	return &TenantConfigList{Data: tenantItems(s.store.TenantView(ctx, tenant))}, nil
 }
 
-func (s *Service) SetTenant(ctx context.Context, req *SetConfigRequest) (*TenantConfigResult, error) {
+func (s *Service) SetTenant(
+	ctx context.Context,
+	req *SetConfigRequest,
+) (*TenantConfigResult, error) {
 	c, tenant, err := s.tenantAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	err = s.change(ctx, c, AuditEntityTenant, req.Key, func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
-		before := s.store.TenantValue(ctx, tenant, req.Key)
-		if err := s.store.SetTenant(ctx, tenant, req.Key, req.Value); err != nil {
-			return nil, nil, mapErr(err)
-		}
-		return before, req.Value, nil
-	})
+	err = s.change(
+		ctx,
+		c,
+		AuditEntityTenant,
+		req.Key,
+		func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
+			before := s.store.TenantValue(ctx, tenant, req.Key)
+			if err := s.store.SetTenant(ctx, tenant, req.Key, req.Value); err != nil {
+				return nil, nil, mapErr(err)
+			}
+			return before, req.Value, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	return &TenantConfigResult{Data: &TenantConfigSet{Key: req.Key, Value: req.Value, Overridden: true}}, nil
+	return &TenantConfigResult{Data: &TenantConfigSet{
+		Key:        req.Key,
+		Value:      req.Value,
+		Overridden: true,
+	}}, nil
 }
 
 // ResetTenant clears this tenant's override. The key then reads back the fleet default a platform
 // admin set, or the value declared in Go: never null.
-func (s *Service) ResetTenant(ctx context.Context, req *ConfigKeyRequest) (*TenantConfigResult, error) {
+func (s *Service) ResetTenant(
+	ctx context.Context,
+	req *ConfigKeyRequest,
+) (*TenantConfigResult, error) {
 	c, tenant, err := s.tenantAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var now json.RawMessage
-	err = s.change(ctx, c, AuditEntityTenant, req.Key, func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
-		before := s.store.TenantValue(ctx, tenant, req.Key)
-		if err := s.store.ResetTenant(ctx, tenant, req.Key); err != nil {
-			return nil, nil, mapErr(err)
-		}
-		now = s.store.DefaultFor(req.Key)
-		return before, now, nil
-	})
+	err = s.change(
+		ctx,
+		c,
+		AuditEntityTenant,
+		req.Key,
+		func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
+			before := s.store.TenantValue(ctx, tenant, req.Key)
+			if err := s.store.ResetTenant(ctx, tenant, req.Key); err != nil {
+				return nil, nil, mapErr(err)
+			}
+			now = s.store.DefaultFor(req.Key)
+			return before, now, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	return &TenantConfigResult{Data: &TenantConfigSet{Key: req.Key, Value: now, Overridden: false}}, nil
+	return &TenantConfigResult{Data: &TenantConfigSet{
+		Key:        req.Key,
+		Value:      now,
+		Overridden: false,
+	}}, nil
 }
 
 // tenantAdmin is a tenant admin, as the audit caller, with the tenant the permission service scopes
@@ -120,7 +150,10 @@ func (s *Service) tenantAdmin(ctx context.Context) (kernel.Caller, uuid.UUID, er
 	return c, tenant, err
 }
 
-func (s *Service) checked(ctx context.Context, level access.Level) (*permission.RequestContext, error) {
+func (s *Service) checked(
+	ctx context.Context,
+	level access.Level,
+) (*permission.RequestContext, error) {
 	rc, err := kernel.Principal(ctx)
 	if err != nil {
 		return nil, err

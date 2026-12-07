@@ -11,17 +11,30 @@ import (
 
 func TestRequireSecretAndInternalClient(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"n": r.URL.Query().Get("n")}})
+		WriteJSON(
+			w,
+			http.StatusOK,
+			map[string]any{"data": map[string]any{"n": r.URL.Query().Get("n")}},
+		)
 	})
 	srv := httptest.NewServer(RequireSecret("s3cret")(ok))
 	defer srv.Close()
 
 	var out struct{ N string }
-	if err := NewInternalClient(srv.URL, "s3cret", time.Second).GetData(context.Background(), "/x", url.Values{"n": {"7"}}, &out); err != nil || out.N != "7" {
+	if err := NewInternalClient(
+		srv.URL,
+		"s3cret",
+		time.Second,
+	).GetData(context.Background(), "/x", url.Values{"n": {"7"}}, &out); err != nil ||
+		out.N != "7" {
 		t.Fatalf("with the secret: %v %+v", err, out)
 	}
 	for _, secret := range []string{"", "wrong"} {
-		if err := NewInternalClient(srv.URL, secret, time.Second).GetData(context.Background(), "/x", nil, &out); err == nil {
+		if err := NewInternalClient(
+			srv.URL,
+			secret,
+			time.Second,
+		).GetData(context.Background(), "/x", nil, &out); err == nil {
 			t.Fatalf("secret %q must be refused", secret)
 		}
 	}

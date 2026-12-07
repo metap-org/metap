@@ -23,7 +23,8 @@ var (
 // OwnerID is the tenant's owner, or uuid.Nil when none is assigned yet.
 func OwnerID(ctx context.Context, db DBTX, tenantID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := db.QueryRow(ctx, `SELECT id FROM meta_users WHERE is_owner AND deleted_at IS NULL`).Scan(&id)
+	err := db.QueryRow(ctx, `SELECT id FROM meta_users WHERE is_owner AND deleted_at IS NULL`).
+		Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, nil
 	}
@@ -59,8 +60,19 @@ const ownerRecoveryColumns = `id, '00000000-0000-0000-0000-000000000000'::uuid, 
 
 func scanOwnerRecovery(row pgx.Row) (*OwnerRecovery, error) {
 	var r OwnerRecovery
-	err := row.Scan(&r.ID, &r.TenantID, &r.NewOwnerMember, &r.RequestedBy, &r.RequestedByEmail, &r.Reason, &r.EffectiveAt,
-		&r.CancelledAt, &r.CancelledBy, &r.CompletedAt, &r.CreatedAt)
+	err := row.Scan(
+		&r.ID,
+		&r.TenantID,
+		&r.NewOwnerMember,
+		&r.RequestedBy,
+		&r.RequestedByEmail,
+		&r.Reason,
+		&r.EffectiveAt,
+		&r.CancelledAt,
+		&r.CancelledBy,
+		&r.CompletedAt,
+		&r.CreatedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoRecovery
 	}
@@ -68,7 +80,13 @@ func scanOwnerRecovery(row pgx.Row) (*OwnerRecovery, error) {
 }
 
 // RequestOwnerRecovery records a recovery that can complete after OwnerRecoveryWait.
-func RequestOwnerRecovery(ctx context.Context, db DBTX, tenantID, newOwner, requestedBy uuid.UUID, email, reason string, now time.Time) (*OwnerRecovery, error) {
+func RequestOwnerRecovery(
+	ctx context.Context,
+	db DBTX,
+	tenantID, newOwner, requestedBy uuid.UUID,
+	email, reason string,
+	now time.Time,
+) (*OwnerRecovery, error) {
 	if reason == "" || len(reason) > 500 {
 		return nil, ErrSupportReason
 	}
@@ -83,20 +101,38 @@ func RequestOwnerRecovery(ctx context.Context, db DBTX, tenantID, newOwner, requ
 }
 
 // PendingOwnerRecovery is the tenant's recovery in flight, or ErrNoRecovery.
-func PendingOwnerRecovery(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OwnerRecovery, error) {
-	return scanOwnerRecovery(db.QueryRow(ctx, `SELECT `+ownerRecoveryColumns+` FROM meta_owner_recoveries
-		WHERE cancelled_at IS NULL AND completed_at IS NULL`))
+func PendingOwnerRecovery(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+) (*OwnerRecovery, error) {
+	return scanOwnerRecovery(
+		db.QueryRow(ctx, `SELECT `+ownerRecoveryColumns+` FROM meta_owner_recoveries
+		WHERE cancelled_at IS NULL AND completed_at IS NULL`),
+	)
 }
 
 // CancelOwnerRecovery cancels the pending recovery (by a tenant admin).
-func CancelOwnerRecovery(ctx context.Context, db DBTX, tenantID, by uuid.UUID, now time.Time) (*OwnerRecovery, error) {
-	return scanOwnerRecovery(db.QueryRow(ctx, `UPDATE meta_owner_recoveries SET cancelled_at = $2, cancelled_by = $1
-		WHERE cancelled_at IS NULL AND completed_at IS NULL RETURNING `+ownerRecoveryColumns, by, now))
+func CancelOwnerRecovery(
+	ctx context.Context,
+	db DBTX,
+	tenantID, by uuid.UUID,
+	now time.Time,
+) (*OwnerRecovery, error) {
+	return scanOwnerRecovery(
+		db.QueryRow(ctx, `UPDATE meta_owner_recoveries SET cancelled_at = $2, cancelled_by = $1
+		WHERE cancelled_at IS NULL AND completed_at IS NULL RETURNING `+ownerRecoveryColumns, by, now),
+	)
 }
 
 // CompleteOwnerRecovery marks the pending recovery done once its wait has passed; the caller then
 // moves the ownership.
-func CompleteOwnerRecovery(ctx context.Context, db DBTX, tenantID uuid.UUID, now time.Time) (*OwnerRecovery, error) {
+func CompleteOwnerRecovery(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	now time.Time,
+) (*OwnerRecovery, error) {
 	r, err := PendingOwnerRecovery(ctx, db, tenantID)
 	if err != nil {
 		return nil, err
@@ -114,7 +150,12 @@ func isUniqueViolation(err error) bool {
 }
 
 // MemberByEmail finds the tenant's (not removed) member with this address.
-func MemberByEmail(ctx context.Context, db DBTX, tenantID uuid.UUID, email string) (*Member, error) {
+func MemberByEmail(
+	ctx context.Context,
+	db DBTX,
+	tenantID uuid.UUID,
+	email string,
+) (*Member, error) {
 	m, err := scanMember(db.QueryRow(ctx, `SELECT `+memberColumns+`
 		FROM meta_users u
 		WHERE lower(u.email) = lower($1) AND u.deleted_at IS NULL`, email))
@@ -129,7 +170,20 @@ func MemberByEmail(ctx context.Context, db DBTX, tenantID uuid.UUID, email strin
 
 // LinkExternalSubject ties an existing member to an external IdP subject, so later sign-ins
 // through that IdP find them by subject. Only a member with no subject yet can be linked.
-func LinkExternalSubject(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, provider, subject string) error {
-	return expectOne(db.Exec(ctx, `UPDATE meta_users SET auth_provider = $2, external_subject = $3, updated_at = now()
-		WHERE id = $1 AND external_subject IS NULL AND deleted_at IS NULL`, memberID, provider, subject))
+func LinkExternalSubject(
+	ctx context.Context,
+	db DBTX,
+	tenantID, memberID uuid.UUID,
+	provider, subject string,
+) error {
+	return expectOne(
+		db.Exec(
+			ctx,
+			`UPDATE meta_users SET auth_provider = $2, external_subject = $3, updated_at = now()
+		WHERE id = $1 AND external_subject IS NULL AND deleted_at IS NULL`,
+			memberID,
+			provider,
+			subject,
+		),
+	)
 }

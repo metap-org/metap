@@ -30,7 +30,10 @@ func TestDefinitionsPutReferencedEntitiesFirst(t *testing.T) {
 	mk := func(name string, refs ...string) EntityDefinition {
 		e := regEntity(name, []EntityField{NewField("name", "name", KindString)})
 		for _, r := range refs {
-			e.Fields = append(e.Fields, RefField(strings.ReplaceAll(r, ".", "_")+"Id", r, r, "name"))
+			e.Fields = append(
+				e.Fields,
+				RefField(strings.ReplaceAll(r, ".", "_")+"Id", r, r, "name"),
+			)
 		}
 		return e
 	}

@@ -57,7 +57,10 @@ func TestARoleChangeMadeHereShowsAtOnceForThatMemberOnly(t *testing.T) {
 	cached(t, cache, tenant, bob)
 	require.True(t, cached(t, cache, tenant, alice), "premise: both are cached")
 
-	require.NoError(t, rolestore.RevokeRole(context.Background(), quietDB{}, tenant, alice, "admin"))
+	require.NoError(
+		t,
+		rolestore.RevokeRole(context.Background(), quietDB{}, tenant, alice, "admin"),
+	)
 
 	require.False(t, cached(t, cache, tenant, alice), "alice's roles are read again")
 	require.True(t, cached(t, cache, tenant, bob), "bob's are not touched")
@@ -92,7 +95,10 @@ func TestAScopeGoingAwayDropsEveryMembersRolesOfThatTenantOnly(t *testing.T) {
 	cached(t, cache, tenant, b)
 	cached(t, cache, other, c)
 
-	require.NoError(t, rolestore.RevokeScopedRolesOnScope(context.Background(), quietDB{}, tenant, "zone", "z1"))
+	require.NoError(
+		t,
+		rolestore.RevokeScopedRolesOnScope(context.Background(), quietDB{}, tenant, "zone", "z1"),
+	)
 
 	require.False(t, cached(t, cache, tenant, a))
 	require.False(t, cached(t, cache, tenant, b))
@@ -115,7 +121,14 @@ func TestSavingRoleGrantsDropsTheTenantsPolicyMatrix(t *testing.T) {
 	read()
 	require.Equal(t, 1, loads, "premise: the matrix is cached")
 
-	_, err := rolestore.ReplaceRoleBasicGrants(context.Background(), quietDB{}, tenant, "analyst", nil, nil)
+	_, err := rolestore.ReplaceRoleBasicGrants(
+		context.Background(),
+		quietDB{},
+		tenant,
+		"analyst",
+		nil,
+		nil,
+	)
 	require.NoError(t, err)
 	read()
 	require.Equal(t, 2, loads, "the saved grants are read at once, not after the time to live")

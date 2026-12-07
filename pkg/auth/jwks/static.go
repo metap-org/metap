@@ -30,12 +30,21 @@ type claims struct {
 // privateKeyPEM is the raw PEM text, not a pre-parsed key, so callers (both of which mint
 // infrequently — an interactive CLI command and a login request) don't need to hold a parsed key
 // in state just for this.
-func MintRSAJWT(privateKeyPEM string, tenantID, userID uuid.UUID, ttlSeconds uint64) (string, error) {
+func MintRSAJWT(
+	privateKeyPEM string,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+) (string, error) {
 	return mintClaims(privateKeyPEM, tenantID, userID, ttlSeconds, "", "", "")
 }
 
 // MintRSASessionJWT is MintJWT for a login session: the token carries the session id as "sid".
-func MintRSASessionJWT(privateKeyPEM string, tenantID, userID uuid.UUID, ttlSeconds uint64, sessionID string) (string, error) {
+func MintRSASessionJWT(
+	privateKeyPEM string,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	sessionID string,
+) (string, error) {
 	return mintClaims(privateKeyPEM, tenantID, userID, ttlSeconds, "", "", sessionID)
 }
 
@@ -44,11 +53,21 @@ func MintRSASessionJWT(privateKeyPEM string, tenantID, userID uuid.UUID, ttlSeco
 // on MintJWT itself — that signature is called from several places; adding parameters there
 // would be a breaking change to all of them for a capability only the OAuth2 token endpoint
 // needs.
-func MintRSAOAuthAccessToken(privateKeyPEM string, tenantID, userID uuid.UUID, ttlSeconds uint64, scope, clientID string) (string, error) {
+func MintRSAOAuthAccessToken(
+	privateKeyPEM string,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	scope, clientID string,
+) (string, error) {
 	return mintClaims(privateKeyPEM, tenantID, userID, ttlSeconds, scope, clientID, "")
 }
 
-func mintClaims(privateKeyPEM string, tenantID, userID uuid.UUID, ttlSeconds uint64, scope, clientID, sessionID string) (string, error) {
+func mintClaims(
+	privateKeyPEM string,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	scope, clientID, sessionID string,
+) (string, error) {
 	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(privateKeyPEM))
 	if err != nil {
 		return "", err
@@ -104,7 +123,11 @@ type accessClaimsWire struct {
 // deliberately doesn't depend on to avoid a cycle with the control-plane package). The single
 // place JWT verification logic lives, so every transport that accepts this platform's bearer
 // tokens calls this instead of re-implementing validation setup.
-func DecodeAccessToken(tokenString string, publicKey any, leeway time.Duration) (*AccessClaims, error) {
+func DecodeAccessToken(
+	tokenString string,
+	publicKey any,
+	leeway time.Duration,
+) (*AccessClaims, error) {
 	var wire accessClaimsWire
 	_, err := jwt.ParseWithClaims(tokenString, &wire, func(t *jwt.Token) (any, error) {
 		return publicKey, nil

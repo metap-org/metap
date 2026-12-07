@@ -9,7 +9,11 @@ import (
 )
 
 func vfield(name string, kind metadata.FieldKind, required bool) metadata.EntityField {
-	f := metadata.EntityField{Name: name, Label: name, Kind: kind}
+	f := metadata.EntityField{
+		Name:  name,
+		Label: name,
+		Kind:  kind,
+	}
 	if required {
 		t := true
 		f.Required = &t
@@ -18,7 +22,12 @@ func vfield(name string, kind metadata.FieldKind, required bool) metadata.Entity
 }
 
 func ventity(fields ...metadata.EntityField) metadata.EntityDefinition {
-	return metadata.EntityDefinition{Name: "test.widgets", Label: "Widget", TableName: "entities.test_widgets", Fields: fields}
+	return metadata.EntityDefinition{
+		Name:      "test.widgets",
+		Label:     "Widget",
+		TableName: "entities.test_widgets",
+		Fields:    fields,
+	}
 }
 
 func vraw(v any) json.RawMessage {
@@ -96,7 +105,10 @@ func TestReferenceFieldWithANonUUIDStringIsRejected(t *testing.T) {
 
 func TestReferenceFieldValueIsCanonicalizedToLowercase(t *testing.T) {
 	e := ventity(vfield("parentId", metadata.KindReference, false))
-	result, errs := ValidatePayload(e, vobj(map[string]any{"parentId": "550E8400-E29B-41D4-A716-446655440000"}))
+	result, errs := ValidatePayload(
+		e,
+		vobj(map[string]any{"parentId": "550E8400-E29B-41D4-A716-446655440000"}),
+	)
 	require.Nil(t, errs, "expected ok, got %v", errs)
 	var s string
 	_ = json.Unmarshal(result["parentId"], &s)

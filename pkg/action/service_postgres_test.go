@@ -63,7 +63,14 @@ func reconcileEntities(pool *pgxpool.Pool, entities ...metadata.EntityDefinition
 		var failed []metadata.EntityDefinition
 		var lastErr error
 		for _, e := range pending {
-			if _, err := reconciler.ReconcileWithScope(context.Background(), pool, uuid.Nil, e, nil, reconciler.ScopeAllTenants); err != nil {
+			if _, err := reconciler.ReconcileWithScope(
+				context.Background(),
+				pool,
+				uuid.Nil,
+				e,
+				nil,
+				reconciler.ScopeAllTenants,
+			); err != nil {
 				failed = append(failed, e)
 				lastErr = err
 			}
@@ -78,7 +85,10 @@ func reconcileEntities(pool *pgxpool.Pool, entities ...metadata.EntityDefinition
 func cleanupTenant(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID) {
 	ctx := context.Background()
 	for _, table := range []string{ordersTable, auditedOrdersTable, parentsTable, childrenTable, peopleTable, apiKeysTable} {
-		pool.Exec(ctx, `DELETE FROM meta_outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+`)`)
+		pool.Exec(
+			ctx,
+			`DELETE FROM meta_outbox_events WHERE aggregate_id IN (SELECT id FROM `+table+`)`,
+		)
 	}
 	pool.Exec(ctx, `DELETE FROM meta_workflow_events`)
 	pool.Exec(ctx, `DELETE FROM meta_audit_trail_entries`)
@@ -129,25 +139,53 @@ func raw(v any) json.RawMessage {
 func boolPtr(b bool) *bool { return &b }
 
 func testOrderEntity() metadata.EntityDefinition {
-	amountEq100 := permission.AttributeCondition("amount", permission.OpEq, permission.LiteralValue(raw(100)))
-	resolutionSet := permission.AttributeCondition("resolution", permission.OpNeq, permission.LiteralValue(raw(nil)))
+	amountEq100 := permission.AttributeCondition(
+		"amount",
+		permission.OpEq,
+		permission.LiteralValue(raw(100)),
+	)
+	resolutionSet := permission.AttributeCondition(
+		"resolution",
+		permission.OpNeq,
+		permission.LiteralValue(raw(nil)),
+	)
 	return metadata.EntityDefinition{
-		Name: "test.orders", Label: "Order", TableName: ordersTable,
+		Name:      "test.orders",
+		Label:     "Order",
+		TableName: ordersTable,
 		Fields: []metadata.EntityField{
 			{Name: "name", Label: "Name", Kind: metadata.KindString, Required: boolPtr(true)},
 			{Name: "amount", Label: "Amount", Kind: metadata.KindNumber},
-			{Name: "status", Label: "Status", Kind: metadata.KindEnum, EnumValues: []string{"draft", "approved", "closed"}},
+			{
+				Name:       "status",
+				Label:      "Status",
+				Kind:       metadata.KindEnum,
+				EnumValues: []string{"draft", "approved", "closed"},
+			},
 			{Name: "resolution", Label: "Resolution", Kind: metadata.KindString},
 			{Name: "closedBy", Label: "Closed By", Kind: metadata.KindString},
 		},
 		Workflow: &metadata.EntityWorkflow{
-			StateField: "status", InitialState: "draft", TerminalStates: []string{"approved"},
+			StateField:     "status",
+			InitialState:   "draft",
+			TerminalStates: []string{"approved"},
 			Transitions: []metadata.WorkflowTransition{
-				{Action: "approve", From: "draft", To: "approved", Label: "Approve", Guard: &amountEq100},
 				{
-					Action: "close", From: "approved", To: "closed", Label: "Close",
+					Action: "approve",
+					From:   "draft",
+					To:     "approved",
+					Label:  "Approve",
+					Guard:  &amountEq100,
+				},
+				{
+					Action:    "close",
+					From:      "approved",
+					To:        "closed",
+					Label:     "Close",
 					Validator: &resolutionSet,
-					SetFields: map[string]permission.PolicyValue{"closedBy": permission.FromContextValue("userId")},
+					SetFields: map[string]permission.PolicyValue{
+						"closedBy": permission.FromContextValue("userId"),
+					},
 				},
 			},
 		},
@@ -164,8 +202,10 @@ func auditedOrderEntity() metadata.EntityDefinition {
 
 func parentEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.parents", Label: "Parent", TableName: parentsTable,
-		Fields: []metadata.EntityField{{Name: "name", Label: "Name", Kind: metadata.KindString}},
+		Name:      "test.parents",
+		Label:     "Parent",
+		TableName: parentsTable,
+		Fields:    []metadata.EntityField{{Name: "name", Label: "Name", Kind: metadata.KindString}},
 	}
 }
 
@@ -173,22 +213,35 @@ func childEntity() metadata.EntityDefinition {
 	refEntity := "test.parents"
 	refDisplay := "name"
 	return metadata.EntityDefinition{
-		Name: "test.children", Label: "Child", TableName: childrenTable,
+		Name:      "test.children",
+		Label:     "Child",
+		TableName: childrenTable,
 		Fields: []metadata.EntityField{
-			{Name: "parentId", Label: "Parent", Kind: metadata.KindReference, RefEntity: &refEntity, RefDisplayField: &refDisplay},
+			{
+				Name:            "parentId",
+				Label:           "Parent",
+				Kind:            metadata.KindReference,
+				RefEntity:       &refEntity,
+				RefDisplayField: &refDisplay,
+			},
 		},
 	}
 }
 
 func computedPersonEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.people", Label: "Person", TableName: peopleTable,
+		Name:      "test.people",
+		Label:     "Person",
+		TableName: peopleTable,
 		Fields: []metadata.EntityField{
 			{Name: "firstName", Label: "First Name", Kind: metadata.KindString},
 			{Name: "lastName", Label: "Last Name", Kind: metadata.KindString},
 			{
 				Name: "displayName", Label: "Display Name", Kind: metadata.KindString,
-				Computed: &metadata.ComputedSpec{Expression: "{firstName} {lastName}", DependsOn: []string{"firstName", "lastName"}},
+				Computed: &metadata.ComputedSpec{
+					Expression: "{firstName} {lastName}",
+					DependsOn:  []string{"firstName", "lastName"},
+				},
 			},
 		},
 	}
@@ -202,11 +255,23 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	rc := adminContext(tenantID)
 	crud := newCrudService(pool, testOrderEntity())
 
-	created, err := crud.Create(ctx, "test.orders", Object{"name": raw("First order"), "amount": raw(50)}, rc, nil)
+	created, err := crud.Create(
+		ctx,
+		"test.orders",
+		Object{"name": raw("First order"), "amount": raw(50)},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "create failed: %v %+v", err, created)
 	require.NoError(t, err)
 	require.NotNil(t, created.Status, "expected initial status draft, got %+v", created.Status)
-	require.Equal(t, "draft", *created.Status, "expected initial status draft, got %+v", created.Status)
+	require.Equal(
+		t,
+		"draft",
+		*created.Status,
+		"expected initial status draft, got %+v",
+		created.Status,
+	)
 	require.EqualValues(t, 1, created.Version, "expected version 1, got %d", created.Version)
 
 	// create validation failure: missing required "name"
@@ -225,18 +290,44 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	require.Equal(t, created.ID, got.Record.ID, "id mismatch")
 	require.True(t, got.Capabilities.CanUpdate, "expected can_update true")
 	require.Len(t, got.Capabilities.Transitions, 1, "got %+v", got.Capabilities.Transitions)
-	require.Equal(t, "approve", got.Capabilities.Transitions[0].Action, "got %+v", got.Capabilities.Transitions)
-	require.False(t, got.Capabilities.Transitions[0].Available, "guard requires amount == 100, current is 50")
+	require.Equal(
+		t,
+		"approve",
+		got.Capabilities.Transitions[0].Action,
+		"got %+v",
+		got.Capabilities.Transitions,
+	)
+	require.False(
+		t,
+		got.Capabilities.Transitions[0].Available,
+		"guard requires amount == 100, current is 50",
+	)
 
 	// update with stale version -> 409
-	stale, err := crud.Update(ctx, "test.orders", created.ID, 999, Object{"amount": raw(100)}, rc, nil)
+	stale, err := crud.Update(
+		ctx,
+		"test.orders",
+		created.ID,
+		999,
+		Object{"amount": raw(100)},
+		rc,
+		nil,
+	)
 	var staleErr *Error
 	require.ErrorAs(t, err, &staleErr)
 	require.EqualValues(t, 409, staleErr.Status, "expected version_conflict, got %+v", stale)
 	require.Equal(t, "version_conflict", staleErr.Code, "expected version_conflict, got %+v", stale)
 
 	// update with correct version -> succeeds
-	updated, err := crud.Update(ctx, "test.orders", created.ID, created.Version, Object{"amount": raw(100)}, rc, nil)
+	updated, err := crud.Update(
+		ctx,
+		"test.orders",
+		created.ID,
+		created.Version,
+		Object{"amount": raw(100)},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "update failed: %v %+v", err, updated)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, updated.Version, "expected version 2, got %d", updated.Version)
@@ -248,19 +339,55 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	require.Equal(t, "draft", status, "status must not change via update, got %q", status)
 
 	// transition guard now passes
-	transitioned, err := crud.Transition(ctx, "test.orders", created.ID, "approve", updated.Version, nil, rc, nil)
+	transitioned, err := crud.Transition(
+		ctx,
+		"test.orders",
+		created.ID,
+		"approve",
+		updated.Version,
+		nil,
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "transition failed: %v %+v", err, transitioned)
 	require.NoError(t, err)
 	require.NotNil(t, transitioned.Status, "expected approved, got %+v", transitioned.Status)
-	require.Equal(t, "approved", *transitioned.Status, "expected approved, got %+v", transitioned.Status)
-	require.EqualValues(t, 3, transitioned.Version, "expected version 3, got %d", transitioned.Version)
+	require.Equal(
+		t,
+		"approved",
+		*transitioned.Status,
+		"expected approved, got %+v",
+		transitioned.Status,
+	)
+	require.EqualValues(
+		t,
+		3,
+		transitioned.Version,
+		"expected version 3, got %d",
+		transitioned.Version,
+	)
 
 	// transition again from a now-invalid from-state
-	invalid, err := crud.Transition(ctx, "test.orders", created.ID, "approve", transitioned.Version, nil, rc, nil)
+	invalid, err := crud.Transition(
+		ctx,
+		"test.orders",
+		created.ID,
+		"approve",
+		transitioned.Version,
+		nil,
+		rc,
+		nil,
+	)
 	var invalidErr *Error
 	require.ErrorAs(t, err, &invalidErr)
 	require.EqualValues(t, 409, invalidErr.Status, "expected invalid_transition, got %+v", invalid)
-	require.Equal(t, "invalid_transition", invalidErr.Code, "expected invalid_transition, got %+v", invalid)
+	require.Equal(
+		t,
+		"invalid_transition",
+		invalidErr.Code,
+		"expected invalid_transition, got %+v",
+		invalid,
+	)
 
 	// delete (soft)
 	deleted, err := crud.Delete(ctx, "test.orders", created.ID, transitioned.Version, rc, nil)
@@ -272,14 +399,31 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 	afterDelete, err := crud.Get(ctx, "test.orders", created.ID, rc)
 	var afterDeleteErr *Error
 	require.ErrorAs(t, err, &afterDeleteErr)
-	require.EqualValues(t, 404, afterDeleteErr.Status, "expected record_not_found, got %+v", afterDelete)
-	require.Equal(t, "record_not_found", afterDeleteErr.Code, "expected record_not_found, got %+v", afterDelete)
+	require.EqualValues(
+		t,
+		404,
+		afterDeleteErr.Status,
+		"expected record_not_found, got %+v",
+		afterDelete,
+	)
+	require.Equal(
+		t,
+		"record_not_found",
+		afterDeleteErr.Code,
+		"expected record_not_found, got %+v",
+		afterDelete,
+	)
 
 	var eventCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM meta_workflow_events WHERE record_id = $1`, created.ID).Scan(&eventCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_workflow_events WHERE record_id = $1`, created.ID).
+		Scan(&eventCount)
 	require.EqualValues(t, 1, eventCount, "expected 1 workflow event, got %d", eventCount)
 
-	rows, err := pool.Query(ctx, `SELECT topic FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at`, created.ID)
+	rows, err := pool.Query(
+		ctx,
+		`SELECT topic FROM meta_outbox_events WHERE aggregate_id = $1 ORDER BY created_at`,
+		created.ID,
+	)
 	require.NoError(t, err)
 	var topics []string
 	for rows.Next() {
@@ -288,7 +432,12 @@ func TestFullLifecycleCreateGetUpdateTransitionDelete(t *testing.T) {
 		topics = append(topics, topic)
 	}
 	rows.Close()
-	want := []string{"test.orders.record.created", "test.orders.record.updated", "test.orders.workflow.transitioned", "test.orders.record.deleted"}
+	want := []string{
+		"test.orders.record.created",
+		"test.orders.record.updated",
+		"test.orders.workflow.transitioned",
+		"test.orders.record.deleted",
+	}
 	require.Len(t, topics, len(want), "got topics %v, want %v", topics, want)
 	for i := range want {
 		require.Equal(t, want[i], topics[i], "got topics %v, want %v", topics, want)
@@ -320,11 +469,23 @@ func TestUniqueFieldViolationOnADedicatedTableNamesTheField(t *testing.T) {
 	ctx := context.Background()
 	pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS entities")
 	pool.Exec(ctx, `DROP TABLE IF EXISTS entities.test_unique_widgets CASCADE`)
-	t.Cleanup(func() { pool.Exec(context.Background(), `DROP TABLE IF EXISTS entities.test_unique_widgets CASCADE`) })
+	t.Cleanup(
+		func() { pool.Exec(context.Background(), `DROP TABLE IF EXISTS entities.test_unique_widgets CASCADE`) },
+	)
 
 	entity := metadata.EntityDefinition{
-		Name: "test.unique_widgets", Label: "Unique Widget", TableName: "entities.test_unique_widgets",
-		Fields: []metadata.EntityField{{Name: "sku", Label: "SKU", Kind: metadata.KindString, Required: boolPtr(true), Unique: boolPtr(true)}},
+		Name:      "test.unique_widgets",
+		Label:     "Unique Widget",
+		TableName: "entities.test_unique_widgets",
+		Fields: []metadata.EntityField{
+			{
+				Name:     "sku",
+				Label:    "SKU",
+				Kind:     metadata.KindString,
+				Required: boolPtr(true),
+				Unique:   boolPtr(true),
+			},
+		},
 	}
 	tenantID := uuid.New()
 	defer cleanupTenant(t, pool, tenantID)
@@ -349,11 +510,16 @@ func TestCompositeUniqueFieldViolationNamesEveryFieldInTheConstraint(t *testing.
 	pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS entities")
 	pool.Exec(ctx, `DROP TABLE IF EXISTS entities.test_unique_list_entries CASCADE`)
 	t.Cleanup(func() {
-		pool.Exec(context.Background(), `DROP TABLE IF EXISTS entities.test_unique_list_entries CASCADE`)
+		pool.Exec(
+			context.Background(),
+			`DROP TABLE IF EXISTS entities.test_unique_list_entries CASCADE`,
+		)
 	})
 
 	entity := metadata.EntityDefinition{
-		Name: "test.unique_list_entries", Label: "Unique List Entry", TableName: "entities.test_unique_list_entries",
+		Name:      "test.unique_list_entries",
+		Label:     "Unique List Entry",
+		TableName: "entities.test_unique_list_entries",
 		Fields: []metadata.EntityField{
 			{Name: "type", Label: "Type", Kind: metadata.KindString, Required: boolPtr(true)},
 			{Name: "value", Label: "Value", Kind: metadata.KindString, Required: boolPtr(true)},
@@ -365,10 +531,22 @@ func TestCompositeUniqueFieldViolationNamesEveryFieldInTheConstraint(t *testing.
 	rc := adminContext(tenantID)
 	crud := newCrudService(pool, entity)
 
-	first, err := crud.Create(ctx, "test.unique_list_entries", Object{"type": raw("blacklist"), "value": raw("1.2.3.4")}, rc, nil)
+	first, err := crud.Create(
+		ctx,
+		"test.unique_list_entries",
+		Object{"type": raw("blacklist"), "value": raw("1.2.3.4")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "first create failed: %v %+v", err, first)
 	require.NoError(t, err)
-	dup, err := crud.Create(ctx, "test.unique_list_entries", Object{"type": raw("blacklist"), "value": raw("1.2.3.4")}, rc, nil)
+	dup, err := crud.Create(
+		ctx,
+		"test.unique_list_entries",
+		Object{"type": raw("blacklist"), "value": raw("1.2.3.4")},
+		rc,
+		nil,
+	)
 	var dupErr *Error
 	require.ErrorAs(t, err, &dupErr)
 	require.EqualValues(t, 409, dupErr.Status, "expected unique_violation, got %+v", dup)
@@ -390,7 +568,13 @@ func TestDeleteIsRejectedWhenAnotherRecordStillReferencesItThenSucceedsOnceItIsG
 	parent, err := crud.Create(ctx, "test.parents", Object{"name": raw("Acme")}, rc, nil)
 	require.NoError(t, err, "create parent failed: %v %+v", err, parent)
 	require.NoError(t, err)
-	child, err := crud.Create(ctx, "test.children", Object{"parentId": raw(parent.ID.String())}, rc, nil)
+	child, err := crud.Create(
+		ctx,
+		"test.children",
+		Object{"parentId": raw(parent.ID.String())},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "create child failed: %v %+v", err, child)
 	require.NoError(t, err)
 
@@ -398,16 +582,33 @@ func TestDeleteIsRejectedWhenAnotherRecordStillReferencesItThenSucceedsOnceItIsG
 	var blockedErr *Error
 	require.ErrorAs(t, err, &blockedErr)
 	require.EqualValues(t, 409, blockedErr.Status, "expected record_referenced, got %+v", blocked)
-	require.Equal(t, "record_referenced", blockedErr.Code, "expected record_referenced, got %+v", blocked)
+	require.Equal(
+		t,
+		"record_referenced",
+		blockedErr.Code,
+		"expected record_referenced, got %+v",
+		blocked,
+	)
 	_, ok := blockedErr.FieldErrors["test.children.parentId"]
-	require.True(t, ok, "expected test.children.parentId blocker named, got %v", blockedErr.FieldErrors)
+	require.True(
+		t,
+		ok,
+		"expected test.children.parentId blocker named, got %v",
+		blockedErr.FieldErrors,
+	)
 
 	r, err := crud.Delete(ctx, "test.children", child.ID, child.Version, rc, nil)
 	require.NoError(t, err, "delete child failed: %v %+v", err, r)
 	require.NoError(t, err)
 
 	unblocked, err := crud.Delete(ctx, "test.parents", parent.ID, parent.Version, rc, nil)
-	require.NoError(t, err, "expected delete to succeed once child is gone, got %v %+v", err, unblocked)
+	require.NoError(
+		t,
+		err,
+		"expected delete to succeed once child is gone, got %v %+v",
+		err,
+		unblocked,
+	)
 	require.NoError(t, err)
 }
 
@@ -422,7 +623,13 @@ func TestListHydratesRelatedDisplayForReferenceFieldsWithDisplayField(t *testing
 	parent, err := crud.Create(ctx, "test.parents", Object{"name": raw("Acme Corp")}, rc, nil)
 	require.NoError(t, err, "create parent failed: %v %+v", err, parent)
 	require.NoError(t, err)
-	r, err := crud.Create(ctx, "test.children", Object{"parentId": raw(parent.ID.String())}, rc, nil)
+	r, err := crud.Create(
+		ctx,
+		"test.children",
+		Object{"parentId": raw(parent.ID.String())},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "create child failed: %v %+v", err, r)
 	require.NoError(t, err)
 
@@ -430,7 +637,13 @@ func TestListHydratesRelatedDisplayForReferenceFieldsWithDisplayField(t *testing
 	require.NoError(t, err, "list failed: %v %+v", err, listed)
 	require.NoError(t, err)
 	require.Len(t, listed.Data, 1, "expected 1 child, got %d", len(listed.Data))
-	require.Equal(t, "Acme Corp", listed.Data[0].RelatedDisplay["parentId"], "expected hydrated display value, got %+v", listed.Data[0].RelatedDisplay)
+	require.Equal(
+		t,
+		"Acme Corp",
+		listed.Data[0].RelatedDisplay["parentId"],
+		"expected hydrated display value, got %+v",
+		listed.Data[0].RelatedDisplay,
+	)
 }
 
 // Concurrent lists that hydrate a related display must not starve each other of connections: the
@@ -446,7 +659,13 @@ func TestConcurrentListsWithRelatedDisplayDoNotExhaustTheConnectionPool(t *testi
 	setup := newCrudService(pool, parentEntity(), childEntity())
 	parent, err := setup.Create(ctx, "test.parents", Object{"name": raw("Acme Corp")}, rc, nil)
 	require.NoError(t, err)
-	_, err = setup.Create(ctx, "test.children", Object{"parentId": raw(parent.ID.String())}, rc, nil)
+	_, err = setup.Create(
+		ctx,
+		"test.children",
+		Object{"parentId": raw(parent.ID.String())},
+		rc,
+		nil,
+	)
 	require.NoError(t, err)
 
 	cfg := pool.Config().Copy()
@@ -463,7 +682,8 @@ func TestConcurrentListsWithRelatedDisplayDoNotExhaustTheConnectionPool(t *testi
 	for i := 0; i < lists; i++ {
 		go func() {
 			res, err := crud.List(callCtx, "test.children", query.ListInput{Limit: 50}, rc)
-			if err == nil && (len(res.Data) != 1 || res.Data[0].RelatedDisplay["parentId"] != "Acme Corp") {
+			if err == nil &&
+				(len(res.Data) != 1 || res.Data[0].RelatedDisplay["parentId"] != "Acme Corp") {
 				err = errors.New("the related display was not hydrated")
 			}
 			errs <- err
@@ -482,18 +702,44 @@ func TestComputedFieldIsRecalculatedOnCreateAndUpdate(t *testing.T) {
 	rc := adminContext(tenantID)
 	crud := newCrudService(pool, computedPersonEntity())
 
-	created, err := crud.Create(ctx, "test.people", Object{"firstName": raw("Ada"), "lastName": raw("Lovelace")}, rc, nil)
+	created, err := crud.Create(
+		ctx,
+		"test.people",
+		Object{"firstName": raw("Ada"), "lastName": raw("Lovelace")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "create failed: %v %+v", err, created)
 	require.NoError(t, err)
 	var displayName string
 	json.Unmarshal(created.Data["displayName"], &displayName)
-	require.Equal(t, "Ada Lovelace", displayName, "expected computed displayName, got %q", displayName)
+	require.Equal(
+		t,
+		"Ada Lovelace",
+		displayName,
+		"expected computed displayName, got %q",
+		displayName,
+	)
 
-	updated, err := crud.Update(ctx, "test.people", created.ID, created.Version, Object{"lastName": raw("Byron")}, rc, nil)
+	updated, err := crud.Update(
+		ctx,
+		"test.people",
+		created.ID,
+		created.Version,
+		Object{"lastName": raw("Byron")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "update failed: %v %+v", err, updated)
 	require.NoError(t, err)
 	json.Unmarshal(updated.Data["displayName"], &displayName)
-	require.Equal(t, "Ada Byron", displayName, "expected recomputed displayName, got %q", displayName)
+	require.Equal(
+		t,
+		"Ada Byron",
+		displayName,
+		"expected recomputed displayName, got %q",
+		displayName,
+	)
 }
 
 func TestAuditedEntityWritesAreRecordedAndUnauditedEntityWritesAreNot(t *testing.T) {
@@ -522,15 +768,35 @@ func TestAuditedEntityWritesAreRecordedAndUnauditedEntityWritesAreNot(t *testing
 
 	// The entry is in the outbox from the moment the write commits; the drain puts it in the chain.
 	var queued int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, audited.ID).Scan(&queued)
-	require.EqualValues(t, 1, queued, "the audited write left its entry in the outbox, in its own transaction")
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, audited.ID).
+		Scan(&queued)
+	require.EqualValues(
+		t,
+		1,
+		queued,
+		"the audited write left its entry in the outbox, in its own transaction",
+	)
 	require.NoError(t, audit.DrainAll(ctx, pool, store))
 
 	var plainCount, auditedCount int64
-	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, unaudited.ID).Scan(&plainCount)
-	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, audited.ID).Scan(&auditedCount)
-	require.EqualValues(t, 0, plainCount, "expected no audit row for unaudited entity, got %d", plainCount)
-	require.EqualValues(t, 1, auditedCount, "expected exactly 1 audit row for audited entity, got %d", auditedCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, unaudited.ID).
+		Scan(&plainCount)
+	pool.QueryRow(ctx, `SELECT count(*) FROM meta_audit_trail_entries WHERE record_id = $1`, audited.ID).
+		Scan(&auditedCount)
+	require.EqualValues(
+		t,
+		0,
+		plainCount,
+		"expected no audit row for unaudited entity, got %d",
+		plainCount,
+	)
+	require.EqualValues(
+		t,
+		1,
+		auditedCount,
+		"expected exactly 1 audit row for audited entity, got %d",
+		auditedCount,
+	)
 
 	page, err := crud.ListAuditEvents(ctx, "test.audited_orders", audited.ID, AuditQuery{}, rc)
 	require.NoError(t, err, "list audit events failed: %v %+v", err, page)
@@ -552,8 +818,15 @@ func TestAuditParentHistoryIncludesChildrenAndPages(t *testing.T) {
 	parent := parentEntity()
 	parent.Audit = &metadata.EntityAuditConfig{Enabled: true}
 	child := childEntity()
-	child.Fields = append(child.Fields, metadata.EntityField{Name: "note", Label: "Note", Kind: metadata.KindString})
-	child.Audit = &metadata.EntityAuditConfig{Enabled: true, Parent: "parentId"}
+	child.Fields = append(child.Fields, metadata.EntityField{
+		Name:  "note",
+		Label: "Note",
+		Kind:  metadata.KindString,
+	})
+	child.Audit = &metadata.EntityAuditConfig{
+		Enabled: true,
+		Parent:  "parentId",
+	}
 	require.NoError(t, metadata.Validate(child))
 
 	reg := metadata.NewMetadataRegistry()
@@ -568,7 +841,13 @@ func TestAuditParentHistoryIncludesChildrenAndPages(t *testing.T) {
 
 	p, err := crud.Create(ctx, "test.parents", Object{"name": raw("zone")}, rc, nil)
 	require.NoError(t, err)
-	c, err := crud.Create(ctx, "test.children", Object{"parentId": raw(p.ID.String()), "note": raw("a")}, rc, nil)
+	c, err := crud.Create(
+		ctx,
+		"test.children",
+		Object{"parentId": raw(p.ID.String()), "note": raw("a")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err)
 	c, err = crud.Update(ctx, "test.children", c.ID, c.Version, Object{"note": raw("b")}, rc, nil)
 	require.NoError(t, err)
@@ -580,25 +859,46 @@ func TestAuditParentHistoryIncludesChildrenAndPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, own.Data, 1, "without IncludeChildren, only the parent's own entry")
 
-	all, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{IncludeChildren: true}, rc)
+	all, err := crud.ListAuditEvents(
+		ctx,
+		"test.parents",
+		p.ID,
+		AuditQuery{IncludeChildren: true},
+		rc,
+	)
 	require.NoError(t, err)
-	require.Len(t, all.Data, 4, "parent create + child create/update/delete, the deleted child included")
+	require.Len(
+		t,
+		all.Data,
+		4,
+		"parent create + child create/update/delete, the deleted child included",
+	)
 	require.Equal(t, "delete", all.Data[0].Action, "newest first")
 	require.Equal(t, "test.children", all.Data[0].Entity)
 	require.Equal(t, "test.parents", *all.Data[0].ParentEntity)
 	require.Equal(t, p.ID, *all.Data[0].ParentID)
 
-	first, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{IncludeChildren: true, Limit: 3}, rc)
+	first, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{
+		IncludeChildren: true,
+		Limit:           3,
+	}, rc)
 	require.NoError(t, err)
 	require.Len(t, first.Data, 3)
 	require.NotNil(t, first.NextCursor)
-	rest, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{IncludeChildren: true, Limit: 3, Cursor: first.NextCursor}, rc)
+	rest, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{
+		IncludeChildren: true,
+		Limit:           3,
+		Cursor:          first.NextCursor,
+	}, rc)
 	require.NoError(t, err)
 	require.Len(t, rest.Data, 1)
 	require.Equal(t, "test.parents", rest.Data[0].Entity, "the oldest entry is the parent's create")
 	require.Nil(t, rest.NextCursor)
 
-	updates, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{IncludeChildren: true, Actions: []string{"update"}}, rc)
+	updates, err := crud.ListAuditEvents(ctx, "test.parents", p.ID, AuditQuery{
+		IncludeChildren: true,
+		Actions:         []string{"update"},
+	}, rc)
 	require.NoError(t, err)
 	require.Len(t, updates.Data, 1)
 
@@ -611,10 +911,17 @@ func TestAuditParentHistoryIncludesChildrenAndPages(t *testing.T) {
 
 func apiKeyEntity() metadata.EntityDefinition {
 	return metadata.EntityDefinition{
-		Name: "test.api_keys", Label: "API key", TableName: apiKeysTable,
+		Name:      "test.api_keys",
+		Label:     "API key",
+		TableName: apiKeysTable,
 		Fields: []metadata.EntityField{
 			{Name: "name", Label: "Name", Kind: metadata.KindString},
-			{Name: "lastUsedAt", Label: "Last used", Kind: metadata.KindDatetime, System: boolPtr(true)},
+			{
+				Name:   "lastUsedAt",
+				Label:  "Last used",
+				Kind:   metadata.KindDatetime,
+				System: boolPtr(true),
+			},
 		},
 		Audit: &metadata.EntityAuditConfig{Enabled: true},
 	}
@@ -636,10 +943,22 @@ func TestSystemFieldsAreWrittenOnlyBySetSystemFieldsWithoutVersionBumpOrAudit(t 
 	ptr.Store(reg)
 	crud := WithAudit(testRouter(pool), &ptr, testPermissions(pool), audit.NewPostgresStore(pool))
 
-	rejected, err := crud.Create(ctx, "test.api_keys", Object{"name": raw("ci"), "lastUsedAt": raw("2026-01-01T00:00:00Z")}, rc, nil)
+	rejected, err := crud.Create(
+		ctx,
+		"test.api_keys",
+		Object{"name": raw("ci"), "lastUsedAt": raw("2026-01-01T00:00:00Z")},
+		rc,
+		nil,
+	)
 	var rejectedErr *Error
 	require.ErrorAs(t, err, &rejectedErr)
-	require.NotNil(t, rejectedErr.FieldErrors["lastUsedAt"], "create with a system field must be rejected: %v %+v", err, rejected)
+	require.NotNil(
+		t,
+		rejectedErr.FieldErrors["lastUsedAt"],
+		"create with a system field must be rejected: %v %+v",
+		err,
+		rejected,
+	)
 	created, err := crud.Create(ctx, "test.api_keys", Object{"name": raw("ci")}, rc, nil)
 	require.NoError(t, err, "create failed: %v %+v", err, created)
 	require.NoError(t, err)
@@ -647,17 +966,25 @@ func TestSystemFieldsAreWrittenOnlyBySetSystemFieldsWithoutVersionBumpOrAudit(t 
 
 	countAudit := func() int64 {
 		var n int64
-		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, id).Scan(&n)
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND aggregate_id = $2`, audit.Topic, id).
+			Scan(&n)
 		return n
 	}
 	countOutbox := func() int64 {
 		var n int64
-		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1`, id).Scan(&n)
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events WHERE aggregate_id = $1`, id).
+			Scan(&n)
 		return n
 	}
 	auditBefore, outboxBefore := countAudit(), countOutbox()
 
-	found, err := crud.SetSystemFields(ctx, tenantID, "test.api_keys", id, Object{"lastUsedAt": raw("2026-11-06T10:00:00Z")})
+	found, err := crud.SetSystemFields(
+		ctx,
+		tenantID,
+		"test.api_keys",
+		id,
+		Object{"lastUsedAt": raw("2026-11-06T10:00:00Z")},
+	)
 	require.NoError(t, err, "SetSystemFields: found=%v err=", found)
 	require.True(t, found, "SetSystemFields: found=%v err=%v", found, err)
 	_, err = crud.SetSystemFields(ctx, tenantID, "test.api_keys", id, Object{"name": raw("x")})
@@ -665,22 +992,73 @@ func TestSystemFieldsAreWrittenOnlyBySetSystemFieldsWithoutVersionBumpOrAudit(t 
 	got, err := crud.Get(ctx, "test.api_keys", id, rc)
 	require.NoError(t, err, "get failed: %v %+v", err, got)
 	require.NoError(t, err)
-	require.Equal(t, versionBefore, got.Record.Version, "version must not change: before %d after %d", versionBefore, got.Record.Version)
+	require.Equal(
+		t,
+		versionBefore,
+		got.Record.Version,
+		"version must not change: before %d after %d",
+		versionBefore,
+		got.Record.Version,
+	)
 	// A datetime column reads back in Postgres's own ISO form (offset, not Z); it is the same instant.
-	require.Equal(t, `"2026-11-06T10:00:00+00:00"`, string(got.Record.Data["lastUsedAt"]), "got %s", got.Record.Data["lastUsedAt"])
-	require.Equal(t, auditBefore, countAudit(), "SetSystemFields must not audit or emit outbox events")
-	require.Equal(t, outboxBefore, countOutbox(), "SetSystemFields must not audit or emit outbox events")
+	require.Equal(
+		t,
+		`"2026-11-06T10:00:00+00:00"`,
+		string(got.Record.Data["lastUsedAt"]),
+		"got %s",
+		got.Record.Data["lastUsedAt"],
+	)
+	require.Equal(
+		t,
+		auditBefore,
+		countAudit(),
+		"SetSystemFields must not audit or emit outbox events",
+	)
+	require.Equal(
+		t,
+		outboxBefore,
+		countOutbox(),
+		"SetSystemFields must not audit or emit outbox events",
+	)
 
-	_, err = crud.Update(ctx, "test.api_keys", id, versionBefore, Object{"lastUsedAt": raw("2020-01-01T00:00:00Z")}, rc, nil)
+	_, err = crud.Update(
+		ctx,
+		"test.api_keys",
+		id,
+		versionBefore,
+		Object{"lastUsedAt": raw("2020-01-01T00:00:00Z")},
+		rc,
+		nil,
+	)
 	var rErr *Error
 	require.ErrorAs(t, err, &rErr)
 	// A system write before the user's update must survive it. (The interleaved case, a system
 	// write landing between Update's precheck read and its UPDATE, is covered by the UPDATE's own
 	// SQL re-reading system keys from the stored row; it is not deterministic enough to race here.)
-	_, err = crud.SetSystemFields(ctx, tenantID, "test.api_keys", id, Object{"lastUsedAt": raw("2026-11-06T11:00:00Z")})
+	_, err = crud.SetSystemFields(
+		ctx,
+		tenantID,
+		"test.api_keys",
+		id,
+		Object{"lastUsedAt": raw("2026-11-06T11:00:00Z")},
+	)
 	require.NoError(t, err)
-	updated, err := crud.Update(ctx, "test.api_keys", id, versionBefore, Object{"name": raw("ci-renamed")}, rc, nil)
+	updated, err := crud.Update(
+		ctx,
+		"test.api_keys",
+		id,
+		versionBefore,
+		Object{"name": raw("ci-renamed")},
+		rc,
+		nil,
+	)
 	require.NoError(t, err, "update failed: %v %+v", err, updated)
 	require.NoError(t, err)
-	require.Equal(t, `"2026-11-06T11:00:00+00:00"`, string(updated.Data["lastUsedAt"]), "user update must keep the stored system value, got %s", updated.Data["lastUsedAt"])
+	require.Equal(
+		t,
+		`"2026-11-06T11:00:00+00:00"`,
+		string(updated.Data["lastUsedAt"]),
+		"user update must keep the stored system value, got %s",
+		updated.Data["lastUsedAt"],
+	)
 }

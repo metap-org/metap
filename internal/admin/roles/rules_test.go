@@ -48,8 +48,16 @@ func TestCheckGrants(t *testing.T) {
 }
 
 func TestGrantDiff(t *testing.T) {
-	g := func(e, a string) rolestore.RoleGrant { return rolestore.RoleGrant{Entity: e, Action: a} }
-	added, removed := grantDiff([]rolestore.RoleGrant{g("a", "read"), g("b", "read")}, []rolestore.RoleGrant{g("b", "read"), g("c", "update")})
+	g := func(e, a string) rolestore.RoleGrant {
+		return rolestore.RoleGrant{
+			Entity: e,
+			Action: a,
+		}
+	}
+	added, removed := grantDiff(
+		[]rolestore.RoleGrant{g("a", "read"), g("b", "read")},
+		[]rolestore.RoleGrant{g("b", "read"), g("c", "update")},
+	)
 	assert.Equal(t, []string{"c update"}, added)
 	assert.Equal(t, []string{"a read"}, removed)
 }
@@ -57,7 +65,10 @@ func TestGrantDiff(t *testing.T) {
 func TestInUseError(t *testing.T) {
 	policies := make([]rolestore.PolicyRef, 7)
 	for i := range policies {
-		policies[i] = rolestore.PolicyRef{Entity: "e", Action: "read"}
+		policies[i] = rolestore.PolicyRef{
+			Entity: "e",
+			Action: "read",
+		}
 	}
 	err := inUseError("analyst", 8, []string{"a@x.io", "b@x.io"}, policies)
 	var se *action.Error
@@ -69,7 +80,11 @@ func TestInUseError(t *testing.T) {
 }
 
 func TestView(t *testing.T) {
-	r := rolestore.Role{ID: uuid.New(), Name: "x", Builtin: true}
+	r := rolestore.Role{
+		ID:      uuid.New(),
+		Name:    "x",
+		Builtin: true,
+	}
 	v := view(r, 3, 4)
 	assert.EqualValues(t, 3, v.UserCount)
 	assert.EqualValues(t, 4, v.PolicyCount)

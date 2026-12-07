@@ -37,7 +37,12 @@ func (s *TokenSigner) jwksKey() *JwksKeyPair {
 
 // MintWithSigner mints a token via whichever trust root signer names — see DecodeWithVerifier
 // for the read-side equivalent this mirrors.
-func MintWithSigner(signer *TokenSigner, tenantID, userID uuid.UUID, functionID *string, ttlSeconds uint64) (string, error) {
+func MintWithSigner(
+	signer *TokenSigner,
+	tenantID, userID uuid.UUID,
+	functionID *string,
+	ttlSeconds uint64,
+) (string, error) {
 	switch signer.Kind {
 	case SignerStatic:
 		return MintRSAJWT(signer.PrivateKeyPEM, tenantID, userID, ttlSeconds)
@@ -48,7 +53,12 @@ func MintWithSigner(signer *TokenSigner, tenantID, userID uuid.UUID, functionID 
 
 // MintSessionWithSigner mints a login-session token (carrying "sid") via whichever trust root
 // signer names.
-func MintSessionWithSigner(signer *TokenSigner, tenantID, userID uuid.UUID, ttlSeconds uint64, sessionID string) (string, error) {
+func MintSessionWithSigner(
+	signer *TokenSigner,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	sessionID string,
+) (string, error) {
 	switch signer.Kind {
 	case SignerStatic:
 		return MintRSASessionJWT(signer.PrivateKeyPEM, tenantID, userID, ttlSeconds, sessionID)
@@ -58,11 +68,30 @@ func MintSessionWithSigner(signer *TokenSigner, tenantID, userID uuid.UUID, ttlS
 }
 
 // MintOAuthTokenWithSigner is the OAuth2-authorization-server counterpart to MintWithSigner.
-func MintOAuthTokenWithSigner(signer *TokenSigner, tenantID, userID uuid.UUID, ttlSeconds uint64, scope, clientID string) (string, error) {
+func MintOAuthTokenWithSigner(
+	signer *TokenSigner,
+	tenantID, userID uuid.UUID,
+	ttlSeconds uint64,
+	scope, clientID string,
+) (string, error) {
 	switch signer.Kind {
 	case SignerStatic:
-		return MintRSAOAuthAccessToken(signer.PrivateKeyPEM, tenantID, userID, ttlSeconds, scope, clientID)
+		return MintRSAOAuthAccessToken(
+			signer.PrivateKeyPEM,
+			tenantID,
+			userID,
+			ttlSeconds,
+			scope,
+			clientID,
+		)
 	default:
-		return MintScopedServiceOrUserJWT(signer.jwksKey(), tenantID, userID, ttlSeconds, scope, clientID)
+		return MintScopedServiceOrUserJWT(
+			signer.jwksKey(),
+			tenantID,
+			userID,
+			ttlSeconds,
+			scope,
+			clientID,
+		)
 	}
 }

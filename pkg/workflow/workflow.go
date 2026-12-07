@@ -41,7 +41,10 @@ func GetInitialStatus(entity metadata.EntityDefinition, data JSONObject) (string
 	return entity.Workflow.InitialState, true
 }
 
-func FindTransition(entity metadata.EntityDefinition, action, fromState string) *metadata.WorkflowTransition {
+func FindTransition(
+	entity metadata.EntityDefinition,
+	action, fromState string,
+) *metadata.WorkflowTransition {
 	if entity.Workflow == nil {
 		return nil
 	}
@@ -61,12 +64,19 @@ func jsonObjectToRaw(data JSONObject) json.RawMessage {
 
 // RunGuard: nil error if the guard passes or there is none. The guard itself is a
 // PolicyCondition, not a function.
-func RunGuard(transition *metadata.WorkflowTransition, data JSONObject, context *permission.RequestContext) error {
+func RunGuard(
+	transition *metadata.WorkflowTransition,
+	data JSONObject,
+	context *permission.RequestContext,
+) error {
 	if transition.Guard == nil {
 		return nil
 	}
-	return conditionError(permission.EvaluateCondition(*transition.Guard, jsonObjectToRaw(data), context),
-		transition.GuardMessage, "guard failed")
+	return conditionError(
+		permission.EvaluateCondition(*transition.Guard, jsonObjectToRaw(data), context),
+		transition.GuardMessage,
+		"guard failed",
+	)
 }
 
 // RunValidator is the other half of the "condition vs. validator" split — same PolicyCondition
@@ -83,8 +93,11 @@ func RunValidator(
 	if transition.Validator == nil {
 		return nil
 	}
-	return conditionError(permission.EvaluateCondition(*transition.Validator, jsonObjectToRaw(nextData), context),
-		transition.ValidatorMessage, "validator failed")
+	return conditionError(
+		permission.EvaluateCondition(*transition.Validator, jsonObjectToRaw(nextData), context),
+		transition.ValidatorMessage,
+		"validator failed",
+	)
 }
 
 // ConditionError is a failed guard or validator. Error() is the text to show: the transition's
@@ -240,7 +253,11 @@ func LastActors(
 // record is written, so these system-computed values are never themselves subject to a
 // validator meant for user-submitted payload fields. A no-op when the transition declares no
 // SetFields.
-func ApplySetFields(transition *metadata.WorkflowTransition, data JSONObject, context *permission.RequestContext) {
+func ApplySetFields(
+	transition *metadata.WorkflowTransition,
+	data JSONObject,
+	context *permission.RequestContext,
+) {
 	for fieldName, value := range transition.SetFields {
 		data[fieldName] = permission.ResolveValue(value, context)
 	}
@@ -319,7 +336,16 @@ func ListEvents(
 	events := make([]WorkflowEvent, 0)
 	for rows.Next() {
 		var e WorkflowEvent
-		if err := rows.Scan(&e.ID, &e.Entity, &e.RecordID, &e.Action, &e.FromState, &e.ToState, &e.Actor, &e.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&e.ID,
+			&e.Entity,
+			&e.RecordID,
+			&e.Action,
+			&e.FromState,
+			&e.ToState,
+			&e.Actor,
+			&e.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
@@ -336,24 +362,59 @@ func EmitTransitioned(
 	actor *uuid.UUID,
 ) error {
 	return events.EmitTransitioned(ctx, db, entity.Name, events.Transitioned{
-		TenantID: tenantID, RecordID: recordID, Action: action, From: fromState, To: toState, Actor: actor,
+		TenantID: tenantID,
+		RecordID: recordID,
+		Action:   action,
+		From:     fromState,
+		To:       toState,
+		Actor:    actor,
 	})
 }
 
 // EmitCreated: tenantId in the payload — needed for metap-cron's on_record_event trigger to scope
 // its cron_jobs lookup by tenant; without it a record-event consumer would have no tenant-safe way
 // to know which tenant's jobs to match.
-func EmitCreated(ctx context.Context, db DBTX, entity metadata.EntityDefinition, tenantID, recordID uuid.UUID, data JSONObject) error {
+func EmitCreated(
+	ctx context.Context,
+	db DBTX,
+	entity metadata.EntityDefinition,
+	tenantID, recordID uuid.UUID,
+	data JSONObject,
+) error {
 	return events.EmitRecord(ctx, db, entity.Name, events.RecordCreated,
-		events.RecordEvent{TenantID: tenantID, RecordID: recordID, Data: data})
+		events.RecordEvent{
+			TenantID: tenantID,
+			RecordID: recordID,
+			Data:     data,
+		})
 }
 
-func EmitDeleted(ctx context.Context, db DBTX, entity metadata.EntityDefinition, tenantID, recordID uuid.UUID) error {
+func EmitDeleted(
+	ctx context.Context,
+	db DBTX,
+	entity metadata.EntityDefinition,
+	tenantID, recordID uuid.UUID,
+) error {
 	return events.EmitRecord(ctx, db, entity.Name, events.RecordDeleted,
-		events.RecordEvent{TenantID: tenantID, RecordID: recordID})
+		events.RecordEvent{
+			TenantID: tenantID,
+			RecordID: recordID,
+		})
 }
 
-func EmitUpdated(ctx context.Context, db DBTX, entity metadata.EntityDefinition, tenantID, recordID uuid.UUID, data JSONObject, version int32) error {
+func EmitUpdated(
+	ctx context.Context,
+	db DBTX,
+	entity metadata.EntityDefinition,
+	tenantID, recordID uuid.UUID,
+	data JSONObject,
+	version int32,
+) error {
 	return events.EmitRecord(ctx, db, entity.Name, events.RecordUpdated,
-		events.RecordEvent{TenantID: tenantID, RecordID: recordID, Data: data, RecordVersion: &version})
+		events.RecordEvent{
+			TenantID:      tenantID,
+			RecordID:      recordID,
+			Data:          data,
+			RecordVersion: &version,
+		})
 }

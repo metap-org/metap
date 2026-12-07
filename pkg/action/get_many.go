@@ -19,7 +19,12 @@ type GetManyResult struct {
 
 // An id that doesn't exist, or that record-level permission denies, is simply absent from the
 // result — not an error.
-func (s *Service) GetMany(ctx context.Context, entityName string, ids []uuid.UUID, rc *permission.RequestContext) ([]GetManyResult, error) {
+func (s *Service) GetMany(
+	ctx context.Context,
+	entityName string,
+	ids []uuid.UUID,
+	rc *permission.RequestContext,
+) ([]GetManyResult, error) {
 	tenantID, err := s.permissions.ScopedTenant(rc)
 	if err != nil {
 		return nil, err
@@ -81,20 +86,50 @@ func (s *Service) GetMany(ctx context.Context, entityName string, ids []uuid.UUI
 
 	byID := map[uuid.UUID]GetManyResult{}
 	for _, record := range existing {
-		enriched, err := s.enrichRecordForActions(ctx, entity, snapshot,
-			[]permission.EntityAction{permission.ActionRead, permission.ActionUpdate, permission.ActionTransition, permission.ActionDelete},
-			tenantID, registry, record.Data)
+		enriched, err := s.enrichRecordForActions(
+			ctx,
+			entity,
+			snapshot,
+			[]permission.EntityAction{
+				permission.ActionRead,
+				permission.ActionUpdate,
+				permission.ActionTransition,
+				permission.ActionDelete,
+			},
+			tenantID,
+			registry,
+			record.Data,
+		)
 		if err != nil {
 			return nil, err
 		}
-		recordDecision := snapshot.CanAccessRecord(rc, entity.Name, entity.Scopes, record.ID.String(), permission.JsonObject(enriched), permission.ActionRead, "")
+		recordDecision := snapshot.CanAccessRecord(
+			rc,
+			entity.Name,
+			entity.Scopes,
+			record.ID.String(),
+			permission.JsonObject(enriched),
+			permission.ActionRead,
+			"",
+		)
 		if !recordDecision.Allowed {
 			continue
 		}
-		capabilities := computeCapabilities(entity, rc, snapshot, record.ID, enriched, actorsByRecord[record.ID])
+		capabilities := computeCapabilities(
+			entity,
+			rc,
+			snapshot,
+			record.ID,
+			enriched,
+			actorsByRecord[record.ID],
+		)
 		id := record.ID
 		masked := maskRecordForRead(entity, rc, snapshot, record)
-		byID[id] = GetManyResult{ID: id, Record: masked, Capabilities: capabilities}
+		byID[id] = GetManyResult{
+			ID:           id,
+			Record:       masked,
+			Capabilities: capabilities,
+		}
 	}
 
 	ordered := make([]GetManyResult, 0, len(ids))

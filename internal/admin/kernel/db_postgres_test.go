@@ -60,7 +60,13 @@ func TestIdentityStatementsJoinTheUnitOfWorkOnAPoolOfOne(t *testing.T) {
 func TestIdentityStatementsOutsideAUnitUseThePool(t *testing.T) {
 	pool := testkit.NewPostgres(t)
 	tenant := uuid.New()
-	_, err := identity.CreateServiceAccount(context.Background(), kernel.IdentityDB{Pool: pool}, tenant, "ci", nil)
+	_, err := identity.CreateServiceAccount(
+		context.Background(),
+		kernel.IdentityDB{Pool: pool},
+		tenant,
+		"ci",
+		nil,
+	)
 	require.NoError(t, err)
 	require.Equal(t, 1, serviceAccounts(t, pool, tenant))
 }
