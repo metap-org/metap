@@ -22,7 +22,13 @@ func (s *PgStore) Create(
 	createdBy *uuid.UUID,
 	now time.Time,
 ) (string, *identity.APIKey, error) {
-	return identity.CreateAPIKey(ctx, s.db, tenant, member, name, expires, createdBy, now)
+	return identity.CreateAPIKey(ctx, s.db, identity.NewAPIKey{
+		TenantID:  tenant,
+		MemberID:  member,
+		Name:      name,
+		ExpiresAt: expires,
+		CreatedBy: createdBy,
+	}, now)
 }
 
 func (s *PgStore) List(ctx context.Context, tenant, member uuid.UUID) ([]identity.APIKey, error) {

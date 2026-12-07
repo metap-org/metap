@@ -356,30 +356,40 @@ func (s *PermissionService) ListPolicies(
 	return s.store.ListPolicies(ctx, tenantID, entity, hasEntity)
 }
 
+// NewPolicy is a policy to create. HasRoles false means the policy applies whatever the roles;
+// Field names the one field it is about; Subject says what the condition reads.
+type NewPolicy struct {
+	Entity    string
+	Action    string
+	Roles     []string
+	HasRoles  bool
+	Condition *PolicyCondition
+	CreatedBy *uuid.UUID
+	Field     string
+	Subject   *PolicySubject
+	Effect    PolicyEffect
+}
+
 func (s *PermissionService) CreatePolicy(
 	ctx context.Context,
 	tenantID uuid.UUID,
-	entity, action string,
-	roles []string,
-	hasRoles bool,
-	condition *PolicyCondition,
-	createdBy *uuid.UUID,
-	field string,
-	subject *PolicySubject,
-	effect PolicyEffect,
+	p NewPolicy,
 ) (PolicyRow, error) {
+	entity, action, roles, hasRoles, condition, createdBy, field, subject, effect := p.Entity, p.Action, p.Roles, p.HasRoles, p.Condition, p.CreatedBy, p.Field, p.Subject, p.Effect
 	row, err := s.store.CreatePolicy(
 		ctx,
 		tenantID,
-		entity,
-		action,
-		roles,
-		hasRoles,
-		condition,
-		createdBy,
-		field,
-		subject,
-		effect,
+		NewPolicy{
+			Entity:    entity,
+			Action:    action,
+			Roles:     roles,
+			HasRoles:  hasRoles,
+			Condition: condition,
+			CreatedBy: createdBy,
+			Field:     field,
+			Subject:   subject,
+			Effect:    effect,
+		},
 	)
 	if err != nil {
 		return PolicyRow{}, err
@@ -438,15 +448,23 @@ func (s *PermissionService) invalidatePoliciesCache(
 	}
 }
 
+// ExplainTarget is the access being explained: an action on an entity, optionally on one field,
+// and optionally against one record.
+type ExplainTarget struct {
+	Entity    string
+	Action    string
+	Field     string
+	HasField  bool
+	Record    JsonObject
+	HasRecord bool
+}
+
 func (s *PermissionService) Explain(
 	ctx context.Context,
 	rc *RequestContext,
-	entity, action string,
-	field string,
-	hasField bool,
-	record JsonObject,
-	hasRecord bool,
+	target ExplainTarget,
 ) (PolicyExplanation, error) {
+	entity, action, field, hasField, record, hasRecord := target.Entity, target.Action, target.Field, target.HasField, target.Record, target.HasRecord
 	tenantID, err := s.ScopedTenant(rc)
 	if err != nil {
 		return PolicyExplanation{}, err

@@ -194,90 +194,19 @@ func (s *Service) Update(
 	if err != nil {
 		return nil, err
 	}
-	next := cur
-	diff := map[string][2]any{}
-	if req.Name != nil {
-		name, err := checkName(*req.Name)
-		if err != nil {
-			return nil, err
-		}
-		if name != cur.Name {
-			diff["name"] = [2]any{cur.Name, name}
-		}
-		next.Name = name
+	change := credentialChange{
+		cur:  cur,
+		next: cur,
+		diff: map[string][2]any{},
+		req:  req,
 	}
-	if req.Description != nil {
-		next.Description = strings.TrimSpace(*req.Description)
+	if err := change.describe(m); err != nil {
+		return nil, err
 	}
-	if moving := req.Source != nil && *req.Source != cur.Source; moving {
-		if err := checkHome(m.Capabilities(), *req.Source); err != nil {
-			return nil, err
-		}
-		if req.Value == nil || *req.Value == "" {
-			return nil, fieldInvalid(
-				"value",
-				"A value is required to move a credential: it is never read back.",
-			)
-		}
-		diff["source"] = [2]any{cur.Source, *req.Source}
-		next.Source = *req.Source
+	if err := change.secret(ctx, m, secrets.TenantCredentialRef(c.Tenant, id)); err != nil {
+		return nil, err
 	}
-	newValue := ""
-	if req.Value != nil {
-		newValue = *req.Value
-	}
-	if req.Username != nil && cur.Kind != KindUserPass {
-		return nil, fieldInvalid(
-			"username",
-			"Only a username and password credential has a username.",
-		)
-	}
-	usernameChanged := false
-	if cur.Kind == KindUserPass && req.Username != nil {
-		username, err := checkUsername(*req.Username)
-		if err != nil {
-			return nil, err
-		}
-		if username != cur.Username {
-			usernameChanged = true
-			diff["username"] = [2]any{cur.Username, username}
-			next.Username = username
-		}
-	}
-	ref := secrets.TenantCredentialRef(c.Tenant, id)
-	if newValue != "" || usernameChanged {
-		stored := newValue
-		if cur.Kind == KindUserPass {
-			password := newValue
-			if password == "" {
-				// A new username keeps the stored password: read it for this alone.
-				existing, gerr := m.Get(ctx, ref)
-				_, kept, ok := secrets.DecodeUserPass(existing)
-				if gerr != nil || !ok {
-					return nil, fieldInvalid(
-						"value",
-						"The stored password could not be read: enter the password again.",
-					)
-				}
-				password = kept
-			}
-			if err := checkValue(cur.Kind, password); err != nil {
-				return nil, err
-			}
-			stored = secrets.EncodeUserPass(next.Username, password)
-		} else if err := checkValue(cur.Kind, newValue); err != nil {
-			return nil, err
-		}
-		if err := checkHome(m.Capabilities(), next.Source); err != nil {
-			return nil, err
-		}
-		if err := m.Put(ctx, ref, next.Source, stored); err != nil {
-			return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
-		}
-		if _, ok := diff["source"]; !ok && newValue != "" {
-			diff["value"] = [2]any{"set", "replaced"}
-		}
-	}
+	next, diff := change.next, change.diff
 	err = s.deps.Change(
 		ctx,
 		c,
@@ -345,4 +274,129 @@ func (s *Service) Delete(ctx context.Context, req *CredentialIdRequest) (*Creden
 		return nil, err
 	}
 	return s.view(ctx, c.Tenant, m)
+}
+
+// credentialChange works out what an update request does to a credential.
+type credentialChange struct {
+	cur, next Row
+	diff      map[string][2]any
+	req       *UpdateCredentialRequest
+}
+
+// describe applies everything but the secret value: name, description, home and username.
+func (u *credentialChange) describe(m kernel.CredentialManager) error {
+	if u.req.Name != nil {
+		name, err := checkName(*u.req.Name)
+		if err != nil {
+			return err
+		}
+		if name != u.cur.Name {
+			u.diff["name"] = [2]any{u.cur.Name, name}
+		}
+		u.next.Name = name
+	}
+	if u.req.Description != nil {
+		u.next.Description = strings.TrimSpace(*u.req.Description)
+	}
+	if err := u.move(m); err != nil {
+		return err
+	}
+	return u.username()
+}
+
+func (u *credentialChange) move(m kernel.CredentialManager) error {
+	if u.req.Source == nil || *u.req.Source == u.cur.Source {
+		return nil
+	}
+	if err := checkHome(m.Capabilities(), *u.req.Source); err != nil {
+		return err
+	}
+	if u.value() == "" {
+		return fieldInvalid(
+			"value",
+			"A value is required to move a credential: it is never read back.",
+		)
+	}
+	u.diff["source"] = [2]any{u.cur.Source, *u.req.Source}
+	u.next.Source = *u.req.Source
+	return nil
+}
+
+func (u *credentialChange) username() error {
+	if u.req.Username == nil {
+		return nil
+	}
+	if u.cur.Kind != KindUserPass {
+		return fieldInvalid("username", "Only a username and password credential has a username.")
+	}
+	username, err := checkUsername(*u.req.Username)
+	if err != nil {
+		return err
+	}
+	if username != u.cur.Username {
+		u.diff["username"] = [2]any{u.cur.Username, username}
+		u.next.Username = username
+	}
+	return nil
+}
+
+func (u *credentialChange) value() string {
+	if u.req.Value == nil {
+		return ""
+	}
+	return *u.req.Value
+}
+
+// secret writes the new stored value when the value or the username changed.
+func (u *credentialChange) secret(
+	ctx context.Context,
+	m kernel.CredentialManager,
+	ref string,
+) error {
+	newValue := u.value()
+	if newValue == "" && u.next.Username == u.cur.Username {
+		return nil
+	}
+	stored, err := u.stored(ctx, m, ref, newValue)
+	if err != nil {
+		return err
+	}
+	if err := checkHome(m.Capabilities(), u.next.Source); err != nil {
+		return err
+	}
+	if err := m.Put(ctx, ref, u.next.Source, stored); err != nil {
+		return kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
+	}
+	if _, moved := u.diff["source"]; !moved && newValue != "" {
+		u.diff["value"] = [2]any{"set", "replaced"}
+	}
+	return nil
+}
+
+// stored is the checked value as the secret backend keeps it.
+func (u *credentialChange) stored(
+	ctx context.Context,
+	m kernel.CredentialManager,
+	ref, newValue string,
+) (string, error) {
+	if u.cur.Kind != KindUserPass {
+		return newValue, checkValue(u.cur.Kind, newValue)
+	}
+	password := newValue
+	if password == "" {
+		// A new username keeps the stored password: read it for this alone.
+		existing, err := m.Get(ctx, ref)
+		_, kept, ok := secrets.DecodeUserPass(existing)
+		if err != nil || !ok {
+			return "", fieldInvalid(
+				"value",
+				"The stored password could not be read: enter the password again.",
+			)
+		}
+		password = kept
+	}
+	if err := checkValue(u.cur.Kind, password); err != nil {
+		return "", err
+	}
+	return secrets.EncodeUserPass(u.next.Username, password), nil
 }

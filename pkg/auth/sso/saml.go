@@ -128,19 +128,9 @@ func ParseIdpMetadata(raw []byte) (*IdpMetadata, error) {
 	if err := xrv.Validate(bytes.NewReader(raw)); err != nil {
 		return nil, fmt.Errorf("not SAML metadata: %w", err)
 	}
-	var entity types.EntityDescriptor
-	err := xml.Unmarshal(raw, &entity)
-	if err != nil && strings.Contains(err.Error(), "EntitiesDescriptor") {
-		var many entitiesDescriptor
-		if err := xml.Unmarshal(raw, &many); err != nil {
-			return nil, fmt.Errorf("not SAML metadata: %w", err)
-		}
-		entity, err = firstIdentityProvider(many)
-		if err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, fmt.Errorf("not SAML metadata: %w", err)
+	entity, err := parseEntityDescriptor(raw)
+	if err != nil {
+		return nil, err
 	}
 	idp := entity.IDPSSODescriptor
 	if idp == nil {
@@ -156,6 +146,31 @@ func ParseIdpMetadata(raw []byte) (*IdpMetadata, error) {
 	if out.RedirectURL == "" {
 		return nil, errors.New("the metadata has no HTTP-Redirect single sign-on endpoint")
 	}
+	if out.Certs, err = signingCertificates(idp); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// parseEntityDescriptor reads one entity, or the first identity provider of a list of them.
+func parseEntityDescriptor(raw []byte) (types.EntityDescriptor, error) {
+	var entity types.EntityDescriptor
+	err := xml.Unmarshal(raw, &entity)
+	if err == nil {
+		return entity, nil
+	}
+	if !strings.Contains(err.Error(), "EntitiesDescriptor") {
+		return entity, fmt.Errorf("not SAML metadata: %w", err)
+	}
+	var many entitiesDescriptor
+	if err := xml.Unmarshal(raw, &many); err != nil {
+		return entity, fmt.Errorf("not SAML metadata: %w", err)
+	}
+	return firstIdentityProvider(many)
+}
+
+func signingCertificates(idp *types.IDPSSODescriptor) ([]*x509.Certificate, error) {
+	var out []*x509.Certificate
 	for _, kd := range idp.KeyDescriptors {
 		if kd.Use != "" && kd.Use != "signing" {
 			continue
@@ -169,10 +184,10 @@ func ParseIdpMetadata(raw []byte) (*IdpMetadata, error) {
 			if err != nil {
 				return nil, errors.New("a certificate in the metadata could not be read")
 			}
-			out.Certs = append(out.Certs, cert)
+			out = append(out, cert)
 		}
 	}
-	if len(out.Certs) == 0 {
+	if len(out) == 0 {
 		return nil, errors.New("the metadata has no signing certificate")
 	}
 	return out, nil
@@ -193,9 +208,7 @@ func firstIdentityProvider(many entitiesDescriptor) (types.EntityDescriptor, err
 // development) and validates it. The caller supplies the HTTP client, so a deployment can put its
 // outbound-request guard in front of a tenant-supplied URL.
 func FetchIdpMetadata(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" ||
-		!(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+	if !SecureProviderURL(rawURL) {
 		return nil, errors.New("the metadata URL must be an https URL")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -359,42 +372,52 @@ func (c *SamlConfig) VerifyResponse(
 	return c.identityFromAssertion(&a)
 }
 
+// assertionAttributes indexes the attribute values by lower-cased name and friendly name.
+func assertionAttributes(a *types.Assertion) map[string][]string {
+	attrs := map[string][]string{}
+	if a.AttributeStatement == nil {
+		return attrs
+	}
+	for _, at := range a.AttributeStatement.Attributes {
+		var values []string
+		for _, v := range at.Values {
+			values = append(values, strings.TrimSpace(v.Value))
+		}
+		for _, name := range []string{at.Name, at.FriendlyName} {
+			if name != "" {
+				attrs[strings.ToLower(name)] = append(attrs[strings.ToLower(name)], values...)
+			}
+		}
+	}
+	return attrs
+}
+
+// emailOf is the configured email attribute, else a NameID that is an address, else the first of
+// the usual email attributes.
+func (c *SamlConfig) emailOf(attrs map[string][]string, nameID string) string {
+	names := emailAttributeNames
+	switch {
+	case c.EmailAttribute != "":
+		names = []string{strings.ToLower(c.EmailAttribute)}
+	case c.NameIDFormat != NameIDPersistent && strings.Contains(nameID, "@"):
+		return nameID
+	}
+	for _, name := range names {
+		if v := attrs[name]; len(v) > 0 {
+			return v[0]
+		}
+	}
+	return ""
+}
+
 func (c *SamlConfig) identityFromAssertion(a *types.Assertion) (*VerifiedIdentity, error) {
 	if a.Subject == nil || a.Subject.NameID == nil ||
 		strings.TrimSpace(a.Subject.NameID.Value) == "" {
 		return nil, errors.New("the assertion names no subject")
 	}
-	attrs := map[string][]string{}
-	if a.AttributeStatement != nil {
-		for _, at := range a.AttributeStatement.Attributes {
-			var values []string
-			for _, v := range at.Values {
-				values = append(values, strings.TrimSpace(v.Value))
-			}
-			for _, name := range []string{at.Name, at.FriendlyName} {
-				if name != "" {
-					attrs[strings.ToLower(name)] = append(attrs[strings.ToLower(name)], values...)
-				}
-			}
-		}
-	}
+	attrs := assertionAttributes(a)
 	nameID := strings.TrimSpace(a.Subject.NameID.Value)
-	email := ""
-	switch {
-	case c.EmailAttribute != "":
-		if v := attrs[strings.ToLower(c.EmailAttribute)]; len(v) > 0 {
-			email = v[0]
-		}
-	case c.NameIDFormat != NameIDPersistent && strings.Contains(nameID, "@"):
-		email = nameID
-	default:
-		for _, name := range emailAttributeNames {
-			if v := attrs[name]; len(v) > 0 {
-				email = v[0]
-				break
-			}
-		}
-	}
+	email := c.emailOf(attrs, nameID)
 	if !strings.Contains(email, "@") {
 		return nil, errors.New("the assertion carries no email address")
 	}
@@ -465,4 +488,15 @@ func SamlConfigFor(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig,
 func DeleteSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) error {
 	_, err := db.Exec(ctx, `DELETE FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`)
 	return err
+}
+
+// SecureProviderURL reports whether an identity provider may be reached at raw: https, or http on
+// this machine for development.
+func SecureProviderURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	return u.Scheme == "https" || (u.Scheme == "http" && local)
 }

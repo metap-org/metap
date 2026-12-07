@@ -92,14 +92,7 @@ type PolicyStore interface {
 	CreatePolicy(
 		ctx context.Context,
 		tenantID uuid.UUID,
-		entity, action string,
-		roles []string,
-		hasRoles bool,
-		condition *PolicyCondition,
-		createdBy *uuid.UUID,
-		field string,
-		subject *PolicySubject,
-		effect PolicyEffect,
+		_ NewPolicy,
 	) (PolicyRow, error)
 	DeletePolicy(ctx context.Context, tenantID, id uuid.UUID) error
 	// SyncBasicPolicies: grants is the complete desired set of (role, action) pairs — role "" means

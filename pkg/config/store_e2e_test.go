@@ -5,6 +5,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/metap-org/metap/pkg/testkit"
@@ -182,7 +183,8 @@ func TestSecretMarkerFlowStoresOnlyTheReferenceNeverThePlaintext(t *testing.T) {
 
 // asConfigError is errors.As without importing errors in every test file that needs it twice.
 func asConfigError(err error, target **Error) bool {
-	ce, ok := err.(*Error)
+	var ce *Error
+	ok := errors.As(err, &ce)
 	if !ok {
 		return false
 	}

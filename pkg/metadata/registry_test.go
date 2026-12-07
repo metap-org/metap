@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -50,7 +51,8 @@ func TestDuplicateRegistrationIsRejected(t *testing.T) {
 	registry := NewMetadataRegistry()
 	require.NoError(t, registry.Register(regEntity("crm.customers", nil)))
 	err := registry.Register(regEntity("crm.customers", nil))
-	re, ok := err.(*RegistryError)
+	var re *RegistryError
+	ok := errors.As(err, &re)
 	require.True(t, ok, "expected AlreadyRegistered error, got %v", err)
 	require.NotEqual(t, "", re.AlreadyRegistered, "expected AlreadyRegistered error, got %v", err)
 }
@@ -61,7 +63,8 @@ func TestValidateReferencesRejectsUnknownRefEntity(t *testing.T) {
 	field.RefEntity = strPtr("crm.ghost")
 	require.NoError(t, registry.Register(regEntity("crm.customers", []EntityField{field})))
 	err := registry.ValidateReferences()
-	ve, ok := err.(*ValidationError)
+	var ve *ValidationError
+	ok := errors.As(err, &ve)
 	require.True(t, ok, "expected ValidationError, got %v", err)
 	found := false
 	for _, issue := range ve.Issues {
@@ -107,7 +110,8 @@ func TestValidateReferencesRejectsUnknownRefDisplayField(t *testing.T) {
 	field.RefDisplayField = strPtr("nickname")
 	require.NoError(t, registry.Register(regEntity("test.widgets", []EntityField{field})))
 	err := registry.ValidateReferences()
-	ve, ok := err.(*ValidationError)
+	var ve *ValidationError
+	ok := errors.As(err, &ve)
 	require.True(t, ok, "expected ValidationError, got %v", err)
 	found := false
 	for _, issue := range ve.Issues {
@@ -140,7 +144,8 @@ func TestMergeWithRejectsNameCollisionWithBase(t *testing.T) {
 	base := NewMetadataRegistry()
 	require.NoError(t, base.Register(regEntity("crm.customers", nil)))
 	_, err := base.MergeWith([]EntityDefinition{regEntity("crm.customers", nil)})
-	re, ok := err.(*RegistryError)
+	var re *RegistryError
+	ok := errors.As(err, &re)
 	require.True(t, ok, "expected AlreadyRegistered error, got %v", err)
 	require.NotEqual(t, "", re.AlreadyRegistered, "expected AlreadyRegistered error, got %v", err)
 }

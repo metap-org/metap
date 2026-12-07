@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/query"
@@ -57,39 +58,7 @@ func (s *Service) List(
 		recordPolicies,
 		planOpts...)
 	if err != nil {
-		var invalidCursor *query.InvalidCursorError
-		var unknownListView *query.UnknownListViewError
-		var unknownFilter *query.UnknownFilterError
-		var invalidOffset *query.InvalidOffsetError
-		var searchUnsupported *query.SearchNotSupportedError
-		var invalidJql *query.InvalidJqlError
-		var crossRecord *query.CrossRecordConditionInListError
-		var unsupportedContains *query.UnsupportedContainsConditionInListError
-		switch {
-		case errors.As(err, &invalidCursor):
-			return ListResult{}, NewError(http.StatusBadRequest, errcode.InvalidCursor, err.Error())
-		case errors.As(err, &invalidOffset):
-			return ListResult{}, NewError(http.StatusBadRequest, errcode.InvalidOffset, err.Error())
-		case errors.As(err, &searchUnsupported):
-			return ListResult{}, NewError(
-				http.StatusBadRequest,
-				errcode.SearchNotSupported,
-				err.Error(),
-			)
-		case errors.As(err, &unknownFilter):
-			return ListResult{}, unknownFilterError(unknownFilter)
-		case errors.As(err, &unknownListView):
-			return ListResult{}, NewError(http.StatusBadRequest, "unknown_list_view", err.Error())
-		case errors.As(err, &invalidJql):
-			return ListResult{}, NewError(http.StatusBadRequest, errcode.InvalidJQL, err.Error())
-		case errors.As(err, &crossRecord), errors.As(err, &unsupportedContains):
-			return ListResult{}, NewError(
-				http.StatusInternalServerError,
-				errcode.UnsupportedPolicyCondition,
-				err.Error(),
-			)
-		}
-		return ListResult{}, err
+		return ListResult{}, planListError(err)
 	}
 
 	sql := fmt.Sprintf(
@@ -119,21 +88,8 @@ func (s *Service) List(
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	rows, err := tx.Query(ctx, sql, query.ArgsOf(planned.Params)...)
+	page, err := queryRecords(ctx, tx, entity.Name, sql, query.ArgsOf(planned.Params))
 	if err != nil {
-		return ListResult{}, err
-	}
-	var pageDtos []Record
-	for rows.Next() {
-		dto, err := scanRecordRow(rows, entity.Name)
-		if err != nil {
-			rows.Close()
-			return ListResult{}, err
-		}
-		pageDtos = append(pageDtos, dto)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return ListResult{}, err
 	}
 
@@ -151,32 +107,23 @@ func (s *Service) List(
 		total = &n
 	}
 
-	hasMore := int64(len(pageDtos)) > planned.Limit
-	if hasMore {
-		pageDtos = pageDtos[:planned.Limit]
-	}
-
 	var nextCursor *string
-	if hasMore && len(pageDtos) > 0 {
-		last := pageDtos[len(pageDtos)-1]
-		dir := query.SortAsc
-		if planned.ResolvedSort.Descending {
-			dir = query.SortDesc
-		}
-		c := query.EncodeCursor(query.Cursor{
-			Field: planned.ResolvedSort.Field,
-			Value: sortFieldValue(last, planned.ResolvedSort.Field),
-			ID:    last.ID.String(),
-			Dir:   dir,
-		})
-		nextCursor = &c
+	if int64(len(page)) > planned.Limit {
+		page = page[:planned.Limit]
+		nextCursor = cursorAfter(page, planned.ResolvedSort)
 	}
 
-	data := make([]Record, len(pageDtos))
-	for i, dto := range pageDtos {
-		data[i] = maskRecordForRead(entity, rc, snapshot, dto)
+	data := make([]Record, len(page))
+	for i, record := range page {
+		data[i] = maskRecordForRead(entity, rc, snapshot, record)
 	}
-	data, err = s.hydrateRelatedDisplay(ctx, entity, rc, tenantID, md, tx, data, related)
+	data, err = s.hydrateRelatedDisplay(ctx, entity, relatedRead{
+		rc:       rc,
+		tenantID: tenantID,
+		registry: md,
+		tx:       tx,
+		access:   related,
+	}, data)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -184,25 +131,8 @@ func (s *Service) List(
 		return ListResult{}, err
 	}
 
-	caps := EntityCapabilities{
-		CanCreate: snapshot.CanPerformEntityAction(
-			rc,
-			entity.Name,
-			permission.ActionCreate,
-		).Allowed,
-		CanUpdate: snapshot.CanPerformEntityAction(
-			rc,
-			entity.Name,
-			permission.ActionUpdate,
-		).Allowed,
-		CanDelete: snapshot.CanPerformEntityAction(
-			rc,
-			entity.Name,
-			permission.ActionDelete,
-		).Allowed,
-	}
 	return ListResult{
-		Capabilities: caps,
+		Capabilities: entityCapabilities(snapshot, rc, entity.Name),
 		Data:         data,
 		Page: PageInfo{
 			Limit:      planned.Limit,
@@ -211,6 +141,95 @@ func (s *Service) List(
 			Total:      total,
 		},
 	}, nil
+}
+
+// planListError is what a refused query means to the caller.
+func planListError(err error) error {
+	var invalidCursor *query.InvalidCursorError
+	var unknownListView *query.UnknownListViewError
+	var unknownFilter *query.UnknownFilterError
+	var invalidOffset *query.InvalidOffsetError
+	var searchUnsupported *query.SearchNotSupportedError
+	var invalidJql *query.InvalidJqlError
+	var crossRecord *query.CrossRecordConditionInListError
+	var unsupportedContains *query.UnsupportedContainsConditionInListError
+	switch {
+	case errors.As(err, &invalidCursor):
+		return NewError(http.StatusBadRequest, errcode.InvalidCursor, err.Error())
+	case errors.As(err, &invalidOffset):
+		return NewError(http.StatusBadRequest, errcode.InvalidOffset, err.Error())
+	case errors.As(err, &searchUnsupported):
+		return NewError(http.StatusBadRequest, errcode.SearchNotSupported, err.Error())
+	case errors.As(err, &unknownFilter):
+		return unknownFilterError(unknownFilter)
+	case errors.As(err, &unknownListView):
+		return NewError(http.StatusBadRequest, "unknown_list_view", err.Error())
+	case errors.As(err, &invalidJql):
+		return NewError(http.StatusBadRequest, errcode.InvalidJQL, err.Error())
+	case errors.As(err, &crossRecord), errors.As(err, &unsupportedContains):
+		return NewError(
+			http.StatusInternalServerError,
+			errcode.UnsupportedPolicyCondition,
+			err.Error(),
+		)
+	}
+	return err
+}
+
+func queryRecords(
+	ctx context.Context,
+	tx pgx.Tx,
+	entityName, sql string,
+	args []any,
+) ([]Record, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Record
+	for rows.Next() {
+		record, err := scanRecordRow(rows, entityName)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
+// cursorAfter is the cursor that continues after the last record of the page.
+func cursorAfter(page []Record, sort query.ResolvedSort) *string {
+	if len(page) == 0 {
+		return nil
+	}
+	last := page[len(page)-1]
+	dir := query.SortAsc
+	if sort.Descending {
+		dir = query.SortDesc
+	}
+	c := query.EncodeCursor(query.Cursor{
+		Field: sort.Field,
+		Value: sortFieldValue(last, sort.Field),
+		ID:    last.ID.String(),
+		Dir:   dir,
+	})
+	return &c
+}
+
+func entityCapabilities(
+	snapshot *permission.PermissionSnapshot,
+	rc *permission.RequestContext,
+	entity string,
+) EntityCapabilities {
+	may := func(action permission.EntityAction) bool {
+		return snapshot.CanPerformEntityAction(rc, entity, action).Allowed
+	}
+	return EntityCapabilities{
+		CanCreate: may(permission.ActionCreate),
+		CanUpdate: may(permission.ActionUpdate),
+		CanDelete: may(permission.ActionDelete),
+	}
 }
 
 // unknownFilterError names the refused filter, so a caller can see which parameter it was.

@@ -64,20 +64,19 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 		Limit:   limit,
 		Filters: filters,
 	}
-	if v := firstValue(values, "sort"); v != "" {
-		input.Sort = &v
-	}
-	if v := firstValue(values, "cursor"); v != "" {
-		input.Cursor = &v
-	}
-	if v := firstValue(values, "listView"); v != "" {
-		input.ListView = &v
-	}
-	if v := firstValue(values, "jql"); v != "" {
-		input.JQL = &v
-	}
-	if v := firstValue(values, "search"); v != "" {
-		input.Search = &v
+	for _, optional := range []struct {
+		key string
+		dst **string
+	}{
+		{"sort", &input.Sort},
+		{"cursor", &input.Cursor},
+		{"listView", &input.ListView},
+		{"jql", &input.JQL},
+		{"search", &input.Search},
+	} {
+		if v := firstValue(values, optional.key); v != "" {
+			*optional.dst = &v
+		}
 	}
 	if raw := firstValue(values, "offset"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
@@ -326,7 +325,10 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 
 	result, err := state.RecordBackend().
-		Transition(r.Context(), entity, id, verb, body.Version, body.Data, rc, body.Reason)
+		Transition(r.Context(), entity, id, action.Move{
+			Action:          verb,
+			ExpectedVersion: body.Version,
+		}, body.Data, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return

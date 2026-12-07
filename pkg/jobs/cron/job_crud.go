@@ -3,6 +3,7 @@ package cron
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -41,6 +42,8 @@ const jobColumns = `id, name, enabled, trigger_type, trigger_config, cron_expr, 
 	target_config, dispatch_mode, max_attempts, retry_backoff_seconds, next_run_at, last_run_at, created_at,
 	updated_at, created_by`
 
+const selectJobs = "SELECT " + jobColumns + " FROM meta_cron_jobs"
+
 func runFromRow(row pgx.Row) (*CronJobRun, error) {
 	var r CronJobRun
 	if err := row.Scan(&r.ID, &r.JobID, &r.Status, &r.Attempt, &r.ScheduledFor, &r.StartedAt,
@@ -55,7 +58,7 @@ const runColumns = `id, job_id, status, attempt, scheduled_for, started_at, fini
 
 // ListJobs returns every cron job for a tenant, oldest first.
 func ListJobs(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID) ([]*CronJob, error) {
-	rows, err := pool.Query(ctx, "SELECT "+jobColumns+" FROM meta_cron_jobs ORDER BY created_at")
+	rows, err := pool.Query(ctx, selectJobs+" ORDER BY created_at")
 	if err != nil {
 		return nil, err
 	}
@@ -75,9 +78,9 @@ func ListJobs(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID) ([]*C
 
 // GetJob returns one job by (tenantID, id), or nil if not found.
 func GetJob(ctx context.Context, pool *pgxpool.Pool, tenantID, id uuid.UUID) (*CronJob, error) {
-	row := pool.QueryRow(ctx, "SELECT "+jobColumns+" FROM meta_cron_jobs WHERE id = $1", id)
+	row := pool.QueryRow(ctx, selectJobs+" WHERE id = $1", id)
 	j, err := jobFromRow(row)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return j, err

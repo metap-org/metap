@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -29,14 +30,7 @@ type PolicyAdmin interface {
 	CreatePolicy(
 		ctx context.Context,
 		tenantID uuid.UUID,
-		entity, action string,
-		roles []string,
-		hasRoles bool,
-		condition *permission.PolicyCondition,
-		createdBy *uuid.UUID,
-		field string,
-		subject *permission.PolicySubject,
-		effect permission.PolicyEffect,
+		_ permission.NewPolicy,
 	) (permission.PolicyRow, error)
 }
 
@@ -160,6 +154,82 @@ func Apply(
 	return res, nil
 }
 
+// triple is one concrete permission: this role may do this action on this entity or resource.
+type triple struct{ entity, action, role string }
+
+// triples collects them once each, in the order first named.
+type triples struct {
+	seen map[triple]bool
+	list []triple
+}
+
+func (t *triples) add(entity, action, role string) {
+	key := triple{entity, action, role}
+	if !t.seen[key] {
+		t.seen[key] = true
+		t.list = append(t.list, key)
+	}
+}
+
+func wantedGrants(defs []metadata.EntityDefinition, grants []Grant) ([]triple, error) {
+	out := &triples{seen: map[triple]bool{}}
+	for _, g := range grants {
+		actions := expandActions(g.Actions)
+		for _, pattern := range g.Entities {
+			if !out.addEntities(defs, pattern, actions, g.Role) {
+				// A typo'd or not-yet-deployed entity must not silently grant nothing.
+				return nil, fmt.Errorf(
+					"bootstrap: grant for role %q: entity pattern %q matches no registered entity",
+					g.Role,
+					pattern,
+				)
+			}
+		}
+		if err := out.addResources(g); err != nil {
+			return nil, err
+		}
+	}
+	return out.list, nil
+}
+
+// addEntities grants the actions on every entity matching pattern; false when none does.
+func (t *triples) addEntities(
+	defs []metadata.EntityDefinition,
+	pattern string,
+	actions []string,
+	role string,
+) bool {
+	matched := false
+	for _, def := range defs {
+		if !entityMatches(pattern, def.Name) {
+			continue
+		}
+		matched = true
+		for _, a := range actions {
+			t.add(def.Name, a, role)
+		}
+	}
+	return matched
+}
+
+func (t *triples) addResources(g Grant) error {
+	for _, name := range g.Resources {
+		key := permission.ResourceKey(name)
+		for _, a := range g.Actions {
+			if !permission.ValidResourceGrant(key, a) {
+				return fmt.Errorf(
+					"bootstrap: grant for role %q: %q is not a declared resource with action %q",
+					g.Role,
+					name,
+					a,
+				)
+			}
+			t.add(key, a, g.Role)
+		}
+	}
+	return nil
+}
+
 func applyGrants(
 	ctx context.Context,
 	d Deps,
@@ -167,55 +237,9 @@ func applyGrants(
 	grants []Grant,
 	res *Result,
 ) error {
-	// Concrete (entity, action, role) triples, deduplicated, in a stable order.
-	type triple struct{ entity, action, role string }
-	seen := map[triple]bool{}
-	var wanted []triple
-	defs := d.Registry.Definitions()
-	for _, g := range grants {
-		actions := expandActions(g.Actions)
-		for _, pattern := range g.Entities {
-			matched := false
-			for _, def := range defs {
-				if !entityMatches(pattern, def.Name) {
-					continue
-				}
-				matched = true
-				for _, a := range actions {
-					t := triple{def.Name, a, g.Role}
-					if !seen[t] {
-						seen[t] = true
-						wanted = append(wanted, t)
-					}
-				}
-			}
-			if !matched {
-				// A typo'd or not-yet-deployed entity must not silently grant nothing.
-				return fmt.Errorf(
-					"bootstrap: grant for role %q: entity pattern %q matches no registered entity",
-					g.Role,
-					pattern,
-				)
-			}
-		}
-		for _, name := range g.Resources {
-			key := permission.ResourceKey(name)
-			for _, a := range g.Actions {
-				if !permission.ValidResourceGrant(key, a) {
-					return fmt.Errorf(
-						"bootstrap: grant for role %q: %q is not a declared resource with action %q",
-						g.Role,
-						name,
-						a,
-					)
-				}
-				t := triple{key, a, g.Role}
-				if !seen[t] {
-					seen[t] = true
-					wanted = append(wanted, t)
-				}
-			}
-		}
+	wanted, err := wantedGrants(d.Registry.Definitions(), grants)
+	if err != nil {
+		return err
 	}
 
 	existing := map[string][]permission.PolicyRow{}
@@ -239,15 +263,13 @@ func applyGrants(
 		row, err := d.Policies.CreatePolicy(
 			ctx,
 			tenantID,
-			t.entity,
-			t.action,
-			[]string{t.role},
-			true,
-			nil,
-			nil,
-			"",
-			nil,
-			permission.EffectAllow,
+			permission.NewPolicy{
+				Entity:   t.entity,
+				Action:   t.action,
+				Roles:    []string{t.role},
+				HasRoles: true,
+				Effect:   permission.EffectAllow,
+			},
 		)
 		if err != nil {
 			return fmt.Errorf("bootstrap: grant %s %s on %s: %w", t.role, t.action, t.entity, err)
@@ -261,9 +283,9 @@ func applyGrants(
 // isBasicGrant matches the "role may do action" shape SyncBasicPolicies writes and the admin UI's
 // basic tab shows: allow, context subject, no field, no condition, exactly this one role.
 func isBasicGrant(r permission.PolicyRow, action, role string) bool {
-	return r.Action == action && r.Field == "" && r.Subject == "context" &&
-		r.Effect == permission.EffectAllow && r.Condition == nil &&
-		r.HasRoles && len(r.Roles) == 1 && r.Roles[0] == role
+	unqualified := r.Field == "" && r.Subject == "context" && r.Condition == nil
+	oneRole := r.HasRoles && slices.Equal(r.Roles, []string{role})
+	return r.Action == action && r.Effect == permission.EffectAllow && unqualified && oneRole
 }
 
 // PgIdentity is the Postgres-backed Identity, over a pool or an open transaction.
@@ -278,7 +300,7 @@ func (p PgIdentity) FindUserByEmail(
 	err := p.DB.QueryRow(ctx, `SELECT u.id FROM meta_users u
 		WHERE lower(u.email) = $1 AND u.deleted_at IS NULL`,
 		strings.ToLower(email)).Scan(&id)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false, nil
 	}
 	if err != nil {

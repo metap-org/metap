@@ -161,15 +161,15 @@ func startService(t *testing.T) *running {
 		_, err := permissions.CreatePolicy(
 			ctx,
 			s.tenant,
-			"ctxt.docs",
-			"read",
-			[]string{"staff"},
-			true,
-			p.when,
-			nil,
-			"",
-			&onContext,
-			p.effect,
+			permission.NewPolicy{
+				Entity:    "ctxt.docs",
+				Action:    "read",
+				Roles:     []string{"staff"},
+				HasRoles:  true,
+				Condition: p.when,
+				Subject:   &onContext,
+				Effect:    p.effect,
+			},
 		)
 		require.NoError(t, err)
 	}

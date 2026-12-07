@@ -90,16 +90,15 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 	if err != nil {
 		return err
 	}
-	return ApplyBootstrap(
-		ctx,
-		registry,
-		permissions,
-		router,
-		tenants,
-		decl,
-		env.String("NODE_ENV", "") == "production",
-		opts.Name,
-	)
+	return ApplyBootstrap(ctx, BootstrapRun{
+		Registry:    registry,
+		Permissions: permissions,
+		Router:      router,
+		Tenants:     tenants,
+		Declaration: decl,
+		Production:  env.String("NODE_ENV", "") == "production",
+		Label:       opts.Name,
+	})
 }
 
 // declaration is everything the binary submitted, plus extra, plus the BOOTSTRAP_FILE overlay.
@@ -118,17 +117,20 @@ func declaration(extra *bootstrap.Bootstrap) (bootstrap.Bootstrap, error) {
 	return decl, nil
 }
 
+// BootstrapRun is what one bootstrap applies, and to which tenants.
+type BootstrapRun struct {
+	Registry    *metadata.MetadataRegistry
+	Permissions *permission.PermissionService
+	Router      *tenancy.Router
+	Tenants     []uuid.UUID
+	Declaration bootstrap.Bootstrap
+	Production  bool
+	Label       string
+}
+
 // ApplyBootstrap applies decl to each tenant, stopping at the first error.
-func ApplyBootstrap(
-	ctx context.Context,
-	registry *metadata.MetadataRegistry,
-	permissions *permission.PermissionService,
-	router *tenancy.Router,
-	tenants []uuid.UUID,
-	decl bootstrap.Bootstrap,
-	production bool,
-	name string,
-) error {
+func ApplyBootstrap(ctx context.Context, run BootstrapRun) error {
+	registry, permissions, router, tenants, decl, production, name := run.Registry, run.Permissions, run.Router, run.Tenants, run.Declaration, run.Production, run.Label
 	deps := bootstrap.Deps{
 		Registry: registry,
 		Policies: permissions,

@@ -24,13 +24,6 @@ type TransferOwnershipRequest struct {
 	MemberId string `json:"memberId" required:"false"`
 }
 
-type RequestOwnerRecoveryRequest struct {
-	TenantId string `json:"tenantId" required:"false"`
-	// Becomes admin (if not already) and owner when the recovery completes.
-	NewOwnerMemberId string `json:"newOwnerMemberId" required:"false"`
-	Reason           string `json:"reason"           required:"false"`
-}
-
 type TenantIdOnlyRequest struct {
 	TenantId string `json:"tenantId" required:"false"`
 }

@@ -92,11 +92,10 @@ func (f *fakeStore) PurgeChallenges(context.Context, time.Time) error    { retur
 
 func (f *fakeStore) CreateSession(
 	_ context.Context,
-	_, member, tenant uuid.UUID,
-	_ time.Duration,
-	ip, ua string,
+	s identity.NewSession,
 	_ time.Time,
 ) (uuid.UUID, error) {
+	member, tenant, ip, ua := s.MemberID, s.TenantID, s.IP, s.UserAgent
 	f.sessions = append(f.sessions, createdSession{member, tenant, ip, ua})
 	return uuid.New(), nil
 }

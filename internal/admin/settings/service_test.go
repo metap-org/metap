@@ -123,10 +123,6 @@ func (w *world) as(tenant uuid.UUID, roles ...string) context.Context {
 	})
 }
 
-func (w *world) root(roles ...string) context.Context {
-	return w.as(uuid.Nil, append([]string{"platform_admin"}, roles...)...)
-}
-
 func status(err error) int {
 	if se, ok := action.AsError(err); ok {
 		return int(se.Status)

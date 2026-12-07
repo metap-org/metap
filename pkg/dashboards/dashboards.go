@@ -10,6 +10,7 @@ package dashboards
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -61,7 +62,7 @@ func GetPersonal(
 		"SELECT "+columns+" FROM meta_dashboard_configs WHERE owner_user_id = $1",
 		userID)
 	cfg, err := rowToConfig(row)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return cfg, err
@@ -76,7 +77,7 @@ func GetTenantDefault(
 	row := e.QueryRow(ctx,
 		"SELECT "+columns+" FROM meta_dashboard_configs WHERE owner_user_id IS NULL")
 	cfg, err := rowToConfig(row)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return cfg, err

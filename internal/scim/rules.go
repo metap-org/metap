@@ -280,55 +280,60 @@ func ParsePatch(ops []PatchOp) (Patch, *Problem) {
 	if len(ops) == 0 {
 		return p, invalid("`Operations` is required.")
 	}
-	set := func(path string, raw json.RawMessage) *Problem {
-		switch strings.ToLower(path) {
-		case "active":
-			var b Bool
-			if err := json.Unmarshal(raw, &b); err != nil {
-				return invalid("`active` must be a boolean.")
-			}
-			a := bool(b)
-			p.Active = &a
-		case "displayname", "name.formatted":
-			var s string
-			if err := json.Unmarshal(raw, &s); err != nil {
-				return invalid("`" + path + "` must be a string.")
-			}
-			p.Display = &s
-		case "username":
-			var s string
-			if json.Unmarshal(raw, &s) != nil {
-				p.BadUserName = true
-			} else {
-				p.UserNames = append(p.UserNames, s)
-			}
-		}
-		return nil
-	}
 	for _, op := range ops {
-		switch strings.ToLower(op.Op) {
-		case "replace", "add":
-		default:
-			return p, invalid("Only `add` and `replace` operations are supported.")
-		}
-		if op.Path != "" {
-			if prob := set(op.Path, op.Value); prob != nil {
-				return p, prob
-			}
-			continue
-		}
-		// No path: the value is an object of attributes.
-		var attrs map[string]json.RawMessage
-		if err := json.Unmarshal(op.Value, &attrs); err != nil {
-			return p, invalid("An operation without `path` needs an object value.")
-		}
-		for k, v := range attrs {
-			if prob := set(k, v); prob != nil {
-				return p, prob
-			}
+		if prob := p.apply(op); prob != nil {
+			return p, prob
 		}
 	}
 	return p, nil
+}
+
+func (p *Patch) apply(op PatchOp) *Problem {
+	switch strings.ToLower(op.Op) {
+	case "replace", "add":
+	default:
+		return invalid("Only `add` and `replace` operations are supported.")
+	}
+	if op.Path != "" {
+		return p.set(op.Path, op.Value)
+	}
+	// No path: the value is an object of attributes.
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(op.Value, &attrs); err != nil {
+		return invalid("An operation without `path` needs an object value.")
+	}
+	for k, v := range attrs {
+		if prob := p.set(k, v); prob != nil {
+			return prob
+		}
+	}
+	return nil
+}
+
+func (p *Patch) set(path string, raw json.RawMessage) *Problem {
+	switch strings.ToLower(path) {
+	case "active":
+		var b Bool
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return invalid("`active` must be a boolean.")
+		}
+		a := bool(b)
+		p.Active = &a
+	case "displayname", "name.formatted":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return invalid("`" + path + "` must be a string.")
+		}
+		p.Display = &s
+	case "username":
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			p.BadUserName = true
+		} else {
+			p.UserNames = append(p.UserNames, s)
+		}
+	}
+	return nil
 }
 
 // NameChanged is the 400 for an attempt to change the userName. Pure.

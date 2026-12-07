@@ -111,8 +111,14 @@ func (v vault) GetSecret(_ context.Context, ref string) (string, error) {
 	}
 	return "", errors.New("missing")
 }
-func (v vault) PutSecret(_ context.Context, ref, value string) error { v[ref] = value; return nil }
-func (v vault) DeleteSecret(_ context.Context, ref string) error     { delete(v, ref); return nil }
+func (v vault) PutSecret(_ context.Context, ref, value string) error {
+	v[ref] = value
+	return nil
+}
+func (v vault) DeleteSecret(_ context.Context, ref string) error {
+	delete(v, ref)
+	return nil
+}
 
 type provider struct {
 	reachable bool

@@ -38,11 +38,13 @@ func TestInjectsEntityAndRecordIDWhenTheFiringHasTriggerContext(t *testing.T) {
 		context.Background(),
 		policy,
 		nil,
-		uuid.New(),
-		jobID,
-		runID,
-		&entity,
-		&recordID,
+		Firing{
+			TenantID:        uuid.New(),
+			JobID:           jobID,
+			RunID:           runID,
+			TriggerEntity:   &entity,
+			TriggerRecordID: &recordID,
+		},
 		targetConfig,
 	)
 	require.NoError(t, err, "webhook call failed")
@@ -80,11 +82,11 @@ func TestOmitsEntityAndRecordIDWhenTheFiringHasNoTriggerContext(t *testing.T) {
 		context.Background(),
 		policy,
 		nil,
-		uuid.New(),
-		uuid.New(),
-		uuid.New(),
-		nil,
-		nil,
+		Firing{
+			TenantID: uuid.New(),
+			JobID:    uuid.New(),
+			RunID:    uuid.New(),
+		},
 		targetConfig,
 	)
 	require.NoError(t, err, "webhook call failed")
@@ -185,11 +187,11 @@ func TestWebhookSendsTheNamedCredentialOfItsOwnTenantOnly(t *testing.T) {
 		context.Background(),
 		policy,
 		secrets,
-		tenant,
-		uuid.New(),
-		uuid.New(),
-		nil,
-		nil,
+		Firing{
+			TenantID: tenant,
+			JobID:    uuid.New(),
+			RunID:    uuid.New(),
+		},
 		config,
 	)
 	require.NoError(t, err)
@@ -200,11 +202,11 @@ func TestWebhookSendsTheNamedCredentialOfItsOwnTenantOnly(t *testing.T) {
 		context.Background(),
 		policy,
 		secrets,
-		other,
-		uuid.New(),
-		uuid.New(),
-		nil,
-		nil,
+		Firing{
+			TenantID: other,
+			JobID:    uuid.New(),
+			RunID:    uuid.New(),
+		},
 		config,
 	)
 	require.Error(t, err, "the same credential id under another tenant resolves to nothing")
@@ -215,11 +217,11 @@ func TestWebhookSendsTheNamedCredentialOfItsOwnTenantOnly(t *testing.T) {
 		context.Background(),
 		policy,
 		secrets,
-		tenant,
-		uuid.New(),
-		uuid.New(),
-		nil,
-		nil,
+		Firing{
+			TenantID: tenant,
+			JobID:    uuid.New(),
+			RunID:    uuid.New(),
+		},
 		bad,
 	)
 	require.Error(t, err)
@@ -243,11 +245,11 @@ func TestWebhookSendsAUserPassCredentialAsBasic(t *testing.T) {
 		context.Background(),
 		WebhookPolicy{AllowPrivateTargets: true},
 		secrets,
-		tenant,
-		uuid.New(),
-		uuid.New(),
-		nil,
-		nil,
+		Firing{
+			TenantID: tenant,
+			JobID:    uuid.New(),
+			RunID:    uuid.New(),
+		},
 		config,
 	)
 	require.NoError(t, err)

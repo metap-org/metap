@@ -117,8 +117,8 @@ func TestReferenceFieldValueIsCanonicalizedToLowercase(t *testing.T) {
 
 func TestNumberBelowMinIsRejected(t *testing.T) {
 	f := vfield("qty", metadata.KindNumber, false)
-	min := 1.0
-	f.Min = &min
+	minimum := 1.0
+	f.Min = &minimum
 	_, errs := ValidatePayload(ventity(f), vobj(map[string]any{"qty": 0}))
 	got := errs["qty"]
 	require.Len(t, got, 1, "got %v", got)
@@ -127,8 +127,8 @@ func TestNumberBelowMinIsRejected(t *testing.T) {
 
 func TestNumberAboveMaxIsRejected(t *testing.T) {
 	f := vfield("qty", metadata.KindNumber, false)
-	max := 10.0
-	f.Max = &max
+	maximum := 10.0
+	f.Max = &maximum
 	_, errs := ValidatePayload(ventity(f), vobj(map[string]any{"qty": 11}))
 	got := errs["qty"]
 	require.Len(t, got, 1, "got %v", got)
@@ -137,8 +137,8 @@ func TestNumberAboveMaxIsRejected(t *testing.T) {
 
 func TestNumberWithinMinMaxPasses(t *testing.T) {
 	f := vfield("qty", metadata.KindNumber, false)
-	min, max := 1.0, 10.0
-	f.Min, f.Max = &min, &max
+	minimum, maximum := 1.0, 10.0
+	f.Min, f.Max = &minimum, &maximum
 	_, errs := ValidatePayload(ventity(f), vobj(map[string]any{"qty": 5}))
 	require.Nil(t, errs, "expected ok, got %v", errs)
 }

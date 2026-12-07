@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -37,7 +38,8 @@ func f64Ptr(v float64) *float64 { return &v }
 
 func mustHaveIssueContaining(t *testing.T, err error, substr string) {
 	t.Helper()
-	ve, ok := err.(*ValidationError)
+	var ve *ValidationError
+	ok := errors.As(err, &ve)
 	require.True(t, ok, "expected *ValidationError, got %T (%v)", err, err)
 	for _, issue := range ve.Issues {
 		if strings.Contains(issue, substr) {

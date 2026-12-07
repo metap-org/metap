@@ -49,28 +49,52 @@ func (f EntityField) RefersTo(refEntity string) EntityField {
 }
 
 // Require marks the field required.
-func (f EntityField) Require() EntityField { f.Required = Ptr(true); return f }
+func (f EntityField) Require() EntityField {
+	f.Required = Ptr(true)
+	return f
+}
 
 // Optional clears a required mark (for a field derived from a required base).
-func (f EntityField) Optional() EntityField { f.Required = nil; return f }
+func (f EntityField) Optional() EntityField {
+	f.Required = nil
+	return f
+}
 
 // Index marks the field indexed.
-func (f EntityField) Index() EntityField { f.Indexed = Ptr(true); return f }
+func (f EntityField) Index() EntityField {
+	f.Indexed = Ptr(true)
+	return f
+}
 
 // Sort marks the field sortable.
-func (f EntityField) Sort() EntityField { f.Sortable = Ptr(true); return f }
+func (f EntityField) Sort() EntityField {
+	f.Sortable = Ptr(true)
+	return f
+}
 
 // Search marks the field searchable.
-func (f EntityField) Search() EntityField { f.Searchable = Ptr(true); return f }
+func (f EntityField) Search() EntityField {
+	f.Searchable = Ptr(true)
+	return f
+}
 
 // WithWidget picks the input control a generic form renders for the field.
-func (f EntityField) WithWidget(w FieldWidget) EntityField { f.Widget = &w; return f }
+func (f EntityField) WithWidget(w FieldWidget) EntityField {
+	f.Widget = &w
+	return f
+}
 
 // Uniq marks the field unique.
-func (f EntityField) Uniq() EntityField { f.Unique = Ptr(true); return f }
+func (f EntityField) Uniq() EntityField {
+	f.Unique = Ptr(true)
+	return f
+}
 
 // SystemOnly marks the field as written by the platform, never by a client payload.
-func (f EntityField) SystemOnly() EntityField { f.System = Ptr(true); return f }
+func (f EntityField) SystemOnly() EntityField {
+	f.System = Ptr(true)
+	return f
+}
 
 // Transition declares an unguarded workflow transition.
 func Transition(action, from, to, label string) WorkflowTransition {

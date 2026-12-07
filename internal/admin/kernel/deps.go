@@ -250,7 +250,14 @@ func (a deps) Record(
 	act audit.AuditAction,
 	diff map[string][2]any,
 ) {
-	WriteAudit(ctx, a.d.Cfg.Audit, c.Tenant, c.Self, entity, id, act, diff, a.d.Now())
+	WriteAudit(ctx, a.d.Cfg.Audit, AuditedChange{
+		Tenant: c.Tenant,
+		Actor:  c.Self,
+		Entity: entity,
+		ID:     id,
+		Verb:   act,
+		Diff:   diff,
+	}, a.d.Now())
 }
 
 // Change runs one administrative change and records it as one transaction when a Sink is configured.
@@ -264,13 +271,21 @@ func (d Deps) Change(
 	act audit.AuditAction,
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
-	return Change(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, id, act, fn)
+	return Change(ctx, Journal{
+		Sink:     d.Cfg.Sink,
+		Fallback: d.Auditor(),
+		Now:      d.NowFor,
+	}, c, entity, id, act, fn)
 }
 
 // ChangeNew is Change for a change that creates the thing it audits: fn returns its id.
 func (d Deps) ChangeNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
-	return ChangeNew(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, act, fn)
+	return ChangeNew(ctx, Journal{
+		Sink:     d.Cfg.Sink,
+		Fallback: d.Auditor(),
+		Now:      d.NowFor,
+	}, c, entity, act, fn)
 }
 
 // ChangeInTenant is Change for work on the tenant's own database (its roles, its policies): the work
@@ -283,13 +298,21 @@ func (d Deps) ChangeInTenant(
 	act audit.AuditAction,
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
-	return ChangeInTenant(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, id, act, fn)
+	return ChangeInTenant(ctx, Journal{
+		Sink:     d.Cfg.Sink,
+		Fallback: d.Auditor(),
+		Now:      d.NowFor,
+	}, c, entity, id, act, fn)
 }
 
 // ChangeInTenantNew is ChangeInTenant for a change that creates the thing it audits.
 func (d Deps) ChangeInTenantNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
-	return ChangeInTenantNew(ctx, d.Cfg.Sink, d.Auditor(), d.NowFor, c, entity, act, fn)
+	return ChangeInTenantNew(ctx, Journal{
+		Sink:     d.Cfg.Sink,
+		Fallback: d.Auditor(),
+		Now:      d.NowFor,
+	}, c, entity, act, fn)
 }
 
 // JSONOr is raw when it holds valid JSON, else fallback ("null", "{}").

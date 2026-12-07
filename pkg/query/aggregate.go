@@ -13,6 +13,9 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// msgUnknownField names a field the entity does not declare.
+const msgUnknownField = "Unknown field: %s"
+
 // InvalidAggregateError: caller asked for something this planner refuses to turn into SQL — an
 // unknown field, a non-numeric field under sum, a group-by on a field nobody indexed.
 type InvalidAggregateError struct{ Message string }
@@ -258,7 +261,7 @@ func timestampExpression(
 		}
 	}
 	if field == nil {
-		return "", invalidAggregate("Unknown field: %s", fieldName)
+		return "", invalidAggregate(msgUnknownField, fieldName)
 	}
 	if field.Kind != metadata.KindDate && field.Kind != metadata.KindDatetime {
 		return "", invalidAggregate(
@@ -329,89 +332,41 @@ func PlanAggregate(
 	}
 
 	// A database holds one tenant, so the scope adds no predicate; the call still rejects a caller with no valid tenant.
-	_, err := permissions.ScopedTenant(context)
-	if err != nil {
+	if _, err := permissions.ScopedTenant(context); err != nil {
 		return nil, err
 	}
-	fieldsByName := map[string]*metadata.EntityField{}
-	for i := range entity.Fields {
-		fieldsByName[entity.Fields[i].Name] = &entity.Fields[i]
-	}
+	fields := fieldsByName(entity)
 
 	params := NewParamBuilder()
 	params.SetEntity(entity)
-	var conditions []string
-	conditions = append(conditions, "deleted = false")
-
-	if recordCondition, ok, err := recordVisibility(
-		entity,
-		recordReadPolicies,
-		context,
-		params,
-		opts,
-	); err != nil {
+	conditions, err := visibleConditions(entity, recordReadPolicies, context, params, opts)
+	if err != nil {
 		return nil, err
-	} else if ok {
-		conditions = append(conditions, recordCondition)
 	}
+	filters, err := aggregateFilters(entity, fields, input.Filters, params)
+	if err != nil {
+		return nil, err
+	}
+	conditions = append(conditions, filters...)
 
-	allowedFilterFields := map[string]bool{}
-	for _, lv := range entity.ListViews {
-		for _, f := range lv.Filters {
-			allowedFilterFields[f] = true
-		}
+	timeExpr, window, err := timeWindow(entity, input, params)
+	if err != nil {
+		return nil, err
 	}
-	for _, kv := range input.Filters {
-		fieldName, value := kv[0], kv[1]
-		field, ok := fieldsByName[fieldName]
-		if !ok || !allowedFilterFields[fieldName] {
-			return nil, &UnknownFilterError{Field: fieldName}
-		}
-		expr := valueExpression(*field, params)
-		if value == "" {
-			conditions = append(conditions, expr+" IS NULL")
-		} else {
-			ph := params.Push(TextBind(value))
-			conditions = append(conditions, expr+" = "+ph+sortColForKind(field.Kind).castSuffix())
-		}
-	}
-
-	timeField := "createdAt"
-	if input.TimeField != nil {
-		timeField = *input.TimeField
-	}
-	var timeExpr *string
-	if input.Bucket != nil || input.Since != nil || input.Until != nil {
-		te, err := timestampExpression(timeField, entity, params)
-		if err != nil {
-			return nil, err
-		}
-		timeExpr = &te
-	}
-
-	if timeExpr != nil {
-		if input.Since != nil {
-			ph := params.Push(TextBind(*input.Since))
-			conditions = append(conditions, *timeExpr+" >= "+ph+"::timestamptz")
-		}
-		if input.Until != nil {
-			ph := params.Push(TextBind(*input.Until))
-			conditions = append(conditions, *timeExpr+" < "+ph+"::timestamptz")
-		}
-	}
+	conditions = append(conditions, window...)
 
 	var selectParts, groupParts []string
 
 	if input.Bucket != nil {
-		expr := fmt.Sprintf("date_trunc('%s', %s)", input.Bucket.truncUnit(), *timeExpr)
+		expr := fmt.Sprintf("date_trunc('%s', %s)", input.Bucket.truncUnit(), timeExpr)
 		selectParts = append(selectParts, expr+` AS "bucket"`)
 		groupParts = append(groupParts, expr)
 	}
 
 	if input.GroupBy != nil {
-		field, ok := fieldsByName[*input.GroupBy]
+		field, ok := fields[*input.GroupBy]
 		if !ok {
-			return nil, invalidAggregate("Unknown field: %s", *input.GroupBy)
+			return nil, invalidAggregate(msgUnknownField, *input.GroupBy)
 		}
 		if err := assertGroupable(*field, entity); err != nil {
 			return nil, err
@@ -425,36 +380,13 @@ func PlanAggregate(
 	}
 
 	for _, metric := range input.Metrics {
-		alias := metric.Alias()
-		var expr string
-		switch {
-		case metric.Func == AggCount && metric.Field == nil:
-			expr = "count(*)"
-		case metric.Field != nil:
-			field, ok := fieldsByName[*metric.Field]
-			if !ok {
-				return nil, invalidAggregate("Unknown field: %s", *metric.Field)
-			}
-			if metric.Func == AggCount {
-				// count:<field> means "rows where this field is set" — the one aggregate that is
-				// meaningful over a non-numeric field, so it skips the numeric check.
-				expr = "count(" + valueExpression(*field, params) + ")"
-			} else {
-				if field.Kind != metadata.KindNumber && field.Kind != metadata.KindMoney {
-					return nil, invalidAggregate(
-						"`%s` is not a numeric field — `%s` needs Number or Money.",
-						field.Name,
-						metric.Func.sqlName(),
-					)
-				}
-				expr = metric.Func.sqlName() + "(" + numericExpression(*field, params) + ")"
-			}
-		default:
-			return nil, invalidAggregate("`%s` needs a field.", metric.Func.sqlName())
+		expr, err := metricExpression(metric, fields, params)
+		if err != nil {
+			return nil, err
 		}
 		// ::float8 on every metric keeps the JSON shape identical across metrics so a client
 		// charting library never sees a string for one series and a number for another.
-		selectParts = append(selectParts, "("+expr+`)::float8 AS "`+alias+`"`)
+		selectParts = append(selectParts, "("+expr+`)::float8 AS "`+metric.Alias()+`"`)
 	}
 
 	limit := clampInt64(input.Limit, 1, MaxGroups)
@@ -484,4 +416,93 @@ func PlanAggregate(
 		SQL:    sql,
 		Params: params.Params,
 	}, nil
+}
+
+// aggregateFilters compiles equality filters on any field some list view allows filtering on.
+func aggregateFilters(
+	entity metadata.EntityDefinition,
+	fields map[string]*metadata.EntityField,
+	filters [][2]string,
+	params *ParamBuilder,
+) ([]string, error) {
+	allowed := map[string]bool{}
+	for _, lv := range entity.ListViews {
+		for _, f := range lv.Filters {
+			allowed[f] = true
+		}
+	}
+	var out []string
+	for _, kv := range filters {
+		name, value := kv[0], kv[1]
+		field, ok := fields[name]
+		if !ok || !allowed[name] {
+			return nil, &UnknownFilterError{Field: name}
+		}
+		expr := valueExpression(*field, params)
+		if value == "" {
+			out = append(out, expr+" IS NULL")
+			continue
+		}
+		ph := params.Push(TextBind(value))
+		out = append(out, expr+" = "+ph+sortColForKind(field.Kind).castSuffix())
+	}
+	return out, nil
+}
+
+// timeWindow is the time axis expression and the since/until bounds on it. Both are empty when the
+// request neither buckets by time nor bounds it.
+func timeWindow(
+	entity metadata.EntityDefinition,
+	input AggregateInput,
+	params *ParamBuilder,
+) (string, []string, error) {
+	if input.Bucket == nil && input.Since == nil && input.Until == nil {
+		return "", nil, nil
+	}
+	field := "createdAt"
+	if input.TimeField != nil {
+		field = *input.TimeField
+	}
+	expr, err := timestampExpression(field, entity, params)
+	if err != nil {
+		return "", nil, err
+	}
+	var bounds []string
+	if input.Since != nil {
+		bounds = append(bounds, expr+" >= "+params.Push(TextBind(*input.Since))+"::timestamptz")
+	}
+	if input.Until != nil {
+		bounds = append(bounds, expr+" < "+params.Push(TextBind(*input.Until))+"::timestamptz")
+	}
+	return expr, bounds, nil
+}
+
+func metricExpression(
+	metric AggregateMetric,
+	fields map[string]*metadata.EntityField,
+	params *ParamBuilder,
+) (string, error) {
+	if metric.Field == nil {
+		if metric.Func == AggCount {
+			return "count(*)", nil
+		}
+		return "", invalidAggregate("`%s` needs a field.", metric.Func.sqlName())
+	}
+	field, ok := fields[*metric.Field]
+	if !ok {
+		return "", invalidAggregate(msgUnknownField, *metric.Field)
+	}
+	// count:<field> means "rows where this field is set" — the one aggregate that is meaningful
+	// over a non-numeric field, so it skips the numeric check.
+	if metric.Func == AggCount {
+		return "count(" + valueExpression(*field, params) + ")", nil
+	}
+	if field.Kind != metadata.KindNumber && field.Kind != metadata.KindMoney {
+		return "", invalidAggregate(
+			"`%s` is not a numeric field — `%s` needs Number or Money.",
+			field.Name,
+			metric.Func.sqlName(),
+		)
+	}
+	return metric.Func.sqlName() + "(" + numericExpression(*field, params) + ")", nil
 }

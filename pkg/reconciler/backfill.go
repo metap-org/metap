@@ -9,6 +9,7 @@ package reconciler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -20,32 +21,31 @@ import (
 const backfillBatchSize = 5000
 const backfillThrottle = 20 * time.Millisecond
 
-// BackfillScope: whether the rows a backfill touches for one (tenantID, entity) reconcile belong
-// exclusively to tenantID, or are spread across every tenant sharing one physical table. This
-// package has no concept of a tenant strategy itself (that's control, a layer up) — the caller
-// supplies this because only it knows which shape applies.
+// BackfillScope once chose between one tenant's rows and every tenant's. A database holds one
+// tenant (roadmap 128), so it changes nothing: every row of the table is backfilled either way. It
+// stays only because ReconcileWithScope and ExecuteWithScope take it.
 type BackfillScope int
 
 const (
-	// ScopeSingleTenant: every row this reconcile's table holds belongs to tenantID — a
-	// DedicatedDb tenant's own database, or any other reconcile genuinely invoked per real
-	// tenant. The historical, still-correct default.
 	ScopeSingleTenant BackfillScope = iota
-	// ScopeAllTenants: the table is shared across many tenants and tenantID is a sentinel
-	// identifying *this reconcile call*, not a row owner to filter by (the nil tenant
-	// at a Schema-strategy service's own boot). A backfill scoped this way touches every row in
-	// the table regardless of which real tenant it belongs to; the progress ledger still keys
-	// off tenantID as given, representing "this whole shared table's backfill", not any one
-	// tenant's.
 	ScopeAllTenants
 )
 
+// Job names one resumable piece of work on a table. ID is the checkpoint key in
+// meta_reconciler_backfill_progress: the same across retries of the same logical work.
+type Job struct {
+	TenantID uuid.UUID
+	Entity   string
+	Table    string
+	ID       string
+}
+
+// RunHeavyBackfill copies one field of the legacy data column into its own column.
 func RunHeavyBackfill(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
-	entityName, table, opID, column, sourceField, sqlType string,
-	scope BackfillScope,
+	job Job,
+	column, sourceField, sqlType string,
 ) error {
 	quotedCol := quoteIdent(column)
 	fieldLiteral := quoteLiteral(sourceField)
@@ -55,7 +55,7 @@ func RunHeavyBackfill(
 	if sqlType == "jsonb" {
 		setClause = fmt.Sprintf("%s = t.data -> %s", quotedCol, fieldLiteral)
 	}
-	return RunBatchedUpdate(ctx, pool, tenantID, entityName, table, opID, setClause, "", scope)
+	return RunBatchedUpdate(ctx, pool, job, setClause, "")
 }
 
 // RunBatchedUpdate: setClause is a raw "SET ..." fragment (already valid SQL — callers build it
@@ -65,83 +65,81 @@ func RunHeavyBackfill(
 func RunBatchedUpdate(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
-	entityName, table, opID, setClause, whereExtra string,
-	scope BackfillScope,
+	job Job,
+	setClause, whereExtra string,
 ) error {
-	cursor, err := LoadBackfillCursor(ctx, pool, tenantID, entityName, opID)
+	cursor, err := LoadBackfillCursor(ctx, pool, job.TenantID, job.Entity, job.ID)
 	if err != nil {
 		return err
 	}
 
-	quotedTable := quoteQualifiedIdent(table)
+	quotedTable := quoteQualifiedIdent(job.Table)
 	extra := ""
 	if whereExtra != "" {
 		extra = fmt.Sprintf(" AND (%s)", whereExtra)
 	}
-
-	// A database holds one tenant's rows (roadmap 128), so the scope does not change the query:
-	// every row of the table is backfilled either way.
-	_ = scope
 	sql := fmt.Sprintf(
 		`WITH batch AS (SELECT id FROM %s t WHERE id > $1%s ORDER BY id LIMIT %d)
 		 UPDATE %s t SET %s FROM batch WHERE t.id = batch.id RETURNING t.id`,
 		quotedTable, extra, backfillBatchSize, quotedTable, setClause)
 
 	for {
-		tx, err := pool.Begin(ctx)
+		next, more, err := runBatch(ctx, pool, job, sql, cursor)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, sql, cursor)
-		if err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return err
-		}
-		var ids []uuid.UUID
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				tx.Rollback(ctx) //nolint:errcheck
-				return err
-			}
-			ids = append(ids, id)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return err
-		}
-		if len(ids) == 0 {
-			if err := tx.Commit(ctx); err != nil {
-				return err
-			}
+		if !more {
 			break
 		}
-		cursor = maxUUID(ids)
-		if err := SaveBackfillCursor(ctx, tx, tenantID, entityName, opID, cursor); err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return err
-		}
+		cursor = next
 		time.Sleep(backfillThrottle)
 	}
 
-	return CompleteBackfill(ctx, pool, tenantID, entityName, opID)
+	return CompleteBackfill(ctx, pool, job.TenantID, job.Entity, job.ID)
+}
+
+// runBatch updates the rows after cursor and saves the checkpoint in the same transaction. more is
+// false once there are none left.
+func runBatch(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	job Job,
+	sql string,
+	cursor uuid.UUID,
+) (uuid.UUID, bool, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return cursor, false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	rows, err := tx.Query(ctx, sql, cursor)
+	if err != nil {
+		return cursor, false, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return cursor, false, err
+	}
+	if len(ids) == 0 {
+		return cursor, false, tx.Commit(ctx)
+	}
+	cursor = maxUUID(ids)
+	if err := SaveBackfillCursor(ctx, tx, job.TenantID, job.Entity, job.ID, cursor); err != nil {
+		return cursor, false, err
+	}
+	return cursor, true, tx.Commit(ctx)
 }
 
 // maxUUID returns the largest UUID by byte order.
 func maxUUID(ids []uuid.UUID) uuid.UUID {
-	max := ids[0]
+	highest := ids[0]
 	for _, id := range ids[1:] {
-		if bytes.Compare(id[:], max[:]) > 0 {
-			max = id
+		if bytes.Compare(id[:], highest[:]) > 0 {
+			highest = id
 		}
 	}
-	return max
+	return highest
 }
 
 // The checkpoint ledger (meta_reconciler_backfill_progress). It is exported for a batch job
@@ -163,7 +161,7 @@ func LoadBackfillCursor(
 		opID,
 	).Scan(&cursor)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, nil
 		}
 		return uuid.Nil, err

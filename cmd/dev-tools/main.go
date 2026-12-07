@@ -147,15 +147,6 @@ func argOr(args []string, i int, def string) string {
 	return def
 }
 
-// migrationsDir: MIGRATIONS_DIR env override, else "migrations" relative to the repo root (the
-// module root, where `go run ./cmd/dev-tools` is invoked from).
-func migrationsDir() string {
-	if dir, ok := env.Lookup("MIGRATIONS_DIR"); ok {
-		return dir
-	}
-	return "migrations"
-}
-
 // connectShared loads .env (if present) and opens a pool against DATABASE_URL with maxConns
 // connections — most subcommands only ever need 1 connection; a couple (reconcile-plan among them)
 // hold one connection for an advisory lock for the whole duration of a
@@ -189,14 +180,4 @@ func parseUUID(s string) (uuid.UUID, error) {
 		return uuid.UUID{}, fmt.Errorf("invalid UUID %q: %w", s, err)
 	}
 	return id, nil
-}
-
-func printDenyByDefaultNote() {
-	fmt.Println(
-		"Note: no policies exist yet for this tenant — PermissionService denies any action on " +
-			"an entity/action pair with zero policies for non-admin callers (deny-by-default, " +
-			"admin always bypasses). The admin user just created can already do everything; any " +
-			"other user in this tenant is denied everything until you grant policies, e.g. " +
-			"createPolicy / a seed-defaults mutation.",
-	)
 }

@@ -112,7 +112,10 @@ func TestStoreSignerFollowsARotationWithoutBeingRebuilt(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(
 		t,
-		store.Mutate(func(s *JwksKeyStore) error { s.AddKey(next); return s.Promote("new") }),
+		store.Mutate(func(s *JwksKeyStore) error {
+			s.AddKey(next)
+			return s.Promote("new")
+		}),
 	)
 
 	token, err := MintWithSigner(signer, uuid.New(), uuid.New(), nil, 60)

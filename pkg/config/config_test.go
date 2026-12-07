@@ -46,7 +46,10 @@ func TestOnlyOperatorKeysThatNameAVariableAreReadFromTheEnvironment(t *testing.T
 		"CORS_ORIGINS":             `["https://evil.example"]`,
 		"AUTH_SESSION_TTL_SECONDS": "60",
 	}
-	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	lookup := func(k string) (string, bool) {
+		v, ok := env[k]
+		return v, ok
+	}
 	snap, err := SnapshotFromEnv(lookup)
 	require.NoError(t, err)
 	require.EqualValues(t, 40, snap.GetU64(HTTPRateLimitBurst))

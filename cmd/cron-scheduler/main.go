@@ -32,216 +32,206 @@ import (
 
 func main() {
 	config.InitLogging()
-	config, err := config.LoadApp()
-	if err != nil {
-		slog.Error("loading config", standard.LogError, err)
+	if err := run(); err != nil {
+		slog.Error("cron-scheduler exited with an error", standard.LogError, err)
 		os.Exit(1)
 	}
+}
 
+func run() error {
+	cfg, err := config.LoadApp()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
 	ctx, cancel := signalContext()
 	defer cancel()
 
-	tickMs := time.Duration(env.Int("CRON_TICK_MS", 5000)) * time.Millisecond
-	batchSize := int64(env.Int("CRON_BATCH_SIZE", 50))
+	tickerConfig := scheduler.TickerConfig{
+		Interval:  time.Duration(env.Int("CRON_TICK_MS", 5000)) * time.Millisecond,
+		BatchSize: int64(env.Int("CRON_BATCH_SIZE", 50)),
+	}
 	targetBaseURL, ok := env.Lookup("CRON_TARGET_BASE_URL")
 	if !ok {
-		targetBaseURL = fmt.Sprintf("http://localhost:%d", config.Port)
+		targetBaseURL = fmt.Sprintf("http://localhost:%d", cfg.Port)
 	}
-	httpClient := httpx.DefaultClient()
+	serviceToken := serviceTokenSource(ctx, targetBaseURL)
 
-	// Logs into the target's own POST /auth/login and keeps the token fresh in the background —
-	// replaces a static, hand-minted-once JWT. Unlike graphql-gateway, this process runs other
-	// job types (webhook, email) that don't need this credential at all, so a missing/failing
-	// login degrades to an empty token (workflow_transition/bulk_query_action jobs then fail,
-	// logged per-job) rather than refusing to start.
+	slog.Info("connecting to postgres...")
+	pool, err := pgxpool.New(ctx, cfg.OutboxDatabaseURLOrDefault())
+	if err != nil {
+		return fmt.Errorf("connecting to postgres: %w", err)
+	}
+	defer pool.Close()
+	if err := dbmigrate.Require(ctx, pool, migrations.FS); err != nil {
+		return fmt.Errorf("the database is not migrated: %w", err)
+	}
+
+	executorConfig := &scheduler.ExecutorConfig{
+		TargetBaseURL: targetBaseURL,
+		TargetBackend: targetBackend(serviceToken),
+		ServiceToken:  serviceToken,
+		SMTP: scheduler.SmtpConfig{
+			Host:     cfg.SMTPHost,
+			Port:     cfg.SMTPPort,
+			User:     cfg.SMTPUser,
+			Password: cfg.SMTPPassword,
+			From:     cfg.SMTPFrom,
+		},
+		Webhook: scheduler.WebhookPolicyFromEnv(),
+		Secrets: secretBackend(ctx, cfg, pool),
+
+		DirectConcurrency: env.Int("CRON_DIRECT_CONCURRENCY", 0),
+		DefaultTenant:     defaultTenant(),
+	}
+
+	slog.Info(
+		"ready, ticking and listening",
+		"tick_ms",
+		tickerConfig.Interval,
+		"batch_size",
+		tickerConfig.BatchSize,
+		"target_base_url",
+		targetBaseURL,
+	)
+
+	connect := func() (eventbus.EventBus, error) { return eventbus.ConnectRabbitEventBus(cfg.RabbitMQURL) }
+	g, gctx := errgroup.WithContext(ctx)
+	main := &mainDatabase{
+		cfg:    cfg,
+		outbox: pool,
+	}
+	defer main.close()
+	if err := startMaintenance(gctx, g, main); err != nil {
+		return err
+	}
+	g.Go(func() error { return scheduler.RunTicker(gctx, pool, executorConfig, tickerConfig) })
+	g.Go(func() error { return scheduler.RunExecutor(gctx, connect, pool, executorConfig) })
+	g.Go(func() error { return scheduler.RunTriggerListener(gctx, connect, pool, executorConfig) })
+	return g.Wait()
+}
+
+// serviceTokenSource logs into the target's own POST /auth/login and keeps the token fresh in the
+// background. This process also runs job types (webhook, email) that need no credential, so a
+// missing or failing login degrades to an empty token (workflow_transition/bulk_query_action jobs
+// then fail, logged per job) rather than refusing to start.
+func serviceTokenSource(ctx context.Context, targetBaseURL string) *httpx.ServiceTokenSource {
 	loginURL, ok := env.Lookup("CRON_LOGIN_URL")
 	if !ok {
 		loginURL = strings.TrimSuffix(targetBaseURL, "/") + "/auth/login"
 	}
-	serviceEmail, hasEmail := env.Lookup("CRON_SERVICE_EMAIL")
-	servicePassword, hasPassword := env.Lookup("CRON_SERVICE_PASSWORD")
-
-	var serviceToken *httpx.ServiceTokenSource
-	switch {
-	case hasEmail && hasPassword:
-		st, err := httpx.StartServiceTokenSource(
-			ctx,
-			httpClient,
-			loginURL,
-			serviceEmail,
-			servicePassword,
-		)
-		if err != nil {
-			slog.Warn(
-				"failed to log in with CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD — workflow_transition/bulk_query_action jobs will fail until this is fixed; webhook jobs are unaffected",
-				standard.LogError,
-				err,
-			)
-			serviceToken = httpx.NewStaticServiceTokenSource("")
-		} else {
-			serviceToken = st
-		}
-	default:
+	email, hasEmail := env.Lookup("CRON_SERVICE_EMAIL")
+	password, hasPassword := env.Lookup("CRON_SERVICE_PASSWORD")
+	if !hasEmail || !hasPassword {
 		slog.Warn(
 			"CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD are unset — workflow_transition/bulk_query_action jobs will fail; webhook jobs are unaffected. Provision one with `dev-tools create-user`/`dev-tools seed-admin` and grant it whatever role the jobs it runs need.",
 		)
-		serviceToken = httpx.NewStaticServiceTokenSource("")
+		return httpx.NewStaticServiceTokenSource("")
 	}
-
-	// workflow_transition/bulk_query_action jobs' entity CRUD backend: the owning app's REST API
-	// (roadmap 116). A missing CRON_TARGET_URL only fails these two job types; everything else runs.
-	var targetBackend action.Backend
-	if targetURL, ok := env.Lookup("CRON_TARGET_URL"); ok && targetURL != "" {
-		targetBackend = recordclient.New(targetURL, serviceToken)
-	} else {
-		slog.Warn(
-			"CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs will fail; webhook/email jobs are unaffected. Point it at the owning app's HTTP base URL.",
-		)
-	}
-
-	slog.Info("connecting to postgres...")
-	pool, err := pgxpool.New(ctx, config.OutboxDatabaseURLOrDefault())
+	source, err := httpx.StartServiceTokenSource(
+		ctx,
+		httpx.DefaultClient(),
+		loginURL,
+		email,
+		password,
+	)
 	if err != nil {
-		slog.Error("connecting to postgres", standard.LogError, err)
-		os.Exit(1)
+		slog.Warn(
+			"failed to log in with CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD — workflow_transition/bulk_query_action jobs will fail until this is fixed; webhook jobs are unaffected",
+			standard.LogError,
+			err,
+		)
+		return httpx.NewStaticServiceTokenSource("")
 	}
-	defer pool.Close()
-	if err := dbmigrate.Require(ctx, pool, migrations.FS); err != nil {
-		slog.Error("the database is not migrated", standard.LogError, err)
-		os.Exit(1)
-	}
+	return source
+}
 
-	// Same backend picker every other binary uses, so a deployment configures Vault/AWS/GCP once
-	// and every process agrees on where a tenant's credentials live. A backend that fails to
-	// construct degrades to nil rather than refusing to boot — most job types need no credential
-	// at all, and only the jobs that asked for one should fail.
-	var secretStore secrets.Store
-	secretManager, err := backend.NewManager(ctx, backend.ConfigFromAppConfig(config), pool)
+// targetBackend is the owning app's REST API, which workflow_transition and bulk_query_action jobs
+// write through (roadmap 116). Without it only those two job types fail.
+func targetBackend(token *httpx.ServiceTokenSource) action.Backend {
+	if url, ok := env.Lookup("CRON_TARGET_URL"); ok && url != "" {
+		return recordclient.New(url, token)
+	}
+	slog.Warn(
+		"CRON_TARGET_URL is unset — workflow_transition/bulk_query_action jobs will fail; webhook/email jobs are unaffected. Point it at the owning app's HTTP base URL.",
+	)
+	return nil
+}
+
+// secretBackend is the same picker every other binary uses, so a deployment configures
+// Vault/AWS/GCP once. A backend that cannot be built degrades to nil: only the jobs that ask for a
+// credential should fail.
+func secretBackend(ctx context.Context, cfg *config.App, pool *pgxpool.Pool) secrets.Store {
+	manager, err := backend.NewManager(ctx, backend.ConfigFromAppConfig(cfg), pool)
 	if err != nil {
 		slog.Warn(
 			"no secret backend available — webhook jobs requesting their tenant's stored credential will fail; every other job type is unaffected",
 			standard.LogError,
 			err,
 		)
-	} else {
-		secretStore = secretManager
+		return nil
 	}
+	return manager
+}
 
-	executorConfig := &scheduler.ExecutorConfig{
-		TargetBaseURL: targetBaseURL,
-		TargetBackend: targetBackend,
-		ServiceToken:  serviceToken,
-		SMTP: scheduler.SmtpConfig{
-			Host:     config.SMTPHost,
-			Port:     config.SMTPPort,
-			User:     config.SMTPUser,
-			Password: config.SMTPPassword,
-			From:     config.SMTPFrom,
-		},
-		Webhook: scheduler.WebhookPolicyFromEnv(),
-		Secrets: secretStore,
+// mainDatabase is the pool of DATABASE_URL, which is the outbox pool unless OUTBOX_DATABASE_URL
+// points the outbox somewhere else. It is opened on first use.
+type mainDatabase struct {
+	cfg         *config.App
+	outbox, own *pgxpool.Pool
+}
 
-		DirectConcurrency: int(env.Int("CRON_DIRECT_CONCURRENCY", 0)),
-		DefaultTenant:     defaultTenant(),
+func (m *mainDatabase) pool(ctx context.Context) (*pgxpool.Pool, error) {
+	if m.cfg.OutboxDatabaseURLOrDefault() == m.cfg.DatabaseURL {
+		return m.outbox, nil
 	}
-	tickerConfig := scheduler.TickerConfig{
-		Interval:  tickMs,
-		BatchSize: batchSize,
+	if m.own != nil {
+		return m.own, nil
 	}
+	pool, err := pgxpool.New(ctx, m.cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to postgres for maintenance: %w", err)
+	}
+	m.own = pool
+	return pool, nil
+}
 
-	slog.Info(
-		"ready, ticking and listening",
-		"tick_ms",
-		tickMs,
-		"batch_size",
-		batchSize,
-		"target_base_url",
-		targetBaseURL,
-	)
+func (m *mainDatabase) close() {
+	if m.own != nil {
+		m.own.Close()
+	}
+}
 
-	executorConnect := func() (eventbus.EventBus, error) { return eventbus.ConnectRabbitEventBus(config.RabbitMQURL) }
-	triggerConnect := func() (eventbus.EventBus, error) { return eventbus.ConnectRabbitEventBus(config.RabbitMQURL) }
-
-	// OAUTH_CLEANUP_INTERVAL_SECONDS=0 turns the OAuth2 expired-token sweep off. Its pool is the
-	// main DATABASE_URL one (where /oauth/token writes), which only differs from pool above when
-	// OUTBOX_DATABASE_URL points the outbox somewhere else.
-	oauthCleanupSecs := uint64(env.Int("OAUTH_CLEANUP_INTERVAL_SECONDS", 3600))
-	var oauthPool *pgxpool.Pool
-	if oauthCleanupSecs != 0 {
-		if config.OutboxDatabaseURLOrDefault() == config.DatabaseURL {
-			oauthPool = pool
-		} else {
-			oauthPool, err = pgxpool.New(ctx, config.DatabaseURL)
-			if err != nil {
-				slog.Error("connecting to postgres for oauth cleanup", standard.LogError, err)
-				os.Exit(1)
-			}
+// startMaintenance runs the OAuth2 expired-token sweep and the audit partition upkeep, both against
+// the main database (where /oauth/token and meta_audit_trail_entries live). An interval of 0 turns
+// one off.
+func startMaintenance(ctx context.Context, g *errgroup.Group, main *mainDatabase) error {
+	if every := env.Int("OAUTH_CLEANUP_INTERVAL_SECONDS", 3600); every != 0 {
+		pool, err := main.pool(ctx)
+		if err != nil {
+			return err
 		}
-	}
-
-	// AUDIT_PARTITION_INTERVAL_SECONDS=0 turns audit partition maintenance off. It runs against
-	// the main DATABASE_URL, where meta_audit_trail_entries lives (audit.PostgresStore's pool).
-	auditPartitionSecs := uint64(env.Int("AUDIT_PARTITION_INTERVAL_SECONDS", 86400))
-	auditMonthsAhead := int(env.Int("AUDIT_PARTITION_MONTHS_AHEAD", 3))
-	var auditPool *pgxpool.Pool
-	if auditPartitionSecs != 0 {
-		switch {
-		case oauthPool != nil:
-			auditPool = oauthPool
-		case config.OutboxDatabaseURLOrDefault() == config.DatabaseURL:
-			auditPool = pool
-		default:
-			auditPool, err = pgxpool.New(ctx, config.DatabaseURL)
-			if err != nil {
-				slog.Error(
-					"connecting to postgres for audit partition maintenance",
-					standard.LogError,
-					err,
-				)
-				os.Exit(1)
-			}
-		}
-	}
-
-	g, gctx := errgroup.WithContext(ctx)
-	g.Go(func() error { return scheduler.RunTicker(gctx, pool, executorConfig, tickerConfig) })
-	g.Go(func() error { return scheduler.RunExecutor(gctx, executorConnect, pool, executorConfig) })
-	g.Go(
-		func() error { return scheduler.RunTriggerListener(gctx, triggerConnect, pool, executorConfig) },
-	)
-	if oauthPool != nil {
 		g.Go(func() error {
-			scheduler.RunOAuthCleanup(gctx, oauthPool, time.Duration(oauthCleanupSecs)*time.Second)
+			scheduler.RunOAuthCleanup(ctx, pool, time.Duration(every)*time.Second)
 			return nil
 		})
 	}
-
-	if auditPool != nil {
+	if every := env.Int("AUDIT_PARTITION_INTERVAL_SECONDS", 86400); every != 0 {
+		pool, err := main.pool(ctx)
+		if err != nil {
+			return err
+		}
+		monthsAhead := env.Int("AUDIT_PARTITION_MONTHS_AHEAD", 3)
 		g.Go(func() error {
 			scheduler.RunAuditPartitionMaintenance(
-				gctx,
-				auditPool,
-				time.Duration(auditPartitionSecs)*time.Second,
-				auditMonthsAhead,
+				ctx,
+				pool,
+				time.Duration(every)*time.Second,
+				monthsAhead,
 			)
 			return nil
 		})
 	}
-
-	runErr := g.Wait()
-
-	if auditPool != nil && auditPool != pool && auditPool != oauthPool {
-		auditPool.Close()
-	}
-
-	if oauthPool != nil && oauthPool != pool {
-		oauthPool.Close()
-	}
-
-	if runErr != nil {
-		slog.Error("cron-scheduler exited with an error", standard.LogError, runErr)
-		os.Exit(1)
-	}
+	return nil
 }
 
 func signalContext() (context.Context, context.CancelFunc) {

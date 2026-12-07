@@ -3,6 +3,7 @@ package eventbus
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -83,52 +84,64 @@ func (r *HandlerRegistry) Run(
 		retryPolicy,
 		connect,
 		func(ctx context.Context, event *ConsumedEvent) {
-			var matched []handlerFn
-			for _, h := range handlers {
-				if topicMatches(h.pattern, event.RoutingKey) {
-					matched = append(matched, h.handler)
-				}
-			}
-			if len(matched) == 0 {
-				event.AckLogged()
-				return
-			}
-
-			var wg sync.WaitGroup
-			errs := make([]error, len(matched))
-			for i, h := range matched {
-				wg.Add(1)
-				go func(i int, h handlerFn) {
-					defer wg.Done()
-					errs[i] = h(ctx, event)
-				}(i, h)
-			}
-			wg.Wait()
-
-			var failures []error
-			for _, err := range errs {
-				if err != nil {
-					failures = append(failures, err)
-				}
-			}
-			if len(failures) == 0 {
-				event.AckLogged()
-				return
-			}
-			for _, err := range failures {
-				slog.Warn(
-					"event handler failed",
-					standard.LogRoutingKey,
-					event.RoutingKey,
-					standard.LogError,
-					err,
-				)
-			}
-			if retryPolicy != nil {
-				_ = event.RetryOrGiveUp(ctx, retryPolicy)
-			} else {
-				event.NackLogged(false)
-			}
+			settleAll(
+				ctx,
+				event,
+				retryPolicy,
+				runAll(ctx, matching(handlers, event.RoutingKey), event),
+			)
 		},
 	)
+}
+
+func matching(handlers []registeredHandler, routingKey string) []handlerFn {
+	var out []handlerFn
+	for _, h := range handlers {
+		if topicMatches(h.pattern, routingKey) {
+			out = append(out, h.handler)
+		}
+	}
+	return out
+}
+
+// runAll runs the handlers concurrently and returns the errors of those that failed.
+func runAll(ctx context.Context, handlers []handlerFn, event *ConsumedEvent) []error {
+	var wg sync.WaitGroup
+	errs := make([]error, len(handlers))
+	for i, h := range handlers {
+		wg.Add(1)
+		go func(i int, h handlerFn) {
+			defer wg.Done()
+			errs[i] = h(ctx, event)
+		}(i, h)
+	}
+	wg.Wait()
+	return slices.DeleteFunc(errs, func(err error) bool { return err == nil })
+}
+
+// settleAll acks an event nothing failed on, and otherwise retries or dead-letters it.
+func settleAll(
+	ctx context.Context,
+	event *ConsumedEvent,
+	retryPolicy *RetryPolicy,
+	failures []error,
+) {
+	if len(failures) == 0 {
+		event.AckLogged()
+		return
+	}
+	for _, err := range failures {
+		slog.Warn(
+			"event handler failed",
+			standard.LogRoutingKey,
+			event.RoutingKey,
+			standard.LogError,
+			err,
+		)
+	}
+	if retryPolicy != nil {
+		_ = event.RetryOrGiveUp(ctx, retryPolicy)
+		return
+	}
+	event.NackLogged(false)
 }

@@ -16,18 +16,28 @@ import (
 func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *atomic.Int32) {
 	t.Helper()
 	zoneCalls = &atomic.Int32{}
-	requireAuth := func(w http.ResponseWriter, r *http.Request) bool {
+	scanning = authenticated(scanningService(t))
+	zones = authenticated(zonesService(zoneCalls))
+	t.Cleanup(func() {
+		scanning.Close()
+		zones.Close()
+	})
+	return scanning, zones, zoneCalls
+}
+
+func authenticated(next http.HandlerFunc) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer good" {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"no"}}`))
-			return false
-		}
-		return true
-	}
-	scanning = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !requireAuth(w, r) {
 			return
 		}
+		next(w, r)
+	}))
+}
+
+func scanningService(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/metadata/entities":
 			_, _ = w.Write(
@@ -52,11 +62,11 @@ func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *at
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	zones = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !requireAuth(w, r) {
-			return
-		}
+	}
+}
+
+func zonesService(zoneCalls *atomic.Int32) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/metadata/entities":
 			_, _ = w.Write(
@@ -86,9 +96,7 @@ func fakeServices(t *testing.T) (scanning, zones *httptest.Server, zoneCalls *at
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(func() { scanning.Close(); zones.Close() })
-	return scanning, zones, zoneCalls
+	}
 }
 
 func gatewayFor(t *testing.T, scanning, zones *httptest.Server) *httptest.Server {

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
+	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/reconciler"
@@ -43,6 +45,17 @@ func loadEntityFromFile(path string) (metadata.EntityDefinition, error) {
 	return parsed.Data, nil
 }
 
+const reconcilePlanUsage = "Usage: dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]\n" +
+	"  --fail-on-destructive: exit non-zero if the plan drops an FK, a unique constraint or a sync trigger,\n" +
+	"    or if a field's kind no longer matches its column type — for a CI/review gate.\n" +
+	"  entityJsonPath: a local file holding exactly\n" +
+	"    what GET /metadata/entities/<entity> returns, e.g.:\n" +
+	"    curl -H \"Authorization: Bearer $TOKEN\" <baseUrl>/metadata/entities/<entity> -o entity.json\n" +
+	"  tableName: the entity's own real, already-qualified table_name, e.g. \"waf.ddos_policies\".\n" +
+	"  Prints the SQL a real Reconcile() would run — nothing is executed. Review it, then apply\n" +
+	"  by hand. A service's own migrations come from `<service> migrate generate` (docs/migrations.md);\n" +
+	"  this command is for looking at how one live table differs from a definition.\n"
+
 // reconcilePlan prints the SQL a real Reconcile() for this (tenant, entity) would run, without
 // executing any of it: a look at how one live table differs from a definition. A service's
 // migrations are not made with it (`<service> migrate generate`).
@@ -52,51 +65,13 @@ func loadEntityFromFile(path string) (metadata.EntityDefinition, error) {
 // public API shape), so it's a required 3rd argument here — pass the entity's own real,
 // already-qualified table_name (e.g. "waf.ddos_policies"), not a generic default.
 func reconcilePlan(args []string) error {
-	failOnDestructive := false
-	var kept []string
-	for _, a := range args {
-		if a == "--fail-on-destructive" {
-			failOnDestructive = true
-			continue
-		}
-		kept = append(kept, a)
-	}
-	args = kept
+	failOnDestructive := slices.Contains(args, "--fail-on-destructive")
+	args = slices.DeleteFunc(
+		slices.Clone(args),
+		func(a string) bool { return a == "--fail-on-destructive" },
+	)
 	if len(args) < 5 {
-		fmt.Fprintln(
-			os.Stderr,
-			"Usage: dev-tools reconcile-plan <tenantId> <entityJsonPath> <tableName> [--fail-on-destructive]",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"  --fail-on-destructive: exit non-zero if the plan drops an FK, a unique constraint or a sync trigger,",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"    or if a field's kind no longer matches its column type — for a CI/review gate.",
-		)
-		fmt.Fprintln(os.Stderr, "  entityJsonPath: a local file holding exactly")
-		fmt.Fprintln(os.Stderr, "    what GET /metadata/entities/<entity> returns, e.g.:")
-		fmt.Fprintln(
-			os.Stderr,
-			"    curl -H \"Authorization: Bearer $TOKEN\" <baseUrl>/metadata/entities/<entity> -o entity.json",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"  tableName: the entity's own real, already-qualified table_name, e.g. \"waf.ddos_policies\".",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"  Prints the SQL a real Reconcile() would run — nothing is executed. Review it, then apply",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"  by hand. A service's own migrations come from `<service> migrate generate` (docs/migrations.md);",
-		)
-		fmt.Fprintln(
-			os.Stderr,
-			"  this command is for looking at how one live table differs from a definition.",
-		)
+		fmt.Fprint(os.Stderr, reconcilePlanUsage)
 		os.Exit(1)
 	}
 
@@ -140,6 +115,30 @@ func reconcilePlan(args []string) error {
 	planned := reconciler.Plan(desired, actual, nil)
 	mismatches := reconciler.ColumnTypeMismatches(desired, actual)
 
+	printPlan(entity.Name, desired.Table, tenantID, planned, mismatches)
+	destructive := 0
+	for _, p := range planned {
+		if p.Destructive {
+			destructive++
+		}
+	}
+	if failOnDestructive && (destructive > 0 || len(mismatches) > 0) {
+		return fmt.Errorf(
+			"plan has %d destructive operation(s) and %d column type change(s); failing as requested (--fail-on-destructive)",
+			destructive,
+			len(mismatches),
+		)
+	}
+	return nil
+}
+
+// printPlan writes the SQL a real Reconcile would run; nothing is executed.
+func printPlan(
+	entity, table string,
+	tenantID uuid.UUID,
+	planned []reconciler.PlannedOp,
+	mismatches []reconciler.TypeMismatch,
+) {
 	for _, m := range mismatches {
 		fmt.Printf(
 			"-- TYPE CHANGE NOT APPLIED: column %q is %s but the field now wants %s. Reconcile refuses this; change it with the widen_type migration first. --\n",
@@ -148,57 +147,41 @@ func reconcilePlan(args []string) error {
 			m.Want,
 		)
 	}
-	destructive := 0
-	for _, p := range planned {
-		if p.Destructive {
-			destructive++
-		}
-	}
-	gate := func() error {
-		if failOnDestructive && (destructive > 0 || len(mismatches) > 0) {
-			return fmt.Errorf(
-				"plan has %d destructive operation(s) and %d column type change(s); failing as requested (--fail-on-destructive)",
-				destructive,
-				len(mismatches),
-			)
-		}
-		return nil
-	}
 	if len(planned) == 0 {
 		fmt.Printf(
 			"-- No changes: %q (table %q) already matches this EntityDefinition. --\n",
-			entity.Name,
-			desired.Table,
+			entity,
+			table,
 		)
-		return gate()
+		return
 	}
-
 	fmt.Printf(
 		"-- %d planned operation(s) for entity %q (tenant %s), table %q --\n",
 		len(planned),
-		entity.Name,
+		entity,
 		tenantID,
-		desired.Table,
+		table,
 	)
 	fmt.Println("-- Nothing has been executed — review, then apply by hand. --")
-	for _, plannedOp := range planned {
-		if len(plannedOp.SQL) == 0 {
-			fmt.Printf(
-				"-- %v: checkpointed batch backfill, not a single SQL statement — run a real Reconcile() to apply it\n",
-				plannedOp.Op,
-			)
-			continue
-		}
-		if plannedOp.Destructive {
-			fmt.Println(
-				"-- DESTRUCTIVE: removes a constraint, a uniqueness guarantee or a trigger --",
-			)
-		}
-		for _, stmt := range plannedOp.SQL {
-			fmt.Printf("%s;\n", stmt)
-		}
+	for _, op := range planned {
+		printOp(op)
 	}
-	return gate()
+}
+
+func printOp(op reconciler.PlannedOp) {
+	if len(op.SQL) == 0 {
+		fmt.Printf(
+			"-- %v: checkpointed batch backfill, not a single SQL statement — run a real Reconcile() to apply it\n",
+			op.Op,
+		)
+		return
+	}
+	if op.Destructive {
+		fmt.Println("-- DESTRUCTIVE: removes a constraint, a uniqueness guarantee or a trigger --")
+	}
+	for _, stmt := range op.SQL {
+		fmt.Printf("%s;\n", stmt)
+	}
 }
 
 // migrateToNativeColumns moves one entity's table from the pre-Phase-106 shape (every field inside a

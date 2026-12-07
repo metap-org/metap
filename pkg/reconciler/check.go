@@ -52,7 +52,13 @@ func Check(
 			fmt.Sprintf("%s.%s is %s, the field needs %s", desired.Table, m.Column, m.Have, m.Want),
 		)
 	}
-	ops := Diff(desired, actual, nil)
+	gap.addOps(desired.Table, Diff(desired, actual, nil))
+	return gap, nil
+}
+
+// addOps reads what a reconcile would do as what is missing and what is extra. An object that
+// would be dropped only to be built again is missing, not extra.
+func (gap *SchemaGap) addOps(table string, ops []DdlOp) {
 	rebuilt := map[string]bool{}
 	for _, op := range ops {
 		switch op.Kind {
@@ -65,44 +71,41 @@ func Check(
 		}
 	}
 	for _, op := range ops {
-		switch op.Kind {
-		case OpAddColumn:
-			gap.Missing = append(gap.Missing, "column "+desired.Table+"."+op.ColumnName)
-		case OpCreateIndexConcurrently:
-			gap.Missing = append(
-				gap.Missing,
-				"index "+op.IndexName+" on "+desired.Table+" (absent, invalid or different)",
-			)
-		case OpAddForeignKeyNotValid:
-			gap.Missing = append(gap.Missing, "foreign key "+op.FkName+" on "+desired.Table)
-		case OpValidateForeignKey:
-			if !rebuilt[op.FkName] {
-				gap.Missing = append(
-					gap.Missing,
-					"validation of foreign key "+op.FkName+" on "+desired.Table,
-				)
-			}
-		case OpAddUnique:
-			gap.Missing = append(
-				gap.Missing,
-				"unique constraint "+op.UniqueName+" on "+desired.Table,
-			)
-		case OpDropIndexConcurrently:
-			if !rebuilt[op.IndexName] {
-				gap.Extra = append(gap.Extra, "index "+op.IndexName+" on "+desired.Table)
-			}
-		case OpDropForeignKey:
-			if !rebuilt[op.FkName] {
-				gap.Extra = append(gap.Extra, "foreign key "+op.FkName+" on "+desired.Table)
-			}
-		case OpDropUnique:
-			if !rebuilt[op.UniqueName] {
-				gap.Extra = append(
-					gap.Extra,
-					"unique constraint "+op.UniqueName+" on "+desired.Table,
-				)
-			}
+		if missing := missingFor(op, table, rebuilt); missing != "" {
+			gap.Missing = append(gap.Missing, missing)
+		}
+		if extra := extraFor(op, table, rebuilt); extra != "" {
+			gap.Extra = append(gap.Extra, extra)
 		}
 	}
-	return gap, nil
+}
+
+func missingFor(op DdlOp, table string, rebuilt map[string]bool) string {
+	switch op.Kind {
+	case OpAddColumn:
+		return "column " + table + "." + op.ColumnName
+	case OpCreateIndexConcurrently:
+		return "index " + op.IndexName + " on " + table + " (absent, invalid or different)"
+	case OpAddForeignKeyNotValid:
+		return "foreign key " + op.FkName + " on " + table
+	case OpValidateForeignKey:
+		if !rebuilt[op.FkName] {
+			return "validation of foreign key " + op.FkName + " on " + table
+		}
+	case OpAddUnique:
+		return "unique constraint " + op.UniqueName + " on " + table
+	}
+	return ""
+}
+
+func extraFor(op DdlOp, table string, rebuilt map[string]bool) string {
+	switch {
+	case op.Kind == OpDropIndexConcurrently && !rebuilt[op.IndexName]:
+		return "index " + op.IndexName + " on " + table
+	case op.Kind == OpDropForeignKey && !rebuilt[op.FkName]:
+		return "foreign key " + op.FkName + " on " + table
+	case op.Kind == OpDropUnique && !rebuilt[op.UniqueName]:
+		return "unique constraint " + op.UniqueName + " on " + table
+	}
+	return ""
 }

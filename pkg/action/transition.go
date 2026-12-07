@@ -15,18 +15,25 @@ import (
 	"github.com/metap-org/metap/pkg/workflow"
 )
 
+// Move is the workflow transition a caller asks for, and the version of the record it was
+// decided on.
+type Move struct {
+	Action          string
+	ExpectedVersion int32
+}
+
 // Transition moves a record along its workflow: resolve, authorize the entity for this action, load
 // the record, authorize it, prepare the next state (guard, validation, validator), persist.
 func (s *Service) Transition(
 	ctx context.Context,
 	entityName string,
 	id uuid.UUID,
-	action string,
-	expectedVersion int32,
+	move Move,
 	payload Object,
 	rc *permission.RequestContext,
 	reason *string,
 ) (Record, error) {
+	action, expectedVersion := move.Action, move.ExpectedVersion
 	c, err := s.resolve(ctx, rc, entityName)
 	if err != nil {
 		return Record{}, err
@@ -67,9 +74,11 @@ func (s *Service) Transition(
 				tx,
 				c.entity,
 				record.ID,
-				action,
-				p.fromState,
-				p.toState,
+				workflow.Step{
+					Action: action,
+					From:   p.fromState,
+					To:     p.toState,
+				},
 				rc,
 			); err != nil {
 				return err
@@ -80,9 +89,11 @@ func (s *Service) Transition(
 				c.entity,
 				c.tenantID,
 				record.ID,
-				action,
-				p.fromState,
-				p.toState,
+				workflow.Step{
+					Action: action,
+					From:   p.fromState,
+					To:     p.toState,
+				},
 				userID,
 			)
 		},

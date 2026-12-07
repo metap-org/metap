@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/metap-org/metap/pkg/kit/ascii"
 )
 
 // Level is who may write a key — and, for LevelOperator, that nobody may. See Registry's doc
@@ -65,25 +67,6 @@ func boolValue(v json.RawMessage) error {
 	return nil
 }
 
-// stringList accepts a JSON array of at most maxItems non-empty strings of at most maxLen bytes.
-func stringList(maxItems, maxLen int) func(json.RawMessage) error {
-	return func(v json.RawMessage) error {
-		var list []string
-		if err := json.Unmarshal(v, &list); err != nil {
-			return fmt.Errorf("must be a list of strings")
-		}
-		if len(list) > maxItems {
-			return fmt.Errorf("at most %d entries", maxItems)
-		}
-		for _, s := range list {
-			if strings.TrimSpace(s) == "" || len(s) > maxLen {
-				return fmt.Errorf("every entry must be 1 to %d characters", maxLen)
-			}
-		}
-		return nil
-	}
-}
-
 func num(n float64) json.RawMessage {
 	b, _ := json.Marshal(n)
 	return b
@@ -99,14 +82,14 @@ func emptyObjectMarker() json.RawMessage {
 }
 
 // positiveIntIn rejects anything that is not a positive integer within [min, max].
-func positiveIntIn(min, max float64) func(json.RawMessage) error {
+func positiveIntIn(minimum, maximum float64) func(json.RawMessage) error {
 	return func(v json.RawMessage) error {
 		n, ok := jsonNumber(v)
 		if !ok {
 			return fmt.Errorf("must be a positive integer")
 		}
-		if n != float64(int64(n)) || n < min || n > max {
-			return fmt.Errorf("must be between %v and %v, got %v", min, max, n)
+		if n != float64(int64(n)) || n < minimum || n > maximum {
+			return fmt.Errorf("must be between %v and %v, got %v", minimum, maximum, n)
 		}
 		return nil
 	}
@@ -128,15 +111,11 @@ func hexColor(v json.RawMessage) error {
 		return fmt.Errorf("must be #rgb or #rrggbb, got %d hex digits", len(hex))
 	}
 	for _, c := range hex {
-		if !isHexDigit(c) {
+		if !ascii.IsHexDigit(c) {
 			return fmt.Errorf("must contain hex digits only")
 		}
 	}
 	return nil
-}
-
-func isHexDigit(c rune) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 func cutPrefix(s, prefix string) (string, bool) {

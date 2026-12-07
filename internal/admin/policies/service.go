@@ -221,8 +221,14 @@ func (s *Service) Explain(
 	if req.Field != nil {
 		field = *req.Field
 	}
-	explanation, err := s.store.Explain(ctx, c.RC, req.Entity, req.Action, field, req.Field != nil,
-		permission.JsonObject(req.Record), req.Record != nil)
+	explanation, err := s.store.Explain(ctx, c.RC, permission.ExplainTarget{
+		Entity:    req.Entity,
+		Action:    req.Action,
+		Field:     field,
+		HasField:  req.Field != nil,
+		Record:    permission.JsonObject(req.Record),
+		HasRecord: req.Record != nil,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -50,7 +50,7 @@ func (s *Sink) Atomic(
 		return s.Err
 	}
 	w := &memWriter{emitErr: s.EmitErr}
-	undo := func() {}
+	undo := func() { /* nothing to restore without records */ }
 	if s.Records != nil {
 		undo = s.Records.savepoint()
 	}
@@ -332,12 +332,12 @@ func (r *Records) Transition(
 	_ context.Context,
 	entity string,
 	id uuid.UUID,
-	act string,
-	version int32,
+	move action.Move,
 	data action.Object,
 	_ *permission.RequestContext,
 	_ *string,
 ) (action.Record, error) {
+	act, version := move.Action, move.ExpectedVersion
 	return r.write(Write{
 		Op:     "transition",
 		Entity: entity,

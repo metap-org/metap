@@ -9,7 +9,10 @@
 // ALTER COLUMN TYPE op either).
 package reconciler
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 func NormalizeExpr(expr string) string {
 	noCasts := stripTypeCasts(expr)
@@ -31,23 +34,7 @@ func stripTypeCasts(expr string) string {
 	i := 0
 	for i < len(runes) {
 		if runes[i] == ':' && i+1 < len(runes) && runes[i+1] == ':' {
-			i += 2
-			for i < len(runes) && (isAlnumRune(runes[i]) || runes[i] == '_') {
-				i++
-			}
-			if i < len(runes) && runes[i] == '(' {
-				depth := 1
-				i++
-				for i < len(runes) && depth > 0 {
-					switch runes[i] {
-					case '(':
-						depth++
-					case ')':
-						depth--
-					}
-					i++
-				}
-			}
+			i = skipTypeName(runes, i+2)
 			continue
 		}
 		out.WriteRune(runes[i])
@@ -56,6 +43,26 @@ func stripTypeCasts(expr string) string {
 	return out.String()
 }
 
+// skipTypeName returns where the type name after "::", with its (args), ends.
+func skipTypeName(runes []rune, i int) int {
+	for i < len(runes) && (isAlnumRune(runes[i]) || runes[i] == '_') {
+		i++
+	}
+	if i >= len(runes) || runes[i] != '(' {
+		return i
+	}
+	depth := 1
+	for i++; i < len(runes) && depth > 0; i++ {
+		switch runes[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	return i
+}
+
 func isAlnumRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+	return r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))
 }

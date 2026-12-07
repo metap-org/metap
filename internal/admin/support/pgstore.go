@@ -29,7 +29,13 @@ func (s *PgStore) CreateGrant(
 	hours int,
 	now time.Time,
 ) (*identity.SupportGrant, error) {
-	return identity.CreateSupportGrant(ctx, s.db(), tenant, by, reason, role, hours, now)
+	return identity.CreateSupportGrant(ctx, s.db(), identity.NewSupportGrant{
+		TenantID:  tenant,
+		GrantedBy: by,
+		Reason:    reason,
+		Role:      role,
+		Hours:     hours,
+	}, now)
 }
 
 func (s *PgStore) ListGrants(

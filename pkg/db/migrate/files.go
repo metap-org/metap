@@ -76,64 +76,86 @@ func LoadMigrationsFS(fsys fs.FS) ([]Migration, error) {
 	if err != nil {
 		return nil, err
 	}
-	ups := map[int64]Migration{}
-	type down struct{ name, file, sql string }
-	downs := map[int64]down{}
+	files := scripts{
+		ups:   map[int64]Migration{},
+		downs: map[int64]downScript{},
+	}
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		m := filenamePattern.FindStringSubmatch(entry.Name())
-		if m == nil {
-			continue
-		}
-		version, err := strconv.ParseInt(m[1], 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("migration %s: invalid version prefix: %w", entry.Name(), err)
-		}
-		content, err := fs.ReadFile(fsys, entry.Name())
-		if err != nil {
+		if err := files.read(fsys, entry.Name()); err != nil {
 			return nil, err
 		}
-		name := strings.ReplaceAll(m[2], "_", " ")
-		if m[3] == ".down" {
-			if other, dup := downs[version]; dup {
-				return nil, fmt.Errorf(
-					"two down scripts for version %d: %s and %s",
-					version,
-					other.file,
-					entry.Name(),
-				)
-			}
-			downs[version] = down{name, entry.Name(), string(content)}
-			continue
-		}
-		if other, dup := ups[version]; dup {
-			return nil, fmt.Errorf(
-				"two migrations numbered %d: %s and %s",
+	}
+	return files.paired()
+}
+
+type downScript struct{ name, file, sql string }
+
+// scripts are the migration files of one directory by version.
+type scripts struct {
+	ups   map[int64]Migration
+	downs map[int64]downScript
+}
+
+// read adds the file when it is named like a migration or its down script.
+func (s scripts) read(fsys fs.FS, filename string) error {
+	m := filenamePattern.FindStringSubmatch(filename)
+	if m == nil {
+		return nil
+	}
+	version, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return fmt.Errorf("migration %s: invalid version prefix: %w", filename, err)
+	}
+	content, err := fs.ReadFile(fsys, filename)
+	if err != nil {
+		return err
+	}
+	name := strings.ReplaceAll(m[2], "_", " ")
+	if m[3] == ".down" {
+		if other, dup := s.downs[version]; dup {
+			return fmt.Errorf(
+				"two down scripts for version %d: %s and %s",
 				version,
-				other.Filename,
-				entry.Name(),
+				other.file,
+				filename,
 			)
 		}
-		ups[version] = Migration{
-			Version:     version,
-			Description: name,
-			Filename:    entry.Name(),
-			SQL:         string(content),
-			Checksum:    sha256.Sum256(content),
-		}
+		s.downs[version] = downScript{name, filename, string(content)}
+		return nil
 	}
-	for version, d := range downs {
-		up, ok := ups[version]
+	if other, dup := s.ups[version]; dup {
+		return fmt.Errorf(
+			"two migrations numbered %d: %s and %s",
+			version,
+			other.Filename,
+			filename,
+		)
+	}
+	s.ups[version] = Migration{
+		Version:     version,
+		Description: name,
+		Filename:    filename,
+		SQL:         string(content),
+		Checksum:    sha256.Sum256(content),
+	}
+	return nil
+}
+
+// paired gives every down script to its migration and returns them in version order.
+func (s scripts) paired() ([]Migration, error) {
+	for version, d := range s.downs {
+		up, ok := s.ups[version]
 		if !ok || up.Description != d.name {
 			return nil, fmt.Errorf("%s has no migration of the same number and name", d.file)
 		}
 		up.Down, up.DownFilename = d.sql, d.file
-		ups[version] = up
+		s.ups[version] = up
 	}
-	out := make([]Migration, 0, len(ups))
-	for _, m := range ups {
+	out := make([]Migration, 0, len(s.ups))
+	for _, m := range s.ups {
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })

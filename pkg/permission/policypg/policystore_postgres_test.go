@@ -35,15 +35,14 @@ func TestCreateListAndDeleteRoundTripAgainstRealPostgres(t *testing.T) {
 	created, err := store.CreatePolicy(
 		ctx,
 		tenantID,
-		"crm.customers",
-		"read",
-		[]string{"sales"},
-		true,
-		nil,
-		nil,
-		"",
-		&subject,
-		permission.EffectAllow,
+		permission.NewPolicy{
+			Entity:   "crm.customers",
+			Action:   "read",
+			Roles:    []string{"sales"},
+			HasRoles: true,
+			Subject:  &subject,
+			Effect:   permission.EffectAllow,
+		},
 	)
 	require.NoError(t, err)
 	require.Equal(t, "crm.customers", created.Entity, "got %+v", created)
@@ -87,8 +86,13 @@ func TestCreatePolicyWithConditionRoundTripsJsonb(t *testing.T) {
 	)
 
 	subject := permission.SubjectRecord
-	created, err := store.CreatePolicy(ctx, tenantID, "crm.customers", "update", nil, false,
-		&condition, nil, "", &subject, permission.EffectAllow)
+	created, err := store.CreatePolicy(ctx, tenantID, permission.NewPolicy{
+		Entity:    "crm.customers",
+		Action:    "update",
+		Condition: &condition,
+		Subject:   &subject,
+		Effect:    permission.EffectAllow,
+	})
 	require.NoError(t, err)
 	require.NotNil(t, created.Condition, "expected a condition")
 	require.Equal(t, "record", created.Subject, "got subject %q", created.Subject)
@@ -116,15 +120,15 @@ func TestLoadContextPoliciesMatchesFindContextPolicies(t *testing.T) {
 		_, err := store.CreatePolicy(
 			ctx,
 			tenant,
-			entity,
-			action,
-			roles,
-			roles != nil,
-			nil,
-			nil,
-			field,
-			subject,
-			effect,
+			permission.NewPolicy{
+				Entity:   entity,
+				Action:   action,
+				Roles:    roles,
+				HasRoles: roles != nil,
+				Field:    field,
+				Subject:  subject,
+				Effect:   effect,
+			},
 		)
 		require.NoError(t, err)
 	}

@@ -78,7 +78,10 @@ func run(
 	reached := false
 	h := mw(
 		http.HandlerFunc(
-			func(w http.ResponseWriter, _ *http.Request) { reached = true; w.WriteHeader(http.StatusNoContent) },
+			func(w http.ResponseWriter, _ *http.Request) {
+				reached = true
+				w.WriteHeader(http.StatusNoContent)
+			},
 		),
 	)
 	req := httptest.NewRequest(http.MethodGet, "/api/"+entity, nil)

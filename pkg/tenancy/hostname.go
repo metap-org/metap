@@ -4,7 +4,11 @@
 // never as an authorization fact.
 package tenancy
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/metap-org/metap/pkg/kit/ascii"
+)
 
 // NormalizeHostname lowercases, drops a trailing dot and any :port suffix, and refuses anything
 // that isn't plausibly a hostname. Returns ("", false) rather than a sanitized best-effort: a
@@ -21,7 +25,7 @@ func NormalizeHostname(raw string) (string, bool) {
 		return "", false
 	}
 	for _, c := range host {
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') {
+		if !ascii.IsLower(c) && !ascii.IsDigit(c) && c != '-' && c != '.' {
 			return "", false
 		}
 	}

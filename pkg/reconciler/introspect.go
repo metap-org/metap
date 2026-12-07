@@ -6,9 +6,11 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -40,89 +42,15 @@ func Introspect(
 		return nil, nil
 	}
 
-	frameworkNames := map[string]bool{}
-	for _, name := range FrameworkColumnNames() {
-		frameworkNames[name] = true
-	}
-
 	result := EmptySchema(table)
-
-	columnRows, err := pool.Query(
-		ctx,
-		`SELECT column_name, data_type, is_nullable, character_maximum_length, numeric_precision, numeric_scale
-		 FROM information_schema.columns WHERE table_schema = $2 AND table_name = $1`,
-		bareTable,
-		schema,
-	)
-	if err != nil {
+	t := catalogTable{
+		pool:      pool,
+		schema:    schema,
+		name:      bareTable,
+		qualified: qualified,
+	}
+	if err := t.columns(ctx, tenantID, entityName, &result); err != nil {
 		return nil, err
-	}
-	type colRow struct {
-		name, dataType, isNullable      string
-		charLen, numPrecision, numScale *int32
-	}
-	var colRows []colRow
-	for columnRows.Next() {
-		var r colRow
-		if err := columnRows.Scan(
-			&r.name,
-			&r.dataType,
-			&r.isNullable,
-			&r.charLen,
-			&r.numPrecision,
-			&r.numScale,
-		); err != nil {
-			columnRows.Close()
-			return nil, err
-		}
-		colRows = append(colRows, r)
-	}
-	columnRows.Close()
-	if err := columnRows.Err(); err != nil {
-		return nil, err
-	}
-	for _, r := range colRows {
-		if r.name == legacyDataColumn {
-			// The pre-Phase-106 payload: not a column Diff manages, only a fact about the table.
-			result.HasLegacyData = true
-		}
-	}
-	for _, r := range colRows {
-		if r.name == legacyDataColumn {
-			continue
-		}
-		sqlType := pgTypeToShort(r.dataType, r.charLen, r.numPrecision, r.numScale)
-		var origin ColumnOrigin
-		if frameworkNames[r.name] {
-			origin = ColumnOrigin{Kind: OriginFramework}
-		} else {
-			// Backfilled only matters while the legacy data column still exists; on a native
-			// table there is nothing to copy from. The ledger is the single source here — a
-			// column is "done" when its backfill recorded completion.
-			completed := true
-			if result.HasLegacyData {
-				var err error
-				completed, err = isBackfillCompleted(
-					ctx,
-					pool,
-					tenantID,
-					entityName,
-					BackfillOpID(table, r.name),
-				)
-				if err != nil {
-					return nil, err
-				}
-			}
-			origin = ColumnOrigin{
-				Kind:       OriginNative,
-				Backfilled: completed,
-			}
-		}
-		result.Columns[r.name] = ColumnSpec{
-			SQLType:  sqlType,
-			Nullable: r.isNullable == "YES",
-			Origin:   origin,
-		}
 	}
 	if result.HasLegacyData {
 		triggers, err := legacySyncTriggerFields(ctx, pool, schema, bareTable)
@@ -131,8 +59,97 @@ func Introspect(
 		}
 		result.LegacySyncTriggers = triggers
 	}
+	if err := t.indexes(ctx, &result); err != nil {
+		return nil, err
+	}
+	if err := t.constraints(ctx, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
-	indexRows, err := pool.Query(
+// catalogTable is one table as pg_catalog names it. qualified says the declaration named a schema.
+type catalogTable struct {
+	pool      *pgxpool.Pool
+	schema    string
+	name      string
+	qualified bool
+}
+
+type catalogColumn struct {
+	name, dataType, isNullable      string
+	charLen, numPrecision, numScale *int32
+}
+
+func scanColumn(row pgx.CollectableRow) (catalogColumn, error) {
+	var c catalogColumn
+	err := row.Scan(&c.name, &c.dataType, &c.isNullable, &c.charLen, &c.numPrecision, &c.numScale)
+	return c, err
+}
+
+func (t catalogTable) columns(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entityName string,
+	result *PhysicalSchema,
+) error {
+	rows, err := t.pool.Query(
+		ctx,
+		`SELECT column_name, data_type, is_nullable, character_maximum_length, numeric_precision, numeric_scale
+		 FROM information_schema.columns WHERE table_schema = $2 AND table_name = $1`,
+		t.name,
+		t.schema,
+	)
+	if err != nil {
+		return err
+	}
+	columns, err := pgx.CollectRows(rows, scanColumn)
+	if err != nil {
+		return err
+	}
+	// The pre-Phase-106 payload: not a column Diff manages, only a fact about the table.
+	result.HasLegacyData = slices.ContainsFunc(columns, func(c catalogColumn) bool {
+		return c.name == legacyDataColumn
+	})
+	frameworkNames := FrameworkColumnNames()
+	for _, c := range columns {
+		if c.name == legacyDataColumn {
+			continue
+		}
+		origin := ColumnOrigin{Kind: OriginFramework}
+		if !slices.Contains(frameworkNames, c.name) {
+			// Backfilled only matters while the legacy data column still exists; on a native
+			// table there is nothing to copy from. The ledger is the single source here — a
+			// column is "done" when its backfill recorded completion.
+			completed := true
+			if result.HasLegacyData {
+				completed, err = isBackfillCompleted(
+					ctx,
+					t.pool,
+					tenantID,
+					entityName,
+					BackfillOpID(result.Table, c.name),
+				)
+				if err != nil {
+					return err
+				}
+			}
+			origin = ColumnOrigin{
+				Kind:       OriginNative,
+				Backfilled: completed,
+			}
+		}
+		result.Columns[c.name] = ColumnSpec{
+			SQLType:  pgTypeToShort(c.dataType, c.charLen, c.numPrecision, c.numScale),
+			Nullable: c.isNullable == "YES",
+			Origin:   origin,
+		}
+	}
+	return nil
+}
+
+func (t catalogTable) indexes(ctx context.Context, result *PhysicalSchema) error {
+	rows, err := t.pool.Query(
 		ctx,
 		`SELECT ix.relname AS index_name, pg_get_indexdef(ix.oid) AS indexdef, i.indisvalid, i.indisunique, am.amname
 		 FROM pg_index i
@@ -141,38 +158,47 @@ func Introspect(
 		 JOIN pg_am am ON am.oid = ix.relam
 		 JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
 		 WHERE tbl.relname = $1 AND ns.nspname = $2 AND NOT i.indisprimary`,
-		bareTable,
-		schema,
+		t.name,
+		t.schema,
 	)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for indexRows.Next() {
-		var indexName, indexdef, amname string
-		var valid, unique bool
-		if err := indexRows.Scan(&indexName, &indexdef, &valid, &unique, &amname); err != nil {
-			indexRows.Close()
-			return nil, err
-		}
-		expression, whereClause := extractIndexExpressionAndWhere(indexdef)
-		using := ""
-		if amname != "btree" {
-			using = amname
-		}
-		result.Indexes[indexName] = IndexSpec{
-			Expression:  expression,
-			Unique:      unique,
-			Using:       using,
-			Valid:       valid,
-			WhereClause: whereClause,
-		}
-	}
-	indexRows.Close()
-	if err := indexRows.Err(); err != nil {
-		return nil, err
-	}
+	var indexName, indexdef, amname string
+	var valid, unique bool
+	_, err = pgx.ForEachRow(
+		rows,
+		[]any{&indexName, &indexdef, &valid, &unique, &amname},
+		func() error {
+			expression, whereClause := extractIndexExpressionAndWhere(indexdef)
+			using := ""
+			if amname != "btree" {
+				using = amname
+			}
+			result.Indexes[indexName] = IndexSpec{
+				Expression:  expression,
+				Unique:      unique,
+				Using:       using,
+				Valid:       valid,
+				WhereClause: whereClause,
+			}
+			return nil
+		},
+	)
+	return err
+}
 
-	constraintRows, err := pool.Query(ctx,
+// catalogConstraint is one foreign key or unique constraint row. refTable/refSchema are NULL for a
+// unique constraint: confrelid is 0, so the LEFT JOINs match nothing.
+type catalogConstraint struct {
+	name, kind, onDelete string
+	validated            bool
+	cols, refCols        []string
+	refTable, refSchema  *string
+}
+
+func (t catalogTable) constraints(ctx context.Context, result *PhysicalSchema) error {
+	rows, err := t.pool.Query(ctx,
 		`SELECT c.conname, c.contype::text AS contype, c.convalidated,
 		        array(SELECT attname FROM pg_attribute WHERE attrelid = c.conrelid AND attnum = ANY(c.conkey)) AS cols,
 		        ref.relname AS ref_table,
@@ -185,66 +211,56 @@ func Introspect(
 		 LEFT JOIN pg_class ref ON ref.oid = c.confrelid
 		 LEFT JOIN pg_namespace refns ON refns.oid = ref.relnamespace
 		 WHERE tbl.relname = $1 AND ns.nspname = $2 AND c.contype IN ('f', 'u')`,
-		bareTable, schema)
+		t.name, t.schema)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for constraintRows.Next() {
-		var conname, contype, confdeltype string
-		var convalidated bool
-		var cols, refCols []string
-		// refTable/refSchema are NULL for a "u" (unique) constraint row — its LEFT JOIN onto
-		// pg_class/pg_namespace via confrelid (always 0 for a non-FK constraint) matches
-		// nothing. Only ever dereferenced inside the "f" branch below.
-		var refTable, refSchema *string
-		if err := constraintRows.Scan(
-			&conname,
-			&contype,
-			&convalidated,
-			&cols,
-			&refTable,
-			&refSchema,
-			&refCols,
-			&confdeltype,
-		); err != nil {
-			constraintRows.Close()
-			return nil, err
+	var c catalogConstraint
+	scans := []any{
+		&c.name,
+		&c.kind,
+		&c.validated,
+		&c.cols,
+		&c.refTable,
+		&c.refSchema,
+		&c.refCols,
+		&c.onDelete,
+	}
+	_, err = pgx.ForEachRow(rows, scans, func() error {
+		if c.kind == "u" {
+			result.Uniques[c.name] = UniqueSpec{Columns: c.cols}
+			return nil
 		}
-		switch contype {
-		case "f":
-			// RefTable must be written as Compile writes it (qualified like the table itself), or
-			// Diff would see every FK's RefTable as "changed" on every pass and never converge.
-			qualifiedRefTable := ""
-			if refTable != nil {
-				qualifiedRefTable = *refTable
-			}
-			if refSchema != nil && (qualified || *refSchema != schema) {
-				qualifiedRefTable = *refSchema + "." + qualifiedRefTable
-			}
-			column, refColumn := "", ""
-			if len(cols) > 0 {
-				column = cols[0]
-			}
-			if len(refCols) > 0 {
-				refColumn = refCols[0]
-			}
-			result.ForeignKeys[conname] = FkSpec{
-				Column:    column,
-				RefTable:  qualifiedRefTable,
-				RefColumn: refColumn,
-				OnDelete:  onDeleteFromChar(confdeltype),
-				Validated: convalidated,
-			}
-		case "u":
-			result.Uniques[conname] = UniqueSpec{Columns: cols}
-		}
-	}
-	constraintRows.Close()
-	if err := constraintRows.Err(); err != nil {
-		return nil, err
-	}
+		result.ForeignKeys[c.name] = t.foreignKey(c)
+		return nil
+	})
+	return err
+}
 
-	return &result, nil
+func (t catalogTable) foreignKey(c catalogConstraint) FkSpec {
+	// RefTable must be written as Compile writes it (qualified like the table itself), or
+	// Diff would see every FK's RefTable as "changed" on every pass and never converge.
+	refTable := ""
+	if c.refTable != nil {
+		refTable = *c.refTable
+	}
+	if c.refSchema != nil && (t.qualified || *c.refSchema != t.schema) {
+		refTable = *c.refSchema + "." + refTable
+	}
+	return FkSpec{
+		Column:    first(c.cols),
+		RefTable:  refTable,
+		RefColumn: first(c.refCols),
+		OnDelete:  onDeleteFromChar(c.onDelete),
+		Validated: c.validated,
+	}
+}
+
+func first(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }
 
 func BackfillOpID(table, column string) string {

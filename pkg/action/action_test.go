@@ -267,7 +267,10 @@ func TestWhatIsQueuedAfterTheLastStepIsWrittenWhenTheHandlerReturns(t *testing.T
 			if err := a.Step(
 				ctx,
 				"only",
-				func(context.Context) error { a.Audit("in.step", uuid.New(), nil); return nil },
+				func(context.Context) error {
+					a.Audit("in.step", uuid.New(), nil)
+					return nil
+				},
 			); err != nil {
 				return action.None{}, err
 			}

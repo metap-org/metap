@@ -27,8 +27,6 @@ type fakeStore struct {
 	cleared  []uuid.UUID
 	sessions []identity.SupportSession
 	unreach  map[uuid.UUID]bool
-	failRole bool
-	removed  []uuid.UUID
 }
 
 func newFake() *fakeStore {

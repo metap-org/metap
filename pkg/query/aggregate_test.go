@@ -3,6 +3,7 @@ package query
 // Pure unit tests for aggregate planning logic.
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -101,7 +102,8 @@ func TestPlanAggregateRejectsGroupingByANonGroupableField(t *testing.T) {
 			Limit:   DefaultGroups,
 		},
 		qpTestContext(uuid.New()), nil)
-	_, ok := err.(*InvalidAggregateError)
+	var invalidAggregateError *InvalidAggregateError
+	ok := errors.As(err, &invalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
 }
 
@@ -130,7 +132,8 @@ func TestPlanAggregateRejectsSumOverANonNumericField(t *testing.T) {
 			Limit:   DefaultGroups,
 		},
 		qpTestContext(uuid.New()), nil)
-	_, ok := err.(*InvalidAggregateError)
+	var invalidAggregateError *InvalidAggregateError
+	ok := errors.As(err, &invalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
 }
 
@@ -165,7 +168,8 @@ func TestPlanAggregateRejectsMoreThanTheMetricLimit(t *testing.T) {
 		Metrics: metrics,
 		Limit:   DefaultGroups,
 	}, qpTestContext(uuid.New()), nil)
-	_, ok := err.(*InvalidAggregateError)
+	var invalidAggregateError *InvalidAggregateError
+	ok := errors.As(err, &invalidAggregateError)
 	require.True(t, ok, "expected an InvalidAggregateError, got %T: %v", err, err)
 }
 

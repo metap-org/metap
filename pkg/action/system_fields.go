@@ -51,29 +51,7 @@ func (s *Service) SetSystemFields(
 	if !ok {
 		return false, fmt.Errorf("entity %q not found", entityName)
 	}
-	system := map[string]bool{}
-	for _, name := range metadata.SystemFieldNames(entity) {
-		system[name] = true
-	}
-	var declared []metadata.EntityField
-	for _, f := range entity.Fields {
-		if _, present := fields[f.Name]; present {
-			declared = append(declared, f)
-		}
-	}
-	for name := range fields {
-		if !system[name] {
-			return false, fmt.Errorf("field %q of %q is not a system field", name, entityName)
-		}
-	}
-	validated, fieldErrors := ValidatePayload(metadata.EntityDefinition{
-		Name:   entity.Name,
-		Fields: declared,
-	}, fields)
-	if fieldErrors != nil {
-		return false, fmt.Errorf("invalid system field values for %q: %v", entityName, fieldErrors)
-	}
-	patch, err := json.Marshal(validated)
+	declared, patch, err := systemPatch(entity, fields)
 	if err != nil {
 		return false, err
 	}
@@ -86,10 +64,15 @@ func (s *Service) SetSystemFields(
 	if err != nil {
 		return false, err
 	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
 	// When this is the context entity, who the record describes before and after the write.
 	var before, after *string
 	watched := s.contextInvalidation != nil && s.contextInvalidation.entityName == entityName
 	userOf := func(into **string) error {
+		if !watched {
+			return nil
+		}
 		err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT to_jsonb(t) ->> 'userId' FROM %s t WHERE t.id = $1`, entity.TableName), id).
 			Scan(into)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -97,11 +80,8 @@ func (s *Service) SetSystemFields(
 		}
 		return err
 	}
-	if watched {
-		if err := userOf(&before); err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return false, err
-		}
+	if err := userOf(&before); err != nil {
+		return false, err
 	}
 	tag, err := tx.Exec(
 		ctx,
@@ -111,29 +91,66 @@ func (s *Service) SetSystemFields(
 			strings.Join(sets, ", "),
 			recordTypeList(declared),
 		),
-		json.RawMessage(patch),
+		patch,
 		id,
 	)
 	if err != nil {
-		tx.Rollback(ctx) //nolint:errcheck
 		return false, err
 	}
-	if watched {
-		if err := userOf(&after); err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return false, err
-		}
+	if err := userOf(&after); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-	var records []Object
-	for _, user := range []*string{before, after} {
-		if user != nil {
-			raw, _ := json.Marshal(*user)
-			records = append(records, Object{"userId": raw})
+	s.forgetContext(ctx, tenantID, s.contextMembers(entityName, userRecords(before, after)...))
+	return tag.RowsAffected() == 1, nil
+}
+
+// systemPatch checks that every key is a system field with a valid value, and returns those fields
+// with the values as one JSON object.
+func systemPatch(
+	entity metadata.EntityDefinition,
+	fields Object,
+) ([]metadata.EntityField, json.RawMessage, error) {
+	system := map[string]bool{}
+	for _, name := range metadata.SystemFieldNames(entity) {
+		system[name] = true
+	}
+	var declared []metadata.EntityField
+	for _, f := range entity.Fields {
+		if _, present := fields[f.Name]; present {
+			declared = append(declared, f)
 		}
 	}
-	s.forgetContext(ctx, tenantID, s.contextMembers(entityName, records...))
-	return tag.RowsAffected() == 1, nil
+	for name := range fields {
+		if !system[name] {
+			return nil, nil, fmt.Errorf("field %q of %q is not a system field", name, entity.Name)
+		}
+	}
+	validated, fieldErrors := ValidatePayload(metadata.EntityDefinition{
+		Name:   entity.Name,
+		Fields: declared,
+	}, fields)
+	if fieldErrors != nil {
+		return nil, nil, fmt.Errorf(
+			"invalid system field values for %q: %v",
+			entity.Name,
+			fieldErrors,
+		)
+	}
+	patch, err := json.Marshal(validated)
+	return declared, patch, err
+}
+
+func userRecords(users ...*string) []Object {
+	var out []Object
+	for _, user := range users {
+		if user != nil {
+			raw, _ := json.Marshal(*user)
+			out = append(out, Object{"userId": raw})
+		}
+	}
+	return out
+
 }

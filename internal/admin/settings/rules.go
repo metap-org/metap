@@ -14,7 +14,7 @@ const AuditEntityTenant = kernel.AuditEntityConfig
 
 // diff is what is audited for one key: before and after, a credential's value never. Pure.
 func diff(key string, before, after json.RawMessage) map[string][2]any {
-	var b, a any = json.RawMessage(before), json.RawMessage(after)
+	var b, a any = before, after
 	if len(before) == 0 {
 		b = nil
 	}
@@ -73,7 +73,7 @@ func tenantItems(view []TenantEntry) []*TenantConfigItem {
 	for i, e := range view {
 		items[i] = &TenantConfigItem{
 			Key:   e.Def.Key,
-			Value: json.RawMessage(e.Value),
+			Value: e.Value,
 			Level: levelName(e.Def.Level),
 			// Tells "we chose this" from "the platform chose this for us": without it a tenant admin
 			// cannot tell whether clearing the key would change anything.

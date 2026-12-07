@@ -128,7 +128,10 @@ func transitionOne(
 	if err != nil {
 		return action.Record{}, err
 	}
-	return b.Transition(ctx, entity, recordID, verb, getResult.Record.Version, nil, rc, nil)
+	return b.Transition(ctx, entity, recordID, action.Move{
+		Action:          verb,
+		ExpectedVersion: getResult.Record.Version,
+	}, nil, rc, nil)
 }
 
 // bulkQueryPageLimit is how many records one bulk_query_action run reads and transitions; a larger

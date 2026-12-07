@@ -60,64 +60,7 @@ func ExplainPolicies(
 
 	entries := make([]PolicyTraceEntry, 0, len(policyRows))
 	for _, row := range policyRows {
-		rolePassed := RoleGatePassed(row.Roles, row.HasRoles, ctx.Roles)
-		roleGate := GateOpen
-		if row.HasRoles && len(row.Roles) > 0 {
-			if rolePassed {
-				roleGate = GatePassed
-			} else {
-				roleGate = GateFailed
-			}
-		}
-
-		if !rolePassed {
-			entries = append(entries, PolicyTraceEntry{
-				PolicyID:      row.ID.String(),
-				Effect:        row.Effect,
-				RoleGate:      roleGate,
-				ConditionGate: GateOpen,
-			})
-			continue
-		}
-		if row.Condition == nil {
-			entries = append(entries, PolicyTraceEntry{
-				PolicyID:      row.ID.String(),
-				Effect:        row.Effect,
-				RoleGate:      roleGate,
-				ConditionGate: GateOpen,
-			})
-			continue
-		}
-
-		var conditionSubject json.RawMessage
-		if row.Subject == "record" {
-			if hasSubject {
-				conditionSubject, _ = json.Marshal(subject)
-			} else {
-				conditionSubject = ctx.ToValue()
-			}
-		} else {
-			conditionSubject = ctx.ToValue()
-		}
-
-		result := EvaluateCondition(*row.Condition, conditionSubject, ctx)
-		if result.IsPassed() {
-			entries = append(entries, PolicyTraceEntry{
-				PolicyID:      row.ID.String(),
-				Effect:        row.Effect,
-				RoleGate:      roleGate,
-				ConditionGate: GatePassed,
-			})
-		} else {
-			reason, _ := result.Reason()
-			entries = append(entries, PolicyTraceEntry{
-				PolicyID:        row.ID.String(),
-				Effect:          row.Effect,
-				RoleGate:        roleGate,
-				ConditionGate:   GateFailed,
-				ConditionReason: reason,
-			})
-		}
+		entries = append(entries, traceOf(row, ctx, subject, hasSubject))
 	}
 
 	anyMatchingDeny, anyMatchingAllow := false, false
@@ -136,4 +79,41 @@ func ExplainPolicies(
 		Allowed:            allowed,
 		PoliciesConsidered: entries,
 	}
+}
+
+// traceOf says how one policy fared: its role gate, and its condition when the roles let it that far.
+func traceOf(
+	row PolicyRow,
+	ctx *RequestContext,
+	subject JsonObject,
+	hasSubject bool,
+) PolicyTraceEntry {
+	rolePassed := RoleGatePassed(row.Roles, row.HasRoles, ctx.Roles)
+	entry := PolicyTraceEntry{
+		PolicyID:      row.ID.String(),
+		Effect:        row.Effect,
+		RoleGate:      GateOpen,
+		ConditionGate: GateOpen,
+	}
+	if row.HasRoles && len(row.Roles) > 0 {
+		entry.RoleGate = GateFailed
+		if rolePassed {
+			entry.RoleGate = GatePassed
+		}
+	}
+	if !rolePassed || row.Condition == nil {
+		return entry
+	}
+	conditionSubject := ctx.ToValue()
+	if row.Subject == "record" && hasSubject {
+		conditionSubject, _ = json.Marshal(subject)
+	}
+	result := EvaluateCondition(*row.Condition, conditionSubject, ctx)
+	if result.IsPassed() {
+		entry.ConditionGate = GatePassed
+		return entry
+	}
+	entry.ConditionGate = GateFailed
+	entry.ConditionReason, _ = result.Reason()
+	return entry
 }

@@ -133,8 +133,7 @@ func (r *recordingBackend) Transition(
 	context.Context,
 	string,
 	uuid.UUID,
-	string,
-	int32,
+	Move,
 	Object,
 	*permission.RequestContext,
 	*string,
@@ -174,7 +173,10 @@ func operations(b Backend) map[string]error {
 	_, out["getMany"] = b.GetMany(ctx, "e", []uuid.UUID{id}, rc)
 	_, out["create"] = b.Create(ctx, "e", nil, rc, nil)
 	_, out["update"] = b.Update(ctx, "e", id, 1, nil, rc, nil)
-	_, out["transition"] = b.Transition(ctx, "e", id, "approve", 1, nil, rc, nil)
+	_, out["transition"] = b.Transition(ctx, "e", id, Move{
+		Action:          "approve",
+		ExpectedVersion: 1,
+	}, nil, rc, nil)
 	_, out["delete"] = b.Delete(ctx, "e", id, 1, rc, nil)
 	_, out["aggregate"] = b.Aggregate(ctx, "e", query.AggregateSpec{}, rc)
 	return out

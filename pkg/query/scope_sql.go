@@ -94,39 +94,49 @@ func scopePredicate(
 	g permission.RoleGroup,
 	params *ParamBuilder,
 ) string {
-	var any []string
+	var matched []string
 	for _, b := range entity.Scopes {
-		ids := g.ScopeIDsFor(b.Type)
-		if len(ids) == 0 {
-			continue
-		}
-		switch {
-		case b.Field == "id" || scopeFieldIsUUID(entity, b.Field):
-			// A scope id that is not a UUID can match no uuid column; dropping it is exact.
-			var us []uuid.UUID
-			for _, id := range ids {
-				if u, err := uuid.Parse(id); err == nil {
-					us = append(us, u)
-				}
+		if ids := g.ScopeIDsFor(b.Type); len(ids) > 0 {
+			if clause := bindingSQL(entity, b, ids, params); clause != "" {
+				matched = append(matched, clause)
 			}
-			if len(us) == 0 {
-				continue
-			}
-			col := "id"
-			if b.Field != "id" {
-				col = `"` + b.Field + `"`
-			}
-			any = append(any, col+" = ANY("+params.Push(UUIDArrayBind(us))+")")
-		case b.Array:
-			any = append(any, `"`+b.Field+`" ?| `+params.Push(TextArrayBind(ids)))
-		default:
-			any = append(any, `"`+b.Field+`"::text = ANY(`+params.Push(TextArrayBind(ids))+")")
 		}
 	}
-	if len(any) == 0 {
+	if len(matched) == 0 {
 		return ""
 	}
-	return "(" + strings.Join(any, " OR ") + ")"
+	return "(" + strings.Join(matched, " OR ") + ")"
+}
+
+// bindingSQL is "this record's binding field holds one of ids", "" when none of them can.
+func bindingSQL(
+	entity metadata.EntityDefinition,
+	b permission.ScopeBinding,
+	ids []string,
+	params *ParamBuilder,
+) string {
+	switch {
+	case b.Field == "id" || scopeFieldIsUUID(entity, b.Field):
+		// A scope id that is not a UUID can match no uuid column; dropping it is exact.
+		var us []uuid.UUID
+		for _, id := range ids {
+			if u, err := uuid.Parse(id); err == nil {
+				us = append(us, u)
+			}
+		}
+		if len(us) == 0 {
+			return ""
+		}
+		col := "id"
+		if b.Field != "id" {
+			col = `"` + b.Field + `"`
+		}
+		return col + " = ANY(" + params.Push(UUIDArrayBind(us)) + ")"
+	case b.Array:
+		return `"` + b.Field + `" ?| ` + params.Push(TextArrayBind(ids))
+	default:
+		return `"` + b.Field + `"::text = ANY(` + params.Push(TextArrayBind(ids)) + ")"
+	}
 }
 
 func scopeFieldIsUUID(entity metadata.EntityDefinition, field string) bool {

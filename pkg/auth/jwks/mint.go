@@ -31,7 +31,12 @@ func MintServiceOrUserJWT(
 	functionID *string,
 	ttlSeconds uint64,
 ) (string, error) {
-	return mintJwksClaims(key, tenantID, userID, functionID, ttlSeconds, nil, nil, nil)
+	return mintJwksClaims(key, mintedClaims{
+		tenantID:   tenantID,
+		userID:     userID,
+		functionID: functionID,
+		ttlSeconds: ttlSeconds,
+	})
 }
 
 // MintSessionJWT is MintServiceOrUserJWT for a login session: the token carries "sid".
@@ -41,7 +46,12 @@ func MintSessionJWT(
 	ttlSeconds uint64,
 	sessionID string,
 ) (string, error) {
-	return mintJwksClaims(key, tenantID, userID, nil, ttlSeconds, nil, nil, &sessionID)
+	return mintJwksClaims(key, mintedClaims{
+		tenantID:   tenantID,
+		userID:     userID,
+		ttlSeconds: ttlSeconds,
+		sessionID:  &sessionID,
+	})
 }
 
 // MintScopedServiceOrUserJWT is the JWKS-trust-root counterpart to
@@ -52,16 +62,28 @@ func MintScopedServiceOrUserJWT(
 	ttlSeconds uint64,
 	scope, clientID string,
 ) (string, error) {
-	return mintJwksClaims(key, tenantID, userID, nil, ttlSeconds, &scope, &clientID, nil)
+	return mintJwksClaims(key, mintedClaims{
+		tenantID:   tenantID,
+		userID:     userID,
+		ttlSeconds: ttlSeconds,
+		scope:      &scope,
+		clientID:   &clientID,
+	})
+}
+
+// mintedClaims is what a token says about its holder.
+type mintedClaims struct {
+	tenantID, userID           uuid.UUID
+	functionID                 *string
+	ttlSeconds                 uint64
+	scope, clientID, sessionID *string
 }
 
 func mintJwksClaims(
 	key *JwksKeyPair,
-	tenantID, userID uuid.UUID,
-	functionID *string,
-	ttlSeconds uint64,
-	scope, clientID, sessionID *string,
+	c mintedClaims,
 ) (string, error) {
+	tenantID, userID, functionID, ttlSeconds, scope, clientID, sessionID := c.tenantID, c.userID, c.functionID, c.ttlSeconds, c.scope, c.clientID, c.sessionID
 	now := time.Now().UTC()
 	claims := jwksClaims{
 		RegisteredClaims: jwt.RegisteredClaims{

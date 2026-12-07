@@ -167,40 +167,18 @@ func (h *scimHandler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		exact, req.Search, req.Offset = address, address, 0
 	}
-	resources := []map[string]any{}
-	total := 0
+	var resources []map[string]any
+	var total int
+	var err error
 	if exact != "" {
-		// The search is a substring match, so the exact address can sit beyond the first page when
-		// many addresses contain it; an identity provider that does not find its user creates it again.
-		// Walk the matches until the address is found or they run out.
-		req.Limit = scim.ExactPage
-		for {
-			res, err := h.users.List(ctx, req)
-			if err != nil {
-				scimFromErr(w, err)
-				return
-			}
-			for _, u := range res.Users {
-				if strings.EqualFold(u.Email, exact) {
-					resources = append(resources, scim.Resource(u))
-				}
-			}
-			req.Offset += int32(len(res.Users))
-			if len(resources) > 0 || len(res.Users) == 0 || req.Offset >= res.Total {
-				break
-			}
-		}
+		resources, err = h.withAddress(ctx, req, exact)
 		total = len(resources)
 	} else {
-		res, err := h.users.List(ctx, req)
-		if err != nil {
-			scimFromErr(w, err)
-			return
-		}
-		for _, u := range res.Users {
-			resources = append(resources, scim.Resource(u))
-		}
-		total = int(res.Total)
+		resources, total, err = h.page(ctx, req)
+	}
+	if err != nil {
+		scimFromErr(w, err)
+		return
 	}
 	scimWrite(
 		w,
@@ -208,6 +186,48 @@ func (h *scimHandler) list(w http.ResponseWriter, r *http.Request) {
 		map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": total,
 			"startIndex": page.Start, "itemsPerPage": len(resources), "Resources": resources},
 	)
+}
+
+func (h *scimHandler) page(
+	ctx context.Context,
+	req *users.ListUsersRequest,
+) ([]map[string]any, int, error) {
+	res, err := h.users.List(ctx, req)
+	if err != nil {
+		return nil, 0, err
+	}
+	resources := []map[string]any{}
+	for _, u := range res.Users {
+		resources = append(resources, scim.Resource(u))
+	}
+	return resources, int(res.Total), nil
+}
+
+// withAddress finds the member with exactly this address. The search is a substring match, so the
+// address can sit beyond the first page when many addresses contain it; an identity provider that
+// does not find its user creates it again. Walk the matches until it is found or they run out.
+func (h *scimHandler) withAddress(
+	ctx context.Context,
+	req *users.ListUsersRequest,
+	address string,
+) ([]map[string]any, error) {
+	req.Limit = scim.ExactPage
+	resources := []map[string]any{}
+	for {
+		res, err := h.users.List(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range res.Users {
+			if strings.EqualFold(u.Email, address) {
+				resources = append(resources, scim.Resource(u))
+			}
+		}
+		req.Offset += int32(len(res.Users))
+		if len(resources) > 0 || len(res.Users) == 0 || req.Offset >= res.Total {
+			return resources, nil
+		}
+	}
 }
 
 func (h *scimHandler) get(w http.ResponseWriter, r *http.Request) {

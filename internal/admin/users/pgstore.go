@@ -70,11 +70,13 @@ func (s *PgStore) NewInvitation(
 	token, inv, err := identity.CreateInvitation(
 		ctx,
 		s.db(),
-		t,
-		m.ID,
-		m.AccountID,
-		newAccount,
-		by,
+		identity.NewInvitation{
+			TenantID:    t,
+			MemberID:    m.ID,
+			AccountID:   m.AccountID,
+			NewIdentity: newAccount,
+			InvitedBy:   by,
+		},
 		now,
 	)
 	return token, inv, newAccount, err
@@ -204,15 +206,21 @@ func (s *PgStore) ChangeRole(
 
 func (s *PgStore) ChangeScopedRole(
 	ctx context.Context,
-	t, member uuid.UUID,
-	role, scopeType, scopeID string,
+	t uuid.UUID,
+	member uuid.UUID,
+	grant permission.ScopedRole,
 	assign bool,
 	by *uuid.UUID,
 ) (now []permission.ScopedRole, err error) {
+	role, scopeType, scopeID := grant.Role, grant.ScopeType, grant.ScopeID
 	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if assign {
-			err = rolestore.AssignScopedRole(ctx, db, t, member, role, scopeType, scopeID, by)
+			err = rolestore.AssignScopedRole(ctx, db, t, member, permission.ScopedRole{
+				Role:      role,
+				ScopeType: scopeType,
+				ScopeID:   scopeID,
+			}, by)
 		} else {
 			err = rolestore.RevokeScopedRole(ctx, db, t, member, role, scopeType, scopeID)
 		}

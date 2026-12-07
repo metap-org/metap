@@ -32,15 +32,7 @@ func (s *loaderStore) load(_ context.Context, tenant uuid.UUID) ([]PolicyRow, er
 func (s *loaderStore) CreatePolicy(
 	context.Context,
 	uuid.UUID,
-	string,
-	string,
-	[]string,
-	bool,
-	*PolicyCondition,
-	*uuid.UUID,
-	string,
-	*PolicySubject,
-	PolicyEffect,
+	NewPolicy,
 ) (PolicyRow, error) {
 	s.created++
 	return PolicyRow{}, nil
@@ -178,15 +170,11 @@ func TestMatrixWritesGoThroughAndDropTheTenant(t *testing.T) {
 	_, err := m.CreatePolicy(
 		ctx,
 		tenant,
-		"waf.zones",
-		"read",
-		nil,
-		false,
-		nil,
-		nil,
-		"",
-		nil,
-		EffectAllow,
+		NewPolicy{
+			Entity: "waf.zones",
+			Action: "read",
+			Effect: EffectAllow,
+		},
 	)
 	require.NoError(t, err)
 	_, _ = m.FindContextPolicies(ctx, tenant, "waf.zones", "read")

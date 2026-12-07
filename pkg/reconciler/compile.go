@@ -180,115 +180,128 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		// "code"/"status" are the two framework columns an EntityField is *expected* to
 		// name-collide with — CrudService already mirrors a code-holding or workflow-state
 		// field's value into these directly, independent of this compiler's own machinery.
-		if field.Name != "code" && field.Name != "status" &&
-			(frameworkNames[field.Name] || field.Name == legacyDataColumn) {
+		if field.Name == "code" || field.Name == "status" {
+			continue
+		}
+		if frameworkNames[field.Name] || field.Name == legacyDataColumn {
 			return PhysicalSchema{}, fmt.Errorf(
 				"entity '%s' field '%s' collides with a framework column name",
 				entity.Name,
 				field.Name,
 			)
 		}
-		if field.Name == "code" || field.Name == "status" {
-			continue
-		}
-
-		sqlType := metadata.FieldKindSQLType(field.Kind)
-		col := fmt.Sprintf(`"%s"`, field.Name)
-		// Every field has its own typed, nullable column (Phase 106). Nullable on purpose: a
-		// NOT NULL column cannot be added to a table that already has rows without a default,
-		// and CrudService's payload validation is the required-field gate.
-		schema.Columns[field.Name] = ColumnSpec{
-			SQLType:  sqlType,
-			Nullable: true,
-			Origin: ColumnOrigin{
-				Kind:       OriginNative,
-				Backfilled: true,
-			},
-		}
-
-		unique := boolVal(field.Unique)
-		isFkReference := field.Kind == metadata.KindReference && field.RefEntity != nil
-
-		// Searchable: a GIN index straight over the column. Trigram and tsvector both operate on
-		// text, so a searchable field must be a string-like kind. A field can also be Unique
-		// (waf.zones.hostname), so this does not skip the rest of the loop body.
-		if boolVal(field.Searchable) {
-			if field.Kind != metadata.KindString && field.Kind != metadata.KindEnum {
-				return PhysicalSchema{}, fmt.Errorf(
-					"entity '%s' field '%s' is searchable but its kind is not string or enum",
-					entity.Name,
-					field.Name,
-				)
-			}
-			fts := field.SearchMode != nil && *field.SearchMode == "fts"
-			var kind, expr string
-			if fts {
-				kind, expr = "gin", fmt.Sprintf("to_tsvector('simple', %s)", col)
-			} else {
-				kind, expr = "trgm", fmt.Sprintf("%s gin_trgm_ops", col)
-			}
-			schema.Indexes[indexName(entity.Name, field.Name, kind)] = IndexSpec{
-				Expression: expr,
-				Using:      "gin",
-				Valid:      true,
-			}
-		}
-
-		indexed := unique || boolVal(field.Indexed) || boolVal(field.Sortable) || isFkReference
-		if indexed {
-			kind := "idx"
-			if unique {
-				kind = "uniq"
-			}
-			// An index covers the column alone: a database holds one tenant's data (roadmap 128), so
-			// no index leads with tenant_id and "unique" means unique in the database.
-			idx := IndexSpec{
-				Expression: col,
-				Unique:     unique,
-				Valid:      true,
-			}
-			// A Unique field gets a *partial* unique index (WHERE deleted = false), never a
-			// blanket table UNIQUE constraint.
-			if unique {
-				idx.WhereClause = "deleted = false"
-			}
-			schema.Indexes[indexName(entity.Name, field.Name, kind)] = idx
-		}
-		if isFkReference {
-			schema.ForeignKeys[fmt.Sprintf("fk_%s_%s", TableNameFor(entity.Name), field.Name)] = FkSpec{
-				Column: field.Name,
-				// Assumes the referenced entity lives in this *same* schema as the entity being
-				// compiled — true for every Reference in this codebase today.
-				RefTable:  siblingTable(entity.TableName, *field.RefEntity),
-				RefColumn: "id",
-				OnDelete:  OnDeleteRestrict,
-				Validated: true,
-			}
+		if err := compileField(&schema, entity, field); err != nil {
+			return PhysicalSchema{}, err
 		}
 	}
-
-	// Composite UniqueConstraints — same partial (WHERE deleted = false) shape a single-field
-	// Unique:true field gets, over all of the constraint's fields' expressions joined.
-	if len(entity.UniqueConstraints) > 0 {
-		fieldByName := map[string]metadata.EntityField{}
-		for _, f := range entity.Fields {
-			fieldByName[f.Name] = f
-		}
-		for _, constraint := range entity.UniqueConstraints {
-			exprs := make([]string, len(constraint.Fields))
-			for i, name := range constraint.Fields {
-				exprs[i] = fieldIndexExpression(fieldByName[name])
-			}
-			schema.Indexes[compositeUniqueIndexName(entity.Name, constraint.Fields)] = IndexSpec{
-				Expression:  strings.Join(exprs, ", "),
-				Unique:      true,
-				Valid:       true,
-				WhereClause: "deleted = false",
-			}
-		}
-	}
-
+	compileUniqueConstraints(&schema, entity)
 	return schema, nil
+}
+
+// compileField gives a field its column, its indexes and, for a reference, its foreign key.
+func compileField(
+	schema *PhysicalSchema,
+	entity metadata.EntityDefinition,
+	field metadata.EntityField,
+) error {
+	// Every field has its own typed, nullable column (Phase 106). Nullable on purpose: a
+	// NOT NULL column cannot be added to a table that already has rows without a default,
+	// and CrudService's payload validation is the required-field gate.
+	schema.Columns[field.Name] = ColumnSpec{
+		SQLType:  metadata.FieldKindSQLType(field.Kind),
+		Nullable: true,
+		Origin: ColumnOrigin{
+			Kind:       OriginNative,
+			Backfilled: true,
+		},
+	}
+	// A field can be both searchable and unique (waf.zones.hostname), so both apply.
+	if boolVal(field.Searchable) {
+		if err := compileSearchIndex(schema, entity, field); err != nil {
+			return err
+		}
+	}
+
+	col := fieldIndexExpression(field)
+	unique := boolVal(field.Unique)
+	isFkReference := field.Kind == metadata.KindReference && field.RefEntity != nil
+	if unique || boolVal(field.Indexed) || boolVal(field.Sortable) || isFkReference {
+		kind := "idx"
+		// An index covers the column alone: a database holds one tenant's data (roadmap 128), so
+		// no index leads with tenant_id and "unique" means unique in the database.
+		idx := IndexSpec{
+			Expression: col,
+			Unique:     unique,
+			Valid:      true,
+		}
+		// A Unique field gets a *partial* unique index (WHERE deleted = false), never a
+		// blanket table UNIQUE constraint.
+		if unique {
+			kind = "uniq"
+			idx.WhereClause = "deleted = false"
+		}
+		schema.Indexes[indexName(entity.Name, field.Name, kind)] = idx
+	}
+	if isFkReference {
+		schema.ForeignKeys[fmt.Sprintf("fk_%s_%s", TableNameFor(entity.Name), field.Name)] = FkSpec{
+			Column: field.Name,
+			// Assumes the referenced entity lives in this *same* schema as the entity being
+			// compiled — true for every Reference in this codebase today.
+			RefTable:  siblingTable(entity.TableName, *field.RefEntity),
+			RefColumn: "id",
+			OnDelete:  OnDeleteRestrict,
+			Validated: true,
+		}
+	}
+	return nil
+}
+
+// compileSearchIndex is a GIN index straight over the column. Trigram and tsvector both operate on
+// text, so a searchable field must be a string-like kind.
+func compileSearchIndex(
+	schema *PhysicalSchema,
+	entity metadata.EntityDefinition,
+	field metadata.EntityField,
+) error {
+	if field.Kind != metadata.KindString && field.Kind != metadata.KindEnum {
+		return fmt.Errorf(
+			"entity '%s' field '%s' is searchable but its kind is not string or enum",
+			entity.Name,
+			field.Name,
+		)
+	}
+	col := fieldIndexExpression(field)
+	kind, expr := "trgm", fmt.Sprintf("%s gin_trgm_ops", col)
+	if field.SearchMode != nil && *field.SearchMode == "fts" {
+		kind, expr = "gin", fmt.Sprintf("to_tsvector('simple', %s)", col)
+	}
+	schema.Indexes[indexName(entity.Name, field.Name, kind)] = IndexSpec{
+		Expression: expr,
+		Using:      "gin",
+		Valid:      true,
+	}
+	return nil
+}
+
+// compileUniqueConstraints gives each composite constraint the same partial index shape a
+// single unique field gets, over all of its fields' expressions joined.
+func compileUniqueConstraints(schema *PhysicalSchema, entity metadata.EntityDefinition) {
+	fieldByName := map[string]metadata.EntityField{}
+	for _, f := range entity.Fields {
+		fieldByName[f.Name] = f
+	}
+	for _, constraint := range entity.UniqueConstraints {
+		exprs := make([]string, len(constraint.Fields))
+		for i, name := range constraint.Fields {
+			exprs[i] = fieldIndexExpression(fieldByName[name])
+		}
+		schema.Indexes[compositeUniqueIndexName(entity.Name, constraint.Fields)] = IndexSpec{
+			Expression:  strings.Join(exprs, ", "),
+			Unique:      true,
+			Valid:       true,
+			WhereClause: "deleted = false",
+		}
+	}
 }
 
 func boolVal(p *bool) bool { return p != nil && *p }

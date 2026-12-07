@@ -124,27 +124,23 @@ func (m *MatrixStore) fresh(tenantID uuid.UUID) *matrixEntry {
 func (m *MatrixStore) CreatePolicy(
 	ctx context.Context,
 	tenantID uuid.UUID,
-	entity, action string,
-	roles []string,
-	hasRoles bool,
-	condition *PolicyCondition,
-	createdBy *uuid.UUID,
-	field string,
-	subject *PolicySubject,
-	effect PolicyEffect,
+	p NewPolicy,
 ) (PolicyRow, error) {
+	entity, action, roles, hasRoles, condition, createdBy, field, subject, effect := p.Entity, p.Action, p.Roles, p.HasRoles, p.Condition, p.CreatedBy, p.Field, p.Subject, p.Effect
 	row, err := m.PolicyStore.CreatePolicy(
 		ctx,
 		tenantID,
-		entity,
-		action,
-		roles,
-		hasRoles,
-		condition,
-		createdBy,
-		field,
-		subject,
-		effect,
+		NewPolicy{
+			Entity:    entity,
+			Action:    action,
+			Roles:     roles,
+			HasRoles:  hasRoles,
+			Condition: condition,
+			CreatedBy: createdBy,
+			Field:     field,
+			Subject:   subject,
+			Effect:    effect,
+		},
 	)
 	m.InvalidateTenant(tenantID)
 	return row, err

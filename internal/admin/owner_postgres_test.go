@@ -79,11 +79,13 @@ func TestOwnerIsProtectedAndRecoveryWaits(t *testing.T) {
 	_, err = identity.RequestOwnerRecovery(
 		context.Background(),
 		h.pool,
-		tenant,
-		other.ID,
-		vendor.ID,
-		vendor.Email,
-		"owner left the company",
+		identity.RecoveryRequest{
+			TenantID:    tenant,
+			NewOwner:    other.ID,
+			RequestedBy: vendor.ID,
+			Email:       vendor.Email,
+			Reason:      "owner left the company",
+		},
 		time.Now(),
 	)
 	require.NoError(t, err)

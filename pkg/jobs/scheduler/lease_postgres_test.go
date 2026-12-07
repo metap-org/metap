@@ -286,7 +286,10 @@ func TestDirectJobsRunInTheBackgroundUpToTheBound(t *testing.T) {
 	}
 
 	returned := make(chan struct{})
-	go func() { runDirectJobs(ctx, pool, direct, jobs[:2]); close(returned) }()
+	go func() {
+		runDirectJobs(ctx, pool, direct, jobs[:2])
+		close(returned)
+	}()
 	select {
 	case <-returned:
 	case <-time.After(2 * time.Second):
@@ -296,7 +299,10 @@ func TestDirectJobsRunInTheBackgroundUpToTheBound(t *testing.T) {
 	target.waitStarted(t)
 
 	third := make(chan struct{})
-	go func() { runDirectJobs(ctx, pool, direct, jobs[2:]); close(third) }()
+	go func() {
+		runDirectJobs(ctx, pool, direct, jobs[2:])
+		close(third)
+	}()
 	select {
 	case <-third:
 		require.FailNow(t, "a third job started while both slots were busy")

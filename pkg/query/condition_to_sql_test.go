@@ -2,6 +2,7 @@ package query
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -188,7 +189,8 @@ func TestDottedCrossRecordAttributeIsAClearErrorNotASilentNoOp(t *testing.T) {
 	_, err := ConditionToSQL(cond, ctx, params)
 	require.Error(t, err, "unexpected error: %v", err)
 	require.Contains(t, err.Error(), "cross-record", "unexpected error: %v", err)
-	_, ok := err.(*CrossRecordConditionInListError)
+	var crossRecordConditionInListError *CrossRecordConditionInListError
+	ok := errors.As(err, &crossRecordConditionInListError)
 	require.True(t, ok, "expected a CrossRecordConditionInListError, got %T: %v", err, err)
 }
 
@@ -199,7 +201,8 @@ func TestContainsOnARecordFieldIsAClearErrorNotSilentlyWrongSql(t *testing.T) {
 	_, err := ConditionToSQL(cond, ctx, params)
 	require.Error(t, err, "unexpected error: %v", err)
 	require.Contains(t, err.Error(), "contains", "unexpected error: %v", err)
-	_, ok := err.(*UnsupportedContainsConditionInListError)
+	var unsupportedContainsConditionInListError *UnsupportedContainsConditionInListError
+	ok := errors.As(err, &unsupportedContainsConditionInListError)
 	require.True(t, ok, "expected an UnsupportedContainsConditionInListError, got %T: %v", err, err)
 }
 

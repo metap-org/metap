@@ -71,16 +71,24 @@ type Invitation struct {
 	ExpiresAt   time.Time
 }
 
+// NewInvitation invites a member; NewIdentity says the account was created for this invitation.
+type NewInvitation struct {
+	TenantID    uuid.UUID
+	MemberID    uuid.UUID
+	AccountID   uuid.UUID
+	NewIdentity bool
+	InvitedBy   *uuid.UUID
+}
+
 // CreateInvitation issues a fresh invitation for an invited member, revoking any earlier one (a
 // resend makes the old link stop working). Returns the token to email.
 func CreateInvitation(
 	ctx context.Context,
 	db DBTX,
-	tenantID, memberID, accountID uuid.UUID,
-	newIdentity bool,
-	invitedBy *uuid.UUID,
+	in NewInvitation,
 	now time.Time,
 ) (string, *Invitation, error) {
+	memberID, accountID, newIdentity, invitedBy := in.MemberID, in.AccountID, in.NewIdentity, in.InvitedBy
 	if err := RevokeInvitations(ctx, db, memberID, now); err != nil {
 		return "", nil, err
 	}
@@ -331,9 +339,9 @@ func RequiredPasswordLength(
 	policy PasswordPolicy,
 	extra ...uuid.UUID,
 ) (int, error) {
-	min := MinPasswordLength
+	minimum := MinPasswordLength
 	if policy == nil {
-		return min, nil
+		return minimum, nil
 	}
 	tenants := append([]uuid.UUID{}, extra...)
 	if accountID != uuid.Nil {
@@ -349,11 +357,11 @@ func RequiredPasswordLength(
 			continue
 		}
 		seen[t] = true
-		if n := policy(ctx, t); n > min {
-			min = n
+		if n := policy(ctx, t); n > minimum {
+			minimum = n
 		}
 	}
-	return min, nil
+	return minimum, nil
 }
 
 // CheckPasswordPolicy validates password for accountID (and extra tenants) in one call.
@@ -365,11 +373,11 @@ func CheckPasswordPolicy(
 	policy PasswordPolicy,
 	extra ...uuid.UUID,
 ) error {
-	min, err := RequiredPasswordLength(ctx, db, accountID, policy, extra...)
+	minimum, err := RequiredPasswordLength(ctx, db, accountID, policy, extra...)
 	if err != nil {
 		return err
 	}
-	return ValidatePasswordLength(password, min)
+	return ValidatePasswordLength(password, minimum)
 }
 
 // CanSetPasswordOnAccept reports whether accepting memberID's invitation may set accountID's

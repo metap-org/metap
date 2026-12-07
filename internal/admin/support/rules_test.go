@@ -15,7 +15,7 @@ import (
 
 func TestASessionEndsWithTheGrantButNeverAfterTheLongestSession(t *testing.T) {
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
-	max := now.Add(time.Duration(identity.SupportSessionMaxHours) * time.Hour)
+	maximum := now.Add(time.Duration(identity.SupportSessionMaxHours) * time.Hour)
 
 	short := now.Add(time.Hour)
 	require.Equal(
@@ -26,9 +26,9 @@ func TestASessionEndsWithTheGrantButNeverAfterTheLongestSession(t *testing.T) {
 	)
 
 	long := now.Add(30 * 24 * time.Hour)
-	require.Equal(t, max, sessionExpiry(long, now), "a long grant does not make a long session")
+	require.Equal(t, maximum, sessionExpiry(long, now), "a long grant does not make a long session")
 
-	require.Equal(t, max, sessionExpiry(max, now), "exactly the longest")
+	require.Equal(t, maximum, sessionExpiry(maximum, now), "exactly the longest")
 }
 
 func TestAGrantViewSaysWhetherItIsActiveAndListsItsSessions(t *testing.T) {

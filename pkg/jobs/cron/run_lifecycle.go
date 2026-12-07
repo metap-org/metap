@@ -3,6 +3,7 @@ package cron
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,7 +35,7 @@ func RunStatusOf(
 	var status string
 	err := pool.QueryRow(ctx, "SELECT status FROM meta_cron_job_runs WHERE id = $1", runID).
 		Scan(&status)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {

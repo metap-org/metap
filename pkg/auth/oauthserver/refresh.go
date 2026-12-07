@@ -2,6 +2,7 @@ package oauthserver
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -135,7 +136,7 @@ func ConsumeRefreshToken(
 		&revokedAt,
 		&expiresAt,
 	); err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return &ConsumeRefreshOutcome{Kind: RefreshInvalid}, nil
 		}
 		return nil, err

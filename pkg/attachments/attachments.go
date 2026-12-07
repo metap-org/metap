@@ -12,6 +12,7 @@ package attachments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -90,19 +91,26 @@ func EnsureDedicatedTable(ctx context.Context, pool interface {
 	return err
 }
 
+// NewAttachment is the stored object to record against one record.
+type NewAttachment struct {
+	TenantID    uuid.UUID
+	Entity      string
+	RecordID    uuid.UUID
+	Filename    string
+	Key         string
+	Size        int64
+	ContentType *string
+	CreatedBy   *uuid.UUID
+}
+
 // CreateAttachment inserts one attachment row.
 func CreateAttachment(
 	ctx context.Context,
 	e executor,
 	tableName string,
-	tenantID uuid.UUID,
-	entityName string,
-	recordID uuid.UUID,
-	filename, key string,
-	size int64,
-	contentType *string,
-	createdBy *uuid.UUID,
+	a NewAttachment,
 ) (*Record, error) {
+	entityName, recordID, filename, key, size, contentType, createdBy := a.Entity, a.RecordID, a.Filename, a.Key, a.Size, a.ContentType, a.CreatedBy
 	if err := validateTableName(tableName); err != nil {
 		return nil, err
 	}
@@ -168,7 +176,7 @@ func GetAttachment(
 	),
 		id)
 	rec, err := rowToRecord(row)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return rec, err

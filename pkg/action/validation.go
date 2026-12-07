@@ -23,7 +23,7 @@ func isJSONNull(raw json.RawMessage) bool {
 
 func kindMatches(kind metadata.FieldKind, raw json.RawMessage) bool {
 	switch kind {
-	case metadata.KindID, metadata.KindString:
+	case metadata.KindID, metadata.KindString, metadata.KindDate, metadata.KindDatetime:
 		var s string
 		return json.Unmarshal(raw, &s) == nil
 	// A Reference field's value must be a syntactically valid UUID — not just any string (a
@@ -44,9 +44,6 @@ func kindMatches(kind metadata.FieldKind, raw json.RawMessage) bool {
 	case metadata.KindBoolean:
 		var b bool
 		return json.Unmarshal(raw, &b) == nil
-	case metadata.KindDate, metadata.KindDatetime:
-		var s string
-		return json.Unmarshal(raw, &s) == nil
 	case metadata.KindJSON:
 		return true
 	default: // KindEnum handled separately — needs EnumValues, not just kind
@@ -80,61 +77,15 @@ func ValidatePayload(entity metadata.EntityDefinition, data Object) (Object, Fie
 			continue
 		}
 
-		var valid bool
-		if field.Kind == metadata.KindEnum {
-			var s string
-			if json.Unmarshal(raw, &s) == nil {
-				for _, v := range field.EnumValues {
-					if v == s {
-						valid = true
-						break
-					}
-				}
-			}
-		} else if field.Widget != nil && field.Widget.IsArrayWidget() {
-			valid = stringArrayAllowed(raw, field)
-		} else {
-			valid = kindMatches(field.Kind, raw)
-		}
-
-		if !valid {
+		if !validValue(field, raw) {
 			errs[field.Name] = append(errs[field.Name], errcode.InvalidType)
 			continue
 		}
-
 		if field.Kind == metadata.KindReference {
-			var s string
-			_ = json.Unmarshal(raw, &s) // valid above already confirmed this parses
-			u, _ := uuid.Parse(s)
-			canonical, _ := json.Marshal(u.String())
-			result[field.Name] = canonical
+			result[field.Name] = canonicalReference(raw)
 		}
-
-		// metadata.Validate already rejects Min/Max/MinLength/MaxLength set on a kind they
-		// don't apply to, so it's safe to check both pairs unconditionally here — only the pair
-		// matching this field's actual kind will ever be non-nil.
-		if field.Kind == metadata.KindNumber || field.Kind == metadata.KindMoney {
-			var n float64
-			if json.Unmarshal(raw, &n) == nil {
-				if field.Min != nil && n < *field.Min {
-					errs[field.Name] = append(errs[field.Name], "min")
-				}
-				if field.Max != nil && n > *field.Max {
-					errs[field.Name] = append(errs[field.Name], "max")
-				}
-			}
-		}
-		if field.Kind == metadata.KindString {
-			var s string
-			if json.Unmarshal(raw, &s) == nil {
-				length := uint32(utf8.RuneCountInString(s))
-				if field.MinLength != nil && length < *field.MinLength {
-					errs[field.Name] = append(errs[field.Name], "min_length")
-				}
-				if field.MaxLength != nil && length > *field.MaxLength {
-					errs[field.Name] = append(errs[field.Name], "max_length")
-				}
-			}
+		if broken := brokenBounds(field, raw); len(broken) > 0 {
+			errs[field.Name] = append(errs[field.Name], broken...)
 		}
 	}
 
@@ -142,6 +93,59 @@ func ValidatePayload(entity metadata.EntityDefinition, data Object) (Object, Fie
 		return result, nil
 	}
 	return nil, errs
+}
+
+func validValue(field metadata.EntityField, raw json.RawMessage) bool {
+	switch {
+	case field.Kind == metadata.KindEnum:
+		var s string
+		return json.Unmarshal(raw, &s) == nil && slices.Contains(field.EnumValues, s)
+	case field.Widget != nil && field.Widget.IsArrayWidget():
+		return stringArrayAllowed(raw, field)
+	default:
+		return kindMatches(field.Kind, raw)
+	}
+}
+
+// canonicalReference rewrites a reference already known to be a uuid in its one stored form.
+func canonicalReference(raw json.RawMessage) json.RawMessage {
+	var s string
+	_ = json.Unmarshal(raw, &s)
+	u, _ := uuid.Parse(s)
+	canonical, _ := json.Marshal(u.String())
+	return canonical
+}
+
+// brokenBounds lists the limits the value breaks. metadata.Validate rejects a limit on a kind it
+// does not apply to, so only the pair matching the field's kind is ever set.
+func brokenBounds(field metadata.EntityField, raw json.RawMessage) []string {
+	switch field.Kind {
+	case metadata.KindNumber, metadata.KindMoney:
+		var n float64
+		if json.Unmarshal(raw, &n) != nil {
+			return nil
+		}
+		return outside(n, field.Min, field.Max, "min", "max")
+	case metadata.KindString:
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil
+		}
+		length := uint32(utf8.RuneCountInString(s))
+		return outside(length, field.MinLength, field.MaxLength, "min_length", "max_length")
+	}
+	return nil
+}
+
+func outside[T float64 | uint32](v T, low, high *T, below, above string) []string {
+	var out []string
+	if low != nil && v < *low {
+		out = append(out, below)
+	}
+	if high != nil && v > *high {
+		out = append(out, above)
+	}
+	return out
 }
 
 // stringArrayAllowed: a multi-value field's value is a JSON array of strings; for the widgets

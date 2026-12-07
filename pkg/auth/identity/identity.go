@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,12 +120,12 @@ func (e *WeakPasswordError) Error() string {
 func (e *WeakPasswordError) Is(target error) bool { return target == ErrWeakPassword }
 
 // ValidatePasswordLength checks password against a minimum length (never below MinPasswordLength).
-func ValidatePasswordLength(password string, min int) error {
-	if min < MinPasswordLength {
-		min = MinPasswordLength
+func ValidatePasswordLength(password string, minimum int) error {
+	if minimum < MinPasswordLength {
+		minimum = MinPasswordLength
 	}
-	if len([]rune(password)) < min {
-		return &WeakPasswordError{Min: min}
+	if len([]rune(password)) < minimum {
+		return &WeakPasswordError{Min: minimum}
 	}
 	return nil
 }
@@ -650,12 +651,12 @@ func PickMembership(ms []Membership, tenantID, lastTenantID *uuid.UUID) (Members
 	if len(ms) == 1 {
 		return ms[0], true
 	}
-	if lastTenantID != nil {
-		for _, m := range ms {
-			if m.TenantID == *lastTenantID {
-				return m, true
-			}
-		}
+	if lastTenantID == nil {
+		return Membership{}, false
 	}
-	return Membership{}, false
+	i := slices.IndexFunc(ms, func(m Membership) bool { return m.TenantID == *lastTenantID })
+	if i < 0 {
+		return Membership{}, false
+	}
+	return ms[i], true
 }

@@ -188,22 +188,6 @@ func (s *Service) CancelRecovery(ctx context.Context, _ *kernel.Empty) (*OwnerSt
 	return s.status(ctx, c.Tenant)
 }
 
-// notifyAdmins emails every active admin of the tenant (best effort: the recovery stands either way).
-func (s *Service) notifyAdmins(ctx context.Context, tenant uuid.UUID, n mail.OwnerRecoveryNotice) {
-	if s.notify == nil {
-		return
-	}
-	admins, err := s.store.ActiveAdmins(ctx, tenant)
-	if err != nil {
-		return
-	}
-	n.TenantName = s.store.TenantName(ctx, tenant)
-	for _, a := range admins {
-		n.To = a.Email
-		_ = s.notify.SendOwnerRecoveryNotice(ctx, n)
-	}
-}
-
 // RequestWorkspaceDeletion lets the owner (and only the owner) delete the workspace (UC-81): it is
 // suspended for the retention period, then deleted unless someone cancels with the link every admin is
 // emailed. The caller must type the workspace's name and prove it is them: the password, and a
@@ -272,33 +256,13 @@ func (s *Service) RequestWorkspaceDeletion(
 		_ = s.store.CancelDeletion(ctx, c.Tenant, now)
 		return nil, err
 	}
-	link := (*mail.Mailer)(nil).Link("/cancel-deletion", token)
-	if m, ok := s.notify.(interface {
-		Link(path, token string) string
-	}); ok {
-		link = m.Link("/cancel-deletion", token)
-	}
+	link := s.cancelLink(token)
 	out := &WorkspaceDeletion{EffectiveAt: kernel.FormatTime(&effective)}
-	sent := 0
-	if s.notify != nil && s.notify.Configured() {
-		requestedBy := ""
-		if m, err := s.store.Member(ctx, c.Tenant, c.Self); err == nil {
-			requestedBy = m.Email
-		}
-		if admins, err := s.store.ActiveAdmins(ctx, c.Tenant); err == nil {
-			for _, a := range admins {
-				if s.notify.SendWorkspaceDeletionNotice(ctx, mail.WorkspaceDeletionNotice{
-					To:          a.Email,
-					TenantName:  name,
-					RequestedBy: requestedBy,
-					EffectiveAt: effective,
-					CancelLink:  link,
-				}) == nil {
-					sent++
-				}
-			}
-		}
-	}
+	sent := s.sendDeletionNotices(ctx, c, mail.WorkspaceDeletionNotice{
+		TenantName:  name,
+		EffectiveAt: effective,
+		CancelLink:  link,
+	})
 	if sent == 0 {
 		out.CancelLink = link
 	}
@@ -337,4 +301,39 @@ func kernelIdentity(err error) error {
 		return nil
 	}
 	return kernel.IdentityErr(err)
+}
+
+func (s *Service) cancelLink(token string) string {
+	if m, ok := s.notify.(interface {
+		Link(path, token string) string
+	}); ok {
+		return m.Link("/cancel-deletion", token)
+	}
+	return (*mail.Mailer)(nil).Link("/cancel-deletion", token)
+}
+
+// sendDeletionNotices mails every active admin and returns how many mails went out.
+func (s *Service) sendDeletionNotices(
+	ctx context.Context,
+	c kernel.Caller,
+	notice mail.WorkspaceDeletionNotice,
+) int {
+	if s.notify == nil || !s.notify.Configured() {
+		return 0
+	}
+	if m, err := s.store.Member(ctx, c.Tenant, c.Self); err == nil {
+		notice.RequestedBy = m.Email
+	}
+	admins, err := s.store.ActiveAdmins(ctx, c.Tenant)
+	if err != nil {
+		return 0
+	}
+	sent := 0
+	for _, a := range admins {
+		notice.To = a.Email
+		if s.notify.SendWorkspaceDeletionNotice(ctx, notice) == nil {
+			sent++
+		}
+	}
+	return sent
 }

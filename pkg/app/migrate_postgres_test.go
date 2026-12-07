@@ -24,7 +24,10 @@ import (
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
-func yes() *bool { v := true; return &v }
+func yes() *bool {
+	v := true
+	return &v
+}
 
 func field(name string, kind metadata.FieldKind) metadata.EntityField {
 	return metadata.EntityField{
@@ -443,7 +446,10 @@ func TestRunningARollbackTwiceUndoesNoMore(t *testing.T) {
 			ctx,
 			pool,
 			1,
-			func(p migrate.RollbackPlan) error { plans = append(plans, p); return nil },
+			func(p migrate.RollbackPlan) error {
+				plans = append(plans, p)
+				return nil
+			},
 		)
 		require.NoError(t, err)
 		return done

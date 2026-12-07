@@ -228,11 +228,13 @@ func (f *fakeStore) ChangeRole(
 
 func (f *fakeStore) ChangeScopedRole(
 	_ context.Context,
-	_, member uuid.UUID,
-	role, st, sid string,
+	_ uuid.UUID,
+	member uuid.UUID,
+	grant permission.ScopedRole,
 	assign bool,
 	_ *uuid.UUID,
 ) ([]permission.ScopedRole, error) {
+	role, st, sid := grant.Role, grant.ScopeType, grant.ScopeID
 	sr := permission.ScopedRole{
 		Role:      role,
 		ScopeType: st,

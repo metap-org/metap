@@ -7,6 +7,8 @@ package query
 import (
 	"encoding/base64"
 	"encoding/json"
+
+	"github.com/metap-org/metap/pkg/kit/ascii"
 )
 
 type SortDir string
@@ -41,8 +43,7 @@ func isCursorUUID(s string) bool {
 	hexRanges := [][2]int{{0, 8}, {9, 13}, {14, 18}, {19, 23}, {24, 36}}
 	for _, r := range hexRanges {
 		for i := r[0]; i < r[1]; i++ {
-			c := s[i]
-			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			if !ascii.IsHexDigit(rune(s[i])) {
 				return false
 			}
 		}

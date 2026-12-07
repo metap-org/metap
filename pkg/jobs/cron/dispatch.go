@@ -37,109 +37,124 @@ func ClaimDueJobs(
 	}
 	defer tx.Rollback(ctx)
 
-	rows, err := tx.Query(
-		ctx,
-		"SELECT "+jobColumns+" FROM meta_cron_jobs WHERE enabled AND next_run_at <= $1 ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED",
-		now,
-		batchSize,
-	)
+	jobs, err := lockDueJobs(ctx, tx, now, batchSize)
 	if err != nil {
-		return nil, err
-	}
-	var jobs []*CronJob
-	for rows.Next() {
-		j, err := jobFromRow(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		jobs = append(jobs, j)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
 	result := &ClaimResult{Claimed: len(jobs)}
-
 	for _, job := range jobs {
-		if job.CronExpr == nil {
-			slog.Error(
-				"disabling cron job: schedule job with no cron_expr",
-				standard.LogJobID,
-				job.ID,
-			)
-			if _, err := tx.Exec(
-				ctx,
-				"UPDATE meta_cron_jobs SET enabled = false, updated_at = now() WHERE id = $1",
-				job.ID,
-			); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		next, err := NextRunAt(*job.CronExpr, job.Timezone, now)
-		if err != nil {
-			slog.Error(
-				"disabling cron job: cannot compute next run",
-				standard.LogJobID,
-				job.ID,
-				standard.LogError,
-				err,
-			)
-			if _, err := tx.Exec(
-				ctx,
-				"UPDATE meta_cron_jobs SET enabled = false, updated_at = now() WHERE id = $1",
-				job.ID,
-			); err != nil {
-				return nil, err
-			}
-			continue
-		}
-
-		if _, err := tx.Exec(
-			ctx,
-			"UPDATE meta_cron_jobs SET next_run_at = $1, last_run_at = $2, updated_at = now() WHERE id = $3",
-			next,
-			now,
-			job.ID,
-		); err != nil {
+		if err := claimJob(ctx, tx, job, now, result); err != nil {
 			return nil, err
 		}
-
-		runID := uuid.New()
-		if _, err := tx.Exec(
-			ctx,
-			"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
-			runID,
-			job.ID,
-			string(RunEnqueued),
-			job.NextRunAt,
-		); err != nil {
-			return nil, err
-		}
-
-		if err := dispatchClaimed(ctx, tx, job, runID, 1, nil, nil, result); err != nil {
-			return nil, err
-		}
-
-		slog.Info(
-			"cron job claimed",
-			standard.LogJobID,
-			job.ID,
-			standard.LogRunID,
-			runID,
-			"name",
-			job.Name,
-			"dispatch_mode",
-			job.DispatchMode,
-		)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// lockDueJobs locks the jobs that are due, skipping those another scheduler holds.
+func lockDueJobs(
+	ctx context.Context,
+	tx pgx.Tx,
+	now time.Time,
+	batchSize int64,
+) ([]*CronJob, error) {
+	rows, err := tx.Query(
+		ctx,
+		selectJobs+" WHERE enabled AND next_run_at <= $1 ORDER BY next_run_at LIMIT $2 FOR UPDATE SKIP LOCKED",
+		now,
+		batchSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var jobs []*CronJob
+	for rows.Next() {
+		j, err := jobFromRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
+}
+
+// claimJob moves one due job to its next run, records the run and dispatches it. A job whose next
+// run cannot be computed is disabled.
+func claimJob(
+	ctx context.Context,
+	tx pgx.Tx,
+	job *CronJob,
+	now time.Time,
+	result *ClaimResult,
+) error {
+	if job.CronExpr == nil {
+		slog.Error("disabling cron job: schedule job with no cron_expr", standard.LogJobID, job.ID)
+		return disableJob(ctx, tx, job.ID)
+	}
+	next, err := NextRunAt(*job.CronExpr, job.Timezone, now)
+	if err != nil {
+		slog.Error(
+			"disabling cron job: cannot compute next run",
+			standard.LogJobID,
+			job.ID,
+			standard.LogError,
+			err,
+		)
+		return disableJob(ctx, tx, job.ID)
+	}
+	if _, err := tx.Exec(
+		ctx,
+		"UPDATE meta_cron_jobs SET next_run_at = $1, last_run_at = $2, updated_at = now() WHERE id = $3",
+		next,
+		now,
+		job.ID,
+	); err != nil {
+		return err
+	}
+
+	runID := uuid.New()
+	if _, err := tx.Exec(
+		ctx,
+		"INSERT INTO meta_cron_job_runs (id, job_id, status, scheduled_for) VALUES ($1, $2, $3, $4)",
+		runID,
+		job.ID,
+		string(RunEnqueued),
+		job.NextRunAt,
+	); err != nil {
+		return err
+	}
+	if err := dispatchClaimed(ctx, tx, job, claimedRun{
+		id:      runID,
+		attempt: 1,
+	}, result); err != nil {
+		return err
+	}
+	slog.Info(
+		"cron job claimed",
+		standard.LogJobID,
+		job.ID,
+		standard.LogRunID,
+		runID,
+		"name",
+		job.Name,
+		"dispatch_mode",
+		job.DispatchMode,
+	)
+	return nil
+}
+
+func disableJob(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(
+		ctx,
+		"UPDATE meta_cron_jobs SET enabled = false, updated_at = now() WHERE id = $1",
+		id,
+	)
+	return err
 }
 
 // DispatchOnTransitionMatches fires every enabled trigger_type = "on_transition" job whose
@@ -178,11 +193,13 @@ func DispatchOnTransitionMatches(
 		ctx,
 		tx,
 		jobs,
-		"on_transition",
-		entity,
-		action,
-		&recordID,
-		eventID,
+		firing{
+			kind:     "on_transition",
+			entity:   entity,
+			detail:   action,
+			recordID: &recordID,
+			eventID:  eventID,
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -227,11 +244,13 @@ func DispatchOnRecordEventMatches(
 		ctx,
 		tx,
 		jobs,
-		"on_record_event",
-		entity,
-		event,
-		&recordID,
-		eventID,
+		firing{
+			kind:     "on_record_event",
+			entity:   entity,
+			detail:   event,
+			recordID: &recordID,
+			eventID:  eventID,
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -255,14 +274,20 @@ func collectJobs(rows pgx.Rows) ([]*CronJob, error) {
 	return jobs, rows.Err()
 }
 
+// firing is the event that matched some jobs.
+type firing struct {
+	kind, entity, detail string
+	recordID             *uuid.UUID
+	eventID              uuid.UUID
+}
+
 func fireMatchedJobs(
 	ctx context.Context,
 	tx pgx.Tx,
 	jobs []*CronJob,
-	triggerKind, entity, detail string,
-	recordID *uuid.UUID,
-	eventID uuid.UUID,
+	f firing,
 ) (*ClaimResult, error) {
+	triggerKind, entity, detail, recordID, eventID := f.kind, f.entity, f.detail, f.recordID, f.eventID
 	result := &ClaimResult{}
 	now := time.Now().UTC()
 
@@ -317,7 +342,12 @@ func fireMatchedJobs(
 			return nil, err
 		}
 
-		if err := dispatchClaimed(ctx, tx, job, runID, 1, &entity, recordID, result); err != nil {
+		if err := dispatchClaimed(ctx, tx, job, claimedRun{
+			id:              runID,
+			attempt:         1,
+			triggerEntity:   &entity,
+			triggerRecordID: recordID,
+		}, result); err != nil {
 			return nil, err
 		}
 
@@ -426,10 +456,10 @@ func ClaimDueRetries(
 			ctx,
 			tx,
 			retry.job,
-			retry.runID,
-			retry.attempt,
-			nil,
-			nil,
+			claimedRun{
+				id:      retry.runID,
+				attempt: retry.attempt,
+			},
 			result,
 		); err != nil {
 			return nil, err
@@ -470,16 +500,22 @@ func ClaimDueRetries(
 	return result, nil
 }
 
+// claimedRun is one run to dispatch, with what triggered it when an event did.
+type claimedRun struct {
+	id              uuid.UUID
+	attempt         int32
+	triggerEntity   *string
+	triggerRecordID *uuid.UUID
+}
+
 func dispatchClaimed(
 	ctx context.Context,
 	tx pgx.Tx,
 	job *CronJob,
-	runID uuid.UUID,
-	attempt int32,
-	triggerEntity *string,
-	triggerRecordID *uuid.UUID,
+	run claimedRun,
 	result *ClaimResult,
 ) error {
+	runID, attempt, triggerEntity, triggerRecordID := run.id, run.attempt, run.triggerEntity, run.triggerRecordID
 	mode, ok := ParseDispatchMode(job.DispatchMode)
 	if ok && mode == DispatchDirect {
 		result.DirectJobs = append(result.DirectJobs, ClaimedDirectJob{

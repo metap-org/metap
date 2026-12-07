@@ -81,8 +81,9 @@ type Store interface {
 	// holds on scopes.
 	ChangeScopedRole(
 		ctx context.Context,
-		tenant, member uuid.UUID,
-		role, scopeType, scopeID string,
+		tenant uuid.UUID,
+		member uuid.UUID,
+		_ permission.ScopedRole,
 		assign bool,
 		by *uuid.UUID,
 	) ([]permission.ScopedRole, error)

@@ -265,6 +265,30 @@ func TestCronJobLifecycleAndValidation(t *testing.T) {
 		updated["data"],
 	)
 
+	// an update is judged by the job as it would be afterwards
+	for _, refused := range []map[string]any{
+		{"targetType": "not_a_real_type"},
+		{"dispatchMode": "carrier-pigeon"},
+		{"maxAttempts": 0},
+		{"retryBackoffSeconds": -1},
+		{"cronExpr": "not cron"},
+		{"timezone": "Nowhere/City"},
+		{"triggerType": "on_transition"},
+		{"targetType": "steps"},
+		{"targetConfig": map[string]any{"credentialId": uuid.NewString()}},
+	} {
+		res := doRequest(t, "PATCH", base+"/admin/cron-jobs/"+jobID, adminToken, refused)
+		require.Equal(t, 400, res.StatusCode, "%v", refused)
+	}
+	missingRes := doRequest(
+		t,
+		"PATCH",
+		base+"/admin/cron-jobs/"+uuid.NewString(),
+		adminToken,
+		map[string]any{"cronExpr": "0 1 * * *"},
+	)
+	require.Equal(t, 404, missingRes.StatusCode)
+
 	// runs list — empty, since nothing has ever claimed/dispatched this job
 	runsRes := doRequest(t, "GET", base+"/admin/cron-jobs/"+jobID+"/runs", adminToken, nil)
 	require.Equal(t, 200, runsRes.StatusCode, "got %d", runsRes.StatusCode)

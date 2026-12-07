@@ -15,7 +15,7 @@ import (
 func latestMigration() (int64, error) {
 	ms, err := migrate.LoadMigrationsFS(migrations.FS)
 	if err != nil || len(ms) == 0 {
-		return 0, fmt.Errorf("reading the embedded migrations: %v", err)
+		return 0, fmt.Errorf("reading the embedded migrations: %w", err)
 	}
 	return ms[len(ms)-1].Version, nil
 }

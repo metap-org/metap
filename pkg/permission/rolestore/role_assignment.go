@@ -242,9 +242,10 @@ func AssignScopedRole(
 	ctx context.Context,
 	db DBTX,
 	tenantID, userID uuid.UUID,
-	role, scopeType, scopeID string,
+	grant permission.ScopedRole,
 	assignedBy *uuid.UUID,
 ) error {
+	role, scopeType, scopeID := grant.Role, grant.ScopeType, grant.ScopeID
 	if err := ValidateScope(scopeType, scopeID); err != nil {
 		return err
 	}

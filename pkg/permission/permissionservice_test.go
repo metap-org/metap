@@ -34,8 +34,11 @@ func (emptyStore) FindExplainPolicies(
 func (emptyStore) ListPolicies(context.Context, uuid.UUID, string, bool) ([]PolicyRow, error) {
 	return nil, nil
 }
-func (emptyStore) CreatePolicy(context.Context, uuid.UUID, string, string, []string, bool,
-	*PolicyCondition, *uuid.UUID, string, *PolicySubject, PolicyEffect) (PolicyRow, error) {
+func (emptyStore) CreatePolicy(
+	context.Context,
+	uuid.UUID,
+	NewPolicy,
+) (PolicyRow, error) {
 	panic("unimplemented")
 }
 func (emptyStore) DeletePolicy(context.Context, uuid.UUID, uuid.UUID) error {

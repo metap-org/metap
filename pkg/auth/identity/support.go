@@ -77,16 +77,24 @@ func scanSupportGrant(row pgx.Row) (*SupportGrant, error) {
 	return &g, nil
 }
 
+// NewSupportGrant lets support into a workspace for some hours with one role.
+type NewSupportGrant struct {
+	TenantID  uuid.UUID
+	GrantedBy uuid.UUID
+	Reason    string
+	Role      string
+	Hours     int
+}
+
 // CreateSupportGrant records the tenant's permission; hours is clamped to 1..SupportMaxHours
 // (0 means the default).
 func CreateSupportGrant(
 	ctx context.Context,
 	db DBTX,
-	tenantID, grantedBy uuid.UUID,
-	reason, role string,
-	hours int,
+	grant NewSupportGrant,
 	now time.Time,
 ) (*SupportGrant, error) {
+	grantedBy, reason, role, hours := grant.GrantedBy, grant.Reason, grant.Role, grant.Hours
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > 500 {
 		return nil, ErrSupportReason

@@ -35,15 +35,24 @@ func clip(s string, n int) string {
 	return s
 }
 
+// NewSession is the sign-in a session is created for.
+type NewSession struct {
+	AccountID uuid.UUID
+	MemberID  uuid.UUID
+	TenantID  uuid.UUID
+	TTL       time.Duration
+	IP        string
+	UserAgent string
+}
+
 // CreateSession records a sign-in and returns its id (the token's "sid").
 func CreateSession(
 	ctx context.Context,
 	db DBTX,
-	accountID, memberID, tenantID uuid.UUID,
-	ttl time.Duration,
-	ip, userAgent string,
+	s NewSession,
 	now time.Time,
 ) (uuid.UUID, error) {
+	accountID, memberID, ttl, ip, userAgent := s.AccountID, s.MemberID, s.TTL, s.IP, s.UserAgent
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `INSERT INTO meta_sessions (user_id, member_id, created_at, last_seen_at, expires_at, ip, user_agent)
 		VALUES ($1,$2,$3,$3,$4,$5,$6) RETURNING id`,

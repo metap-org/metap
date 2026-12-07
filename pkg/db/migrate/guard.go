@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -201,75 +202,96 @@ var (
 
 // effectsOf reads a script for what its statements destroy.
 func effectsOf(script string) []effect {
-	var out []effect
-	unknown := func(statement string) {
-		out = append(out, effect{what: firstLine(statement)})
-	}
-	rowsOf := func(kind, table string) effect {
-		return effect{
-			what:  kind + " " + table,
-			table: table,
-			count: "SELECT count(*) FROM " + table,
-		}
-	}
 	var statements []string
 	// A no-transaction file separates its statements with a marker comment, with or without ";".
 	for _, part := range Statements(script) {
 		statements = append(statements, splitSQL(part)...)
 	}
+	var out []effect
 	for _, s := range statements {
-		upper := strings.ToUpper(s)
-		switch {
-		case dropTableRe.MatchString(s):
-			m := dropTableRe.FindStringSubmatch(s)
-			for _, table := range nameRe.FindAllString(m[1], -1) {
-				out = append(out, rowsOf("table", table))
-			}
-			if strings.EqualFold(m[2], "CASCADE") {
-				unknown(s)
-			}
-		case truncateRe.MatchString(s):
-			m := truncateRe.FindStringSubmatch(s)
-			for _, table := range nameRe.FindAllString(m[1], -1) {
-				out = append(out, rowsOf("every row of", table))
-			}
-			if cascadeRe.MatchString(m[2]) {
-				unknown(s)
-			}
-		case deleteRe.MatchString(s):
-			out = append(out, rowsOf("rows deleted from", deleteRe.FindStringSubmatch(s)[1]))
-		case alterTableRe.MatchString(s):
-			m := alterTableRe.FindStringSubmatch(s)
-			for _, action := range splitTopLevel(m[2]) {
-				words := strings.Fields(strings.ToUpper(action))
-				if len(words) < 2 || words[0] != "DROP" || words[1] == "CONSTRAINT" {
-					continue
-				}
-				c := dropColumnRe.FindStringSubmatch(action)
-				if c == nil || strings.EqualFold(c[2], "CASCADE") {
-					unknown(s)
-					continue
-				}
-				out = append(out, effect{
-					what:   "column " + m[1] + "." + c[1],
-					table:  m[1],
-					column: c[1],
-					count:  "SELECT count(" + c[1] + ") FROM " + m[1],
-				})
-			}
-		case droppedObjectsRe.MatchString(s):
-			if cascadeRe.MatchString(s) {
-				unknown(s)
-			}
-		case strings.HasPrefix(upper, "DROP "):
-			unknown(s) // a schema, a database, or something not listed above
-		case strings.HasPrefix(upper, "UPDATE "):
-			unknown(s)
-		case strings.HasPrefix(upper, "DO ") || strings.HasPrefix(upper, "DO$") || strings.HasPrefix(upper, "WITH "):
-			if bodyWritesRe.MatchString(s) {
-				unknown(s)
-			}
+		out = append(out, statementEffects(s)...)
+	}
+	return out
+}
+
+// unknownEffect is a statement that may destroy something this cannot count.
+func unknownEffect(statement string) effect {
+	return effect{what: firstLine(statement)}
+}
+
+func statementEffects(s string) []effect {
+	upper := strings.ToUpper(s)
+	switch {
+	case dropTableRe.MatchString(s):
+		m := dropTableRe.FindStringSubmatch(s)
+		return tableEffects("table", s, m[1], strings.EqualFold(m[2], "CASCADE"))
+	case truncateRe.MatchString(s):
+		m := truncateRe.FindStringSubmatch(s)
+		return tableEffects("every row of", s, m[1], cascadeRe.MatchString(m[2]))
+	case deleteRe.MatchString(s):
+		return []effect{rowsOf("rows deleted from", deleteRe.FindStringSubmatch(s)[1])}
+	case alterTableRe.MatchString(s):
+		return alterEffects(s)
+	case droppedObjectsRe.MatchString(s):
+		return unknownIf(cascadeRe.MatchString(s), s)
+	case strings.HasPrefix(upper, "DROP "):
+		return []effect{unknownEffect(s)} // a schema, a database, or something not listed above
+	case strings.HasPrefix(upper, "UPDATE "):
+		return []effect{unknownEffect(s)}
+	case hasAnyPrefix(upper, "DO ", "DO$", "WITH "):
+		return unknownIf(bodyWritesRe.MatchString(s), s)
+	}
+	return nil
+}
+
+func hasAnyPrefix(s string, prefixes ...string) bool {
+	return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(s, p) })
+}
+
+func unknownIf(destroys bool, statement string) []effect {
+	if !destroys {
+		return nil
+	}
+	return []effect{unknownEffect(statement)}
+}
+
+func rowsOf(kind, table string) effect {
+	return effect{
+		what:  kind + " " + table,
+		table: table,
+		count: "SELECT count(*) FROM " + table,
+	}
+}
+
+// tableEffects is the rows of every named table, plus the unknown reach of a CASCADE.
+func tableEffects(kind, statement, names string, cascade bool) []effect {
+	var out []effect
+	for _, table := range nameRe.FindAllString(names, -1) {
+		out = append(out, rowsOf(kind, table))
+	}
+	return append(out, unknownIf(cascade, statement)...)
+}
+
+// alterEffects is what the DROP actions of an ALTER TABLE destroy; a dropped constraint is nothing.
+func alterEffects(s string) []effect {
+	m := alterTableRe.FindStringSubmatch(s)
+	var out []effect
+	for _, action := range splitTopLevel(m[2]) {
+		words := strings.Fields(strings.ToUpper(action))
+		if len(words) < 2 || words[0] != "DROP" || words[1] == "CONSTRAINT" {
+			continue
 		}
+		c := dropColumnRe.FindStringSubmatch(action)
+		if c == nil || strings.EqualFold(c[2], "CASCADE") {
+			out = append(out, unknownEffect(s))
+			continue
+		}
+		out = append(out, effect{
+			what:   "column " + m[1] + "." + c[1],
+			table:  m[1],
+			column: c[1],
+			count:  "SELECT count(" + c[1] + ") FROM " + m[1],
+		})
 	}
 	return out
 }
