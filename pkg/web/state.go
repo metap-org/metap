@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metap-org/metap/pkg/web/internal/testhook"
+
 	"github.com/metap-org/metap/internal/authctx"
 	"github.com/metap-org/metap/pkg/action"
 
@@ -36,6 +38,8 @@ import (
 type State struct {
 	// recordPosts are the POST /api/{entity}/{recordId}/{sub} handlers route modules registered (HandleRecordPost).
 	recordPosts map[string]http.HandlerFunc
+	// fakes is set only by webtest, through internal/testhook.
+	fakes *testhook.Fakes
 
 	Pool *pgxpool.Pool
 	// Router is the multi-tenant seam — every tenant-scoped query goes through

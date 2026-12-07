@@ -5,9 +5,16 @@
 package actiontest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
+	"time"
+
+	"github.com/metap-org/metap/pkg/kit/errcode"
 
 	"github.com/google/uuid"
 
@@ -25,19 +32,30 @@ type Sink struct {
 	Events  []events.Event
 	Entries []audit.Entry
 	EmitErr error
+	// Err, when set, fails every unit of work before it runs, as a database that is down would.
+	Err error
+	// Records, when set, is rolled back with the unit: a failed one leaves its records and its
+	// Writes as they were. Needed by code that writes in order to try something and then undoes it.
+	Records *Records
 }
 
 // Atomic runs work once and keeps the events and audit entries it wrote only if it succeeds, the
-// way the database sink commits or rolls back. There is no transaction here: the record writes an
-// action makes through Records are kept in Records.Writes either way, so a test that needs "a
-// failed step undoes its writes" belongs in the integration suite.
+// way the database sink commits or rolls back. Record writes are undone too when Records is set.
 func (s *Sink) Atomic(
 	ctx context.Context,
 	_ uuid.UUID,
 	work func(ctx context.Context, w action.Writer) error,
 ) error {
+	if s.Err != nil {
+		return s.Err
+	}
 	w := &memWriter{emitErr: s.EmitErr}
+	undo := func() {}
+	if s.Records != nil {
+		undo = s.Records.savepoint()
+	}
 	if err := work(ctx, w); err != nil {
+		undo()
 		return err
 	}
 	s.mu.Lock()
@@ -83,20 +101,29 @@ type Write struct {
 	Data   action.Object
 }
 
-// Records is an in-memory crud.RecordBackend: it serves the records put into Stored and keeps the
-// writes an action makes. A read of a record that is not stored is a 404, like the real service.
-// GetMany and Aggregate are not implemented; an action that calls them needs a fuller fake.
+// Records is an in-memory action.Backend: reads serve what is stored, and a write changes it, so a
+// service that reads back what it wrote sees it. It applies no permissions, validation or workflow:
+// those are metap's own and have their own tests. Aggregate is not implemented.
 type Records struct {
 	action.Backend
 	mu     sync.Mutex
 	Stored map[uuid.UUID]action.Record
-	// Listed is what List returns for an entity (every filter is ignored).
+	// Listed, when set for an entity, is what List returns, filters ignored.
 	Listed map[string][]action.Record
 	Writes []Write
 	// WriteErr, when set, is returned by every write.
 	WriteErr error
-	// FailWrite, when set, is asked about each write and may return an error to fail just that one.
+	// FailWrite and FailRead, when set, may fail one write, or one read of an entity ("get", "list").
 	FailWrite func(Write) error
+	FailRead  func(op, entity string) error
+	order     []uuid.UUID
+}
+
+func (r *Records) readErr(op, entity string) error {
+	if r.FailRead == nil {
+		return nil
+	}
+	return r.FailRead(op, entity)
 }
 
 func (r *Records) Get(
@@ -107,6 +134,9 @@ func (r *Records) Get(
 ) (action.GetResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.readErr("get", entity); err != nil {
+		return action.GetResult{}, err
+	}
 	rec, ok := r.Stored[id]
 	if !ok || rec.Entity != entity {
 		return action.GetResult{}, action.NotFound("")
@@ -114,18 +144,101 @@ func (r *Records) Get(
 	return action.GetResult{Record: rec}, nil
 }
 
+func (r *Records) GetMany(
+	ctx context.Context,
+	entity string,
+	ids []uuid.UUID,
+	rc *permission.RequestContext,
+) ([]action.GetManyResult, error) {
+	var out []action.GetManyResult
+	for _, id := range ids {
+		res, err := r.Get(ctx, entity, id, rc)
+		if se, ok := action.AsError(err); ok && se.Status == 404 {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, action.GetManyResult{
+			ID:           id,
+			Record:       res.Record,
+			Capabilities: res.Capabilities,
+		})
+	}
+	return out, nil
+}
+
+// List serves the stored records of entity in the order they were put, filtered by equality, with
+// Sort (one field, "-" for descending), Offset, Limit and WithTotal (no cursor or search).
 func (r *Records) List(
 	_ context.Context,
 	entity string,
-	_ query.ListInput,
+	in query.ListInput,
 	_ *permission.RequestContext,
 ) (action.ListResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return action.ListResult{Data: append([]action.Record(nil), r.Listed[entity]...)}, nil
+	if err := r.readErr("list", entity); err != nil {
+		return action.ListResult{}, err
+	}
+	if listed, ok := r.Listed[entity]; ok {
+		return action.ListResult{Data: append([]action.Record(nil), listed...)}, nil
+	}
+	var all []action.Record
+	for _, id := range r.order {
+		if rec, ok := r.Stored[id]; ok && rec.Entity == entity && matches(rec, in.Filters) {
+			all = append(all, rec)
+		}
+	}
+	if in.Sort != nil {
+		order(all, *in.Sort)
+	}
+	var res action.ListResult
+	if in.WithTotal {
+		total := int64(len(all))
+		res.Page.Total = &total
+	}
+	res.Data = all[min(int(in.Offset), len(all)):]
+	if in.Limit > 0 && len(res.Data) > int(in.Limit) {
+		res.Data = res.Data[:in.Limit]
+	}
+	return res, nil
 }
 
-func (r *Records) write(w Write) (action.Record, error) {
+// order sorts by one field: numbers as numbers, everything else by its JSON text.
+func order(records []action.Record, expr string) {
+	field, descending := strings.CutPrefix(expr, "-")
+	slices.SortStableFunc(records, func(a, b action.Record) int {
+		x, y := a.Data[field], b.Data[field]
+		var m, n float64
+		c := strings.Compare(string(x), string(y))
+		if json.Unmarshal(x, &m) == nil && json.Unmarshal(y, &n) == nil {
+			c = cmp.Compare(m, n)
+		}
+		if descending {
+			return -c
+		}
+		return c
+	})
+}
+
+func matches(rec action.Record, filters [][2]string) bool {
+	for _, f := range filters {
+		var text string
+		raw := rec.Data[f[0]]
+		if f[0] == "id" {
+			text = rec.ID.String()
+		} else if err := json.Unmarshal(raw, &text); err != nil {
+			text = string(raw)
+		}
+		if text != f[1] {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Records) write(w Write, version int32) (action.Record, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.WriteErr != nil {
@@ -136,13 +249,51 @@ func (r *Records) write(w Write) (action.Record, error) {
 			return action.Record{}, err
 		}
 	}
+	old, stored := r.Stored[w.ID]
+	if stored && w.Op != "create" && version != old.Version {
+		return action.Record{}, action.Conflict(errcode.VersionConflict, "The record has changed.")
+	}
 	r.Writes = append(r.Writes, w)
-	return action.Record{
+	rec := action.Record{
 		ID:      w.ID,
 		Entity:  w.Entity,
-		Data:    w.Data,
-		Version: 1,
-	}, nil
+		Data:    action.Object{},
+		Version: old.Version + 1,
+	}
+	maps.Copy(rec.Data, old.Data)
+	maps.Copy(rec.Data, w.Data)
+	if rec.CreatedAt = old.CreatedAt; !stored {
+		rec.CreatedAt = time.Now()
+	}
+	if w.Op == "delete" {
+		delete(r.Stored, w.ID)
+		return rec, nil
+	}
+	r.put(rec)
+	return rec, nil
+}
+
+// savepoint returns what puts the records back as they are now. A write replaces a record rather
+// than changing it, so copying the index is enough.
+func (r *Records) savepoint() func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stored, order, writes := maps.Clone(r.Stored), slices.Clone(r.order), len(r.Writes)
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.Stored, r.order, r.Writes = stored, order, r.Writes[:writes]
+	}
+}
+
+func (r *Records) put(rec action.Record) {
+	if r.Stored == nil {
+		r.Stored = map[uuid.UUID]action.Record{}
+	}
+	if _, ok := r.Stored[rec.ID]; !ok {
+		r.order = append(r.order, rec.ID)
+	}
+	r.Stored[rec.ID] = rec
 }
 
 func (r *Records) Create(
@@ -157,14 +308,14 @@ func (r *Records) Create(
 		Entity: entity,
 		ID:     uuid.New(),
 		Data:   data,
-	})
+	}, 0)
 }
 
 func (r *Records) Update(
 	_ context.Context,
 	entity string,
 	id uuid.UUID,
-	_ int32,
+	version int32,
 	data action.Object,
 	_ *permission.RequestContext,
 	_ *string,
@@ -174,7 +325,7 @@ func (r *Records) Update(
 		Entity: entity,
 		ID:     id,
 		Data:   data,
-	})
+	}, version)
 }
 
 func (r *Records) Transition(
@@ -182,7 +333,7 @@ func (r *Records) Transition(
 	entity string,
 	id uuid.UUID,
 	act string,
-	_ int32,
+	version int32,
 	data action.Object,
 	_ *permission.RequestContext,
 	_ *string,
@@ -193,14 +344,14 @@ func (r *Records) Transition(
 		ID:     id,
 		Action: act,
 		Data:   data,
-	})
+	}, version)
 }
 
 func (r *Records) Delete(
 	_ context.Context,
 	entity string,
 	id uuid.UUID,
-	_ int32,
+	version int32,
 	_ *permission.RequestContext,
 	_ *string,
 ) (action.Record, error) {
@@ -208,25 +359,47 @@ func (r *Records) Delete(
 		Op:     "delete",
 		Entity: entity,
 		ID:     id,
-	})
+	}, version)
 }
 
-// Store puts a record where Get will find it.
+// Store puts a record where reads will find it.
 func (r *Records) Store(entity string, id uuid.UUID, data map[string]any) {
 	obj := action.Object{}
 	for k, v := range data {
 		b, _ := json.Marshal(v)
 		obj[k] = b
 	}
-	if r.Stored == nil {
-		r.Stored = map[uuid.UUID]action.Record{}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.put(action.Record{
+		ID:        id,
+		Entity:    entity,
+		Data:      obj,
+		Version:   1,
+		CreatedAt: time.Now(),
+	})
+}
+
+// Locker runs the work at once. Keys says what was locked; Err fails the lock.
+type Locker struct {
+	mu   sync.Mutex
+	Keys []string
+	Err  error
+}
+
+func (l *Locker) WithKeyLock(
+	ctx context.Context,
+	_ uuid.UUID,
+	key string,
+	fn func(context.Context) error,
+) error {
+	if l.Err != nil {
+		return l.Err
 	}
-	r.Stored[id] = action.Record{
-		ID:      id,
-		Entity:  entity,
-		Data:    obj,
-		Version: 1,
-	}
+	l.mu.Lock()
+	l.Keys = append(l.Keys, key)
+	l.mu.Unlock()
+	return fn(ctx)
 }
 
 // Caller is a request context for a member of a fresh tenant holding roles.
