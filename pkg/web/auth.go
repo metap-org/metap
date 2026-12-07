@@ -88,6 +88,13 @@ func authenticate(
 	state *State,
 	r *http.Request,
 ) (*permission.RequestContext, *authError) {
+	if state.fakes != nil {
+		if rc := state.fakes.Caller(r); rc != nil {
+			return rc, nil
+		}
+		return nil, unauthorized("Missing or invalid authorization header.")
+	}
+
 	var token string
 	header := r.Header.Get(standard.HeaderAuthorization)
 	if header != "" {
