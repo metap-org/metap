@@ -266,7 +266,10 @@ func TestWithKeyLockInsideAUnitHoldsTheLockUntilTheUnitEnds(t *testing.T) {
 			ctx,
 			tenant,
 			"k",
-			func(context.Context) error { close(got); return nil },
+			func(context.Context) error {
+				close(got)
+				return nil
+			},
 		)
 	}()
 	select {

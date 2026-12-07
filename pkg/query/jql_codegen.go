@@ -66,7 +66,7 @@ func resolveJqlField(
 		}
 	}
 	if field == nil {
-		_, err := jqlErr[string]("Unknown field: %s", fieldName)
+		_, err := jqlErr[string](msgUnknownField, fieldName)
 		return "", 0, err
 	}
 	var ftype jqlFieldType
@@ -139,25 +139,9 @@ func compileJqlExpr(
 ) (string, error) {
 	switch expr.kind {
 	case jqlExprAnd:
-		parts := make([]string, len(expr.parts))
-		for i := range expr.parts {
-			s, err := compileJqlExpr(&expr.parts[i], entity, params)
-			if err != nil {
-				return "", err
-			}
-			parts[i] = s
-		}
-		return "(" + joinSQL(parts, " AND ") + ")", nil
+		return compileJqlJunction(expr.parts, " AND ", entity, params)
 	case jqlExprOr:
-		parts := make([]string, len(expr.parts))
-		for i := range expr.parts {
-			s, err := compileJqlExpr(&expr.parts[i], entity, params)
-			if err != nil {
-				return "", err
-			}
-			parts[i] = s
-		}
-		return "(" + joinSQL(parts, " OR ") + ")", nil
+		return compileJqlJunction(expr.parts, " OR ", entity, params)
 	case jqlExprNot:
 		s, err := compileJqlExpr(expr.inner, entity, params)
 		if err != nil {
@@ -165,78 +149,108 @@ func compileJqlExpr(
 		}
 		return "(NOT " + s + ")", nil
 	case jqlExprIsEmpty:
-		base, ftype, err := resolveJqlField(expr.field, entity, params)
-		if err != nil {
-			return "", err
-		}
-		lhs := "(" + base + ")" + jqlCastSuffix(ftype)
-		if expr.negate {
-			return "(" + lhs + " IS NOT NULL)", nil
-		}
-		return "(" + lhs + " IS NULL)", nil
+		return compileJqlIsEmpty(expr, entity, params)
 	case jqlExprCompare:
-		base, ftype, err := resolveJqlField(expr.field, entity, params)
-		if err != nil {
-			return "", err
-		}
-		if err := validateJqlOp(expr.op, ftype, expr.field); err != nil {
-			return "", err
-		}
-		lhs := "(" + base + ")" + jqlCastSuffix(ftype)
-		if expr.op == jqlOpContains || expr.op == jqlOpNotContains {
-			if expr.value.isBool {
-				return jqlErr[string]("`~`/`!~` need a string value for field `%s`", expr.field)
-			}
-			ph := params.Push(TextBind(jqlIlikePattern(expr.value.str)))
-			if expr.op == jqlOpContains {
-				return "(" + lhs + " ILIKE " + ph + ")", nil
-			}
-			return "(" + lhs + " NOT ILIKE " + ph + ")", nil
-		}
-		ph := params.Push(TextBind(jqlValueToBindText(expr.value)))
-		cast := jqlCastSuffix(ftype)
-		var sqlOp string
-		switch expr.op {
-		case jqlOpEq:
-			sqlOp = "="
-		case jqlOpNe:
-			sqlOp = "!="
-		case jqlOpGt:
-			sqlOp = ">"
-		case jqlOpGte:
-			sqlOp = ">="
-		case jqlOpLt:
-			sqlOp = "<"
-		default:
-			sqlOp = "<="
-		}
-		return "(" + lhs + " " + sqlOp + " " + ph + cast + ")", nil
+		return compileJqlCompare(expr, entity, params)
 	case jqlExprIn:
-		if len(expr.values) == 0 {
-			return jqlErr[string](
-				"`IN`/`NOT IN` needs at least one value for field `%s`",
-				expr.field,
-			)
-		}
-		base, ftype, err := resolveJqlField(expr.field, entity, params)
-		if err != nil {
-			return "", err
-		}
-		lhs := "(" + base + ")" + jqlCastSuffix(ftype)
-		cast := jqlCastSuffix(ftype)
-		placeholders := make([]string, len(expr.values))
-		for i, v := range expr.values {
-			ph := params.Push(TextBind(jqlValueToBindText(v)))
-			placeholders[i] = ph + cast
-		}
-		sqlOp := "IN"
-		if expr.negate {
-			sqlOp = "NOT IN"
-		}
-		return "(" + lhs + " " + sqlOp + " (" + joinSQL(placeholders, ", ") + "))", nil
+		return compileJqlIn(expr, entity, params)
 	default:
 		return "", nil
 	}
+}
+
+func compileJqlJunction(
+	exprs []jqlExpr,
+	sep string,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
+	parts := make([]string, len(exprs))
+	for i := range exprs {
+		s, err := compileJqlExpr(&exprs[i], entity, params)
+		if err != nil {
+			return "", err
+		}
+		parts[i] = s
+	}
+	return "(" + joinSQL(parts, sep) + ")", nil
+}
+
+func compileJqlIsEmpty(
+	expr *jqlExpr,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
+	base, ftype, err := resolveJqlField(expr.field, entity, params)
+	if err != nil {
+		return "", err
+	}
+	lhs := "(" + base + ")" + jqlCastSuffix(ftype)
+	if expr.negate {
+		return "(" + lhs + " IS NOT NULL)", nil
+	}
+	return "(" + lhs + " IS NULL)", nil
+}
+
+var jqlSQLOperators = map[jqlCompareOp]string{
+	jqlOpEq:  "=",
+	jqlOpNe:  "!=",
+	jqlOpGt:  ">",
+	jqlOpGte: ">=",
+	jqlOpLt:  "<",
+	jqlOpLte: "<=",
+}
+
+func compileJqlCompare(
+	expr *jqlExpr,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
+	base, ftype, err := resolveJqlField(expr.field, entity, params)
+	if err != nil {
+		return "", err
+	}
+	if err := validateJqlOp(expr.op, ftype, expr.field); err != nil {
+		return "", err
+	}
+	cast := jqlCastSuffix(ftype)
+	lhs := "(" + base + ")" + cast
+	if expr.op == jqlOpContains || expr.op == jqlOpNotContains {
+		if expr.value.isBool {
+			return jqlErr[string]("`~`/`!~` need a string value for field `%s`", expr.field)
+		}
+		ph := params.Push(TextBind(jqlIlikePattern(expr.value.str)))
+		if expr.op == jqlOpContains {
+			return "(" + lhs + " ILIKE " + ph + ")", nil
+		}
+		return "(" + lhs + " NOT ILIKE " + ph + ")", nil
+	}
+	ph := params.Push(TextBind(jqlValueToBindText(expr.value)))
+	return "(" + lhs + " " + jqlSQLOperators[expr.op] + " " + ph + cast + ")", nil
+}
+
+func compileJqlIn(
+	expr *jqlExpr,
+	entity metadata.EntityDefinition,
+	params *ParamBuilder,
+) (string, error) {
+	if len(expr.values) == 0 {
+		return jqlErr[string]("`IN`/`NOT IN` needs at least one value for field `%s`", expr.field)
+	}
+	base, ftype, err := resolveJqlField(expr.field, entity, params)
+	if err != nil {
+		return "", err
+	}
+	cast := jqlCastSuffix(ftype)
+	placeholders := make([]string, len(expr.values))
+	for i, v := range expr.values {
+		placeholders[i] = params.Push(TextBind(jqlValueToBindText(v))) + cast
+	}
+	sqlOp := "IN"
+	if expr.negate {
+		sqlOp = "NOT IN"
+	}
+	return "((" + base + ")" + cast + " " + sqlOp + " (" + joinSQL(placeholders, ", ") + "))", nil
 }
 
 func isJqlSortable(fieldName string, entity metadata.EntityDefinition) bool {

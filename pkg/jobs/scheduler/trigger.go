@@ -64,9 +64,11 @@ func RunTriggerListener(
 				}
 				dispatchTransition(
 					ctx,
-					pool,
-					direct,
-					policy,
+					listener{
+						pool:   pool,
+						direct: direct,
+						policy: policy,
+					},
 					event,
 					p.TenantID,
 					t.Entity,
@@ -81,9 +83,11 @@ func RunTriggerListener(
 				}
 				dispatchRecordEvent(
 					ctx,
-					pool,
-					direct,
-					policy,
+					listener{
+						pool:   pool,
+						direct: direct,
+						policy: policy,
+					},
 					event,
 					p.TenantID,
 					t.Entity,
@@ -120,16 +124,30 @@ func rejectMalformed(event *eventbus.ConsumedEvent, reason string) {
 	event.NackLogged(false)
 }
 
+// listener is what dispatching a triggered job needs.
+type listener struct {
+	pool   *pgxpool.Pool
+	direct *background
+	policy *eventbus.RetryPolicy
+}
+
+// source names the event that triggered, for the log.
+type source struct {
+	kind           string
+	tenantID       uuid.UUID
+	entity, detail string
+}
+
 func dispatchTransition(
 	ctx context.Context,
-	pool *pgxpool.Pool,
-	direct *background,
-	policy *eventbus.RetryPolicy,
+	l listener,
 	event *eventbus.ConsumedEvent,
 	tenantID uuid.UUID,
-	entity, action string,
+	entity string,
+	action string,
 	recordID uuid.UUID,
 ) {
+	pool, direct, policy := l.pool, l.direct, l.policy
 	claim, err := cron.DispatchOnTransitionMatches(
 		ctx,
 		pool,
@@ -141,9 +159,11 @@ func dispatchTransition(
 	)
 	finishDispatch(
 		ctx,
-		pool,
-		direct,
-		policy,
+		listener{
+			pool:   pool,
+			direct: direct,
+			policy: policy,
+		},
 		event,
 		claim,
 		err,
@@ -157,23 +177,25 @@ func dispatchTransition(
 				recordID,
 			)
 		},
-		"on_transition",
-		tenantID,
-		entity,
-		action,
+		source{
+			kind:     "on_transition",
+			tenantID: tenantID,
+			entity:   entity,
+			detail:   action,
+		},
 	)
 }
 
 func dispatchRecordEvent(
 	ctx context.Context,
-	pool *pgxpool.Pool,
-	direct *background,
-	policy *eventbus.RetryPolicy,
+	l listener,
 	event *eventbus.ConsumedEvent,
 	tenantID uuid.UUID,
-	entity, recordEvent string,
+	entity string,
+	recordEvent string,
 	recordID uuid.UUID,
 ) {
+	pool, direct, policy := l.pool, l.direct, l.policy
 	claim, err := cron.DispatchOnRecordEventMatches(
 		ctx,
 		pool,
@@ -185,9 +207,11 @@ func dispatchRecordEvent(
 	)
 	finishDispatch(
 		ctx,
-		pool,
-		direct,
-		policy,
+		listener{
+			pool:   pool,
+			direct: direct,
+			policy: policy,
+		},
 		event,
 		claim,
 		err,
@@ -201,10 +225,12 @@ func dispatchRecordEvent(
 				recordID,
 			)
 		},
-		"on_record_event",
-		tenantID,
-		entity,
-		recordEvent,
+		source{
+			kind:     "on_record_event",
+			tenantID: tenantID,
+			entity:   entity,
+			detail:   recordEvent,
+		},
 	)
 }
 
@@ -220,17 +246,15 @@ func dispatchRecordEvent(
 // matching chain — the chain stays "waiting" and can still be resumed by any later matching event.
 func finishDispatch(
 	ctx context.Context,
-	pool *pgxpool.Pool,
-	direct *background,
-	policy *eventbus.RetryPolicy,
+	l listener,
 	event *eventbus.ConsumedEvent,
 	claim *cron.ClaimResult,
 	fireErr error,
 	resumeQuery func() ([]cron.ResumedWorkflowRun, error),
-	triggerKind string,
-	tenantID uuid.UUID,
-	entity, detail string,
+	from source,
 ) {
+	pool, direct, policy := l.pool, l.direct, l.policy
+	triggerKind, tenantID, entity, detail := from.kind, from.tenantID, from.entity, from.detail
 	if fireErr != nil {
 		slog.Warn(
 			"failed to dispatch trigger matches, retrying with backoff",

@@ -52,14 +52,13 @@ func applyBootstrap(args []string) error {
 	router := routerFor(pool)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 	production := os.Getenv("NODE_ENV") == "production"
-	return app.ApplyBootstrap(
-		ctx,
-		registry,
-		permissions,
-		router,
-		[]uuid.UUID{tenantID},
-		decl,
-		production,
-		"dev-tools",
-	)
+	return app.ApplyBootstrap(ctx, app.BootstrapRun{
+		Registry:    registry,
+		Permissions: permissions,
+		Router:      router,
+		Tenants:     []uuid.UUID{tenantID},
+		Declaration: decl,
+		Production:  production,
+		Label:       "dev-tools",
+	})
 }

@@ -70,9 +70,11 @@ func (s *Service) change(
 ) error {
 	return kernel.Change(
 		ctx,
-		s.sink,
-		s.audit,
-		s.now,
+		kernel.Journal{
+			Sink:     s.sink,
+			Fallback: s.audit,
+			Now:      s.now,
+		},
 		c,
 		AuditEntityUsers,
 		member,

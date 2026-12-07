@@ -30,15 +30,17 @@ func (s *PgStore) Create(
 	return s.perms.CreatePolicy(
 		ctx,
 		tenant,
-		in.Entity,
-		in.Action,
-		in.Roles,
-		in.HasRoles,
-		in.Condition,
-		in.By,
-		in.Field,
-		&in.Subject,
-		in.Effect,
+		permission.NewPolicy{
+			Entity:    in.Entity,
+			Action:    in.Action,
+			Roles:     in.Roles,
+			HasRoles:  in.HasRoles,
+			Condition: in.Condition,
+			CreatedBy: in.By,
+			Field:     in.Field,
+			Subject:   &in.Subject,
+			Effect:    in.Effect,
+		},
 	)
 }
 
@@ -59,10 +61,15 @@ func (s *PgStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 func (s *PgStore) Explain(
 	ctx context.Context,
 	rc *permission.RequestContext,
-	entity, action, field string,
-	hasField bool,
-	record permission.JsonObject,
-	hasRecord bool,
+	target permission.ExplainTarget,
 ) (permission.PolicyExplanation, error) {
-	return s.perms.Explain(ctx, rc, entity, action, field, hasField, record, hasRecord)
+	entity, action, field, hasField, record, hasRecord := target.Entity, target.Action, target.Field, target.HasField, target.Record, target.HasRecord
+	return s.perms.Explain(ctx, rc, permission.ExplainTarget{
+		Entity:    entity,
+		Action:    action,
+		Field:     field,
+		HasField:  hasField,
+		Record:    record,
+		HasRecord: hasRecord,
+	})
 }

@@ -33,10 +33,7 @@ type Store interface {
 	Explain(
 		ctx context.Context,
 		rc *permission.RequestContext,
-		entity, action, field string,
-		hasField bool,
-		record permission.JsonObject,
-		hasRecord bool,
+		_ permission.ExplainTarget,
 	) (permission.PolicyExplanation, error)
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -46,10 +47,16 @@ func New(perms ScopeResolver, entities ...*Entity) (*Backend, error) {
 
 // WithJournal sets where audit entries and events of writes go (see Journal). Without one,
 // writes still reach the store but leave no audit entry or event.
-func (b *Backend) WithJournal(j Journal) *Backend { b.journal = j; return b }
+func (b *Backend) WithJournal(j Journal) *Backend {
+	b.journal = j
+	return b
+}
 
 // Handles reports whether name is a virtual entity of this backend.
-func (b *Backend) Handles(name string) bool { _, ok := b.entities[name]; return ok }
+func (b *Backend) Handles(name string) bool {
+	_, ok := b.entities[name]
+	return ok
+}
 
 func (b *Backend) entity(name string) (*Entity, error) {
 	e, ok := b.entities[name]
@@ -123,19 +130,9 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 	if in.JQL != nil {
 		return Query{}, unsupported("jql")
 	}
-	var view *metadata.EntityListView
-	if in.ListView != nil {
-		for i := range e.Def.ListViews {
-			if e.Def.ListViews[i].Name == *in.ListView {
-				view = &e.Def.ListViews[i]
-			}
-		}
-		if view == nil {
-			return Query{}, action.BadRequest("").
-				WithFields(map[string][]string{"listView": {"unknown list view"}})
-		}
-	} else if len(e.Def.ListViews) > 0 {
-		view = &e.Def.ListViews[0]
+	view, err := listViewOf(e.Def, in.ListView)
+	if err != nil {
+		return Query{}, err
 	}
 	maxLimit := int64(defaultMaxLimit)
 	if view != nil {
@@ -145,59 +142,19 @@ func planList(e *Entity, s scope.Scope, in query.ListInput) (Query, error) {
 	if limit <= 0 || limit > maxLimit {
 		limit = maxLimit
 	}
-	if in.Offset < 0 || in.Offset > query.MaxListOffset {
-		return Query{}, action.NewError(
-			http.StatusBadRequest,
-			errcode.InvalidOffset,
-			fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset),
-		)
+	if err := checkPaging(in); err != nil {
+		return Query{}, err
 	}
-	if in.Offset > 0 && in.Cursor != nil {
-		return Query{}, action.NewError(
-			http.StatusBadRequest,
-			errcode.InvalidOffset,
-			"`offset` and `cursor` cannot be combined.",
-		)
+	if err := checkFilters(view, in.Filters); err != nil {
+		return Query{}, err
 	}
-	allowed := map[string]bool{}
-	if view != nil {
-		for _, f := range view.Filters {
-			allowed[f] = true
-		}
-	}
-	for _, kv := range in.Filters {
-		if !allowed[kv[0]] {
-			return Query{}, action.BadRequest("").
-				WithFields(map[string][]string{kv[0]: {"not a filter of this list"}})
-		}
-	}
-	switch {
-	case in.Search != nil && !caps.Search:
-		return Query{}, unsupported("search")
-	case in.Offset > 0 && !caps.Offset:
-		return Query{}, unsupported("offset")
-	case in.Cursor != nil && !caps.Cursor:
-		return Query{}, unsupported("cursor")
-	case in.WithTotal && !caps.Total:
-		return Query{}, unsupported("total")
-	}
-	sortable := map[string]bool{"createdAt": true, "updatedAt": true}
-	for _, f := range e.Def.Fields {
-		if f.Sortable != nil && *f.Sortable {
-			sortable[f.Name] = true
-		}
-	}
-	sort := in.Sort
-	if sort == nil || !sortable[*sort] {
-		sort = nil
-		if view != nil {
-			sort = view.DefaultSort
-		}
+	if err := checkCapabilities(caps, in); err != nil {
+		return Query{}, err
 	}
 	return Query{
 		Scope:     s,
 		Filters:   in.Filters,
-		Sort:      sort,
+		Sort:      sortOf(e.Def, view, in.Sort),
 		Limit:     limit,
 		Cursor:    in.Cursor,
 		Offset:    in.Offset,
@@ -336,4 +293,83 @@ func toDto(e *Entity, r Record) action.Record {
 		CreatedAt: r.CreatedAt,
 		UpdatedAt: r.UpdatedAt,
 	}
+}
+
+// listViewOf is the named list view, or the first one when none is named.
+func listViewOf(def metadata.EntityDefinition, name *string) (*metadata.EntityListView, error) {
+	if name == nil {
+		if len(def.ListViews) == 0 {
+			return nil, nil
+		}
+		return &def.ListViews[0], nil
+	}
+	for i := range def.ListViews {
+		if def.ListViews[i].Name == *name {
+			return &def.ListViews[i], nil
+		}
+	}
+	return nil, action.BadRequest("").
+		WithFields(map[string][]string{"listView": {"unknown list view"}})
+}
+
+func checkPaging(in query.ListInput) error {
+	invalid := func(message string) error {
+		return action.NewError(http.StatusBadRequest, errcode.InvalidOffset, message)
+	}
+	if in.Offset < 0 || in.Offset > query.MaxListOffset {
+		return invalid(fmt.Sprintf("`offset` must be between 0 and %d.", query.MaxListOffset))
+	}
+	if in.Offset > 0 && in.Cursor != nil {
+		return invalid("`offset` and `cursor` cannot be combined.")
+	}
+	return nil
+}
+
+func checkFilters(view *metadata.EntityListView, filters [][2]string) error {
+	var allowed []string
+	if view != nil {
+		allowed = view.Filters
+	}
+	for _, kv := range filters {
+		if !slices.Contains(allowed, kv[0]) {
+			return action.BadRequest("").
+				WithFields(map[string][]string{kv[0]: {"not a filter of this list"}})
+		}
+	}
+	return nil
+}
+
+// checkCapabilities refuses what the store behind the entity cannot do.
+func checkCapabilities(caps Capabilities, in query.ListInput) error {
+	switch {
+	case in.Search != nil && !caps.Search:
+		return unsupported("search")
+	case in.Offset > 0 && !caps.Offset:
+		return unsupported("offset")
+	case in.Cursor != nil && !caps.Cursor:
+		return unsupported("cursor")
+	case in.WithTotal && !caps.Total:
+		return unsupported("total")
+	}
+	return nil
+}
+
+// sortOf is the asked sort when the field can be sorted on, else the view's default.
+func sortOf(def metadata.EntityDefinition, view *metadata.EntityListView, asked *string) *string {
+	if asked != nil && sortable(def, *asked) {
+		return asked
+	}
+	if view != nil {
+		return view.DefaultSort
+	}
+	return nil
+}
+
+func sortable(def metadata.EntityDefinition, name string) bool {
+	if name == "createdAt" || name == "updatedAt" {
+		return true
+	}
+	return slices.ContainsFunc(def.Fields, func(f metadata.EntityField) bool {
+		return f.Name == name && f.Sortable != nil && *f.Sortable
+	})
 }

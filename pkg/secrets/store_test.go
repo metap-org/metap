@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/metap-org/metap/pkg/kit/ascii"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +36,7 @@ func TestASecretRefIsDerivedFromTheTenantAndNeverCollides(t *testing.T) {
 	for _, c := range reference {
 		require.True(
 			t,
-			((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'),
+			ascii.IsUpper(c) || ascii.IsDigit(c) || c == '_',
 			"reference %q is not portable across all four backends",
 			reference,
 		)

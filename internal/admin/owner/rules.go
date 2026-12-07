@@ -55,14 +55,6 @@ func storeErr(err error) error {
 	return err
 }
 
-func tenantIDErr() error {
-	return kernel.Err(
-		kernel.StatusBadRequest,
-		errcode.ValidationFailed,
-		"`tenantId` must be a tenant id.",
-	)
-}
-
 // fieldRequired is the 400 for a missing confirmation field. Pure.
 func fieldRequired(field, msg string) error {
 	return &action.Error{

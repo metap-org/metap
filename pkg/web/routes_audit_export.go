@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/metap-org/metap/pkg/action"
@@ -60,11 +59,7 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 		From:        values.Get("from"),
 		To:          values.Get("to"),
 	}
-	for _, a := range strings.Split(values.Get("actions"), ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			req.Actions = append(req.Actions, a)
-		}
-	}
+	req.Actions = commaList(values.Get("actions"))
 	q, bad := trail.SearchFromRequest(req)
 	if bad != "" {
 		Error(w, action.BadRequest(bad))
@@ -81,64 +76,19 @@ func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
 
 	name := "audit-" + time.Now().UTC().Format("20060102T150405Z") + "." + format
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	var emit func(audit.Row)
-	var finish func()
+	export := jsonExport
 	if format == "csv" {
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		cw := csv.NewWriter(w)
-		_ = cw.Write(auditExportCSVHeader)
-		emit = func(row audit.Row) {
-			e := trail.View(row)
-			seq := ""
-			if row.Seq != nil {
-				seq = strconv.FormatInt(*row.Seq, 10)
-			}
-			_ = cw.Write([]string{seq, e.OccurredAt, e.Entity, e.RecordId, e.Action,
-				e.TransitionAction, e.ActorUserId, e.Reason, e.DiffJson, e.Hash})
-		}
-		finish = cw.Flush
-	} else {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("["))
-		first := true
-		emit = func(row audit.Row) {
-			b, err := json.Marshal(row)
-			if err != nil {
-				return
-			}
-			if !first {
-				_, _ = w.Write([]byte(","))
-			}
-			first = false
-			_, _ = w.Write(b)
-		}
-		finish = func() { _, _ = w.Write([]byte("]")) }
+		export = csvExport
 	}
+	emit, finish := export(w)
 
 	q.Limit = audit.MaxPageSize
-	for {
-		rows, err := state.Audit.Search(r.Context(), tenant, q)
-		if err != nil {
-			// Headers are gone; the truncated file is the signal.
-			return
-		}
-		page := rows
-		if len(page) > q.Limit {
-			page = page[:q.Limit]
-		}
-		for _, row := range page {
-			emit(row)
-		}
-		if len(rows) <= q.Limit {
-			break
-		}
-		last := page[len(page)-1]
-		q.After = &audit.Cursor{
-			OccurredAt: last.OccurredAt,
-			ID:         last.ID,
-		}
+	search := func(q audit.SearchQuery) ([]audit.Row, error) {
+		return state.Audit.Search(r.Context(), tenant, q)
 	}
-	finish()
+	if everyPage(search, q, emit) {
+		finish()
+	}
 }
 
 func mountAuditExport(r *router.Router, state *State) {
@@ -147,4 +97,67 @@ func mountAuditExport(r *router.Router, state *State) {
 		"/admin/audit/export",
 		func(w http.ResponseWriter, r *http.Request) { exportAudit(w, r, state) },
 	)
+}
+
+// csvExport and jsonExport start the body and return how to write a row and how to end it.
+func csvExport(w http.ResponseWriter) (func(audit.Row), func()) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	cw := csv.NewWriter(w)
+	_ = cw.Write(auditExportCSVHeader)
+	emit := func(row audit.Row) {
+		e := trail.View(row)
+		seq := ""
+		if row.Seq != nil {
+			seq = strconv.FormatInt(*row.Seq, 10)
+		}
+		_ = cw.Write([]string{seq, e.OccurredAt, e.Entity, e.RecordId, e.Action,
+			e.TransitionAction, e.ActorUserId, e.Reason, e.DiffJson, e.Hash})
+	}
+	return emit, cw.Flush
+}
+
+func jsonExport(w http.ResponseWriter) (func(audit.Row), func()) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte("["))
+	separator := ""
+	emit := func(row audit.Row) {
+		b, err := json.Marshal(row)
+		if err != nil {
+			return
+		}
+		_, _ = w.Write([]byte(separator))
+		separator = ","
+		_, _ = w.Write(b)
+	}
+	finish := func() {
+		_, _ = w.Write([]byte("]"))
+	}
+	return emit, finish
+}
+
+// everyPage emits every row the search matches. False means a read failed: the headers are gone by
+// then, and the truncated file is the signal.
+func everyPage(
+	search func(audit.SearchQuery) ([]audit.Row, error),
+	q audit.SearchQuery,
+	emit func(audit.Row),
+) bool {
+	for {
+		rows, err := search(q)
+		if err != nil {
+			return false
+		}
+		page := rows[:min(len(rows), q.Limit)]
+		for _, row := range page {
+			emit(row)
+		}
+		if len(rows) <= q.Limit {
+			return true
+		}
+		last := page[len(page)-1]
+		q.After = &audit.Cursor{
+			OccurredAt: last.OccurredAt,
+			ID:         last.ID,
+		}
+	}
 }

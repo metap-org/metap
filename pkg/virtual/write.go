@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -154,10 +155,12 @@ func checkInScope(e *Entity, s scope.Scope, data map[string]any, required bool) 
 		if list, ok := v.([]any); b.Array && ok {
 			values = list
 		}
-		for _, one := range values {
-			if str, ok := one.(string); !ok || !s.Allows(b.Type, str) {
-				return forbidden()
-			}
+		allowed := func(one any) bool {
+			str, ok := one.(string)
+			return ok && s.Allows(b.Type, str)
+		}
+		if slices.ContainsFunc(values, func(one any) bool { return !allowed(one) }) {
+			return forbidden()
 		}
 	}
 	return nil
@@ -171,16 +174,22 @@ func validate(e *Entity, data map[string]any) (map[string]any, error) {
 	return fromObject(checked), nil
 }
 
+// written is one write to be journalled and announced.
+type written struct {
+	verb          audit.AuditAction
+	event         events.RecordAction
+	before, after map[string]any
+	record        Record
+	reason        *string
+}
+
 func (b *Backend) log(
 	ctx context.Context,
 	rc *permission.RequestContext,
 	e *Entity,
-	verb audit.AuditAction,
-	ev events.RecordAction,
-	before, after map[string]any,
-	rec Record,
-	reason *string,
+	w written,
 ) {
+	verb, ev, before, after, rec, reason := w.verb, w.event, w.before, w.after, w.record, w.reason
 	if b.journal == nil {
 		return
 	}
@@ -247,7 +256,13 @@ func (b *Backend) Create(
 	if err != nil {
 		return action.Record{}, mapStoreError(err)
 	}
-	b.log(ctx, rc, e, audit.ActionCreate, events.RecordCreated, nil, rec.Data, rec, reason)
+	b.log(ctx, rc, e, written{
+		verb:   audit.ActionCreate,
+		event:  events.RecordCreated,
+		after:  rec.Data,
+		record: rec,
+		reason: reason,
+	})
 	return toDto(e, rec), nil
 }
 
@@ -293,7 +308,14 @@ func (b *Backend) Update(
 	if err != nil {
 		return action.Record{}, mapStoreError(err)
 	}
-	b.log(ctx, rc, e, audit.ActionUpdate, events.RecordUpdated, before.Data, rec.Data, rec, reason)
+	b.log(ctx, rc, e, written{
+		verb:   audit.ActionUpdate,
+		event:  events.RecordUpdated,
+		before: before.Data,
+		after:  rec.Data,
+		record: rec,
+		reason: reason,
+	})
 	return toDto(e, rec), nil
 }
 
@@ -313,7 +335,13 @@ func (b *Backend) Delete(
 	if err != nil {
 		return action.Record{}, mapStoreError(err)
 	}
-	b.log(ctx, rc, e, audit.ActionDelete, events.RecordDeleted, rec.Data, nil, rec, reason)
+	b.log(ctx, rc, e, written{
+		verb:   audit.ActionDelete,
+		event:  events.RecordDeleted,
+		before: rec.Data,
+		record: rec,
+		reason: reason,
+	})
 	return toDto(e, rec), nil
 }
 
@@ -322,8 +350,7 @@ func (b *Backend) Transition(
 	_ context.Context,
 	name string,
 	_ uuid.UUID,
-	_ string,
-	_ int32,
+	_ action.Move,
 	_ action.Object,
 	_ *permission.RequestContext,
 	_ *string,

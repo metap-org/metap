@@ -42,7 +42,10 @@ func Permanent(err error) error {
 }
 
 // IsPermanent says whether err (or anything it wraps) was marked by Permanent.
-func IsPermanent(err error) bool { var p permanentError; return errors.As(err, &p) }
+func IsPermanent(err error) bool {
+	var p permanentError
+	return errors.As(err, &p)
+}
 
 // Handle adapts a MessageHandler to the Handler RunResilientConsumer takes: nil acks, Permanent drops,
 // anything else requeues. A failed ack or nack is logged, never lost.

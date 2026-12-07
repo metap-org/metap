@@ -2,6 +2,7 @@ package eventbus
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -41,51 +42,76 @@ type Handler func(ctx context.Context, event *ConsumedEvent)
 func RunResilientConsumer(ctx context.Context, queue, routingKey string, retryPolicy *RetryPolicy,
 	connect func() (EventBus, error), handle Handler) error {
 	var attempt uint32
-
-reconnect:
-	for {
-		if ctx.Err() != nil {
-			return nil
-		}
-		bus, err := connect()
+	for ctx.Err() == nil {
+		bus, events, err := subscribe(ctx, queue, routingKey, retryPolicy, connect)
 		if err != nil {
-			slog.Warn("failed to connect to event bus, retrying", standard.LogError, err, standard.LogAttempt, attempt, standard.LogQueue, queue)
+			slog.Warn(
+				"event bus not ready, retrying",
+				standard.LogError,
+				err,
+				standard.LogAttempt,
+				attempt,
+				standard.LogQueue,
+				queue,
+			)
 			if !SleepOrShutdown(ctx, BackoffDelay(attempt)) {
 				return nil
 			}
 			attempt++
-			continue reconnect
-		}
-
-		events, err := bus.Subscribe(ctx, queue, routingKey, retryPolicy)
-		if err != nil {
-			slog.Warn("failed to subscribe, reconnecting", standard.LogError, err, standard.LogAttempt, attempt, standard.LogQueue, queue)
-			_ = bus.Close()
-			if !SleepOrShutdown(ctx, BackoffDelay(attempt)) {
-				return nil
-			}
-			attempt++
-			continue reconnect
+			continue
 		}
 		if attempt > 0 {
-			slog.Info("reconnected to event bus", standard.LogAttempt, attempt, standard.LogQueue, queue)
+			slog.Info(
+				"reconnected to event bus",
+				standard.LogAttempt,
+				attempt,
+				standard.LogQueue,
+				queue,
+			)
 		}
 		attempt = 0
+		consume(ctx, queue, events, handle)
+		_ = bus.Close()
+	}
+	return nil
+}
 
-		for {
-			select {
-			case <-ctx.Done():
-				slog.Info("shutdown signal received, exiting", standard.LogQueue, queue)
-				_ = bus.Close()
-				return nil
-			case event, ok := <-events:
-				if !ok {
-					slog.Warn("event stream closed unexpectedly (bus disconnected?), reconnecting", standard.LogQueue, queue)
-					_ = bus.Close()
-					continue reconnect
-				}
-				handle(ctx, event)
+// subscribe connects and subscribes; a connection that cannot subscribe is closed again.
+func subscribe(
+	ctx context.Context,
+	queue, routingKey string,
+	retryPolicy *RetryPolicy,
+	connect func() (EventBus, error),
+) (EventBus, <-chan *ConsumedEvent, error) {
+	bus, err := connect()
+	if err != nil {
+		return nil, nil, fmt.Errorf("connecting: %w", err)
+	}
+	events, err := bus.Subscribe(ctx, queue, routingKey, retryPolicy)
+	if err != nil {
+		_ = bus.Close()
+		return nil, nil, fmt.Errorf("subscribing: %w", err)
+	}
+	return bus, events, nil
+}
+
+// consume hands every event to handle until ctx is canceled or the stream closes.
+func consume(ctx context.Context, queue string, events <-chan *ConsumedEvent, handle Handler) {
+	for {
+		select {
+		case <-ctx.Done():
+			slog.Info("shutdown signal received, exiting", standard.LogQueue, queue)
+			return
+		case event, ok := <-events:
+			if !ok {
+				slog.Warn(
+					"event stream closed unexpectedly (bus disconnected?), reconnecting",
+					standard.LogQueue,
+					queue,
+				)
+				return
 			}
+			handle(ctx, event)
 		}
 	}
 }

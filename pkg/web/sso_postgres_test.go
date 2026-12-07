@@ -565,11 +565,12 @@ func TestAcceptingAnInvitationDoesNotBypassEnforcedSSO(t *testing.T) {
 	token, _, err := identity.CreateInvitation(
 		ctx,
 		pool,
-		tenant,
-		invited.ID,
-		invited.AccountID,
-		true,
-		nil,
+		identity.NewInvitation{
+			TenantID:    tenant,
+			MemberID:    invited.ID,
+			AccountID:   invited.AccountID,
+			NewIdentity: true,
+		},
 		time.Now(),
 	)
 	require.NoError(t, err)

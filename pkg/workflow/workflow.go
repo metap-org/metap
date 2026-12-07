@@ -279,6 +279,13 @@ func parseContextIDs(context *permission.RequestContext) (uuid.UUID, *uuid.UUID,
 	return tenantID, actor, nil
 }
 
+// Step is a transition that happened: the action and the states it went between.
+type Step struct {
+	Action string
+	From   string
+	To     string
+}
+
 // RecordEvent is an append-only audit log — same "never mutate the past" contract as
 // workflow_events' role everywhere else in this project.
 func RecordEvent(
@@ -286,10 +293,11 @@ func RecordEvent(
 	db DBTX,
 	entity metadata.EntityDefinition,
 	recordID uuid.UUID,
-	action, fromState, toState string,
-	context_ *permission.RequestContext,
+	step Step,
+	rc *permission.RequestContext,
 ) error {
-	_, actor, err := parseContextIDs(context_)
+	action, fromState, toState := step.Action, step.From, step.To
+	_, actor, err := parseContextIDs(rc)
 	if err != nil {
 		return err
 	}
@@ -357,10 +365,12 @@ func EmitTransitioned(
 	ctx context.Context,
 	db DBTX,
 	entity metadata.EntityDefinition,
-	tenantID, recordID uuid.UUID,
-	action, fromState, toState string,
+	tenantID uuid.UUID,
+	recordID uuid.UUID,
+	step Step,
 	actor *uuid.UUID,
 ) error {
+	action, fromState, toState := step.Action, step.From, step.To
 	return events.EmitTransitioned(ctx, db, entity.Name, events.Transitioned{
 		TenantID: tenantID,
 		RecordID: recordID,

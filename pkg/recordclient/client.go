@@ -300,12 +300,12 @@ func (c *Client) Transition(
 	ctx context.Context,
 	entity string,
 	id uuid.UUID,
-	verb string,
-	expectedVersion int32,
+	move action.Move,
 	data action.Object,
 	rc *permission.RequestContext,
 	reason *string,
 ) (action.Record, error) {
+	verb, expectedVersion := move.Action, move.ExpectedVersion
 	var out recordOut
 	err := c.do(
 		ctx,

@@ -86,15 +86,13 @@ func newScopedEnv(t *testing.T) *scopedEnv {
 		_, err := perms.CreatePolicy(
 			ctx,
 			tenant,
-			entity,
-			action,
-			[]string{role},
-			true,
-			nil,
-			nil,
-			"",
-			nil,
-			permission.EffectAllow,
+			permission.NewPolicy{
+				Entity:   entity,
+				Action:   action,
+				Roles:    []string{role},
+				HasRoles: true,
+				Effect:   permission.EffectAllow,
+			},
 		)
 		require.NoError(t, err)
 	}
@@ -152,21 +150,6 @@ func (e *scopedEnv) scoped(role, zone string) permission.ScopedRole {
 		ScopeType: "zone",
 		ScopeID:   e.zones[zone].String(),
 	}
-}
-
-func (e *scopedEnv) listRules(rc *permission.RequestContext) []string {
-	res, err := e.svc.List(context.Background(), "test.zone_rules", query.ListInput{
-		Limit:     100,
-		WithTotal: true,
-	}, rc)
-	require.NoError(e.t, err)
-	var out []string
-	for _, r := range res.Data {
-		var z string
-		_ = json.Unmarshal(r.Data["name"], &z)
-		out = append(out, z)
-	}
-	return out
 }
 
 func (e *scopedEnv) ruleZones(rc *permission.RequestContext) map[string]int {
@@ -402,25 +385,45 @@ func TestScopedRolesResolvedFromTheDatabase(t *testing.T) {
 	require.NoError(t, rolestore.AssignRole(ctx, pool, tenant, user, "viewer", nil))
 	require.NoError(
 		t,
-		rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil),
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, permission.ScopedRole{
+			Role:      "analyst",
+			ScopeType: "zone",
+			ScopeID:   "z-1",
+		}, nil),
 	)
 	require.NoError(
 		t,
-		rolestore.AssignScopedRole(ctx, pool, tenant, user, "analyst", "zone", "z-1", nil),
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, permission.ScopedRole{
+			Role:      "analyst",
+			ScopeType: "zone",
+			ScopeID:   "z-1",
+		}, nil),
 		"a duplicate is a no-op",
 	)
 	require.NoError(
 		t,
-		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "account", "acme", nil),
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, permission.ScopedRole{
+			Role:      "viewer",
+			ScopeType: "account",
+			ScopeID:   "acme",
+		}, nil),
 	)
 	assert.ErrorIs(
 		t,
-		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "Bad Type", "x", nil),
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, permission.ScopedRole{
+			Role:      "viewer",
+			ScopeType: "Bad Type",
+			ScopeID:   "x",
+		}, nil),
 		rolestore.ErrInvalidScope,
 	)
 	assert.ErrorIs(
 		t,
-		rolestore.AssignScopedRole(ctx, pool, tenant, user, "viewer", "zone", "", nil),
+		rolestore.AssignScopedRole(ctx, pool, tenant, user, permission.ScopedRole{
+			Role:      "viewer",
+			ScopeType: "zone",
+			ScopeID:   "",
+		}, nil),
 		rolestore.ErrInvalidScope,
 	)
 

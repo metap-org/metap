@@ -11,6 +11,9 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// msgCursorMismatch refuses a cursor made for another ordering.
+const msgCursorMismatch = "Cursor does not match the current sort"
+
 type InvalidCursorError struct{ Message string }
 
 func (e *InvalidCursorError) Error() string { return e.Message }
@@ -243,107 +246,32 @@ func PlanList(
 	}
 
 	// A database holds one tenant, so the scope adds no predicate; the call still rejects a caller with no valid tenant.
-	_, err := permissions.ScopedTenant(context)
+	if _, err := permissions.ScopedTenant(context); err != nil {
+		return nil, err
+	}
+
+	listView, err := selectListView(entity, input.ListView)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := pageLimit(input, listView)
 	if err != nil {
 		return nil, err
 	}
 
-	var listView *metadata.EntityListView
-	if input.ListView != nil {
-		for i := range entity.ListViews {
-			if entity.ListViews[i].Name == *input.ListView {
-				listView = &entity.ListViews[i]
-				break
-			}
-		}
-		if listView == nil {
-			return nil, &UnknownListViewError{Name: *input.ListView}
-		}
-	} else if len(entity.ListViews) > 0 {
-		listView = &entity.ListViews[0]
-	}
-
-	maxLimit := int64(100)
-	if listView != nil {
-		maxLimit = int64(listView.MaxLimit)
-	}
-	limit := input.Limit
-	if limit > maxLimit {
-		limit = maxLimit
-	}
-
-	if input.Offset < 0 || input.Offset > MaxListOffset {
-		return nil, &InvalidOffsetError{
-			Message: fmt.Sprintf("`offset` must be between 0 and %d.", MaxListOffset),
-		}
-	}
-	if input.Offset > 0 && input.Cursor != nil {
-		return nil, &InvalidOffsetError{Message: "`offset` and `cursor` cannot be combined."}
-	}
-
 	params := NewParamBuilder()
 	params.SetEntity(entity)
-	var conditions []string
-
-	conditions = append(conditions, "deleted = false")
-
-	if recordCondition, ok, err := recordVisibility(
-		entity,
-		recordReadPolicies,
-		context,
-		params,
-		opts,
-	); err != nil {
+	conditions, err := visibleConditions(entity, recordReadPolicies, context, params, opts)
+	if err != nil {
 		return nil, err
-	} else if ok {
-		conditions = append(conditions, recordCondition)
 	}
 
-	allowedFilterFields := map[string]bool{}
-	if listView != nil {
-		for _, f := range listView.Filters {
-			allowedFilterFields[f] = true
-		}
+	fields := fieldsByName(entity)
+	filters, err := listFilters(listView, fields, input.Filters, params)
+	if err != nil {
+		return nil, err
 	}
-	fieldsByName := map[string]*metadata.EntityField{}
-	for i := range entity.Fields {
-		fieldsByName[entity.Fields[i].Name] = &entity.Fields[i]
-	}
-
-	for _, kv := range input.Filters {
-		field, value := kv[0], kv[1]
-		if !allowedFilterFields[field] {
-			return nil, &UnknownFilterError{Field: field}
-		}
-
-		fieldDef := fieldsByName[field]
-		fieldExpr, fieldColType := sortFieldExpression(field, fieldDef, params)
-
-		isFTS := fieldDef != nil && boolOrFalse(fieldDef.Searchable) &&
-			fieldDef.SearchMode != nil &&
-			*fieldDef.SearchMode == "fts"
-		isSubstringSearch := fieldDef != nil && boolOrFalse(fieldDef.Searchable) && !isFTS
-
-		switch {
-		case isFTS:
-			ph := params.Push(TextBind(value))
-			conditions = append(
-				conditions,
-				"to_tsvector('simple', "+fieldExpr+") @@ plainto_tsquery('simple', "+ph+")",
-			)
-		case isSubstringSearch:
-			ph := params.Push(TextBind(ilikeEscape(value)))
-			conditions = append(conditions, fieldExpr+" ILIKE "+ph)
-		case value == "":
-			// ?field= (empty value) means "field is unset" — the common REST convention. Binding
-			// "" as $n::uuid (or any other typed cast) fails outright at the DB with "invalid
-			// input syntax". field_expr IS NULL is correct for both storage shapes.
-			conditions = append(conditions, fieldExpr+" IS NULL")
-		default:
-			ph := params.Push(TextBind(value))
-			conditions = append(conditions, fieldExpr+" = "+ph+fieldColType.castSuffix())
-		}
-	}
+	conditions = append(conditions, filters...)
 
 	if input.Search != nil && strings.TrimSpace(*input.Search) != "" {
 		cond, ok := searchCondition(entity, strings.TrimSpace(*input.Search), params)
@@ -353,10 +281,11 @@ func PlanList(
 		conditions = append(conditions, cond)
 	}
 
-	var jqlOrderField string
-	var jqlOrderDesc, hasJqlOrder bool
+	// JQL's own ORDER BY (already validated sortable) takes priority over the plain ?sort= param
+	// when both are present.
+	requestedSort := input.Sort
 	if input.JQL != nil {
-		whereSQL, hasWhere, orderField, orderDesc, hasOrder, err := ParseAndCompileJQL(
+		where, hasWhere, orderField, orderDesc, hasOrder, err := ParseAndCompileJQL(
 			*input.JQL,
 			entity,
 			params,
@@ -365,79 +294,31 @@ func PlanList(
 			return nil, err
 		}
 		if hasWhere {
-			conditions = append(conditions, whereSQL)
+			conditions = append(conditions, where)
 		}
-		jqlOrderField, jqlOrderDesc, hasJqlOrder = orderField, orderDesc, hasOrder
-	}
-
-	sortableFields := map[string]bool{"createdAt": true, "updatedAt": true}
-	for _, f := range entity.Fields {
-		if boolOrFalse(f.Sortable) {
-			sortableFields[f.Name] = true
+		if hasOrder {
+			if orderDesc {
+				orderField = "-" + orderField
+			}
+			requestedSort = &orderField
 		}
 	}
 
-	// JQL's own ORDER BY (already validated sortable) takes priority over the plain ?sort= param
-	// when both are present.
-	var effectiveSort *string
-	if hasJqlOrder {
-		s := jqlOrderField
-		if jqlOrderDesc {
-			s = "-" + s
-		}
-		effectiveSort = &s
-	} else {
-		effectiveSort = input.Sort
-	}
-
-	resolvedSortPtr := parseSort(effectiveSort, sortableFields)
-	if resolvedSortPtr == nil && listView != nil {
-		resolvedSortPtr = parseSort(listView.DefaultSort, sortableFields)
-	}
-	var resolvedSort ResolvedSort
-	if resolvedSortPtr != nil {
-		resolvedSort = *resolvedSortPtr
-	} else {
-		resolvedSort = ResolvedSort{
-			Field:      "createdAt",
-			Descending: true,
-		}
-	}
-
-	sortFieldDef := fieldsByName[resolvedSort.Field]
-	sortExpr, sortColT := sortFieldExpression(resolvedSort.Field, sortFieldDef, params)
+	resolvedSort := resolveSort(entity, listView, requestedSort)
+	sortExpr, sortColT := sortFieldExpression(
+		resolvedSort.Field,
+		fields[resolvedSort.Field],
+		params,
+	)
 
 	countWhereSQL := strings.Join(conditions, " AND ")
 
 	if input.Cursor != nil {
-		cursor, ok := DecodeCursor(*input.Cursor)
-		if !ok {
-			return nil, &InvalidCursorError{Message: "Cursor does not match the current sort"}
-		}
-
-		wantDir := SortAsc
-		if resolvedSort.Descending {
-			wantDir = SortDesc
-		}
-		if cursor.Field != resolvedSort.Field || cursor.Dir != wantDir {
-			return nil, &InvalidCursorError{Message: "Cursor does not match the current sort"}
-		}
-
-		cursorID, err := uuid.Parse(cursor.ID)
+		after, err := afterCursor(*input.Cursor, resolvedSort, sortExpr, sortColT, params)
 		if err != nil {
-			return nil, &InvalidCursorError{Message: "Cursor does not match the current sort"}
+			return nil, err
 		}
-		var valuePh *string
-		if cursor.Value != nil {
-			ph := bindCursorValue(sortColT, *cursor.Value, params)
-			valuePh = &ph
-		}
-		idPh := params.Push(UUIDBind(cursorID))
-
-		conditions = append(
-			conditions,
-			cursorCondition(sortExpr, resolvedSort.Descending, valuePh, idPh),
-		)
+		conditions = append(conditions, after)
 	}
 
 	direction := "ASC"
@@ -457,6 +338,177 @@ func PlanList(
 		ResolvedSort:  resolvedSort,
 		CountWhereSQL: countWhereSQL,
 	}, nil
+}
+
+// selectListView is the named view, or the entity's first one when none is named.
+func selectListView(
+	entity metadata.EntityDefinition,
+	name *string,
+) (*metadata.EntityListView, error) {
+	if name == nil {
+		if len(entity.ListViews) == 0 {
+			return nil, nil
+		}
+		return &entity.ListViews[0], nil
+	}
+	for i := range entity.ListViews {
+		if entity.ListViews[i].Name == *name {
+			return &entity.ListViews[i], nil
+		}
+	}
+	return nil, &UnknownListViewError{Name: *name}
+}
+
+// pageLimit caps the limit at the view's maximum and checks the offset.
+func pageLimit(input ListInput, view *metadata.EntityListView) (int64, error) {
+	maxLimit := int64(100)
+	if view != nil {
+		maxLimit = int64(view.MaxLimit)
+	}
+	if input.Offset < 0 || input.Offset > MaxListOffset {
+		return 0, &InvalidOffsetError{
+			Message: fmt.Sprintf("`offset` must be between 0 and %d.", MaxListOffset),
+		}
+	}
+	if input.Offset > 0 && input.Cursor != nil {
+		return 0, &InvalidOffsetError{Message: "`offset` and `cursor` cannot be combined."}
+	}
+	return min(input.Limit, maxLimit), nil
+}
+
+// visibleConditions is what every read starts from: not deleted, and visible to this caller.
+func visibleConditions(
+	entity metadata.EntityDefinition,
+	policies []permission.PolicyRow,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+	opts []PlanOption,
+) ([]string, error) {
+	conditions := []string{"deleted = false"}
+	clause, restricted, err := recordVisibility(entity, policies, context, params, opts)
+	if err != nil {
+		return nil, err
+	}
+	if restricted {
+		conditions = append(conditions, clause)
+	}
+	return conditions, nil
+}
+
+func fieldsByName(entity metadata.EntityDefinition) map[string]*metadata.EntityField {
+	out := map[string]*metadata.EntityField{}
+	for i := range entity.Fields {
+		out[entity.Fields[i].Name] = &entity.Fields[i]
+	}
+	return out
+}
+
+// listFilters compiles the ?field=value filters the list view allows.
+func listFilters(
+	view *metadata.EntityListView,
+	fields map[string]*metadata.EntityField,
+	filters [][2]string,
+	params *ParamBuilder,
+) ([]string, error) {
+	allowed := map[string]bool{}
+	if view != nil {
+		for _, f := range view.Filters {
+			allowed[f] = true
+		}
+	}
+	var out []string
+	for _, kv := range filters {
+		field, value := kv[0], kv[1]
+		if !allowed[field] {
+			return nil, &UnknownFilterError{Field: field}
+		}
+		out = append(out, listFilter(field, fields[field], value, params))
+	}
+	return out, nil
+}
+
+func listFilter(
+	field string,
+	def *metadata.EntityField,
+	value string,
+	params *ParamBuilder,
+) string {
+	expr, colT := sortFieldExpression(field, def, params)
+	searchable := def != nil && boolOrFalse(def.Searchable)
+
+	switch {
+	case searchable && def.SearchMode != nil && *def.SearchMode == "fts":
+		ph := params.Push(TextBind(value))
+		return "to_tsvector('simple', " + expr + ") @@ plainto_tsquery('simple', " + ph + ")"
+	case searchable:
+		return expr + " ILIKE " + params.Push(TextBind(ilikeEscape(value)))
+	case value == "":
+		// ?field= (empty value) means "field is unset" — the common REST convention. Binding
+		// "" as $n::uuid (or any other typed cast) fails outright at the DB with "invalid
+		// input syntax". field_expr IS NULL is correct for both storage shapes.
+		return expr + " IS NULL"
+	default:
+		return expr + " = " + params.Push(TextBind(value)) + colT.castSuffix()
+	}
+}
+
+// resolveSort is the requested sort if the field is sortable, else the view's, else newest first.
+func resolveSort(
+	entity metadata.EntityDefinition,
+	view *metadata.EntityListView,
+	requested *string,
+) ResolvedSort {
+	sortable := map[string]bool{"createdAt": true, "updatedAt": true}
+	for _, f := range entity.Fields {
+		if boolOrFalse(f.Sortable) {
+			sortable[f.Name] = true
+		}
+	}
+	if sort := parseSort(requested, sortable); sort != nil {
+		return *sort
+	}
+	if view != nil {
+		if sort := parseSort(view.DefaultSort, sortable); sort != nil {
+			return *sort
+		}
+	}
+	return ResolvedSort{
+		Field:      "createdAt",
+		Descending: true,
+	}
+}
+
+// afterCursor is "rows after the cursor"; the cursor must have been made for this ordering.
+func afterCursor(
+	raw string,
+	sort ResolvedSort,
+	sortExpr string,
+	sortColT sortColType,
+	params *ParamBuilder,
+) (string, error) {
+	mismatch := &InvalidCursorError{Message: msgCursorMismatch}
+	cursor, ok := DecodeCursor(raw)
+	if !ok {
+		return "", mismatch
+	}
+	wantDir := SortAsc
+	if sort.Descending {
+		wantDir = SortDesc
+	}
+	if cursor.Field != sort.Field || cursor.Dir != wantDir {
+		return "", mismatch
+	}
+	cursorID, err := uuid.Parse(cursor.ID)
+	if err != nil {
+		return "", mismatch
+	}
+	var valuePh *string
+	if cursor.Value != nil {
+		ph := bindCursorValue(sortColT, *cursor.Value, params)
+		valuePh = &ph
+	}
+	idPh := params.Push(UUIDBind(cursorID))
+	return cursorCondition(sortExpr, sort.Descending, valuePh, idPh), nil
 }
 
 // searchCondition ORs a match on every searchable string/enum field: ILIKE substring, or the

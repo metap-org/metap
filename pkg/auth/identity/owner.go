@@ -79,14 +79,23 @@ func scanOwnerRecovery(row pgx.Row) (*OwnerRecovery, error) {
 	return &r, err
 }
 
+// RecoveryRequest asks for a workspace to be handed to a new owner.
+type RecoveryRequest struct {
+	TenantID    uuid.UUID
+	NewOwner    uuid.UUID
+	RequestedBy uuid.UUID
+	Email       string
+	Reason      string
+}
+
 // RequestOwnerRecovery records a recovery that can complete after OwnerRecoveryWait.
 func RequestOwnerRecovery(
 	ctx context.Context,
 	db DBTX,
-	tenantID, newOwner, requestedBy uuid.UUID,
-	email, reason string,
+	req RecoveryRequest,
 	now time.Time,
 ) (*OwnerRecovery, error) {
+	newOwner, requestedBy, email, reason := req.NewOwner, req.RequestedBy, req.Email, req.Reason
 	if reason == "" || len(reason) > 500 {
 		return nil, ErrSupportReason
 	}

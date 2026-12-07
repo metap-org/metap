@@ -22,6 +22,8 @@ type PostgresPolicyStore struct {
 	router *tenancy.Router
 }
 
+const selectClause = "SELECT "
+
 func NewPostgresPolicyStore(router *tenancy.Router) *PostgresPolicyStore {
 	return &PostgresPolicyStore{router: router}
 }
@@ -90,7 +92,7 @@ func (s *PostgresPolicyStore) FindContextPolicies(
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(
 		ctx,
-		"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = 'context'",
+		selectClause+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = 'context'",
 		entity,
 		action,
 	)
@@ -116,8 +118,10 @@ func (s *PostgresPolicyStore) LoadContextPolicies(
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx,
-		"SELECT "+policyColumns+" FROM meta_policies WHERE field IS NULL AND subject = 'context'")
+	rows, err := tx.Query(
+		ctx,
+		selectClause+policyColumns+" FROM meta_policies WHERE field IS NULL AND subject = 'context'",
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +144,7 @@ func (s *PostgresPolicyStore) LoadAllPolicies(
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(
 		ctx,
-		"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1",
+		selectClause+policyColumns+" FROM meta_policies WHERE entity = $1",
 		entity,
 	)
 	if err != nil {
@@ -169,7 +173,7 @@ func (s *PostgresPolicyStore) FindExplainPolicies(
 	if opts.Field != "" {
 		rows, err = tx.Query(
 			ctx,
-			"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field = $3",
+			selectClause+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field = $3",
 			entity,
 			action,
 			opts.Field,
@@ -181,7 +185,7 @@ func (s *PostgresPolicyStore) FindExplainPolicies(
 		}
 		rows, err = tx.Query(
 			ctx,
-			"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = $3",
+			selectClause+policyColumns+" FROM meta_policies WHERE entity = $1 AND action = $2 AND field IS NULL AND subject = $3",
 			entity,
 			action,
 			subject.String(),
@@ -213,11 +217,11 @@ func (s *PostgresPolicyStore) ListPolicies(
 	if hasEntity {
 		rows, err = tx.Query(
 			ctx,
-			"SELECT "+policyColumns+" FROM meta_policies WHERE entity = $1",
+			selectClause+policyColumns+" FROM meta_policies WHERE entity = $1",
 			entity,
 		)
 	} else {
-		rows, err = tx.Query(ctx, "SELECT "+policyColumns+" FROM meta_policies")
+		rows, err = tx.Query(ctx, selectClause+policyColumns+" FROM meta_policies")
 	}
 	if err != nil {
 		return nil, err
@@ -232,15 +236,9 @@ func (s *PostgresPolicyStore) ListPolicies(
 func (s *PostgresPolicyStore) CreatePolicy(
 	ctx context.Context,
 	tenantID uuid.UUID,
-	entity, action string,
-	roles []string,
-	hasRoles bool,
-	condition *permission.PolicyCondition,
-	createdBy *uuid.UUID,
-	field string,
-	subject *permission.PolicySubject,
-	effect permission.PolicyEffect,
+	in permission.NewPolicy,
 ) (permission.PolicyRow, error) {
+	entity, action, roles, hasRoles, condition, createdBy, field, subject, effect := in.Entity, in.Action, in.Roles, in.HasRoles, in.Condition, in.CreatedBy, in.Field, in.Subject, in.Effect
 	subj := permission.SubjectContext
 	if subject != nil {
 		subj = *subject

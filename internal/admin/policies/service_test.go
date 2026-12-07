@@ -101,12 +101,7 @@ func (f *fakeStore) Delete(_ context.Context, _, id uuid.UUID) error {
 func (f *fakeStore) Explain(
 	context.Context,
 	*permission.RequestContext,
-	string,
-	string,
-	string,
-	bool,
-	permission.JsonObject,
-	bool,
+	permission.ExplainTarget,
 ) (permission.PolicyExplanation, error) {
 	return permission.PolicyExplanation{}, nil
 }

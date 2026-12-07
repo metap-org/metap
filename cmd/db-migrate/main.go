@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/migrations"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/db"
@@ -72,28 +73,11 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Println("up to date")
 	case "down":
-		if *to < 0 {
-			return errors.New("name the version to return to: db-migrate down --to <version>")
-		}
-		target := pool.Config().ConnConfig
-		fmt.Printf(
-			"Database %q on %s:%d, platform migrations\n",
-			target.Database,
-			target.Host,
-			target.Port,
-		)
-		done, err := migrate.Rollback(ctx, pool, files, *to, func(plan migrate.RollbackPlan) error {
-			plan.Describe(os.Stdout)
-			return plan.Confirm(migrate.Confirmation{
-				Yes:           *yes,
-				AllowDataLoss: *allowDataLoss,
-				IncludeFirst:  *includeFirst,
-			})
+		return rollback(ctx, pool, files, *to, migrate.Confirmation{
+			Yes:           *yes,
+			AllowDataLoss: *allowDataLoss,
+			IncludeFirst:  *includeFirst,
 		})
-		if err != nil {
-			return err
-		}
-		slog.Info("rolled back", "versions", done)
 	default:
 		result, err := migrate.RunFS(ctx, pool, files)
 		if err != nil {
@@ -101,5 +85,33 @@ func run(ctx context.Context, args []string) error {
 		}
 		slog.Info("done", "applied", result.Applied)
 	}
+	return nil
+}
+
+func rollback(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	files fs.FS,
+	to int64,
+	confirmation migrate.Confirmation,
+) error {
+	if to < 0 {
+		return errors.New("name the version to return to: db-migrate down --to <version>")
+	}
+	target := pool.Config().ConnConfig
+	fmt.Printf(
+		"Database %q on %s:%d, platform migrations\n",
+		target.Database,
+		target.Host,
+		target.Port,
+	)
+	done, err := migrate.Rollback(ctx, pool, files, to, func(plan migrate.RollbackPlan) error {
+		plan.Describe(os.Stdout)
+		return plan.Confirm(confirmation)
+	})
+	if err != nil {
+		return err
+	}
+	slog.Info("rolled back", "versions", done)
 	return nil
 }

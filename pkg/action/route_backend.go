@@ -88,14 +88,17 @@ func (b *routedBackend) Transition(
 	ctx context.Context,
 	entity string,
 	id uuid.UUID,
-	action string,
-	expectedVersion int32,
+	move Move,
 	data Object,
 	rc *permission.RequestContext,
 	reason *string,
 ) (Record, error) {
+	action, expectedVersion := move.Action, move.ExpectedVersion
 	return b.forEntity(entity).
-		Transition(ctx, entity, id, action, expectedVersion, data, rc, reason)
+		Transition(ctx, entity, id, Move{
+			Action:          action,
+			ExpectedVersion: expectedVersion,
+		}, data, rc, reason)
 }
 
 func (b *routedBackend) Delete(

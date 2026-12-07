@@ -125,11 +125,12 @@ func TestServiceAccountAndAPIKeyLifecycle(t *testing.T) {
 	tok, _, err := identity.CreateAPIKey(
 		context.Background(),
 		h.pool,
-		tenant,
-		uuid.MustParse(sa.Id),
-		"old",
-		&past,
-		nil,
+		identity.NewAPIKey{
+			TenantID:  tenant,
+			MemberID:  uuid.MustParse(sa.Id),
+			Name:      "old",
+			ExpiresAt: &past,
+		},
 		past.Add(-time.Hour),
 	)
 	require.NoError(t, err)

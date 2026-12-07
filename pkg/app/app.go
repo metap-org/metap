@@ -203,52 +203,12 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	slog.Info("token auth", "mode", tokens.Mode())
 
-	registry := metadata.NewMetadataRegistry()
-	if err := registry.RegisterAllSubmitted(); err != nil {
-		return fmt.Errorf("registering entities: %w", err)
-	}
-	if err := registry.ValidateReferences(); err != nil {
-		return fmt.Errorf("validating entity references: %w", err)
-	}
-	// Checked before the database is, so a wrong setting is reported at once.
-	authContext, err := authContextEntity(appCfg.AuthContextEntity, storedEntities(opts, registry))
+	registry, authContext, err := loadEntities(ctx, pool, opts, appCfg)
 	if err != nil {
 		return err
 	}
-	// The schema is only read here. Changing it is `<service> migrate`, run by a person or a
-	// deploy step, never by a booting service.
-	if err := requireSchema(ctx, pool, opts, storedEntities(opts, registry)); err != nil {
-		return err
-	}
-	metadata.CheckDrift(ctx, pool, registry.ListEntities())
-	for _, ext := range opts.ExternalEntities {
-		if err := registry.Register(ext.Definition); err != nil {
-			return fmt.Errorf("registering external entity %s: %w", ext.Definition.Name, err)
-		}
-	}
-
-	// Opt-in first-run bootstrap for a single-service product. A product with several services
-	// should run its one-shot bootstrap process (BootstrapMain) instead: each service only knows
-	// its own entities, and two services applying at once could both create the same policy.
 	if env.Bool("BOOTSTRAP_ON_BOOT") {
-		decl, err := declaration(nil)
-		if err != nil {
-			return fmt.Errorf("bootstrap on boot: %w", err)
-		}
-		tenants, err := bootstrapTargets(ctx, opts.Registry, env.String("BOOTSTRAP_TENANT_IDS", ""))
-		if err != nil {
-			return fmt.Errorf("bootstrap on boot: %w", err)
-		}
-		if err := ApplyBootstrap(
-			ctx,
-			registry,
-			permissions,
-			router,
-			tenants,
-			decl,
-			appCfg.NodeEnv == config.NodeEnvProduction,
-			opts.Name+" bootstrap",
-		); err != nil {
+		if err := bootstrapOnBoot(ctx, opts, appCfg, registry, permissions, router); err != nil {
 			return fmt.Errorf("bootstrap on boot: %w", err)
 		}
 	}
@@ -278,6 +238,118 @@ func Run(ctx context.Context, opts Options) error {
 	state.Audit = auditStore
 	startAuditDrain(ctx, pool, router, opts.Registry, auditStore)
 	state.Lifecycle = opts.Lifecycle
+	if err := configureState(state, opts, appCfg, authContext, auditStore); err != nil {
+		return err
+	}
+	actions, err := buildRecords(state, opts)
+	if err != nil {
+		return err
+	}
+	if err := configureNetwork(state, opts, appCfg); err != nil {
+		return err
+	}
+	state.Identity = identityConfig(state, auditStore, secretManager)
+	modules := opts.Modules
+	if modules == nil {
+		modules = DefaultModules()
+	}
+	handler, err := buildHandler(state, appCfg.CORSOrigins, append(modules, opts.Routes))
+	if err != nil {
+		return err
+	}
+	// Checked after the routes are mounted: an action is served by a registered handler or by a route
+	// of the service's own.
+	if actions != nil {
+		if err := checkActions(state, registry, actions); err != nil {
+			return err
+		}
+	}
+	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
+	slog.Info(opts.Name+" listening", "addr", addr)
+	serveCtx, stop := shutdown.Context(ctx)
+	defer stop()
+	return httpx.ServeContext(serveCtx, &http.Server{
+		Addr:    addr,
+		Handler: handler,
+	}, httpx.DefaultShutdownTimeout)
+}
+
+// loadEntities registers what the service declares, checks the database has what it needs, and
+// returns the registry with the name of the auth context entity.
+func loadEntities(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	appCfg *config.App,
+) (*metadata.MetadataRegistry, string, error) {
+	registry := metadata.NewMetadataRegistry()
+	if err := registry.RegisterAllSubmitted(); err != nil {
+		return nil, "", fmt.Errorf("registering entities: %w", err)
+	}
+	if err := registry.ValidateReferences(); err != nil {
+		return nil, "", fmt.Errorf("validating entity references: %w", err)
+	}
+	// Checked before the database is, so a wrong setting is reported at once.
+	authContext, err := authContextEntity(appCfg.AuthContextEntity, storedEntities(opts, registry))
+	if err != nil {
+		return nil, "", err
+	}
+	// The schema is only read here. Changing it is `<service> migrate`, run by a person or a
+	// deploy step, never by a booting service.
+	if err := requireSchema(ctx, pool, opts, storedEntities(opts, registry)); err != nil {
+		return nil, "", err
+	}
+	metadata.CheckDrift(ctx, pool, registry.ListEntities())
+	for _, ext := range opts.ExternalEntities {
+		if err := registry.Register(ext.Definition); err != nil {
+			return nil, "", fmt.Errorf(
+				"registering external entity %s: %w",
+				ext.Definition.Name,
+				err,
+			)
+		}
+	}
+	return registry, authContext, nil
+}
+
+// bootstrapOnBoot is the opt-in first-run bootstrap for a single-service product. A product with
+// several services should run its one-shot bootstrap process (BootstrapMain) instead: each service
+// only knows its own entities, and two services applying at once could both create the same policy.
+func bootstrapOnBoot(
+	ctx context.Context,
+	opts Options,
+	appCfg *config.App,
+	registry *metadata.MetadataRegistry,
+	permissions *permission.PermissionService,
+	router *tenancy.Router,
+) error {
+	decl, err := declaration(nil)
+	if err != nil {
+		return err
+	}
+	tenants, err := bootstrapTargets(ctx, opts.Registry, env.String("BOOTSTRAP_TENANT_IDS", ""))
+	if err != nil {
+		return err
+	}
+	return ApplyBootstrap(ctx, BootstrapRun{
+		Registry:    registry,
+		Permissions: permissions,
+		Router:      router,
+		Tenants:     tenants,
+		Declaration: decl,
+		Production:  appCfg.NodeEnv == config.NodeEnvProduction,
+		Label:       opts.Name + " bootstrap",
+	})
+}
+
+// configureState applies the configuration and the service's own Configure to the state.
+func configureState(
+	state *web.State,
+	opts Options,
+	appCfg *config.App,
+	authContext string,
+	auditStore *audit.PostgresStore,
+) error {
 	state.PublicAppURL = appCfg.PublicAppURL
 	state.Crud = action.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
 	// Before anything keeps state.Crud: the record backends below are built over it.
@@ -309,36 +381,41 @@ func Run(ctx context.Context, opts Options) error {
 			return fmt.Errorf("configuring app state: %w", err)
 		}
 	}
+	return nil
+}
 
-	// The record backend and the actions REST serves: the service's decorated backend when it
-	// has one, so its guards hold on every route.
+// buildRecords sets the record backend and the actions REST serves: the service's decorated backend
+// when it has one, so its guards hold on every route.
+func buildRecords(state *web.State, opts Options) (*action.Registry, error) {
+	var err error
 	if opts.WrapBackend != nil {
 		if state.Records, err = opts.WrapBackend(state); err != nil {
-			return fmt.Errorf("building record backend: %w", err)
+			return nil, fmt.Errorf("building record backend: %w", err)
 		}
 	}
 	if len(opts.ExternalEntities) > 0 {
 		external := make(map[string]action.Backend, len(opts.ExternalEntities))
 		for _, ext := range opts.ExternalEntities {
 			if external[ext.Definition.Name], err = ext.Backend(state); err != nil {
-				return fmt.Errorf("building backend for %s: %w", ext.Definition.Name, err)
+				return nil, fmt.Errorf("building backend for %s: %w", ext.Definition.Name, err)
 			}
 		}
 		state.Records = action.RouteBackends(state.RecordBackend(), external)
 	}
-	var actions *action.Registry
-	if opts.Actions != nil {
-		reg := action.NewRegistry()
-		if err := opts.Actions(state, reg); err != nil {
-			return fmt.Errorf("registering actions: %w", err)
-		}
-		actions, state.Actions = reg, reg
+	if opts.Actions == nil {
+		return nil, nil
 	}
+	reg := action.NewRegistry()
+	if err := opts.Actions(state, reg); err != nil {
+		return nil, fmt.Errorf("registering actions: %w", err)
+	}
+	state.Actions = reg
+	return reg, nil
+}
 
-	modules := opts.Modules
-	if modules == nil {
-		modules = DefaultModules()
-	}
+// configureNetwork sets the proxies whose forwarded address is believed, and the tenant a request
+// that names none belongs to.
+func configureNetwork(state *web.State, opts Options, appCfg *config.App) error {
 	trusted, err := httpx.ParseTrustedProxies(appCfg.TrustedProxies)
 	if err != nil {
 		return fmt.Errorf("TRUSTED_PROXIES: %w", err)
@@ -350,34 +427,26 @@ func Run(ctx context.Context, opts Options) error {
 			state.DefaultTenant = id
 		}
 	}
-	state.Identity = identityConfig(state, auditStore, secretManager)
-	handler, err := buildHandler(state, appCfg.CORSOrigins, append(modules, opts.Routes))
-	if err != nil {
-		return err
-	}
-	// Checked after the routes are mounted: an action is served by a registered handler or by a route
-	// of the service's own.
-	if actions != nil {
-		for _, def := range registry.Definitions() {
-			for _, a := range def.Actions {
-				if !actions.Has(def.Name, a.Name) && !state.ActionRouted(def.Name, a.Name) {
-					return fmt.Errorf(
-						"entity %s declares action %s but no handler is registered",
-						def.Name,
-						a.Name,
-					)
-				}
+	return nil
+}
+
+func checkActions(
+	state *web.State,
+	registry *metadata.MetadataRegistry,
+	actions *action.Registry,
+) error {
+	for _, def := range registry.Definitions() {
+		for _, a := range def.Actions {
+			if !actions.Has(def.Name, a.Name) && !state.ActionRouted(def.Name, a.Name) {
+				return fmt.Errorf(
+					"entity %s declares action %s but no handler is registered",
+					def.Name,
+					a.Name,
+				)
 			}
 		}
 	}
-	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
-	slog.Info(opts.Name+" listening", "addr", addr)
-	serveCtx, stop := shutdown.Context(ctx)
-	defer stop()
-	return httpx.ServeContext(serveCtx, &http.Server{
-		Addr:    addr,
-		Handler: handler,
-	}, httpx.DefaultShutdownTimeout)
+	return nil
 }
 
 // buildHandler is the router the service serves. It refuses one with a route outside the access

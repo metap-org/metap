@@ -2,6 +2,7 @@ package oauthserver
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -125,7 +126,7 @@ func GetClientByClientID(ctx context.Context, db DBTX, clientID string) (*Client
 		&c.RevokedAt,
 		&c.ServiceUserID,
 	); err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err

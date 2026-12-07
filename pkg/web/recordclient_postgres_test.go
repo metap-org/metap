@@ -142,8 +142,10 @@ func TestRecordClientOverREST(t *testing.T) {
 		ctx,
 		"test.orders",
 		created.ID,
-		"activate",
-		updated.Version,
+		action.Move{
+			Action:          "activate",
+			ExpectedVersion: updated.Version,
+		},
 		nil,
 		rc,
 		nil,

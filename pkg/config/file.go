@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -101,21 +102,7 @@ var secretNameParts = []string{
 func SecretKeys(values map[string]string) []string {
 	var out []string
 	for name, value := range values {
-		hit := false
-		for _, part := range secretNameParts {
-			if strings.Contains(name, part) {
-				hit = true
-				break
-			}
-		}
-		if !hit && strings.HasSuffix(name, "_URL") {
-			if u, err := url.Parse(value); err == nil && u.User != nil {
-				if _, has := u.User.Password(); has {
-					hit = true
-				}
-			}
-		}
-		if hit {
+		if isSecretSetting(name, value) {
 			out = append(out, name)
 		}
 	}
@@ -217,4 +204,21 @@ func MustLoadFileFromEnv() {
 		slog.Error("loading the config file", "error", err)
 		os.Exit(1)
 	}
+}
+
+// isSecretSetting is true for a name that says so, and for a URL that carries a password.
+func isSecretSetting(name, value string) bool {
+	named := func(part string) bool { return strings.Contains(name, part) }
+	if slices.ContainsFunc(secretNameParts, named) {
+		return true
+	}
+	if !strings.HasSuffix(name, "_URL") {
+		return false
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.User == nil {
+		return false
+	}
+	_, has := u.User.Password()
+	return has
 }

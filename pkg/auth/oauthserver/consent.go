@@ -7,6 +7,7 @@ package oauthserver
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -96,7 +97,7 @@ func GetPendingAuthorization(
 	)
 	p, err := scanPending(row)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
@@ -130,7 +131,7 @@ func ConsumePendingAuthorization(
 	)
 	p, err := scanPending(row)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
@@ -152,7 +153,7 @@ func GetConsentScope(
 	err := db.QueryRow(ctx, `SELECT scope FROM meta_oauth_consents WHERE client_id = $1 AND user_id = $2`, clientID, userID).
 		Scan(&scope)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return "", false, nil
 		}
 		return "", false, err

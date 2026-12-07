@@ -3,6 +3,7 @@ package action
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync/atomic"
 
@@ -228,23 +229,14 @@ func (s *Service) enrichRecordForActions(
 	registry *metadata.MetadataRegistry,
 	record Object,
 ) (Object, error) {
-	var relationFields []string
-	seen := map[string]bool{}
-	for _, action := range actions {
-		for _, field := range snapshot.RequiredRelationFields(action) {
-			if !seen[field] {
-				seen[field] = true
-				relationFields = append(relationFields, field)
-			}
-		}
-	}
+	relationFields := requiredRelations(snapshot, actions)
 	if len(relationFields) == 0 {
 		return record, nil
 	}
 
-	enriched := make(Object, len(record))
-	for k, v := range record {
-		enriched[k] = v
+	enriched := maps.Clone(record)
+	if enriched == nil {
+		enriched = Object{}
 	}
 
 	tx, err := s.router.Begin(ctx, tenantID)
@@ -253,21 +245,13 @@ func (s *Service) enrichRecordForActions(
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	for _, fieldName := range relationFields {
-		field := findField(entity, fieldName)
+	for _, name := range relationFields {
+		field := findField(entity, name)
 		if field == nil || field.Kind != metadata.KindReference || field.RefEntity == nil {
 			continue
 		}
-		refRaw, ok := record[fieldName]
+		refID, ok := referencedID(record, name)
 		if !ok {
-			continue
-		}
-		var refIDStr string
-		if json.Unmarshal(refRaw, &refIDStr) != nil {
-			continue
-		}
-		refID, err := uuid.Parse(refIDStr)
-		if err != nil {
 			continue
 		}
 		refEntityDef, ok := registry.GetEntity(*field.RefEntity)
@@ -280,13 +264,41 @@ func (s *Service) enrichRecordForActions(
 		}
 		if relatedData != nil {
 			b, _ := json.Marshal(relatedData)
-			enriched[fieldName] = b
+			enriched[name] = b
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return enriched, nil
+}
+
+// requiredRelations is the reference fields the record policies of these actions read through.
+func requiredRelations(
+	snapshot *permission.PermissionSnapshot,
+	actions []permission.EntityAction,
+) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, action := range actions {
+		for _, field := range snapshot.RequiredRelationFields(action) {
+			if !seen[field] {
+				seen[field] = true
+				out = append(out, field)
+			}
+		}
+	}
+	return out
+}
+
+// referencedID is the record id a reference field of data holds, if it holds one.
+func referencedID(data Object, field string) (uuid.UUID, bool) {
+	var s string
+	if json.Unmarshal(data[field], &s) != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(s)
+	return id, err == nil
 }
 
 func findField(entity metadata.EntityDefinition, name string) *metadata.EntityField {
@@ -361,12 +373,8 @@ func (s *Service) loadRelatedAccess(
 func (s *Service) hydrateRelatedDisplay(
 	ctx context.Context,
 	entity metadata.EntityDefinition,
-	rc *permission.RequestContext,
-	tenantID uuid.UUID,
-	registry *metadata.MetadataRegistry,
-	tx pgx.Tx,
+	read relatedRead,
 	records []Record,
-	access relatedAccess,
 ) ([]Record, error) {
 	displayFields := displayReferenceFields(entity)
 	if len(displayFields) == 0 {
@@ -375,109 +383,107 @@ func (s *Service) hydrateRelatedDisplay(
 
 	resolved := map[string]map[uuid.UUID]string{} // field name -> (related record id -> display value)
 	for _, field := range displayFields {
-		refEntity := *field.RefEntity
-		displayField := *field.RefDisplayField
-
-		if _, ok := access[refEntity]; !ok {
-			continue // the caller cannot read the related entity at all
-		}
-
-		idSet := map[uuid.UUID]bool{}
-		for _, r := range records {
-			raw, ok := r.Data[field.Name]
-			if !ok {
-				continue
-			}
-			var s string
-			if json.Unmarshal(raw, &s) != nil {
-				continue
-			}
-			id, err := uuid.Parse(s)
-			if err != nil {
-				continue
-			}
-			idSet[id] = true
-		}
-		if len(idSet) == 0 {
-			continue
-		}
-		ids := make([]uuid.UUID, 0, len(idSet))
-		for id := range idSet {
-			ids = append(ids, id)
-		}
-
-		refEntityDef, ok := registry.GetEntity(refEntity)
-		if !ok {
-			continue
-		}
-
-		related, err := fetchRelatedRecordsBatch(ctx, tx, ids, tenantID, refEntityDef)
+		values, err := read.displayValues(ctx, field, records)
 		if err != nil {
 			return nil, err
 		}
-		if len(related) == 0 {
-			continue
+		if values != nil {
+			resolved[field.Name] = values
 		}
-
-		relatedSnapshot := access[refEntity]
-		values := map[uuid.UUID]string{}
-		for id, relatedData := range related {
-			recordDecision := relatedSnapshot.CanAccessRecord(
-				rc,
-				refEntity,
-				refEntityDef.Scopes,
-				id.String(),
-				permission.JsonObject(relatedData),
-				permission.ActionRead,
-				"",
-			)
-			if !recordDecision.Allowed {
-				continue
-			}
-			raw, ok := relatedData[displayField]
-			if !ok {
-				continue
-			}
-			var v string
-			if json.Unmarshal(raw, &v) == nil {
-				values[id] = v
-			}
-		}
-		resolved[field.Name] = values
 	}
-
 	if len(resolved) == 0 {
 		return records, nil
 	}
 
 	out := make([]Record, len(records))
 	for i, record := range records {
-		display := map[string]string{}
-		for _, field := range displayFields {
-			values, ok := resolved[field.Name]
-			if !ok {
-				continue
-			}
-			raw, ok := record.Data[field.Name]
-			if !ok {
-				continue
-			}
-			var s string
-			if json.Unmarshal(raw, &s) != nil {
-				continue
-			}
-			id, err := uuid.Parse(s)
-			if err != nil {
-				continue
-			}
-			if v, ok := values[id]; ok {
-				display[field.Name] = v
-			}
-		}
-		if len(display) > 0 {
+		if display := displayOf(record, displayFields, resolved); len(display) > 0 {
 			record.RelatedDisplay = display
 		}
 		out[i] = record
 	}
 	return out, nil
+}
+
+// displayOf is the display value of each reference the record holds that could be resolved.
+func displayOf(
+	record Record,
+	fields []metadata.EntityField,
+	resolved map[string]map[uuid.UUID]string,
+) map[string]string {
+	display := map[string]string{}
+	for _, field := range fields {
+		id, ok := referencedID(record.Data, field.Name)
+		if !ok {
+			continue
+		}
+		if v, ok := resolved[field.Name][id]; ok {
+			display[field.Name] = v
+		}
+	}
+	return display
+}
+
+// relatedRead is what reading related records for one caller takes. access holds the permissions of
+// the related entities, loaded before tx began.
+type relatedRead struct {
+	rc       *permission.RequestContext
+	tenantID uuid.UUID
+	registry *metadata.MetadataRegistry
+	tx       pgx.Tx
+	access   relatedAccess
+}
+
+// displayValues is, for one reference field, the display value of every referenced record the
+// caller may read. nil means there is nothing to show for this field.
+func (r relatedRead) displayValues(
+	ctx context.Context,
+	field metadata.EntityField,
+	records []Record,
+) (map[uuid.UUID]string, error) {
+	refEntity := *field.RefEntity
+	snapshot, ok := r.access[refEntity]
+	if !ok {
+		return nil, nil // the caller cannot read the related entity at all
+	}
+	idSet := map[uuid.UUID]bool{}
+	for _, record := range records {
+		if id, ok := referencedID(record.Data, field.Name); ok {
+			idSet[id] = true
+		}
+	}
+	if len(idSet) == 0 {
+		return nil, nil
+	}
+	refEntityDef, ok := r.registry.GetEntity(refEntity)
+	if !ok {
+		return nil, nil
+	}
+	ids := slices.Collect(maps.Keys(idSet))
+	related, err := fetchRelatedRecordsBatch(ctx, r.tx, ids, r.tenantID, refEntityDef)
+	if err != nil || len(related) == 0 {
+		return nil, err
+	}
+
+	values := map[uuid.UUID]string{}
+	for id, data := range related {
+		decision := snapshot.CanAccessRecord(
+			r.rc,
+			refEntity,
+			refEntityDef.Scopes,
+			id.String(),
+			permission.JsonObject(data),
+			permission.ActionRead,
+			"",
+		)
+		raw, ok := data[*field.RefDisplayField]
+		if !decision.Allowed || !ok {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			values[id] = v
+		}
+	}
+	return values, nil
 }

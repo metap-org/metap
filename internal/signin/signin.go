@@ -107,8 +107,14 @@ func (s *Service) Issue(
 	_ = s.store.PurgeSessions(ctx, now)
 	cfg := s.d.Effective(ctx, m.TenantID)
 	ttl := cfg.GetU64(config.AuthSessionTTLSeconds)
-	sessionID, err := s.store.CreateSession(ctx, accountID, m.MemberID, m.TenantID,
-		time.Duration(ttl)*time.Second, c.IP, c.UserAgent, now)
+	sessionID, err := s.store.CreateSession(ctx, identity.NewSession{
+		AccountID: accountID,
+		MemberID:  m.MemberID,
+		TenantID:  m.TenantID,
+		TTL:       time.Duration(ttl) * time.Second,
+		IP:        c.IP,
+		UserAgent: c.UserAgent,
+	}, now)
 	if err != nil {
 		return nil, err
 	}

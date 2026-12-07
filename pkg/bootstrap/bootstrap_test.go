@@ -34,15 +34,9 @@ func (f *fakePolicies) ListPolicies(
 func (f *fakePolicies) CreatePolicy(
 	_ context.Context,
 	_ uuid.UUID,
-	entity, action string,
-	roles []string,
-	hasRoles bool,
-	cond *permission.PolicyCondition,
-	_ *uuid.UUID,
-	field string,
-	_ *permission.PolicySubject,
-	effect permission.PolicyEffect,
+	p permission.NewPolicy,
 ) (permission.PolicyRow, error) {
+	entity, action, roles, hasRoles, cond, field, effect := p.Entity, p.Action, p.Roles, p.HasRoles, p.Condition, p.Field, p.Effect
 	r := permission.PolicyRow{
 		ID:        uuid.New(),
 		Entity:    entity,

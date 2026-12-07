@@ -93,15 +93,9 @@ func (s *Store) ListPolicies(
 func (s *Store) CreatePolicy(
 	_ context.Context,
 	tenantID uuid.UUID,
-	entity, action string,
-	roles []string,
-	hasRoles bool,
-	condition *permission.PolicyCondition,
-	createdBy *uuid.UUID,
-	field string,
-	_ *permission.PolicySubject,
-	effect permission.PolicyEffect,
+	p permission.NewPolicy,
 ) (permission.PolicyRow, error) {
+	entity, action, roles, hasRoles, condition, createdBy, field, effect := p.Entity, p.Action, p.Roles, p.HasRoles, p.Condition, p.CreatedBy, p.Field, p.Effect
 	row := permission.PolicyRow{
 		ID:        uuid.New(),
 		TenantID:  tenantID,

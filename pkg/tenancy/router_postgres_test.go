@@ -4,6 +4,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -120,7 +121,8 @@ func TestSuspendedTenantIsRejected(t *testing.T) {
 
 	router := testRouter(pool)
 	_, err := router.Begin(context.Background(), tenantID)
-	re, ok := err.(*RouterError)
+	var re *RouterError
+	ok := errors.As(err, &re)
 	require.True(t, ok, "expected ErrTenantSuspended, got %v", err)
 	require.Equal(t, ErrTenantSuspended, re.Kind, "expected ErrTenantSuspended, got %v", err)
 }
@@ -134,7 +136,8 @@ func TestMigratingTenantIsRejected(t *testing.T) {
 
 	router := testRouter(pool)
 	_, err := router.Begin(context.Background(), tenantID)
-	re, ok := err.(*RouterError)
+	var re *RouterError
+	ok := errors.As(err, &re)
 	require.True(t, ok, "expected ErrTenantMigrating, got %v", err)
 	require.Equal(t, ErrTenantMigrating, re.Kind, "expected ErrTenantMigrating, got %v", err)
 }
@@ -148,7 +151,8 @@ func TestMaliciousSchemaNameIsRejectedBeforeUse(t *testing.T) {
 
 	router := testRouter(pool)
 	_, err := router.Begin(context.Background(), tenantID)
-	re, ok := err.(*RouterError)
+	var re *RouterError
+	ok := errors.As(err, &re)
 	require.True(t, ok, "expected ErrInvalidSchemaName, got %v", err)
 	require.Equal(t, ErrInvalidSchemaName, re.Kind, "expected ErrInvalidSchemaName, got %v", err)
 }

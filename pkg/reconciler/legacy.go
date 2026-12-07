@@ -209,17 +209,13 @@ func RestoreLegacyData(
 		entity.Name, opID, "backfill:"+desired.Table+":%"); err != nil {
 		return LegacyReport{}, err
 	}
-	if err := RunBatchedUpdate(
-		ctx,
-		pool,
-		tenantID,
-		entity.Name,
-		desired.Table,
-		opID,
-		"data = "+columnsAsJSON(entity),
-		"",
-		scope,
-	); err != nil {
+	job := Job{
+		TenantID: tenantID,
+		Entity:   entity.Name,
+		Table:    desired.Table,
+		ID:       opID,
+	}
+	if err := RunBatchedUpdate(ctx, pool, job, "data = "+columnsAsJSON(entity), ""); err != nil {
 		return LegacyReport{}, err
 	}
 

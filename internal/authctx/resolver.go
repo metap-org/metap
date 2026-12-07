@@ -225,18 +225,25 @@ func pgResolver(
 	}
 }
 
+// Sources are where a request context gets its attributes and roles from.
+type Sources struct {
+	AuthContextEntity string
+	Metadata          *atomic.Pointer[metadata.MetadataRegistry]
+	Attributes        *ContextAttributesCache
+	Roles             *RolesCache
+}
+
 // ResolveRequestContext is Resolver.Context over the Postgres store.
 func ResolveRequestContext(
 	ctx context.Context,
 	router *tenancy.Router,
-	tenantID, userID uuid.UUID,
+	tenantID uuid.UUID,
+	userID uuid.UUID,
 	functionID string,
 	issuedAt *time.Time,
-	authContextEntity string,
-	metadataRegistry *atomic.Pointer[metadata.MetadataRegistry],
-	contextAttributesCache *ContextAttributesCache,
-	rolesCache *RolesCache,
+	from Sources,
 ) (*permission.RequestContext, error) {
+	authContextEntity, metadataRegistry, contextAttributesCache, rolesCache := from.AuthContextEntity, from.Metadata, from.Attributes, from.Roles
 	return pgResolver(
 		router,
 		authContextEntity,
@@ -252,11 +259,9 @@ func ResolveAPIKeyContext(
 	router *tenancy.Router,
 	token string,
 	now time.Time,
-	authContextEntity string,
-	metadataRegistry *atomic.Pointer[metadata.MetadataRegistry],
-	contextAttributesCache *ContextAttributesCache,
-	rolesCache *RolesCache,
+	from Sources,
 ) (*permission.RequestContext, error) {
+	authContextEntity, metadataRegistry, contextAttributesCache, rolesCache := from.AuthContextEntity, from.Metadata, from.Attributes, from.Roles
 	return pgResolver(
 		router,
 		authContextEntity,

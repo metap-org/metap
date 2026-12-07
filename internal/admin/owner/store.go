@@ -55,6 +55,5 @@ type Store interface {
 type Notifier interface {
 	Configured() bool
 	Link(path, token string) string
-	SendOwnerRecoveryNotice(ctx context.Context, n mail.OwnerRecoveryNotice) error
 	SendWorkspaceDeletionNotice(ctx context.Context, n mail.WorkspaceDeletionNotice) error
 }

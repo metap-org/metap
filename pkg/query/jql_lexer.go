@@ -100,110 +100,120 @@ func jqlTokenize(input string) ([]jqlToken, error) {
 	var tokens []jqlToken
 	i := 0
 	for i < len(runes) {
-		c := runes[i]
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+		if strings.ContainsRune(" \t\n\r", runes[i]) {
 			i++
 			continue
 		}
-		switch {
-		case c == '(':
-			tokens = append(tokens, jqlToken{kind: tokLParen})
-			i++
-		case c == ')':
-			tokens = append(tokens, jqlToken{kind: tokRParen})
-			i++
-		case c == ',':
-			tokens = append(tokens, jqlToken{kind: tokComma})
-			i++
-		case c == '=':
-			tokens = append(tokens, jqlToken{kind: tokEq})
-			i++
-		case c == '!':
-			if i+1 < len(runes) && runes[i+1] == '=' {
-				tokens = append(tokens, jqlToken{kind: tokNe})
-				i += 2
-			} else if i+1 < len(runes) && runes[i+1] == '~' {
-				tokens = append(tokens, jqlToken{kind: tokNotTilde})
-				i += 2
-			} else {
-				return jqlErr[[]jqlToken]("Unexpected '!' (expected '!=' or '!~')")
-			}
-		case c == '>':
-			if i+1 < len(runes) && runes[i+1] == '=' {
-				tokens = append(tokens, jqlToken{kind: tokGte})
-				i += 2
-			} else {
-				tokens = append(tokens, jqlToken{kind: tokGt})
-				i++
-			}
-		case c == '<':
-			if i+1 < len(runes) && runes[i+1] == '=' {
-				tokens = append(tokens, jqlToken{kind: tokLte})
-				i += 2
-			} else {
-				tokens = append(tokens, jqlToken{kind: tokLt})
-				i++
-			}
-		case c == '~':
-			tokens = append(tokens, jqlToken{kind: tokTilde})
-			i++
-		case c == '\'' || c == '"':
-			quote := c
-			i++
-			var s strings.Builder
-			closed := false
-			for i < len(runes) {
-				ch := runes[i]
-				if ch == '\\' && i+1 < len(runes) {
-					s.WriteRune(runes[i+1])
-					i += 2
-					continue
-				}
-				if ch == quote {
-					closed = true
-					i++
-					break
-				}
-				s.WriteRune(ch)
-				i++
-			}
-			if !closed {
-				return jqlErr[[]jqlToken]("Unterminated string literal")
-			}
-			tokens = append(tokens, jqlToken{
-				kind: tokStr,
-				text: s.String(),
-			})
-		case isDigit(c) || (c == '-' && i+1 < len(runes) && isDigit(runes[i+1])):
-			start := i
-			i++
-			for i < len(runes) && (isDigit(runes[i]) || runes[i] == '.') {
-				i++
-			}
-			tokens = append(tokens, jqlToken{
-				kind: tokNumber,
-				text: string(runes[start:i]),
-			})
-		case isAlpha(c) || c == '_':
-			start := i
-			for i < len(runes) && (isAlnum(runes[i]) || runes[i] == '_') {
-				i++
-			}
-			word := string(runes[start:i])
-			if kw, ok := jqlKeyword(word); ok {
-				tokens = append(tokens, kw)
-			} else {
-				tokens = append(tokens, jqlToken{
-					kind: tokIdent,
-					text: word,
-				})
-			}
-		default:
-			return jqlErr[[]jqlToken]("Unexpected character '%c'", c)
+		token, next, err := lexToken(runes, i)
+		if err != nil {
+			return nil, err
 		}
+		tokens = append(tokens, token)
+		i = next
 	}
 	tokens = append(tokens, jqlToken{kind: tokEof})
 	return tokens, nil
+}
+
+// jqlSymbols are the one-character tokens, jqlWithEquals those that "=" turns into another one.
+var (
+	jqlSymbols = map[rune]jqlTokenKind{
+		'(': tokLParen,
+		')': tokRParen,
+		',': tokComma,
+		'=': tokEq,
+		'~': tokTilde,
+		'>': tokGt,
+		'<': tokLt,
+	}
+	jqlWithEquals = map[rune]jqlTokenKind{
+		'>': tokGte,
+		'<': tokLte,
+		'!': tokNe,
+	}
+)
+
+// lexToken reads the token starting at i and returns where the next one may start.
+func lexToken(runes []rune, i int) (jqlToken, int, error) {
+	c := runes[i]
+	var following rune
+	if i+1 < len(runes) {
+		following = runes[i+1]
+	}
+	if kind, ok := jqlWithEquals[c]; ok && following == '=' {
+		return jqlToken{kind: kind}, i + 2, nil
+	}
+	if c == '!' {
+		if following == '~' {
+			return jqlToken{kind: tokNotTilde}, i + 2, nil
+		}
+		_, err := jqlErr[jqlToken]("Unexpected '!' (expected '!=' or '!~')")
+		return jqlToken{}, i, err
+	}
+	if kind, ok := jqlSymbols[c]; ok {
+		return jqlToken{kind: kind}, i + 1, nil
+	}
+	switch {
+	case c == '\'' || c == '"':
+		return lexString(runes, i)
+	case isDigit(c) || (c == '-' && isDigit(following)):
+		token, next := lexNumber(runes, i)
+		return token, next, nil
+	case isAlpha(c) || c == '_':
+		token, next := lexWord(runes, i)
+		return token, next, nil
+	default:
+		_, err := jqlErr[jqlToken]("Unexpected character '%c'", c)
+		return jqlToken{}, i, err
+	}
+}
+
+// lexString reads a quoted literal; a backslash takes the next character as it is.
+func lexString(runes []rune, i int) (jqlToken, int, error) {
+	quote := runes[i]
+	var s strings.Builder
+	for i++; i < len(runes); i++ {
+		switch {
+		case runes[i] == '\\' && i+1 < len(runes):
+			i++
+		case runes[i] == quote:
+			return jqlToken{
+				kind: tokStr,
+				text: s.String(),
+			}, i + 1, nil
+		}
+		s.WriteRune(runes[i])
+	}
+	_, err := jqlErr[jqlToken]("Unterminated string literal")
+	return jqlToken{}, i, err
+}
+
+func lexNumber(runes []rune, i int) (jqlToken, int) {
+	start := i
+	i++
+	for i < len(runes) && (isDigit(runes[i]) || runes[i] == '.') {
+		i++
+	}
+	return jqlToken{
+		kind: tokNumber,
+		text: string(runes[start:i]),
+	}, i
+}
+
+// lexWord reads a keyword or a field name.
+func lexWord(runes []rune, i int) (jqlToken, int) {
+	start := i
+	for i < len(runes) && (isAlnum(runes[i]) || runes[i] == '_') {
+		i++
+	}
+	word := string(runes[start:i])
+	if kw, ok := jqlKeyword(word); ok {
+		return kw, i
+	}
+	return jqlToken{
+		kind: tokIdent,
+		text: word,
+	}, i
 }
 
 func isDigit(c rune) bool { return c >= '0' && c <= '9' }

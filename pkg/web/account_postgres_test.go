@@ -91,11 +91,12 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	token, _, err := identity.CreateInvitation(
 		ctx,
 		pool,
-		acme,
-		invited.ID,
-		invited.AccountID,
-		true,
-		nil,
+		identity.NewInvitation{
+			TenantID:    acme,
+			MemberID:    invited.ID,
+			AccountID:   invited.AccountID,
+			NewIdentity: true,
+		},
 		now,
 	)
 	require.NoError(t, err)
@@ -154,11 +155,11 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	token2, _, err := identity.CreateInvitation(
 		ctx,
 		pool,
-		acme,
-		joining.ID,
-		joining.AccountID,
-		false,
-		nil,
+		identity.NewInvitation{
+			TenantID:  acme,
+			MemberID:  joining.ID,
+			AccountID: joining.AccountID,
+		},
 		now,
 	)
 	require.NoError(t, err)
@@ -196,22 +197,24 @@ func TestInvitationAcceptSetsOrConfirmsThePassword(t *testing.T) {
 	first, _, err := identity.CreateInvitation(
 		ctx,
 		pool,
-		acme,
-		third.ID,
-		third.AccountID,
-		true,
-		nil,
+		identity.NewInvitation{
+			TenantID:    acme,
+			MemberID:    third.ID,
+			AccountID:   third.AccountID,
+			NewIdentity: true,
+		},
 		now,
 	)
 	require.NoError(t, err)
 	_, _, err = identity.CreateInvitation(
 		ctx,
 		pool,
-		acme,
-		third.ID,
-		third.AccountID,
-		true,
-		nil,
+		identity.NewInvitation{
+			TenantID:    acme,
+			MemberID:    third.ID,
+			AccountID:   third.AccountID,
+			NewIdentity: true,
+		},
 		now,
 	)
 	require.NoError(t, err)

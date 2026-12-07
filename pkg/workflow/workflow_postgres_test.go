@@ -46,7 +46,11 @@ func TestRecordEventWritesAnAppendOnlyAuditRow(t *testing.T) {
 
 	require.NoError(
 		t,
-		RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx),
+		RecordEvent(ctx, pool, entity, recordID, Step{
+			Action: "activate",
+			From:   "draft",
+			To:     "active",
+		}, rctx),
 	)
 	t.Cleanup(func() {
 		pool.Exec(
@@ -114,7 +118,11 @@ func TestEmitTransitionedAndEmitCreatedEnqueueOutboxRowsWithCorrectTopics(t *tes
 
 	require.NoError(
 		t,
-		EmitTransitioned(ctx, pool, entity, tenantID, recordID, "activate", "draft", "active", nil),
+		EmitTransitioned(ctx, pool, entity, tenantID, recordID, Step{
+			Action: "activate",
+			From:   "draft",
+			To:     "active",
+		}, nil),
 	)
 	data := JSONObject{"name": mustRaw("Acme")}
 	require.NoError(t, EmitCreated(ctx, pool, entity, tenantID, recordID, data))
@@ -190,10 +198,17 @@ func TestListEventsReturnsHistoryInChronologicalOrder(t *testing.T) {
 	tenantID := uuid.New()
 	rctx := &permission.RequestContext{TenantID: tenantID.String()}
 
-	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, "create", "", "draft", rctx))
+	require.NoError(t, RecordEvent(ctx, pool, entity, recordID, Step{
+		Action: "create",
+		To:     "draft",
+	}, rctx))
 	require.NoError(
 		t,
-		RecordEvent(ctx, pool, entity, recordID, "activate", "draft", "active", rctx),
+		RecordEvent(ctx, pool, entity, recordID, Step{
+			Action: "activate",
+			From:   "draft",
+			To:     "active",
+		}, rctx),
 	)
 	t.Cleanup(func() {
 		pool.Exec(

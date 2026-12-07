@@ -3,6 +3,7 @@ package cron
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -119,7 +120,7 @@ func GetWorkflowRunByCronJobRun(
 		cronJobRunID,
 	)
 	w, err := workflowRunFromRow(row)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return w, err

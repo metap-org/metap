@@ -125,35 +125,23 @@ func Keep(ctx context.Context, pool *pgxpool.Pool, keep uuid.UUID, apply bool) (
 	pending := tables
 	for len(pending) > 0 {
 		var failed []Table
-		var lastErr error
+		var blocked error
 		for _, t := range pending {
-			if _, err := tx.Exec(ctx, "SAVEPOINT s"); err != nil {
+			rows, refused, err := deleteOthers(ctx, tx, t, keep)
+			if err != nil {
 				return res, err
 			}
-			tag, err := tx.Exec(
-				ctx,
-				fmt.Sprintf("DELETE FROM %s WHERE tenant_id IS DISTINCT FROM $1", t),
-				keep,
-			)
-			if err != nil {
-				var pg *pgconn.PgError
-				if errors.As(err, &pg) && pg.Code == "23503" {
-					if _, rerr := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT s"); rerr != nil {
-						return res, rerr
-					}
-					failed = append(failed, t)
-					lastErr = fmt.Errorf("%s: %w", t, err)
-					continue
-				}
-				return res, fmt.Errorf("%s: %w", t, err)
+			if refused != nil {
+				failed, blocked = append(failed, t), refused
+				continue
 			}
-			res.Deleted[t.Schema+"."+t.Name] += tag.RowsAffected()
-			res.Total += tag.RowsAffected()
+			res.Deleted[t.Schema+"."+t.Name] += rows
+			res.Total += rows
 		}
 		if len(failed) == len(pending) {
 			return res, fmt.Errorf(
 				"no table can be emptied first, a foreign key outside the tenant tables still refers to them: %w",
-				lastErr,
+				blocked,
 			)
 		}
 		pending = failed
@@ -162,4 +150,34 @@ func Keep(ctx context.Context, pool *pgxpool.Pool, keep uuid.UUID, apply bool) (
 		return res, nil
 	}
 	return res, tx.Commit(ctx)
+}
+
+// deleteOthers deletes the rows of every other tenant from t. refused is a foreign key still
+// pointing at them: the transaction is left usable and the table can be tried again.
+func deleteOthers(
+	ctx context.Context,
+	tx pgx.Tx,
+	t Table,
+	keep uuid.UUID,
+) (rows int64, refused, err error) {
+	if _, err := tx.Exec(ctx, "SAVEPOINT s"); err != nil {
+		return 0, nil, err
+	}
+	tag, err := tx.Exec(
+		ctx,
+		fmt.Sprintf("DELETE FROM %s WHERE tenant_id IS DISTINCT FROM $1", t),
+		keep,
+	)
+	if err == nil {
+		return tag.RowsAffected(), nil, nil
+	}
+	err = fmt.Errorf("%s: %w", t, err)
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "23503" {
+		return 0, nil, err
+	}
+	if _, rerr := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT s"); rerr != nil {
+		return 0, nil, rerr
+	}
+	return 0, err, nil
 }

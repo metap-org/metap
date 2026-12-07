@@ -6,6 +6,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,7 +19,7 @@ func GetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) (string
 	err := db.QueryRow(ctx, "SELECT locale FROM meta_user_preferences WHERE user_id = $1",
 		userID).Scan(&locale)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return DefaultLocale, nil
 		}
 		return "", err

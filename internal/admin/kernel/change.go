@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,14 @@ type CommitDespite struct{ Err error }
 func (c CommitDespite) Error() string { return c.Err.Error() }
 func (c CommitDespite) Unwrap() error { return c.Err }
 
+// Journal is where a change is recorded: the sink that joins the change's transaction, the
+// auditor used without one, and the clock.
+type Journal struct {
+	Sink     action.Sink
+	Fallback Auditor
+	Now      func() time.Time
+}
+
 // Change runs one administrative change and records it. fn does the work (with the context it is given)
 // and returns what to audit as a before/after pair per field.
 //
@@ -27,20 +36,21 @@ func (c CommitDespite) Unwrap() error { return c.Err }
 // records nothing). The entry is the one WriteAudit records, in the form the audit trail shows.
 func Change(
 	ctx context.Context,
-	sink action.Sink,
-	fallback Auditor,
-	now func() time.Time,
+	journal Journal,
 	c Caller,
 	entity string,
 	id uuid.UUID,
 	act audit.AuditAction,
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
+	sink, fallback, now := journal.Sink, journal.Fallback, journal.Now
 	return ChangeNew(
 		ctx,
-		sink,
-		fallback,
-		now,
+		Journal{
+			Sink:     sink,
+			Fallback: fallback,
+			Now:      now,
+		},
 		c,
 		entity,
 		act,
@@ -55,15 +65,18 @@ func Change(
 // fn has run: fn returns it with what to audit.
 func ChangeNew(
 	ctx context.Context,
-	sink action.Sink,
-	fallback Auditor,
-	now func() time.Time,
+	journal Journal,
 	c Caller,
 	entity string,
 	act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
 ) error {
-	return run(ctx, sink, fallback, now, c, entity, act, true, fn)
+	sink, fallback, now := journal.Sink, journal.Fallback, journal.Now
+	return run(ctx, Journal{
+		Sink:     sink,
+		Fallback: fallback,
+		Now:      now,
+	}, c, entity, act, true, fn)
 }
 
 // ChangeInTenant is Change for a change to the tenant's own data (its configuration, its roles): the
@@ -72,20 +85,21 @@ func ChangeNew(
 // the tenant router joins it as a savepoint.
 func ChangeInTenant(
 	ctx context.Context,
-	sink action.Sink,
-	fallback Auditor,
-	now func() time.Time,
+	journal Journal,
 	c Caller,
 	entity string,
 	id uuid.UUID,
 	act audit.AuditAction,
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
+	sink, fallback, now := journal.Sink, journal.Fallback, journal.Now
 	return run(
 		ctx,
-		sink,
-		fallback,
-		now,
+		Journal{
+			Sink:     sink,
+			Fallback: fallback,
+			Now:      now,
+		},
 		c,
 		entity,
 		act,
@@ -100,28 +114,30 @@ func ChangeInTenant(
 // ChangeInTenantNew is ChangeInTenant for a change that creates the thing it audits: fn returns its id.
 func ChangeInTenantNew(
 	ctx context.Context,
-	sink action.Sink,
-	fallback Auditor,
-	now func() time.Time,
+	journal Journal,
 	c Caller,
 	entity string,
 	act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
 ) error {
-	return run(ctx, sink, fallback, now, c, entity, act, false, fn)
+	sink, fallback, now := journal.Sink, journal.Fallback, journal.Now
+	return run(ctx, Journal{
+		Sink:     sink,
+		Fallback: fallback,
+		Now:      now,
+	}, c, entity, act, false, fn)
 }
 
 func run(
 	ctx context.Context,
-	sink action.Sink,
-	fallback Auditor,
-	now func() time.Time,
+	journal Journal,
 	c Caller,
 	entity string,
 	act audit.AuditAction,
 	shared bool,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error),
 ) error {
+	sink, fallback, now := journal.Sink, journal.Fallback, journal.Now
 	if now == nil {
 		now = time.Now
 	}
@@ -147,7 +163,8 @@ func run(
 	err = unit.Step(ctx, "change", func(ctx context.Context) error {
 		id, diff, err := fn(ctx)
 		if err != nil {
-			if cd, ok := err.(CommitDespite); ok {
+			var cd CommitDespite
+			if errors.As(err, &cd) {
 				refused = cd.Err
 				return nil
 			}

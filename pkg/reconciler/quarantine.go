@@ -64,64 +64,75 @@ func QuarantineBadRows(
 	if err != nil {
 		return QuarantineOutcome{}, err
 	}
-	var candidateIDs []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return QuarantineOutcome{}, err
-		}
-		candidateIDs = append(candidateIDs, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	candidateIDs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
 		return QuarantineOutcome{}, err
 	}
 
 	var outcome QuarantineOutcome
+	move := quarantineMove{
+		from:        quotedTable,
+		to:          quotedQuarantine,
+		migrationID: migrationID,
+		reason:      reason,
+	}
 	for _, id := range candidateIDs {
-		tx, err := pool.Begin(ctx)
-		if err != nil {
+		if err := move.row(ctx, pool, id, &outcome); err != nil {
 			return outcome, err
 		}
-
-		// The whole row as JSON (every native column), so nothing the migration could not
-		// carry over is lost from the quarantine copy.
-		var data json.RawMessage
-		err = tx.QueryRow(ctx, fmt.Sprintf("SELECT to_jsonb(t) FROM %s t WHERE t.id = $1", quotedTable), id).
-			Scan(&data)
-		if err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue // already gone (concurrent write) — nothing to quarantine
-			}
-			return outcome, err
-		}
-
-		_, delErr := tx.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE id = $1", quotedTable), id)
-		if delErr != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			var pgErr *pgconn.PgError
-			if errors.As(delErr, &pgErr) && pgErr.Code == "23503" {
-				outcome.SkippedReferenced++
-				continue
-			}
-			return outcome, delErr
-		}
-
-		_, err = tx.Exec(ctx, fmt.Sprintf(
-			"INSERT INTO %s (id, original_data, migration_id, reason) VALUES ($1, $2, $3, $4)",
-			quotedQuarantine), id, data, migrationID, reason)
-		if err != nil {
-			tx.Rollback(ctx) //nolint:errcheck
-			return outcome, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return outcome, err
-		}
-		outcome.Quarantined++
 	}
 	return outcome, nil
+}
+
+// quarantineMove is where bad rows go from and to, and why.
+type quarantineMove struct {
+	from, to, migrationID, reason string
+}
+
+// row moves one row in its own transaction and counts what happened. A row another table still
+// refers to stays; one already gone (a concurrent write) is nothing to move.
+func (m quarantineMove) row(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	id uuid.UUID,
+	outcome *QuarantineOutcome,
+) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// The whole row as JSON (every native column), so nothing the migration could not
+	// carry over is lost from the quarantine copy.
+	var data json.RawMessage
+	err = tx.QueryRow(ctx, fmt.Sprintf("SELECT to_jsonb(t) FROM %s t WHERE t.id = $1", m.from), id).
+		Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE id = $1", m.from), id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			outcome.SkippedReferenced++
+			return nil
+		}
+		return err
+	}
+	_, err = tx.Exec(ctx, fmt.Sprintf(
+		"INSERT INTO %s (id, original_data, migration_id, reason) VALUES ($1, $2, $3, $4)",
+		m.to), id, data, m.migrationID, m.reason)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	outcome.Quarantined++
+	return nil
 }
 
 // Resolve: a human (or a support tool) has fixed correctedData outside this package —

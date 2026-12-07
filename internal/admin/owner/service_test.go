@@ -25,7 +25,6 @@ type fakeStore struct {
 	members  map[uuid.UUID]*identity.Member
 	admins   []uuid.UUID
 	recovery *identity.OwnerRecovery
-	granted  []uuid.UUID
 	name     string
 	deleted  bool
 	pwOK     bool

@@ -1,7 +1,9 @@
 package metadata
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -105,7 +107,11 @@ func (r *MetadataRegistry) Register(entity EntityDefinition) error {
 		return alreadyRegisteredErr(entity.Name)
 	}
 	if err := Validate(entity); err != nil {
-		return validationErr(err.(*ValidationError))
+		var invalid *ValidationError
+		if errors.As(err, &invalid) {
+			return validationErr(invalid)
+		}
+		return err
 	}
 	r.entities[entity.Name] = entity
 	return nil
@@ -190,34 +196,8 @@ func (r *MetadataRegistry) ValidateReferences() error {
 	for _, entity := range r.entities {
 		var issues []string
 		for _, field := range entity.Fields {
-			if field.Kind != KindReference || field.RefEntity == nil {
-				continue
-			}
-			refEntityName := *field.RefEntity
-			target, ok := r.entities[refEntityName]
-			if !ok {
-				issues = append(
-					issues,
-					fmt.Sprintf("field %q references unknown entity %q", field.Name, refEntityName),
-				)
-				continue
-			}
-			if field.RefDisplayField != nil {
-				found := false
-				for _, f := range target.Fields {
-					if f.Name == *field.RefDisplayField {
-						found = true
-						break
-					}
-				}
-				if !found {
-					issues = append(issues, fmt.Sprintf(
-						"field %q has refDisplayField %q which does not exist on %q",
-						field.Name,
-						*field.RefDisplayField,
-						refEntityName,
-					))
-				}
+			if issue := r.referenceIssue(field); issue != "" {
+				issues = append(issues, issue)
 			}
 		}
 		if len(issues) > 0 {
@@ -228,6 +208,28 @@ func (r *MetadataRegistry) ValidateReferences() error {
 		}
 	}
 	return nil
+}
+
+// referenceIssue says what is wrong with where a reference field points, "" for nothing.
+func (r *MetadataRegistry) referenceIssue(field EntityField) string {
+	if field.Kind != KindReference || field.RefEntity == nil {
+		return ""
+	}
+	target, ok := r.entities[*field.RefEntity]
+	if !ok {
+		return fmt.Sprintf("field %q references unknown entity %q", field.Name, *field.RefEntity)
+	}
+	if field.RefDisplayField == nil || slices.ContainsFunc(target.Fields, func(f EntityField) bool {
+		return f.Name == *field.RefDisplayField
+	}) {
+		return ""
+	}
+	return fmt.Sprintf(
+		"field %q has refDisplayField %q which does not exist on %q",
+		field.Name,
+		*field.RefDisplayField,
+		*field.RefEntity,
+	)
 }
 
 func (r *MetadataRegistry) GetEntityMetadata(name string) (EntitySummary, bool) {
@@ -282,36 +284,38 @@ func (r *MetadataRegistry) Definitions() []EntityDefinition {
 
 	out := make([]EntityDefinition, 0, len(names))
 	placed := map[string]bool{}
+	place := func(name string) {
+		out = append(out, r.entities[name])
+		placed[name] = true
+	}
 	for len(out) < len(names) {
-		progressed := false
+		before := len(out)
 		for _, name := range names {
-			if placed[name] {
-				continue
-			}
-			ready := true
-			for _, f := range r.entities[name].Fields {
-				if f.RefEntity == nil || *f.RefEntity == name || placed[*f.RefEntity] {
-					continue
-				}
-				if _, inRegistry := r.entities[*f.RefEntity]; inRegistry {
-					ready = false
-					break
-				}
-			}
-			if ready {
-				out = append(out, r.entities[name])
-				placed[name] = true
-				progressed = true
+			if !placed[name] && r.referencesPlaced(name, placed) {
+				place(name)
 			}
 		}
-		if !progressed { // reference cycle: place the rest by name
-			for _, name := range names {
-				if !placed[name] {
-					out = append(out, r.entities[name])
-					placed[name] = true
-				}
+		if len(out) > before {
+			continue
+		}
+		for _, name := range names { // reference cycle: place the rest by name
+			if !placed[name] {
+				place(name)
 			}
 		}
 	}
 	return out
+}
+
+// referencesPlaced is true when everything the entity points at inside the registry is placed.
+func (r *MetadataRegistry) referencesPlaced(name string, placed map[string]bool) bool {
+	for _, f := range r.entities[name].Fields {
+		if f.RefEntity == nil || *f.RefEntity == name || placed[*f.RefEntity] {
+			continue
+		}
+		if _, inRegistry := r.entities[*f.RefEntity]; inRegistry {
+			return false
+		}
+	}
+	return true
 }

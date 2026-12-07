@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -259,51 +261,57 @@ func findReferencingRecords(
 	}
 
 	byTable := map[string][]referencingField{}
-	var tables []string
 	for _, r := range refs {
-		if _, ok := byTable[r.refTable]; !ok {
-			tables = append(tables, r.refTable)
-		}
 		byTable[r.refTable] = append(byTable[r.refTable], r)
 	}
-	sort.Strings(tables)
 
-	for _, table := range tables {
-		if int64(len(hits)) >= maxReferencingHits {
+	for _, table := range slices.Sorted(maps.Keys(byTable)) {
+		remaining := maxReferencingHits - int64(len(hits))
+		if remaining <= 0 {
 			break
 		}
-		group := byTable[table]
-		remaining := maxReferencingHits - int64(len(hits))
-
-		var clauses []string
-		args := []any{id}
-		for _, r := range group {
-			clauses = append(clauses, fmt.Sprintf(`"%s" = $%d::uuid`, r.refField, len(args)+1))
-			args = append(args, id)
-		}
-		sql := fmt.Sprintf(
-			"SELECT id FROM %s WHERE deleted = false AND id != $1 AND (%s) LIMIT %d",
-			table, strings.Join(clauses, " OR "), remaining,
-		)
-		rows, err := tx.Query(ctx, sql, args...)
+		found, err := referencingIn(ctx, tx, id, table, byTable[table], remaining)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var rowID uuid.UUID
-			if err := rows.Scan(&rowID); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			hits = append(hits, referencingRecordHit{
-				entity: group[0].refEntity,
-				field:  group[0].refField,
-				id:     rowID,
-			})
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
+		hits = append(hits, found...)
+	}
+	return hits, nil
+}
+
+// referencingIn finds rows of one table pointing at id through any of the fields.
+func referencingIn(
+	ctx context.Context,
+	tx pgx.Tx,
+	id uuid.UUID,
+	table string,
+	fields []referencingField,
+	limit int64,
+) ([]referencingRecordHit, error) {
+	var clauses []string
+	args := []any{id}
+	for _, r := range fields {
+		clauses = append(clauses, fmt.Sprintf(`"%s" = $%d::uuid`, r.refField, len(args)+1))
+		args = append(args, id)
+	}
+	sql := fmt.Sprintf(
+		"SELECT id FROM %s WHERE deleted = false AND id != $1 AND (%s) LIMIT %d",
+		table, strings.Join(clauses, " OR "), limit,
+	)
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]referencingRecordHit, len(ids))
+	for i, rowID := range ids {
+		hits[i] = referencingRecordHit{
+			entity: fields[0].refEntity,
+			field:  fields[0].refField,
+			id:     rowID,
 		}
 	}
 	return hits, nil
@@ -491,95 +499,31 @@ func computeCapabilities(
 		true,
 	)
 
-	recordDecision := snapshot.CanAccessRecord(
-		rc,
-		entity.Name,
-		entity.Scopes,
-		id.String(),
-		permission.JsonObject(existingData),
-		permission.ActionUpdate,
-		"",
-	)
-	canUpdate := recordDecision.Allowed &&
-		snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionUpdate).Allowed
-	transitionDecision := snapshot.CanAccessRecord(
-		rc,
-		entity.Name,
-		entity.Scopes,
-		id.String(),
-		permission.JsonObject(existingData),
-		permission.ActionTransition,
-		"",
-	)
-	deleteDecision := snapshot.CanAccessRecord(
-		rc,
-		entity.Name,
-		entity.Scopes,
-		id.String(),
-		permission.JsonObject(existingData),
-		permission.ActionDelete,
-		"",
-	)
-	canDelete := deleteDecision.Allowed &&
-		snapshot.CanPerformEntityAction(rc, entity.Name, permission.ActionDelete).Allowed
-	guardSubject := workflow.WithWorkflowContext(existingData, actors)
-
-	var transitions []TransitionAvailability
-	var currentState string
-	if entity.Workflow != nil {
-		if raw, ok := existingData[entity.Workflow.StateField]; ok {
-			_ = json.Unmarshal(raw, &currentState)
-		}
+	decide := func(action permission.EntityAction) permission.PermissionDecision {
+		return snapshot.CanAccessRecord(
+			rc,
+			entity.Name,
+			entity.Scopes,
+			id.String(),
+			permission.JsonObject(existingData),
+			action,
+			"",
+		)
 	}
-
-	if entity.Workflow != nil && currentState != "" {
-		for _, transition := range entity.Workflow.Transitions {
-			if transition.From != currentState {
-				continue
-			}
-			if !transitionDecision.Allowed {
-				var reason *string
-				if transitionDecision.Reason != "" {
-					r := transitionDecision.Reason
-					reason = &r
-				}
-				transitions = append(transitions, TransitionAvailability{
-					Action:    transition.Action,
-					Available: false,
-					Reason:    reason,
-				})
-				continue
-			}
-			if actionDecision := snapshot.CanTransitionAction(
-				rc,
-				entity.Name,
-				transition.Action,
-			); !actionDecision.Allowed {
-				r := actionDecision.Reason
-				transitions = append(transitions, TransitionAvailability{
-					Action:    transition.Action,
-					Available: false,
-					Reason:    &r,
-				})
-				continue
-			}
-			guardErr := workflow.RunGuard(&transition, guardSubject, rc)
-			var reason, reasonKey *string
-			if guardErr != nil {
-				r, details := workflow.Explain(guardErr, &entity)
-				reason = &r
-				if key, ok := details["messageKey"].(string); ok && key != "" {
-					reasonKey = &key
-				}
-			}
-			transitions = append(transitions, TransitionAvailability{
-				Action:    transition.Action,
-				Available: guardErr == nil,
-				Reason:    reason,
-				ReasonKey: reasonKey,
-			})
-		}
+	may := func(action permission.EntityAction) bool {
+		return decide(action).Allowed &&
+			snapshot.CanPerformEntityAction(rc, entity.Name, action).Allowed
 	}
+	canUpdate := may(permission.ActionUpdate)
+	canDelete := may(permission.ActionDelete)
+	transitions := transitionsFrom(
+		entity,
+		rc,
+		snapshot,
+		existingData,
+		actors,
+		decide(permission.ActionTransition),
+	)
 
 	return RecordCapabilities{
 		WritableFields: writableFields,
@@ -587,6 +531,86 @@ func computeCapabilities(
 		CanDelete:      canDelete,
 		Transitions:    transitions,
 	}
+}
+
+// transitionsFrom lists the workflow transitions leaving the record's state, each with why the
+// caller cannot take it, if they cannot.
+func transitionsFrom(
+	entity metadata.EntityDefinition,
+	rc *permission.RequestContext,
+	snapshot *permission.PermissionSnapshot,
+	data Object,
+	actors map[string]string,
+	record permission.PermissionDecision,
+) []TransitionAvailability {
+	if entity.Workflow == nil {
+		return nil
+	}
+	var current string
+	if raw, ok := data[entity.Workflow.StateField]; ok {
+		_ = json.Unmarshal(raw, &current)
+	}
+	if current == "" {
+		return nil
+	}
+	guardSubject := workflow.WithWorkflowContext(data, actors)
+	var out []TransitionAvailability
+	for _, transition := range entity.Workflow.Transitions {
+		if transition.From != current {
+			continue
+		}
+		if !record.Allowed {
+			var reason *string
+			if record.Reason != "" {
+				reason = &record.Reason
+			}
+			out = append(out, TransitionAvailability{
+				Action:    transition.Action,
+				Available: false,
+				Reason:    reason,
+			})
+			continue
+		}
+		if decision := snapshot.CanTransitionAction(
+			rc,
+			entity.Name,
+			transition.Action,
+		); !decision.Allowed {
+			out = append(out, TransitionAvailability{
+				Action:    transition.Action,
+				Available: false,
+				Reason:    &decision.Reason,
+			})
+			continue
+		}
+		out = append(out, guarded(entity, transition, guardSubject, rc))
+	}
+	return out
+}
+
+// guarded is the availability the transition's own guard allows.
+func guarded(
+	entity metadata.EntityDefinition,
+	transition metadata.WorkflowTransition,
+	subject Object,
+	rc *permission.RequestContext,
+) TransitionAvailability {
+	out := TransitionAvailability{
+		Action:    transition.Action,
+		Available: true,
+	}
+	err := workflow.RunGuard(&transition, subject, rc)
+	if err == nil {
+		return out
+	}
+	reason, details := workflow.Explain(err, &entity)
+	out.Available = false
+	out.Reason = &reason
+	if key, ok := details["messageKey"].(string); ok && key != "" {
+		out.ReasonKey = &key
+	}
+	return out
+
 }
 
 // sortFieldValue: nil when the field is genuinely unset (missing key or explicit JSON null) —

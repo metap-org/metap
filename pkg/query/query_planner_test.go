@@ -3,6 +3,7 @@ package query
 // Pure unit tests for PlanList's planning logic (no DB — it only builds SQL text).
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -82,7 +83,8 @@ func TestPlanListRejectsAnUnknownListView(t *testing.T) {
 	)
 	var target *UnknownListViewError
 	require.Error(t, err, "expected an error")
-	_, ok := err.(*UnknownListViewError)
+	var unknownListViewError *UnknownListViewError
+	ok := errors.As(err, &unknownListViewError)
 	require.True(t, ok, "expected %T, got %T: %v", target, err, err)
 }
 
@@ -176,7 +178,8 @@ func TestPlanListRejectsAMalformedCursor(t *testing.T) {
 		qpTestContext(uuid.New()),
 		nil,
 	)
-	_, ok := err.(*InvalidCursorError)
+	var invalidCursorError *InvalidCursorError
+	ok := errors.As(err, &invalidCursorError)
 	require.True(t, ok, "expected an InvalidCursorError, got %T: %v", err, err)
 }
 
@@ -198,7 +201,8 @@ func TestPlanListRejectsACursorWhoseSortDoesntMatch(t *testing.T) {
 		qpTestContext(uuid.New()),
 		nil,
 	)
-	_, ok := err.(*InvalidCursorError)
+	var invalidCursorError *InvalidCursorError
+	ok := errors.As(err, &invalidCursorError)
 	require.True(t, ok, "expected an InvalidCursorError, got %T: %v", err, err)
 }
 

@@ -240,11 +240,13 @@ func dispatch(
 			ctx,
 			config.Webhook,
 			config.Secrets,
-			payload.TenantID,
-			payload.JobID,
-			payload.RunID,
-			payload.TriggerEntity,
-			payload.TriggerRecordID,
+			Firing{
+				TenantID:        payload.TenantID,
+				JobID:           payload.JobID,
+				RunID:           payload.RunID,
+				TriggerEntity:   payload.TriggerEntity,
+				TriggerRecordID: payload.TriggerRecordID,
+			},
 			payload.TargetConfig,
 		)
 		return summary, false, err

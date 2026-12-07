@@ -137,54 +137,71 @@ func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (Ch
 	}
 	rep.HeadHash = fmt.Sprintf("%x", headHash)
 
-	prev := []byte{0}
-	next := int64(1)
+	walk := chainWalk{
+		prev: []byte{0},
+		next: 1,
+	}
 	for {
-		rows, err := s.pool.Query(ctx, `SELECT seq, prev_hash, hash,
-			meta_audit_entry_hash(prev_hash, seq, id, entity, record_id, action, transition_action,
-			  actor_user_id, reason, diff, version_after, occurred_at, parent_entity, parent_id)
-			FROM meta_audit_trail_entries
-			WHERE seq >= $1 ORDER BY seq LIMIT $2`, next, verifyBatch)
+		n, broken, err := s.verifyFrom(ctx, &walk)
+		rep.Checked = walk.checked
 		if err != nil {
 			return rep, err
 		}
-		n := 0
-		for rows.Next() {
-			var seq int64
-			var prevHash, hash, computed []byte
-			if err := rows.Scan(&seq, &prevHash, &hash, &computed); err != nil {
-				rows.Close()
-				return rep, err
-			}
-			n++
-			bad := func(reason string) (ChainReport, error) {
-				rows.Close()
-				rep.OK, rep.BrokenSeq, rep.Reason = false, next, reason
-				return rep, nil
-			}
-			switch {
-			case seq != next:
-				return bad("gap")
-			case !bytes.Equal(prevHash, prev):
-				return bad("prev_hash")
-			case !bytes.Equal(hash, computed):
-				return bad("hash")
-			}
-			prev, next = hash, next+1
-			rep.Checked++
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return rep, err
+		if broken != "" {
+			rep.OK, rep.BrokenSeq, rep.Reason = false, walk.next, broken
+			return rep, nil
 		}
 		if n < verifyBatch {
 			break
 		}
 	}
+	prev, next := walk.prev, walk.next
 	if rep.HeadSeq != next-1 || (rep.HeadSeq > 0 && !bytes.Equal(headHash, prev)) {
 		rep.OK, rep.BrokenSeq, rep.Reason = false, next, "head"
 		return rep, nil
 	}
 	rep.OK = true
 	return rep, nil
+}
+
+// chainWalk is how far a verification of the audit chain has got.
+type chainWalk struct {
+	prev    []byte // hash of the last good entry
+	next    int64  // sequence number expected now
+	checked int64
+}
+
+// verifyFrom checks the next batch of entries. broken names what is wrong with entry walk.next.
+func (s *PostgresStore) verifyFrom(
+	ctx context.Context,
+	walk *chainWalk,
+) (n int, broken string, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT seq, prev_hash, hash,
+		meta_audit_entry_hash(prev_hash, seq, id, entity, record_id, action, transition_action,
+		  actor_user_id, reason, diff, version_after, occurred_at, parent_entity, parent_id)
+		FROM meta_audit_trail_entries
+		WHERE seq >= $1 ORDER BY seq LIMIT $2`, walk.next, verifyBatch)
+	if err != nil {
+		return 0, "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq int64
+		var prevHash, hash, computed []byte
+		if err := rows.Scan(&seq, &prevHash, &hash, &computed); err != nil {
+			return n, "", err
+		}
+		n++
+		switch {
+		case seq != walk.next:
+			return n, "gap", nil
+		case !bytes.Equal(prevHash, walk.prev):
+			return n, "prev_hash", nil
+		case !bytes.Equal(hash, computed):
+			return n, "hash", nil
+		}
+		walk.prev, walk.next = hash, walk.next+1
+		walk.checked++
+	}
+	return n, "", rows.Err()
 }

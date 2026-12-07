@@ -130,41 +130,14 @@ func (b Bootstrap) Validate() error {
 		declared[r] = true
 	}
 	for i, g := range b.Grants {
-		if g.Role == "" {
-			return fmt.Errorf("bootstrap: grant %d has no role", i)
-		}
-		if !declared[g.Role] {
-			return fmt.Errorf("bootstrap: grant %d names undeclared role %q", i, g.Role)
-		}
-		if (len(g.Entities) == 0 && len(g.Resources) == 0) || len(g.Actions) == 0 {
-			return fmt.Errorf(
-				"bootstrap: grant %d for role %q needs entities or resources, and actions",
-				i,
-				g.Role,
-			)
-		}
-		for _, a := range g.Actions {
-			if len(g.Entities) == 0 {
-				break // a resource grant: checked against the resource's own actions when applied
-			}
-			if !validAction(a) {
-				return fmt.Errorf("bootstrap: grant %d has unknown action %q", i, a)
-			}
+		if err := g.validate(i, declared); err != nil {
+			return err
 		}
 	}
 	seen := map[string]bool{}
 	for _, u := range b.Users {
-		if !strings.Contains(u.Email, "@") {
-			return fmt.Errorf("bootstrap: user %q is not an email", u.Email)
-		}
-		if seen[strings.ToLower(u.Email)] {
-			return fmt.Errorf("bootstrap: user %q declared twice", u.Email)
-		}
-		seen[strings.ToLower(u.Email)] = true
-		for _, r := range u.Roles {
-			if !declared[r] && r != permission.RoleAdmin {
-				return fmt.Errorf("bootstrap: user %q names undeclared role %q", u.Email, r)
-			}
+		if err := u.validate(declared, seen); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -217,4 +190,47 @@ func entityMatches(pattern, name string) bool {
 	default:
 		return pattern == name
 	}
+}
+
+func (g Grant) validate(i int, declared map[string]bool) error {
+	if g.Role == "" {
+		return fmt.Errorf("bootstrap: grant %d has no role", i)
+	}
+	if !declared[g.Role] {
+		return fmt.Errorf("bootstrap: grant %d names undeclared role %q", i, g.Role)
+	}
+	if (len(g.Entities) == 0 && len(g.Resources) == 0) || len(g.Actions) == 0 {
+		return fmt.Errorf(
+			"bootstrap: grant %d for role %q needs entities or resources, and actions",
+			i,
+			g.Role,
+		)
+	}
+	// A resource grant is checked against the resource's own actions when applied.
+	if len(g.Entities) == 0 {
+		return nil
+	}
+	for _, a := range g.Actions {
+		if !validAction(a) {
+			return fmt.Errorf("bootstrap: grant %d has unknown action %q", i, a)
+		}
+	}
+	return nil
+}
+
+// validate checks one declared user; seen collects the addresses already declared.
+func (u User) validate(declared, seen map[string]bool) error {
+	if !strings.Contains(u.Email, "@") {
+		return fmt.Errorf("bootstrap: user %q is not an email", u.Email)
+	}
+	if seen[strings.ToLower(u.Email)] {
+		return fmt.Errorf("bootstrap: user %q declared twice", u.Email)
+	}
+	seen[strings.ToLower(u.Email)] = true
+	for _, r := range u.Roles {
+		if !declared[r] && r != permission.RoleAdmin {
+			return fmt.Errorf("bootstrap: user %q names undeclared role %q", u.Email, r)
+		}
+	}
+	return nil
 }

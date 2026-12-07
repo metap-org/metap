@@ -60,7 +60,7 @@ func ExecuteWithScope(
 	entityName string,
 	desired PhysicalSchema,
 	ops []DdlOp,
-	scope BackfillScope,
+	_ BackfillScope,
 ) error {
 	if len(ops) == 0 {
 		return nil
@@ -98,7 +98,7 @@ func ExecuteWithScope(
 	if !acquired {
 		return fmt.Errorf("another reconcile is already running for %s", entityName)
 	}
-	result := executeLocked(ctx, pool, tenantID, entityName, desired, ops, lockOwner, scope)
+	result := executeLocked(ctx, pool, tenantID, entityName, desired, ops, lockOwner)
 	if err := AdvisoryUnlock(ctx, lockConn, tenantID, entityName); err != nil {
 		return err
 	}
@@ -113,7 +113,6 @@ func executeLocked(
 	desired PhysicalSchema,
 	ops []DdlOp,
 	lockOwner uuid.UUID,
-	scope BackfillScope,
 ) error {
 	hasHeavy := false
 	for _, op := range ops {
@@ -137,7 +136,7 @@ func executeLocked(
 	}
 
 	for _, op := range ops {
-		if err := runOne(ctx, pool, tenantID, entityName, desired, op, scope); err != nil {
+		if err := runOne(ctx, pool, tenantID, entityName, desired, op); err != nil {
 			if recErr := RecordError(
 				ctx,
 				pool,
@@ -174,7 +173,6 @@ func runOne(
 	entityName string,
 	desired PhysicalSchema,
 	op DdlOp,
-	scope BackfillScope,
 ) error {
 	switch op.ExecutionMode() {
 	case ModeTransactional:
@@ -202,17 +200,19 @@ func runOne(
 		if op.Kind != OpBackfillColumn {
 			panic("reconciler: only BackfillColumn is Batched")
 		}
+		job := Job{
+			TenantID: tenantID,
+			Entity:   entityName,
+			Table:    desired.Table,
+			ID:       op.BackfillOpID,
+		}
 		return RunHeavyBackfill(
 			ctx,
 			pool,
-			tenantID,
-			entityName,
-			desired.Table,
-			op.BackfillOpID,
+			job,
 			op.BackfillColumn,
 			op.BackfillSourceField,
 			op.BackfillSQLType,
-			scope,
 		)
 	}
 }

@@ -7,6 +7,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -53,22 +54,31 @@ func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State)
 func auditQueryFrom(w http.ResponseWriter, r *http.Request) (action.AuditQuery, bool) {
 	values := r.URL.Query()
 	q := action.AuditQuery{IncludeChildren: values.Get("includeChildren") == "true"}
-	split := func(raw string) []string {
-		var out []string
-		for _, part := range strings.Split(raw, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				out = append(out, part)
-			}
-		}
-		return out
+	q.Entities = commaList(values.Get("entities"))
+	q.Actions = commaList(values.Get("actions"))
+	if err := auditFilters(values, &q); err != "" {
+		Error(w, action.BadRequest(err))
+		return q, false
 	}
-	q.Entities = split(values.Get("entities"))
-	q.Actions = split(values.Get("actions"))
+	return q, true
+}
+
+func commaList(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// auditFilters reads actor, from, to, cursor and limit into q; it returns what is wrong, or "".
+func auditFilters(values url.Values, q *action.AuditQuery) string {
 	if raw := values.Get("actor"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			Error(w, action.BadRequest("`actor` must be a user id."))
-			return q, false
+			return "`actor` must be a user id."
 		}
 		q.ActorUserID = &id
 	}
@@ -79,8 +89,7 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (action.AuditQuery, 
 		if raw := values.Get(bound.name); raw != "" {
 			at, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				Error(w, action.BadRequest("`"+bound.name+"` must be an RFC 3339 time."))
-				return q, false
+				return "`" + bound.name + "` must be an RFC 3339 time."
 			}
 			*bound.dst = &at
 		}
@@ -91,12 +100,11 @@ func auditQueryFrom(w http.ResponseWriter, r *http.Request) (action.AuditQuery, 
 	if raw := values.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
-			Error(w, action.BadRequest("`limit` must be a positive integer."))
-			return q, false
+			return "`limit` must be a positive integer."
 		}
 		q.Limit = n
 	}
-	return q, true
+	return ""
 }
 
 func mountAuditEvents(r *router.Router, state *State) {

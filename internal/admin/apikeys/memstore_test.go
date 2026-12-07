@@ -69,8 +69,8 @@ func (m *memStore) Create(
 		CreatedAt: now,
 	}
 	m.keys = append(m.keys, k)
-	copy := *k
-	return token, &copy, nil
+	clone := *k
+	return token, &clone, nil
 }
 
 func (m *memStore) List(_ context.Context, tenant, member uuid.UUID) ([]identity.APIKey, error) {

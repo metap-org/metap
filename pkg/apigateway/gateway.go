@@ -22,17 +22,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
+	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
 // Upstream is one service behind the gateway.
@@ -231,20 +233,7 @@ func (g *Gateway) discover(r *http.Request) {
 			status != http.StatusOK {
 			continue
 		}
-		for _, e := range body.Data {
-			if _, taken := owner[e.Name]; taken {
-				continue // first upstream listed wins, as in the GraphQL gateway
-			}
-			owner[e.Name] = up
-			for _, f := range e.Fields {
-				if f.RefEntity != nil && *f.RefEntity != "" {
-					if refs[e.Name] == nil {
-						refs[e.Name] = map[string]string{}
-					}
-					refs[e.Name][f.Name] = *f.RefEntity
-				}
-			}
-		}
+		claim(up, body.Data, owner, refs)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -255,6 +244,35 @@ func (g *Gateway) discover(r *http.Request) {
 		g.refs[name] = fields
 	}
 	g.discoveredAt = time.Now()
+}
+
+// claim records the entities up serves and their reference fields. The first upstream listed wins.
+func claim(
+	up *upstream,
+	entities []entityDef,
+	owner map[string]*upstream,
+	refs map[string]map[string]string,
+) {
+	for _, e := range entities {
+		if _, taken := owner[e.Name]; taken {
+			continue
+		}
+		owner[e.Name] = up
+		if fields := references(e); len(fields) > 0 {
+			refs[e.Name] = fields
+		}
+	}
+}
+
+// references is field -> target entity for the reference fields of e.
+func references(e entityDef) map[string]string {
+	out := map[string]string{}
+	for _, f := range e.Fields {
+		if f.RefEntity != nil && *f.RefEntity != "" {
+			out[f.Name] = *f.RefEntity
+		}
+	}
+	return out
 }
 
 // getJSON GETs path on up with the caller's credentials and decodes a JSON body into dst.
@@ -332,18 +350,7 @@ func (g *Gateway) serveExpanded(
 	entity, id string,
 	fields []string,
 ) {
-	g.mu.RLock()
-	refs := g.refs[entity]
-	g.mu.RUnlock()
-	targets := map[string]string{} // field -> target entity
-	var unknown []string
-	for _, f := range fields {
-		if t, ok := refs[f]; ok {
-			targets[f] = t
-		} else {
-			unknown = append(unknown, f)
-		}
-	}
+	targets, unknown := g.expandTargets(entity, fields)
 	if len(unknown) > 0 {
 		httpx.ServiceErrorResponse(w, http.StatusBadRequest, errcode.ValidationFailed,
 			"`expand` names fields that are not references of "+entity+".",
@@ -351,111 +358,31 @@ func (g *Gateway) serveExpanded(
 		return
 	}
 
-	q := r.URL.Query()
-	q.Del("expand")
-	// With ?fields= the owning service trims data to those fields, and the ids to expand must
-	// survive that: ask for them too, and drop them again from the answer unless the caller wanted
-	// them.
-	asked := splitList(q.Get("fields"))
-	if len(asked) > 0 {
-		have := map[string]bool{}
-		for _, f := range asked {
-			have[f] = true
-		}
-		upstreamFields := append([]string(nil), asked...)
-		for _, f := range fields {
-			if !have[f] {
-				upstreamFields = append(upstreamFields, f)
-			}
-		}
-		q.Set("fields", strings.Join(upstreamFields, ","))
-	}
-	path := r.URL.Path
-	if enc := q.Encode(); enc != "" {
-		path += "?" + enc
-	}
+	path, asked := expandPath(r, fields)
 	status, header, body, err := g.get(r.Context(), r, up, path)
 	if err != nil {
-		httpx.ServiceErrorResponse(
-			w,
-			http.StatusBadGateway,
-			"upstream_unavailable",
-			"The service is not reachable right now.",
-			nil,
-		)
+		upstreamUnavailable(w, "The service is not reachable right now.")
 		return
 	}
 	if status != http.StatusOK {
 		writeRaw(w, status, header, body)
 		return
 	}
-
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(body, &envelope); err != nil || envelope["data"] == nil {
-		writeRaw(w, status, header, body)
-		return
-	}
-	var records []map[string]json.RawMessage
 	single := id != ""
-	if single {
-		var one map[string]json.RawMessage
-		if err := json.Unmarshal(envelope["data"], &one); err != nil {
-			writeRaw(w, status, header, body)
-			return
-		}
-		records = []map[string]json.RawMessage{one}
-	} else if err := json.Unmarshal(envelope["data"], &records); err != nil {
+	envelope, records, ok := decodeRecords(body, single)
+	if !ok {
 		writeRaw(w, status, header, body)
 		return
 	}
 
-	// The ids each target entity is asked for, across every record and field.
-	wanted := map[string]map[string]bool{}
-	recordValues := make([]map[string]string, len(records))
-	for i, rec := range records {
-		var data map[string]json.RawMessage
-		_ = json.Unmarshal(rec["data"], &data)
-		recordValues[i] = map[string]string{}
-		for field, target := range targets {
-			var ref string
-			if json.Unmarshal(data[field], &ref) != nil || ref == "" {
-				continue
-			}
-			recordValues[i][field] = ref
-			if wanted[target] == nil {
-				wanted[target] = map[string]bool{}
-			}
-			wanted[target][ref] = true
-		}
-	}
+	recordValues, wanted := referencesIn(records, targets)
 	resolved, err := g.fetchByIDs(r, wanted)
 	if err != nil {
-		httpx.ServiceErrorResponse(
-			w,
-			http.StatusBadGateway,
-			"upstream_unavailable",
-			"A related service is not reachable right now.",
-			nil,
-		)
+		upstreamUnavailable(w, "A related service is not reachable right now.")
 		return
 	}
-
 	for i, rec := range records {
-		expanded := map[string]json.RawMessage{}
-		for field, target := range targets {
-			ref, ok := recordValues[i][field]
-			if !ok {
-				expanded[field] = json.RawMessage("null")
-				continue
-			}
-			if got, found := resolved[target][ref]; found {
-				expanded[field] = got
-			} else {
-				expanded[field] = json.RawMessage("null") // gone, or not readable by the caller
-			}
-		}
-		raw, _ := json.Marshal(expanded)
-		rec["expanded"] = raw
+		rec["expanded"] = expandedOf(targets, recordValues[i], resolved)
 		if len(asked) > 0 {
 			rec["data"] = keepKeys(rec["data"], asked)
 		}
@@ -471,6 +398,117 @@ func (g *Gateway) serveExpanded(
 	writeRaw(w, http.StatusOK, header, out)
 }
 
+// expandTargets maps each asked field to the entity it points at, and lists those that point nowhere.
+func (g *Gateway) expandTargets(entity string, fields []string) (map[string]string, []string) {
+	g.mu.RLock()
+	refs := g.refs[entity]
+	g.mu.RUnlock()
+	targets := map[string]string{}
+	var unknown []string
+	for _, f := range fields {
+		if t, ok := refs[f]; ok {
+			targets[f] = t
+		} else {
+			unknown = append(unknown, f)
+		}
+	}
+	return targets, unknown
+}
+
+// expandPath is the request for the owning service, and the `fields` the caller asked for. With
+// ?fields= the service trims data to those, and the ids to expand must survive that: ask for them
+// too, and drop them again from the answer unless the caller wanted them.
+func expandPath(r *http.Request, expand []string) (string, []string) {
+	q := r.URL.Query()
+	q.Del("expand")
+	asked := splitList(q.Get("fields"))
+	if len(asked) > 0 {
+		upstreamFields := append([]string(nil), asked...)
+		for _, f := range expand {
+			if !slices.Contains(asked, f) {
+				upstreamFields = append(upstreamFields, f)
+			}
+		}
+		q.Set("fields", strings.Join(upstreamFields, ","))
+	}
+	path := r.URL.Path
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	return path, asked
+}
+
+func upstreamUnavailable(w http.ResponseWriter, message string) {
+	httpx.ServiceErrorResponse(w, http.StatusBadGateway, "upstream_unavailable", message, nil)
+}
+
+type rawRecord = map[string]json.RawMessage
+
+// decodeRecords reads a record or a list of records out of an answer; false for anything else.
+func decodeRecords(body []byte, single bool) (rawRecord, []rawRecord, bool) {
+	var envelope rawRecord
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope["data"] == nil {
+		return nil, nil, false
+	}
+	if single {
+		var one rawRecord
+		if err := json.Unmarshal(envelope["data"], &one); err != nil {
+			return nil, nil, false
+		}
+		return envelope, []rawRecord{one}, true
+	}
+	var records []rawRecord
+	if err := json.Unmarshal(envelope["data"], &records); err != nil {
+		return nil, nil, false
+	}
+	return envelope, records, true
+}
+
+// referencesIn is the id each record holds per field, and the ids to ask each target entity for.
+func referencesIn(
+	records []rawRecord,
+	targets map[string]string,
+) ([]map[string]string, map[string]map[string]bool) {
+	wanted := map[string]map[string]bool{}
+	values := make([]map[string]string, len(records))
+	for i, rec := range records {
+		var data rawRecord
+		_ = json.Unmarshal(rec["data"], &data)
+		values[i] = map[string]string{}
+		for field, target := range targets {
+			var ref string
+			if json.Unmarshal(data[field], &ref) != nil || ref == "" {
+				continue
+			}
+			values[i][field] = ref
+			if wanted[target] == nil {
+				wanted[target] = map[string]bool{}
+			}
+			wanted[target][ref] = true
+		}
+	}
+	return values, wanted
+}
+
+// expandedOf is one record's "expanded" object; null for a reference that is unset, gone or not
+// readable by the caller.
+func expandedOf(
+	targets, values map[string]string,
+	resolved map[string]rawRecord,
+) json.RawMessage {
+	expanded := rawRecord{}
+	for field, target := range targets {
+		expanded[field] = json.RawMessage("null")
+		if ref, ok := values[field]; ok {
+			if got, found := resolved[target][ref]; found {
+				expanded[field] = got
+			}
+		}
+	}
+	raw, _ := json.Marshal(expanded)
+	return raw
+}
+
 // fetchByIDs gets every wanted record, one batched call per target entity (chunks of 200).
 func (g *Gateway) fetchByIDs(
 	r *http.Request,
@@ -483,52 +521,51 @@ func (g *Gateway) fetchByIDs(
 		if up == nil {
 			continue // a target nobody serves expands to null, like an unreadable one
 		}
-		ids := make([]string, 0, len(set))
-		for id := range set {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for start := 0; start < len(ids); start += maxIDsPerCall {
-			end := min(start+maxIDsPerCall, len(ids))
-			var body struct {
-				Data []map[string]json.RawMessage `json:"data"`
-			}
-			status, err := g.getJSON(
-				r,
-				up,
-				"/api/"+url.PathEscape(
-					target,
-				)+"?ids="+url.QueryEscape(
-					strings.Join(ids[start:end], ","),
-				),
-				&body,
-			)
-			if err != nil {
+		ids := slices.Sorted(maps.Keys(set))
+		for chunk := range slices.Chunk(ids, maxIDsPerCall) {
+			if err := g.fetchChunk(r, up, target, chunk, out[target]); err != nil {
 				return nil, err
-			}
-			if status != http.StatusOK {
-				continue // e.g. 403 on the whole entity: those references stay null
-			}
-			for _, rec := range body.Data {
-				var id string
-				if json.Unmarshal(rec["id"], &id) == nil {
-					raw, _ := json.Marshal(rec)
-					out[target][id] = raw
-				}
 			}
 		}
 	}
 	return out, nil
 }
 
+// fetchChunk adds the records of one batched call to out. A refusal (403 on the whole entity)
+// leaves those references null.
+func (g *Gateway) fetchChunk(
+	r *http.Request,
+	up *upstream,
+	target string,
+	ids []string,
+	out rawRecord,
+) error {
+	var body struct {
+		Data []rawRecord `json:"data"`
+	}
+	path := "/api/" + url.PathEscape(target) + "?ids=" + url.QueryEscape(strings.Join(ids, ","))
+	status, err := g.getJSON(r, up, path, &body)
+	if err != nil || status != http.StatusOK {
+		return err
+	}
+	for _, rec := range body.Data {
+		var id string
+		if json.Unmarshal(rec["id"], &id) == nil {
+			raw, _ := json.Marshal(rec)
+			out[id] = raw
+		}
+	}
+	return nil
+}
+
 func writeRaw(w http.ResponseWriter, status int, header http.Header, body []byte) {
-	for _, h := range []string{"Content-Type", "X-Request-Id", "Cache-Control"} {
+	for _, h := range []string{standard.HeaderContentType, "X-Request-Id", "Cache-Control"} {
 		if v := header.Get(h); v != "" {
 			w.Header().Set(h, v)
 		}
 	}
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get(standard.HeaderContentType) == "" {
+		w.Header().Set(standard.HeaderContentType, standard.MediaTypeJSON)
 	}
 	w.WriteHeader(status)
 	_, _ = io.Copy(w, bytes.NewReader(body))

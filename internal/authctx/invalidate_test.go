@@ -108,7 +108,10 @@ func TestAScopeGoingAwayDropsEveryMembersRolesOfThatTenantOnly(t *testing.T) {
 func TestSavingRoleGrantsDropsTheTenantsPolicyMatrix(t *testing.T) {
 	loads := 0
 	tenant := uuid.New()
-	load := func(context.Context, uuid.UUID) ([]permission.PolicyRow, error) { loads++; return nil, nil }
+	load := func(context.Context, uuid.UUID) ([]permission.PolicyRow, error) {
+		loads++
+		return nil, nil
+	}
 	store := permission.NewMatrixStore(nil, load, time.Hour)
 	matrix := store.(*permission.MatrixStore)
 	read := func() {

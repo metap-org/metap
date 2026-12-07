@@ -70,16 +70,24 @@ func webhookHTTPClient() *http.Client {
 	return webhookClient
 }
 
+// Firing is the run a webhook is called for, with the record that triggered it when one did.
+type Firing struct {
+	TenantID        uuid.UUID
+	JobID           uuid.UUID
+	RunID           uuid.UUID
+	TriggerEntity   *string
+	TriggerRecordID *uuid.UUID
+}
+
 // RunWebhook runs one "webhook" target firing (or step).
 func RunWebhook(
 	ctx context.Context,
 	policy WebhookPolicy,
 	store secrets.Store,
-	tenantID, jobID, runID uuid.UUID,
-	triggerEntity *string,
-	triggerRecordID *uuid.UUID,
+	run Firing,
 	targetConfig json.RawMessage,
 ) (json.RawMessage, error) {
+	tenantID, jobID, runID, triggerEntity, triggerRecordID := run.TenantID, run.JobID, run.RunID, run.TriggerEntity, run.TriggerRecordID
 	var cfg webhookConfig
 	if err := json.Unmarshal(targetConfig, &cfg); err != nil {
 		return nil, err
@@ -107,68 +115,11 @@ func RunWebhook(
 	// screens, so a secret can never be sent to an address the guard would have rejected.
 	// Reversing this ordering would turn this feature back into the credential-forgery primitive
 	// audit 04 A#1 closed.
-	var credential string
-	hasCredential := false
-	if cfg.CredentialID != "" {
-		credentialID, perr := uuid.Parse(cfg.CredentialID)
-		if perr != nil {
-			return nil, fmt.Errorf("invalid credentialId %q", cfg.CredentialID)
-		}
-		if store == nil {
-			return nil, fmt.Errorf(
-				"this job uses a stored credential, but no secret backend is configured for cron-scheduler",
-			)
-		}
-		secretRef := secrets.TenantCredentialRef(tenantID, credentialID)
-		value, serr := store.GetSecret(ctx, secretRef)
-		if serr != nil {
-			return nil, fmt.Errorf(
-				"could not read credential %s (deleted, or its secret store is unreachable): %w",
-				credentialID,
-				serr,
-			)
-		}
-		credential, hasCredential = secrets.AuthorizationFromCredential(value), true
-	} else if cfg.AuthorizationFromSecret {
-		if store == nil {
-			return nil, fmt.Errorf(
-				"this job requests its tenant's stored credential, but no secret backend is configured for cron-scheduler",
-			)
-		}
-		secretRef := secrets.TenantSecretRef(tenantID, webhookAuthorizationKey)
-		value, serr := store.GetSecret(ctx, secretRef)
-		if serr != nil {
-			// The reference is safe to name (it is derivable from the tenant id); the value is
-			// not, and never reaches this string.
-			return nil, fmt.Errorf(
-				"could not resolve this tenant's webhook credential (%s): %w",
-				secretRef,
-				serr,
-			)
-		}
-		credential, hasCredential = value, true
+	credential, hasCredential, err := webhookCredential(ctx, store, tenantID, cfg)
+	if err != nil {
+		return nil, err
 	}
-
-	var bodyValue any = map[string]any{}
-	if len(cfg.Body) > 0 {
-		if err := json.Unmarshal(cfg.Body, &bodyValue); err != nil {
-			return nil, fmt.Errorf("invalid webhook body: %w", err)
-		}
-	}
-	if obj, ok := bodyValue.(map[string]any); ok {
-		obj["jobId"] = jobID.String()
-		obj["runId"] = runID.String()
-		// Only present for an on_transition/on_record_event-triggered firing — a plain schedule
-		// job has neither.
-		if triggerEntity != nil {
-			obj["entity"] = *triggerEntity
-		}
-		if triggerRecordID != nil {
-			obj["recordId"] = triggerRecordID.String()
-		}
-		bodyValue = obj
-	}
-	bodyBytes, err := json.Marshal(bodyValue)
+	bodyBytes, err := webhookBody(cfg.Body, jobID, runID, triggerEntity, triggerRecordID)
 	if err != nil {
 		return nil, err
 	}
@@ -224,16 +175,112 @@ func redact(text, secret string, hasCredential bool) string {
 // truncate truncates on a rune boundary, not a byte offset — the response body is from a server
 // the tenant chose, so a webhook answering with UTF-8 text straddling the byte limit must not
 // produce an invalid string.
-func truncate(s string, max int) string {
-	if len(s) <= max {
+func truncate(s string, maximum int) string {
+	if len(s) <= maximum {
 		return s
 	}
 	end := 0
 	for i := range s {
-		if i > max {
+		if i > maximum {
 			break
 		}
 		end = i
 	}
 	return s[:end] + "..."
+}
+
+// webhookCredential reads the Authorization value the job asks for, if any.
+func webhookCredential(
+	ctx context.Context,
+	store secrets.Store,
+	tenantID uuid.UUID,
+	cfg webhookConfig,
+) (string, bool, error) {
+	switch {
+	case cfg.CredentialID != "":
+		value, err := storedCredential(ctx, store, tenantID, cfg.CredentialID)
+		return value, err == nil, err
+	case cfg.AuthorizationFromSecret:
+		value, err := tenantAuthorization(ctx, store, tenantID)
+		return value, err == nil, err
+	}
+	return "", false, nil
+}
+
+func storedCredential(
+	ctx context.Context,
+	store secrets.Store,
+	tenantID uuid.UUID,
+	id string,
+) (string, error) {
+	credentialID, err := uuid.Parse(id)
+	if err != nil {
+		return "", fmt.Errorf("invalid credentialId %q", id)
+	}
+	if store == nil {
+		return "", fmt.Errorf(
+			"this job uses a stored credential, but no secret backend is configured for cron-scheduler",
+		)
+	}
+	value, err := store.GetSecret(ctx, secrets.TenantCredentialRef(tenantID, credentialID))
+	if err != nil {
+		return "", fmt.Errorf(
+			"could not read credential %s (deleted, or its secret store is unreachable): %w",
+			credentialID,
+			err,
+		)
+	}
+	return secrets.AuthorizationFromCredential(value), nil
+}
+
+func tenantAuthorization(
+	ctx context.Context,
+	store secrets.Store,
+	tenantID uuid.UUID,
+) (string, error) {
+	if store == nil {
+		return "", fmt.Errorf(
+			"this job requests its tenant's stored credential, but no secret backend is configured for cron-scheduler",
+		)
+	}
+	secretRef := secrets.TenantSecretRef(tenantID, webhookAuthorizationKey)
+	value, err := store.GetSecret(ctx, secretRef)
+	if err != nil {
+		// The reference is safe to name (it is derivable from the tenant id); the value is not,
+		// and never reaches this string.
+		return "", fmt.Errorf(
+			"could not resolve this tenant's webhook credential (%s): %w",
+			secretRef,
+			err,
+		)
+	}
+	return value, nil
+}
+
+// webhookBody is the configured body with the identity of the firing added when it is an object.
+func webhookBody(
+	configured json.RawMessage,
+	jobID, runID uuid.UUID,
+	triggerEntity *string,
+	triggerRecordID *uuid.UUID,
+) ([]byte, error) {
+	var body any = map[string]any{}
+	if len(configured) > 0 {
+		if err := json.Unmarshal(configured, &body); err != nil {
+			return nil, fmt.Errorf("invalid webhook body: %w", err)
+		}
+	}
+	if obj, ok := body.(map[string]any); ok {
+		obj["jobId"] = jobID.String()
+		obj["runId"] = runID.String()
+		// Only present for an on_transition/on_record_event-triggered firing — a plain schedule
+		// job has neither.
+		if triggerEntity != nil {
+			obj["entity"] = *triggerEntity
+		}
+		if triggerRecordID != nil {
+			obj["recordId"] = triggerRecordID.String()
+		}
+	}
+	return json.Marshal(body)
 }

@@ -88,198 +88,207 @@ func (op DdlOp) ExecutionMode() ExecutionMode {
 	}
 }
 
+// Diff is the list of operations that takes actual (nil: no table yet) to desired, in the order
+// they have to run.
 func Diff(desired PhysicalSchema, actual *PhysicalSchema, renames [][2]string) []DdlOp {
-	var ops []DdlOp
-	var actualCopy PhysicalSchema
-	if actual == nil {
-		ops = append(ops, DdlOp{Kind: OpCreateTable})
-		actualCopy = EmptySchema(desired.Table)
-		// CREATE TABLE already holds the framework columns: adding them again is a no-op statement.
-		for _, c := range frameworkColumns {
-			if spec, ok := desired.Columns[c.name]; ok {
-				actualCopy.Columns[c.name] = spec
-			}
-		}
-	} else {
-		actualCopy = clonePhysicalSchema(*actual)
-	}
+	d := &differ{desired: desired}
+	d.start(actual)
+	d.renames(renames)
+	d.columns()
+	d.indexes()
+	d.foreignKeys()
+	d.uniques()
+	return topoSort(d.ops)
+}
 
-	// Step 1: renames, applied to a mutable copy of actual so every later step already sees the
-	// new name.
+// differ builds the operations; actual is a copy it may change as renames are applied.
+type differ struct {
+	desired PhysicalSchema
+	actual  PhysicalSchema
+	ops     []DdlOp
+}
+
+func (d *differ) add(op DdlOp) { d.ops = append(d.ops, op) }
+
+func (d *differ) start(actual *PhysicalSchema) {
+	if actual != nil {
+		d.actual = clonePhysicalSchema(*actual)
+		return
+	}
+	d.add(DdlOp{Kind: OpCreateTable})
+	d.actual = EmptySchema(d.desired.Table)
+	// CREATE TABLE already holds the framework columns: adding them again is a no-op statement.
+	for _, c := range frameworkColumns {
+		if spec, ok := d.desired.Columns[c.name]; ok {
+			d.actual.Columns[c.name] = spec
+		}
+	}
+}
+
+// renames apply to the copy of actual first, so every later step already sees the new names.
+func (d *differ) renames(renames [][2]string) {
 	for _, rn := range renames {
 		from, to := rn[0], rn[1]
-		if _, ok := actualCopy.Columns[to]; ok {
+		if _, ok := d.actual.Columns[to]; ok {
 			continue
 		}
-		spec, ok := actualCopy.Columns[from]
+		spec, ok := d.actual.Columns[from]
 		if !ok {
 			continue
 		}
-		if _, ok := desired.Columns[to]; !ok {
+		if _, ok := d.desired.Columns[to]; !ok {
 			continue
 		}
-		delete(actualCopy.Columns, from)
-		actualCopy.Columns[to] = spec
-		ops = append(ops, DdlOp{
+		delete(d.actual.Columns, from)
+		d.actual.Columns[to] = spec
+		d.add(DdlOp{
 			Kind:       OpRenameColumn,
 			RenameFrom: from,
 			RenameTo:   to,
 		})
 	}
+}
 
-	// Step 2: columns — add missing, never drop. While the table still has the legacy data
-	// column (HasLegacyData), a native column is also filled from data, resumably; the old sync
-	// triggers are dropped last so a writer still on the old code keeps both copies in step
-	// until the migration finishes.
-	for _, name := range sortedKeys(desired.Columns) {
-		spec := desired.Columns[name]
-		actualSpec, exists := actualCopy.Columns[name]
+// columns adds what is missing and never drops. While the table still has the legacy data column
+// (HasLegacyData), a native column is also filled from data, resumably; the old sync triggers are
+// dropped last so a writer still on the old code keeps both copies in step until the migration
+// finishes.
+func (d *differ) columns() {
+	for _, name := range sortedKeys(d.desired.Columns) {
+		spec := d.desired.Columns[name]
+		actualSpec, exists := d.actual.Columns[name]
 		if !exists {
-			ops = append(ops, DdlOp{
+			d.add(DdlOp{
 				Kind:       OpAddColumn,
 				ColumnName: name,
 				ColumnSpec: spec,
 			})
 		}
-		if spec.Origin.Kind != OriginNative || !actualCopy.HasLegacyData {
+		if spec.Origin.Kind != OriginNative || !d.actual.HasLegacyData {
 			continue
 		}
 		if !exists || !actualSpec.Origin.Backfilled {
-			ops = append(ops, DdlOp{
+			d.add(DdlOp{
 				Kind:                OpBackfillColumn,
-				BackfillOpID:        BackfillOpID(desired.Table, name),
+				BackfillOpID:        BackfillOpID(d.desired.Table, name),
 				BackfillColumn:      name,
 				BackfillSourceField: name,
 				BackfillSQLType:     spec.SQLType,
 			})
 		}
 	}
-	for _, field := range actualCopy.LegacySyncTriggers {
-		ops = append(ops, DdlOp{
+	for _, field := range d.actual.LegacySyncTriggers {
+		d.add(DdlOp{
 			Kind:      OpDropSyncTrigger,
 			SyncField: field,
 		})
 	}
+}
 
-	// Step 3: indexes.
-	for _, name := range sortedKeys(desired.Indexes) {
-		spec := desired.Indexes[name]
-		actualIdx, exists := actualCopy.Indexes[name]
-		if !exists {
-			ops = append(ops, DdlOp{
-				Kind:      OpCreateIndexConcurrently,
-				IndexName: name,
-				IndexSpec: spec,
-			})
-		} else if !actualIdx.Valid || !indexMatches(actualIdx, spec) {
-			ops = append(ops, DdlOp{
+func (d *differ) indexes() {
+	for _, name := range sortedKeys(d.desired.Indexes) {
+		spec := d.desired.Indexes[name]
+		actual, exists := d.actual.Indexes[name]
+		if exists && actual.Valid && indexMatches(actual, spec) {
+			continue
+		}
+		if exists {
+			d.add(DdlOp{
 				Kind:      OpDropIndexConcurrently,
 				IndexName: name,
 			})
-			ops = append(ops, DdlOp{
-				Kind:      OpCreateIndexConcurrently,
-				IndexName: name,
-				IndexSpec: spec,
-			})
 		}
+		d.add(DdlOp{
+			Kind:      OpCreateIndexConcurrently,
+			IndexName: name,
+			IndexSpec: spec,
+		})
 	}
-	for _, name := range sortedKeys(actualCopy.Indexes) {
+	for _, name := range sortedKeys(d.actual.Indexes) {
 		// A UNIQUE/PRIMARY KEY constraint automatically owns a backing index under its own name
 		// — pg_indexes sees it like any other index, but it isn't a separate object this diff
 		// manages: Postgres won't let a plain DROP INDEX remove it while the constraint exists
 		// (dropping the constraint via DropUnique already takes the index with it).
-		if _, wanted := desired.Indexes[name]; !wanted {
-			if _, backedByUnique := actualCopy.Uniques[name]; !backedByUnique {
-				ops = append(ops, DdlOp{
-					Kind:      OpDropIndexConcurrently,
-					IndexName: name,
+		_, wanted := d.desired.Indexes[name]
+		_, backedByUnique := d.actual.Uniques[name]
+		if !wanted && !backedByUnique {
+			d.add(DdlOp{
+				Kind:      OpDropIndexConcurrently,
+				IndexName: name,
+			})
+		}
+	}
+}
+
+// foreignKeys gives a new key both AddForeignKeyNotValid and ValidateForeignKey in this same pass;
+// "only VALIDATE" is for the crash between the two, where the first already committed.
+func (d *differ) foreignKeys() {
+	for _, name := range sortedKeys(d.desired.ForeignKeys) {
+		spec := d.desired.ForeignKeys[name]
+		actual, exists := d.actual.ForeignKeys[name]
+		if exists && fkMatches(actual, spec) {
+			if !actual.Validated {
+				d.add(DdlOp{
+					Kind:   OpValidateForeignKey,
+					FkName: name,
 				})
 			}
+			continue
 		}
-	}
-
-	// Step 4: foreign keys. A brand-new FK gets *both* AddForeignKeyNotValid and
-	// ValidateForeignKey in this same pass — the "resume, only VALIDATE" rule is specifically
-	// for the crash-recovery case where a *previous* pass's AddForeignKeyNotValid already
-	// committed but its ValidateForeignKey never ran.
-	for _, name := range sortedKeys(desired.ForeignKeys) {
-		spec := desired.ForeignKeys[name]
-		actualFk, exists := actualCopy.ForeignKeys[name]
-		if !exists {
-			ops = append(ops, DdlOp{
-				Kind:   OpAddForeignKeyNotValid,
-				FkName: name,
-				FkSpec: spec,
-			})
-			ops = append(ops, DdlOp{
-				Kind:   OpValidateForeignKey,
-				FkName: name,
-			})
-		} else if !fkMatches(actualFk, spec) {
-			ops = append(ops, DdlOp{
+		if exists {
+			d.add(DdlOp{
 				Kind:   OpDropForeignKey,
 				FkName: name,
 			})
-			ops = append(ops, DdlOp{
-				Kind:   OpAddForeignKeyNotValid,
-				FkName: name,
-				FkSpec: spec,
-			})
-			ops = append(ops, DdlOp{
-				Kind:   OpValidateForeignKey,
-				FkName: name,
-			})
-		} else if !actualFk.Validated {
-			// Crash between NOT VALID and VALIDATE -> only VALIDATE, no duplicate add.
-			ops = append(ops, DdlOp{
-				Kind:   OpValidateForeignKey,
-				FkName: name,
-			})
 		}
+		d.add(DdlOp{
+			Kind:   OpAddForeignKeyNotValid,
+			FkName: name,
+			FkSpec: spec,
+		})
+		d.add(DdlOp{
+			Kind:   OpValidateForeignKey,
+			FkName: name,
+		})
 	}
-	for _, name := range sortedKeys(actualCopy.ForeignKeys) {
-		if _, wanted := desired.ForeignKeys[name]; !wanted {
-			ops = append(ops, DdlOp{
+	for _, name := range sortedKeys(d.actual.ForeignKeys) {
+		if _, wanted := d.desired.ForeignKeys[name]; !wanted {
+			d.add(DdlOp{
 				Kind:   OpDropForeignKey,
 				FkName: name,
 			})
 		}
 	}
+}
 
-	// Step 5: unique constraints (not the unique *indexes* created above for a storage:column
-	// field — those already enforce uniqueness on their own; this is the separately-named
-	// constraint Compile also emits for that case).
-	for _, name := range sortedKeys(desired.Uniques) {
-		spec := desired.Uniques[name]
-		actualUq, exists := actualCopy.Uniques[name]
-		if !exists {
-			ops = append(ops, DdlOp{
-				Kind:       OpAddUnique,
-				UniqueName: name,
-				UniqueSpec: spec,
-			})
-		} else if !stringSlicesEqual(actualUq.Columns, spec.Columns) {
-			ops = append(ops, DdlOp{
+// uniques handles the separately named constraint, not the unique indexes created above.
+func (d *differ) uniques() {
+	for _, name := range sortedKeys(d.desired.Uniques) {
+		spec := d.desired.Uniques[name]
+		actual, exists := d.actual.Uniques[name]
+		if exists && stringSlicesEqual(actual.Columns, spec.Columns) {
+			continue
+		}
+		if exists {
+			d.add(DdlOp{
 				Kind:       OpDropUnique,
 				UniqueName: name,
 			})
-			ops = append(ops, DdlOp{
-				Kind:       OpAddUnique,
-				UniqueName: name,
-				UniqueSpec: spec,
-			})
 		}
+		d.add(DdlOp{
+			Kind:       OpAddUnique,
+			UniqueName: name,
+			UniqueSpec: spec,
+		})
 	}
-	for _, name := range sortedKeys(actualCopy.Uniques) {
-		if _, wanted := desired.Uniques[name]; !wanted {
-			ops = append(ops, DdlOp{
+	for _, name := range sortedKeys(d.actual.Uniques) {
+		if _, wanted := d.desired.Uniques[name]; !wanted {
+			d.add(DdlOp{
 				Kind:       OpDropUnique,
 				UniqueName: name,
 			})
 		}
 	}
-
-	return topoSort(ops)
 }
 
 func indexMatches(actual, desired IndexSpec) bool {

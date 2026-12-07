@@ -16,6 +16,8 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+const castNumeric = "::numeric"
+
 type colType int
 
 const (
@@ -147,26 +149,33 @@ func bindScalar(ct colType, value json.RawMessage, params *ParamBuilder) (string
 			return "", err
 		}
 		return params.Push(UUIDBind(u)), nil
-	case colTimestamptz:
-		text, err := jsonScalarToText(value)
-		if err != nil {
-			return "", err
-		}
-		return params.Push(TextBind(text)) + "::timestamptz", nil
-	case colNumber, colBool, colDate:
-		text, err := jsonScalarToText(value)
-		if err != nil {
-			return "", err
-		}
-		return params.Push(
-			TextBind(text),
-		) + map[colType]string{colNumber: "::numeric", colBool: "::boolean", colDate: "::date"}[ct], nil
 	default:
-		text, err := jsonScalarToText(value)
-		if err != nil {
-			return "", err
-		}
-		return params.Push(TextBind(text)), nil
+		return bindCast(ct, value, params)
+	}
+}
+
+// bindCast binds a scalar as text and casts it to the column's type.
+func bindCast(ct colType, value json.RawMessage, params *ParamBuilder) (string, error) {
+	text, err := jsonScalarToText(value)
+	if err != nil {
+		return "", err
+	}
+	return params.Push(TextBind(text)) + ct.castSuffix(), nil
+}
+
+// castSuffix is what turns a bound text into the column's type; text needs nothing.
+func (t colType) castSuffix() string {
+	switch t {
+	case colTimestamptz:
+		return "::timestamptz"
+	case colNumber:
+		return castNumeric
+	case colBool:
+		return "::boolean"
+	case colDate:
+		return "::date"
+	default:
+		return ""
 	}
 }
 
@@ -184,43 +193,22 @@ func comparableExprAndValue(
 	switch ct {
 	case colUUID:
 		return "", "", fmt.Errorf("gt/gte/lt/lte is not supported on a UUID-typed field")
-	case colTimestamptz:
-		text, err := jsonScalarToText(expected)
-		if err != nil {
-			return "", "", err
-		}
-		return expr, params.Push(TextBind(text)) + "::timestamptz", nil
-	case colDate:
-		text, err := jsonScalarToText(expected)
-		if err != nil {
-			return "", "", err
-		}
-		return expr, params.Push(TextBind(text)) + "::date", nil
-	case colNumber:
-		text, err := jsonScalarToText(expected)
-		if err != nil {
-			return "", "", err
-		}
-		return expr, params.Push(TextBind(text)) + "::numeric", nil
 	case colBool:
 		return "", "", fmt.Errorf("gt/gte/lt/lte is not supported on a boolean field")
-	default:
-		var n json.Number
-		if err := json.Unmarshal(expected, &n); err == nil {
-			text, err := jsonScalarToText(expected)
-			if err != nil {
-				return "", "", err
-			}
-			return "(" + expr + ")::numeric", params.Push(TextBind(text)) + "::numeric", nil
-		}
-		rhs, err := bindScalar(ct, expected, params)
-		if err != nil {
-			return "", "", err
-		}
-		return expr, rhs, nil
+	case colTimestamptz, colDate, colNumber:
+		rhs, err := bindCast(ct, expected, params)
+		return expr, rhs, err
 	}
+	var n json.Number
+	if err := json.Unmarshal(expected, &n); err == nil {
+		rhs, err := bindCast(colNumber, expected, params)
+		return "(" + expr + ")" + castNumeric, rhs, err
+	}
+	rhs, err := bindScalar(ct, expected, params)
+	return expr, rhs, err
 }
 
+// ConditionToSQL turns one policy condition into a boolean SQL expression, binding its values.
 func ConditionToSQL(
 	condition *permission.PolicyCondition,
 	context *permission.RequestContext,
@@ -228,118 +216,130 @@ func ConditionToSQL(
 ) (string, error) {
 	switch {
 	case condition.All != nil:
-		if len(condition.All) == 0 {
-			return "true", nil
-		}
-		clauses := make([]string, len(condition.All))
-		for i := range condition.All {
-			c, err := ConditionToSQL(&condition.All[i], context, params)
-			if err != nil {
-				return "", err
-			}
-			clauses[i] = c
-		}
-		return "(" + joinSQL(clauses, " AND ") + ")", nil
+		return junctionSQL(condition.All, "true", " AND ", context, params)
 	case condition.Any != nil:
-		if len(condition.Any) == 0 {
-			return "false", nil
-		}
-		clauses := make([]string, len(condition.Any))
-		for i := range condition.Any {
-			c, err := ConditionToSQL(&condition.Any[i], context, params)
-			if err != nil {
-				return "", err
-			}
-			clauses[i] = c
-		}
-		return "(" + joinSQL(clauses, " OR ") + ")", nil
+		return junctionSQL(condition.Any, "false", " OR ", context, params)
 	default:
-		// A `$ctx.` attribute is the same value for every row of this request, so it is evaluated
-		// here and folded to a constant instead of becoming a column reference.
-		if permission.IsContextAttribute(condition.Attribute) {
-			if permission.EvaluateCondition(*condition, nil, context).IsPassed() {
-				return "true", nil
-			}
-			return "false", nil
-		}
-		if strings.HasPrefix(condition.Attribute, permission.WorkflowAttributePrefix) {
-			return "", fmt.Errorf(
-				"%s attributes are only available to workflow guards and validators, not to record policies",
-				permission.WorkflowAttributePrefix,
-			)
-		}
-		expr, ct, err := fieldExpression(condition.Attribute, params)
+		return leafSQL(condition, context, params)
+	}
+}
+
+// junctionSQL joins the children with sep; none at all is the constant empty.
+func junctionSQL(
+	children []permission.PolicyCondition,
+	empty, sep string,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+) (string, error) {
+	if len(children) == 0 {
+		return empty, nil
+	}
+	clauses := make([]string, len(children))
+	for i := range children {
+		c, err := ConditionToSQL(&children[i], context, params)
 		if err != nil {
 			return "", err
 		}
-		expected := resolveValue(condition.Value, context)
-
-		switch condition.Op {
-		case permission.OpEq:
-			ph, err := bindScalar(ct, expected, params)
-			if err != nil {
-				return "", err
-			}
-			return expr + " = " + ph, nil
-		case permission.OpNeq:
-			ph, err := bindScalar(ct, expected, params)
-			if err != nil {
-				return "", err
-			}
-			return expr + " != " + ph, nil
-		case permission.OpIn, permission.OpNotIn:
-			var values []json.RawMessage
-			_ = json.Unmarshal(expected, &values)
-			sqlOp := "IN"
-			emptyResult := "false"
-			if condition.Op == permission.OpNotIn {
-				sqlOp = "NOT IN"
-				emptyResult = "true"
-			}
-			if len(values) == 0 {
-				return emptyResult, nil
-			}
-			phs := make([]string, len(values))
-			for i, v := range values {
-				ph, err := bindScalar(ct, v, params)
-				if err != nil {
-					return "", err
-				}
-				phs[i] = ph
-			}
-			return expr + " " + sqlOp + " (" + joinSQL(phs, ", ") + ")", nil
-		case permission.OpGt, permission.OpGte, permission.OpLt, permission.OpLte:
-			lhs, rhs, err := comparableExprAndValue(expr, ct, expected, params)
-			if err != nil {
-				return "", err
-			}
-			var sqlOp string
-			switch condition.Op {
-			case permission.OpGt:
-				sqlOp = ">"
-			case permission.OpGte:
-				sqlOp = ">="
-			case permission.OpLt:
-				sqlOp = "<"
-			default:
-				sqlOp = "<="
-			}
-			return lhs + " " + sqlOp + " " + rhs, nil
-		case permission.OpContains, permission.OpNotContains:
-			// Contains/NotContains were added for context-subject conditions — those never reach
-			// here at all. A record-level policy could still declare one against an array-shaped
-			// JSONB field, which this function can't push into SQL: fieldExpression's
-			// jsonb_extract_path_text returns the array's own text rendering, not a queryable
-			// JSONB value a containment operator could use. Refused loudly rather than silently
-			// building an always-false or wrong comparison.
-			return "", &UnsupportedContainsConditionInListError{Message: fmt.Sprintf(
-				"policy condition attribute %q uses 'contains'/'notContains', not supported in "+
-					"list() queries against a record field — only against a context-subject attribute, which "+
-					"is evaluated in-process and never reaches SQL generation", condition.Attribute)}
-		default:
-			return "", fmt.Errorf("unknown condition op %q", condition.Op)
-		}
+		clauses[i] = c
 	}
+	return "(" + joinSQL(clauses, sep) + ")", nil
+}
+
+func leafSQL(
+	condition *permission.PolicyCondition,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+) (string, error) {
+	// A `$ctx.` attribute is the same value for every row of this request, so it is evaluated
+	// here and folded to a constant instead of becoming a column reference.
+	if permission.IsContextAttribute(condition.Attribute) {
+		passed := permission.EvaluateCondition(*condition, nil, context).IsPassed()
+		return strconv.FormatBool(passed), nil
+	}
+	if strings.HasPrefix(condition.Attribute, permission.WorkflowAttributePrefix) {
+		return "", fmt.Errorf(
+			"%s attributes are only available to workflow guards and validators, not to record policies",
+			permission.WorkflowAttributePrefix,
+		)
+	}
+	expr, ct, err := fieldExpression(condition.Attribute, params)
+	if err != nil {
+		return "", err
+	}
+	expected := resolveValue(condition.Value, context)
+
+	switch condition.Op {
+	case permission.OpEq:
+		return equalitySQL(expr, " = ", ct, expected, params)
+	case permission.OpNeq:
+		return equalitySQL(expr, " != ", ct, expected, params)
+	case permission.OpIn:
+		return membershipSQL(expr+" IN ", "false", ct, expected, params)
+	case permission.OpNotIn:
+		return membershipSQL(expr+" NOT IN ", "true", ct, expected, params)
+	case permission.OpGt, permission.OpGte, permission.OpLt, permission.OpLte:
+		lhs, rhs, err := comparableExprAndValue(expr, ct, expected, params)
+		if err != nil {
+			return "", err
+		}
+		return lhs + orderingOperators[condition.Op] + rhs, nil
+	case permission.OpContains, permission.OpNotContains:
+		// Contains/NotContains were added for context-subject conditions — those never reach
+		// here at all. A record-level policy could still declare one against an array-shaped
+		// JSONB field, which this function can't push into SQL: fieldExpression's
+		// jsonb_extract_path_text returns the array's own text rendering, not a queryable
+		// JSONB value a containment operator could use. Refused loudly rather than silently
+		// building an always-false or wrong comparison.
+		return "", &UnsupportedContainsConditionInListError{Message: fmt.Sprintf(
+			"policy condition attribute %q uses 'contains'/'notContains', not supported in "+
+				"list() queries against a record field — only against a context-subject attribute, which "+
+				"is evaluated in-process and never reaches SQL generation", condition.Attribute)}
+	default:
+		return "", fmt.Errorf("unknown condition op %q", condition.Op)
+	}
+}
+
+var orderingOperators = map[permission.ConditionOp]string{
+	permission.OpGt:  " > ",
+	permission.OpGte: " >= ",
+	permission.OpLt:  " < ",
+	permission.OpLte: " <= ",
+}
+
+func equalitySQL(
+	expr, operator string,
+	ct colType,
+	expected json.RawMessage,
+	params *ParamBuilder,
+) (string, error) {
+	ph, err := bindScalar(ct, expected, params)
+	if err != nil {
+		return "", err
+	}
+	return expr + operator + ph, nil
+}
+
+// membershipSQL is `<prefix>(values)`; an empty (or non-list) value is the constant empty.
+func membershipSQL(
+	prefix, empty string,
+	ct colType,
+	expected json.RawMessage,
+	params *ParamBuilder,
+) (string, error) {
+	var values []json.RawMessage
+	_ = json.Unmarshal(expected, &values)
+	if len(values) == 0 {
+		return empty, nil
+	}
+	phs := make([]string, len(values))
+	for i, v := range values {
+		ph, err := bindScalar(ct, v, params)
+		if err != nil {
+			return "", err
+		}
+		phs[i] = ph
+	}
+	return prefix + "(" + joinSQL(phs, ", ") + ")", nil
 }
 
 func joinSQL(parts []string, sep string) string {
@@ -379,56 +379,59 @@ func RecordPolicyWhereClause(
 		}
 	}
 
-	var allowRows []permission.PolicyRow
-	for _, r := range matching {
-		if r.Effect == permission.EffectAllow {
-			allowRows = append(allowRows, r)
-		}
-	}
+	allowRows := withEffect(matching, permission.EffectAllow)
 	if len(allowRows) == 0 {
 		// Same semantics this always had for "nothing matched": the mere existence of
 		// record-level policies for this entity/action switches from "unrestricted" to "must
 		// match an allow to be visible" — a deny-only match still grants nothing.
 		return "false", true, nil
 	}
-
-	allowClauses := make([]string, len(allowRows))
-	for i, row := range allowRows {
-		if row.Condition != nil {
-			c, err := ConditionToSQL(row.Condition, context, params)
-			if err != nil {
-				return "", false, err
-			}
-			allowClauses[i] = c
-		} else {
-			allowClauses[i] = "true"
-		}
+	allowSQL, err := anyRowSQL(allowRows, context, params)
+	if err != nil {
+		return "", false, err
 	}
-	allowSQL := "(" + joinSQL(allowClauses, " OR ") + ")"
 
-	var denyRows []permission.PolicyRow
-	for _, r := range matching {
-		if r.Effect == permission.EffectDeny {
-			denyRows = append(denyRows, r)
-		}
-	}
+	denyRows := withEffect(matching, permission.EffectDeny)
 	if len(denyRows) == 0 {
 		return allowSQL, true, nil
 	}
+	denySQL, err := anyRowSQL(denyRows, context, params)
+	if err != nil {
+		return "", false, err
+	}
+	return "(" + allowSQL + " AND NOT " + denySQL + ")", true, nil
+}
 
-	denyClauses := make([]string, len(denyRows))
-	for i, row := range denyRows {
-		if row.Condition != nil {
-			c, err := ConditionToSQL(row.Condition, context, params)
-			if err != nil {
-				return "", false, err
-			}
-			denyClauses[i] = c
-		} else {
-			denyClauses[i] = "true"
+func withEffect(
+	rows []permission.PolicyRow,
+	effect permission.PolicyEffect,
+) []permission.PolicyRow {
+	var out []permission.PolicyRow
+	for _, r := range rows {
+		if r.Effect == effect {
+			out = append(out, r)
 		}
 	}
-	denySQL := "(" + joinSQL(denyClauses, " OR ") + ")"
+	return out
+}
 
-	return "(" + allowSQL + " AND NOT " + denySQL + ")", true, nil
+// anyRowSQL is true when any row matches; a row with no condition always does.
+func anyRowSQL(
+	rows []permission.PolicyRow,
+	context *permission.RequestContext,
+	params *ParamBuilder,
+) (string, error) {
+	clauses := make([]string, len(rows))
+	for i, row := range rows {
+		clauses[i] = "true"
+		if row.Condition == nil {
+			continue
+		}
+		c, err := ConditionToSQL(row.Condition, context, params)
+		if err != nil {
+			return "", err
+		}
+		clauses[i] = c
+	}
+	return "(" + joinSQL(clauses, " OR ") + ")", nil
 }

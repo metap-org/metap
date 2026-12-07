@@ -36,12 +36,14 @@ func TestANilAuditStoreRecordsNothingAndDoesNotFail(t *testing.T) {
 	WriteAudit(
 		context.Background(),
 		nil,
-		uuid.New(),
-		uuid.New(),
-		"metadata.x",
-		uuid.New(),
-		audit.ActionUpdate,
-		map[string][2]any{"a": {1, 2}},
+		AuditedChange{
+			Tenant: uuid.New(),
+			Actor:  uuid.New(),
+			Entity: "metadata.x",
+			ID:     uuid.New(),
+			Verb:   audit.ActionUpdate,
+			Diff:   map[string][2]any{"a": {1, 2}},
+		},
 		testNow,
 	)
 }
@@ -49,8 +51,14 @@ func TestANilAuditStoreRecordsNothingAndDoesNotFail(t *testing.T) {
 func TestAnAdminChangeIsRecordedWithItsActorAndBeforeAfter(t *testing.T) {
 	store := &capturedAudit{}
 	tenant, actor, id := uuid.New(), uuid.New(), uuid.New()
-	WriteAudit(context.Background(), store, tenant, actor, "meta_policies", id, audit.ActionCreate,
-		map[string][2]any{"entity": {nil, "waf.zones"}}, testNow)
+	WriteAudit(context.Background(), store, AuditedChange{
+		Tenant: tenant,
+		Actor:  actor,
+		Entity: "meta_policies",
+		ID:     id,
+		Verb:   audit.ActionCreate,
+		Diff:   map[string][2]any{"entity": {nil, "waf.zones"}},
+	}, testNow)
 
 	require.Len(t, store.entries, 1)
 	e := store.entries[0]

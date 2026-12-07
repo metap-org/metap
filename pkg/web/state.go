@@ -311,10 +311,3 @@ func (s *State) Signin() *signin.Service {
 		Lifecycle:      s.Lifecycle,
 	})
 }
-
-func (s *State) platformConfig() *config.Snapshot {
-	if s.Config == nil {
-		return nil
-	}
-	return s.Config.Current()
-}

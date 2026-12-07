@@ -122,12 +122,10 @@ func (s *PgStore) PurgeSessions(ctx context.Context, now time.Time) error {
 
 func (s *PgStore) CreateSession(
 	ctx context.Context,
-	person, member, tenant uuid.UUID,
-	ttl time.Duration,
-	ip, ua string,
+	session identity.NewSession,
 	now time.Time,
 ) (uuid.UUID, error) {
-	return identity.CreateSession(ctx, s.pool, person, member, tenant, ttl, ip, ua, now)
+	return identity.CreateSession(ctx, s.pool, session, now)
 }
 
 func (s *PgStore) RevokeSession(

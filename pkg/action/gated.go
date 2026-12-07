@@ -154,16 +154,19 @@ func (g gatedBackend) Transition(
 	ctx context.Context,
 	entity string,
 	id uuid.UUID,
-	action string,
-	expectedVersion int32,
+	move Move,
 	data Object,
 	rc *permission.RequestContext,
 	reason *string,
 ) (Record, error) {
+	action, expectedVersion := move.Action, move.ExpectedVersion
 	if err := refuse(g.access.CanTransitionAction(ctx, rc, entity, action)); err != nil {
 		return Record{}, err
 	}
-	return g.inner.Transition(ctx, entity, id, action, expectedVersion, data, rc, reason)
+	return g.inner.Transition(ctx, entity, id, Move{
+		Action:          action,
+		ExpectedVersion: expectedVersion,
+	}, data, rc, reason)
 }
 
 func (g gatedBackend) Delete(

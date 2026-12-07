@@ -59,9 +59,7 @@ type Sessions interface {
 	PurgeSessions(ctx context.Context, now time.Time) error
 	CreateSession(
 		ctx context.Context,
-		person, member, tenant uuid.UUID,
-		ttl time.Duration,
-		ip, userAgent string,
+		_ identity.NewSession,
 		now time.Time,
 	) (uuid.UUID, error)
 	RevokeSession(ctx context.Context, person, session uuid.UUID, now time.Time) error

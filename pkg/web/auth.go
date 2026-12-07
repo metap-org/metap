@@ -24,6 +24,9 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// msgBadAuthorization says nothing about which part of the header was wrong.
+const msgBadAuthorization = "Missing or invalid authorization header."
+
 type authError struct {
 	status  int
 	code    string // "" = derived from status
@@ -92,64 +95,104 @@ func authenticate(
 		if rc := state.fakes.Caller(r); rc != nil {
 			return rc, nil
 		}
-		return nil, unauthorized("Missing or invalid authorization header.")
+		return nil, unauthorized(msgBadAuthorization)
 	}
 
-	var token string
-	header := r.Header.Get(standard.HeaderAuthorization)
-	if header != "" {
-		t, ok := httpx.BearerToken(header)
-		if !ok {
-			return nil, unauthorized("Missing or invalid authorization header.")
-		}
-		token = t
-	} else {
-		sessionCookie, err := r.Cookie(httpx.SessionCookieName)
-		if err != nil || sessionCookie.Value == "" {
-			return nil, unauthorized("Missing or invalid authorization header.")
-		}
-		if httpx.RequiresCSRFCheck(r.Method) {
-			csrfCookie, cErr := r.Cookie(httpx.CSRFCookieName)
-			csrfValue, csrfOK := "", false
-			if cErr == nil {
-				csrfValue, csrfOK = csrfCookie.Value, true
-			}
-			csrfHeader := r.Header.Get(httpx.CSRFHeaderName)
-			if !httpx.CSRFMatches(csrfValue, csrfHeader, csrfOK, csrfHeader != "") {
-				return nil, unauthorized("Missing or invalid CSRF token.")
-			}
-		}
-		token = sessionCookie.Value
+	token, refused := presentedToken(r)
+	if refused != nil {
+		return nil, refused
 	}
-
-	// An API key (roadmap 115 M5) authenticates as its member: no JWT, no OAuth grant.
 	if identity.IsAPIKey(token) {
-		rc, err := authctx.ResolveAPIKeyContext(ctx, state.Router, token, time.Now(),
-			state.AuthContextEntity, state.Metadata, state.ContextAttributesCache, state.RolesCache)
-		switch {
-		case errors.Is(err, identity.ErrAPIKeyInvalid):
-			return nil, unauthorized("Invalid or expired API key.")
-		case errors.Is(err, identity.ErrSessionRevoked):
-			return nil, &authError{
-				status:  http.StatusUnauthorized,
-				code:    errcode.SessionRevoked,
-				message: "This API key was revoked.",
-			}
-		case errors.Is(err, identity.ErrDisabled):
-			return nil, &authError{
-				status:  http.StatusUnauthorized,
-				code:    errcode.AccountDisabled,
-				message: "This account is disabled.",
-			}
-		case contextError(err) != nil:
-			return nil, contextError(err)
-		case err != nil:
-			return nil, unauthorized("Failed to resolve roles.")
-		}
-		rc.ForwardedBearerToken = token
-		return rc, nil
+		return authenticateAPIKey(ctx, state, token)
 	}
+	return authenticateToken(ctx, state, r, token)
+}
 
+// presentedToken is the bearer token or, without an Authorization header, the session cookie.
+func presentedToken(r *http.Request) (string, *authError) {
+	if header := r.Header.Get(standard.HeaderAuthorization); header != "" {
+		token, ok := httpx.BearerToken(header)
+		if !ok {
+			return "", unauthorized(msgBadAuthorization)
+		}
+		return token, nil
+	}
+	session, err := r.Cookie(httpx.SessionCookieName)
+	if err != nil || session.Value == "" {
+		return "", unauthorized(msgBadAuthorization)
+	}
+	if httpx.RequiresCSRFCheck(r.Method) && !csrfPresented(r) {
+		return "", unauthorized("Missing or invalid CSRF token.")
+	}
+	return session.Value, nil
+}
+
+func csrfPresented(r *http.Request) bool {
+	value, present := "", false
+	if cookie, err := r.Cookie(httpx.CSRFCookieName); err == nil {
+		value, present = cookie.Value, true
+	}
+	header := r.Header.Get(httpx.CSRFHeaderName)
+	return httpx.CSRFMatches(value, header, present, header != "")
+}
+
+// authenticateAPIKey: an API key (roadmap 115 M5) authenticates as its member — no JWT, no OAuth
+// grant.
+func authenticateAPIKey(
+	ctx context.Context,
+	state *State,
+	token string,
+) (*permission.RequestContext, *authError) {
+	rc, err := authctx.ResolveAPIKeyContext(ctx, state.Router, token, time.Now(),
+		authctx.Sources{
+			AuthContextEntity: state.AuthContextEntity,
+			Metadata:          state.Metadata,
+			Attributes:        state.ContextAttributesCache,
+			Roles:             state.RolesCache,
+		})
+	if errors.Is(err, identity.ErrAPIKeyInvalid) {
+		return nil, unauthorized("Invalid or expired API key.")
+	}
+	if refused := resolveRefusal(err, "This API key was revoked."); refused != nil {
+		return nil, refused
+	}
+	rc.ForwardedBearerToken = token
+	return rc, nil
+}
+
+// resolveRefusal is why the member behind a credential could not be resolved, nil when it was.
+func resolveRefusal(err error, revoked string) *authError {
+	switch {
+	case errors.Is(err, identity.ErrSessionRevoked):
+		return sessionRevoked(revoked)
+	case errors.Is(err, identity.ErrDisabled):
+		return &authError{
+			status:  http.StatusUnauthorized,
+			code:    errcode.AccountDisabled,
+			message: "This account is disabled.",
+		}
+	case contextError(err) != nil:
+		return contextError(err)
+	case err != nil:
+		return unauthorized("Failed to resolve roles.")
+	}
+	return nil
+}
+
+func sessionRevoked(message string) *authError {
+	return &authError{
+		status:  http.StatusUnauthorized,
+		code:    errcode.SessionRevoked,
+		message: message,
+	}
+}
+
+func authenticateToken(
+	ctx context.Context,
+	state *State,
+	r *http.Request,
+	token string,
+) (*permission.RequestContext, *authError) {
 	// 20s leeway (project owner decision) — no revocation list exists, so exp+leeway is the
 	// only bound on how long a leaked token stays usable past its stated expiry.
 	claims, err := state.VerifyToken(r.Context(), token, jwks.DefaultLeeway)
@@ -177,28 +220,15 @@ func authenticate(
 		userID,
 		functionID,
 		claims.IssuedAt,
-		state.AuthContextEntity,
-		state.Metadata,
-		state.ContextAttributesCache,
-		state.RolesCache,
+		authctx.Sources{
+			AuthContextEntity: state.AuthContextEntity,
+			Metadata:          state.Metadata,
+			Attributes:        state.ContextAttributesCache,
+			Roles:             state.RolesCache,
+		},
 	)
-	switch {
-	case errors.Is(err, identity.ErrSessionRevoked):
-		return nil, &authError{
-			status:  http.StatusUnauthorized,
-			code:    errcode.SessionRevoked,
-			message: "Your session was revoked, sign in again.",
-		}
-	case errors.Is(err, identity.ErrDisabled):
-		return nil, &authError{
-			status:  http.StatusUnauthorized,
-			code:    errcode.AccountDisabled,
-			message: "This account is disabled.",
-		}
-	case contextError(err) != nil:
-		return nil, contextError(err)
-	case err != nil:
-		return nil, unauthorized("Failed to resolve roles.")
+	if refused := resolveRefusal(err, "Your session was revoked, sign in again."); refused != nil {
+		return nil, refused
 	}
 	if err := authctx.ApplySessionClaim(
 		ctx,
@@ -208,11 +238,7 @@ func authenticate(
 		time.Now(),
 	); err != nil {
 		if errors.Is(err, identity.ErrSessionRevoked) {
-			return nil, &authError{
-				status:  http.StatusUnauthorized,
-				code:    errcode.SessionRevoked,
-				message: "Your session was ended, sign in again.",
-			}
+			return nil, sessionRevoked("Your session was ended, sign in again.")
 		}
 		return nil, unauthorized("Failed to check the session.")
 	}

@@ -99,7 +99,11 @@ func authenticateToken(
 ) (*permission.RequestContext, error) {
 	if identity.IsAPIKey(token) {
 		rc, err := authctx.ResolveAPIKeyContext(ctx, config.Router, token, time.Now(),
-			config.AuthContextEntity, config.Metadata, config.ContextAttributesCache, nil)
+			authctx.Sources{
+				AuthContextEntity: config.AuthContextEntity,
+				Metadata:          config.Metadata,
+				Attributes:        config.ContextAttributesCache,
+			})
 		switch {
 		case errors.Is(err, identity.ErrSessionRevoked):
 			return nil, action.NewError(401, errcode.SessionRevoked, "This API key was revoked.")
@@ -131,10 +135,11 @@ func authenticateToken(
 		userID,
 		functionID,
 		claims.IssuedAt,
-		config.AuthContextEntity,
-		config.Metadata,
-		config.ContextAttributesCache,
-		nil,
+		authctx.Sources{
+			AuthContextEntity: config.AuthContextEntity,
+			Metadata:          config.Metadata,
+			Attributes:        config.ContextAttributesCache,
+		},
 	)
 	switch {
 	case errors.Is(err, identity.ErrSessionRevoked):
@@ -251,11 +256,12 @@ func (h *identityHarness) startSupportSession(
 	token, key, err := identity.CreateAPIKey(
 		ctx,
 		h.pool,
-		tenant,
-		member.ID,
-		"support session",
-		&expires,
-		nil,
+		identity.NewAPIKey{
+			TenantID:  tenant,
+			MemberID:  member.ID,
+			Name:      "support session",
+			ExpiresAt: &expires,
+		},
 		now,
 	)
 	require.NoError(h.t, err)

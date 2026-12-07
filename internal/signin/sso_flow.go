@@ -59,7 +59,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 	return &SSODiscovery{
 		Available: true,
 		TenantID:  tenants[0],
-		Protocol:  string(kind),
+		Protocol:  kind,
 		StartURL:  start,
 	}, nil
 }

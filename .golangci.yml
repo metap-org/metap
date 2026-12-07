@@ -66,6 +66,9 @@ linters:
         slice-service-no-driver:
           files:
             - "**/internal/admin/*/service.go"
+            - "**/internal/admin/users/roles.go"
+            - "**/internal/admin/users/invitations.go"
+            - "**/internal/admin/users/serviceaccounts.go"
           deny:
             - pkg: github.com/jackc/pgx
               desc: a slice's service reaches the database through its Store (store.go), implemented in pgstore.go

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -190,30 +191,10 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 		fmt.Fprintln(out, migrateUsage)
 		return errors.New("a migrate command is required")
 	}
-	command, rest := args[0], args[1:]
-	flags := flag.NewFlagSet("migrate "+command, flag.ContinueOnError)
-	flags.SetOutput(out)
-	var renames renameFlags
-	dir := flags.String("dir", opts.MigrationsDir, "migration files")
-	check := flags.Bool("check", false, "")
-	allowType := flags.Bool("allow-type-change", false, "")
-	dryRun := flags.Bool("dry-run", false, "")
-	to := flags.Int64("to", -1, "")
-	allowDataLoss := flags.Bool("allow-data-loss", false, "")
-	includeFirst := flags.Bool("include-first", false, "")
-	platform := flags.Bool("platform", false, "")
-	yes := flags.Bool("yes", false, "")
-	flags.Var(&renames, "rename", "")
-	// The name may come before the flags.
-	var name string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		name, rest = rest[0], rest[1:]
-	}
-	if err := flags.Parse(rest); err != nil {
+	command := args[0]
+	f, err := parseMigrateFlags(command, args[1:], opts, out)
+	if err != nil {
 		return err
-	}
-	if flags.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 
 	registry := metadata.NewMetadataRegistry()
@@ -227,145 +208,238 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 
 	switch command {
 	case "generate":
-		return generateMigration(*dir, name, entities, reconciler.GenerateOptions{
-			Renames:         renames,
-			AllowTypeChange: *allowType,
-		}, *check, out)
+		return generateMigration(f.dir, f.name, entities, reconciler.GenerateOptions{
+			Renames:         f.renames,
+			AllowTypeChange: f.allowType,
+		}, f.check, out)
 	case "new":
-		return newMigration(*dir, name, out)
+		return newMigration(f.dir, f.name, out)
 	case "status", "up", "down", "baseline":
 	default:
 		fmt.Fprintln(out, migrateUsage)
 		return fmt.Errorf("unknown migrate command %q", command)
 	}
 
-	_ = godotenv.Load()
-	if err := config.LoadFileFromEnv(); err != nil {
-		return err
-	}
-	databaseURL, err := env.Require("DATABASE_URL")
+	pool, err := migrationPool(ctx)
 	if err != nil {
 		return err
-	}
-	pool, err := db.ConnectForMigrate(ctx, databaseURL)
-	if err != nil {
-		return fmt.Errorf("connecting to postgres: %w", err)
 	}
 	defer pool.Close()
 
 	switch command {
 	case "status":
-		r, err := inspectSchema(ctx, pool, opts, entities)
-		if err != nil {
-			return err
-		}
-		for _, w := range r.warnings {
-			fmt.Fprintln(out, "warning: "+w)
-		}
-		if len(r.problems) == 0 {
-			fmt.Fprintln(out, "up to date: the database has everything this build needs")
-			return nil
-		}
-		for _, p := range r.problems {
-			fmt.Fprintln(out, p)
-		}
-		return ErrSchemaNotReady
+		return migrateStatus(ctx, pool, opts, entities, out)
 	case "up":
-		return migrateUp(ctx, pool, opts, *dryRun, out)
+		return migrateUp(ctx, pool, opts, f.dryRun, out)
 	case "down":
-		set := opts.Name
-		var state dbmigrate.State
-		if *platform {
-			set = "platform"
-			state, err = dbmigrate.PlatformState(ctx, pool, migrations.FS)
-		} else {
-			state, err = opts.product().State(ctx, pool)
-		}
-		if err != nil {
-			return err
-		}
-		if *to < 0 {
-			return fmt.Errorf(
-				"name the version to return to with --to (%s has applied %v; the one before the newest undoes just that one)",
-				set,
-				state.Applied,
-			)
-		}
-		// Which database, before anything is read as being about to happen to it. No password.
-		target := pool.Config().ConnConfig
-		fmt.Fprintf(
-			out,
-			"Database %q on %s:%d, %s migrations\n",
-			target.Database,
-			target.Host,
-			target.Port,
-			set,
-		)
-		show := func(plan dbmigrate.RollbackPlan) error {
-			plan.Describe(out)
-			return plan.Confirm(dbmigrate.Confirmation{
-				Yes:           *yes,
-				AllowDataLoss: *allowDataLoss,
-				IncludeFirst:  *includeFirst,
-			})
-		}
-		var done []int64
-		if *platform {
-			done, err = dbmigrate.Rollback(ctx, pool, migrations.FS, *to, show)
-		} else {
-			done, err = opts.product().Down(ctx, pool, *to, show)
-		}
-		if err != nil {
-			return err
-		}
-		if len(done) == 0 {
-			fmt.Fprintf(out, "nothing to roll back: no applied migration is newer than %d\n", *to)
-			return nil
-		}
-		fmt.Fprintf(out, "rolled back: %v\n", done)
-		return nil
-	default: // baseline
-		verify := func(ctx context.Context) error {
-			state, err := dbmigrate.PlatformState(ctx, pool, migrations.FS)
-			if err != nil {
-				return err
-			}
-			if len(state.Pending) > 0 {
-				return fmt.Errorf(
-					"%d platform migrations are not applied: apply them first",
-					len(state.Pending),
-				)
-			}
-			var missing []string
-			for _, entity := range entities {
-				gap, err := reconciler.Check(ctx, pool, entity)
-				if err != nil {
-					return err
-				}
-				for _, m := range gap.Missing {
-					missing = append(missing, entity.Name+": "+m)
-				}
-			}
-			if len(missing) > 0 {
-				return fmt.Errorf(
-					"the database does not have everything, so its migrations cannot be recorded as applied:\n  - %s",
-					strings.Join(missing, "\n  - "),
-				)
-			}
-			if !*yes {
-				return errors.New(
-					"the database has every table, column, index and constraint. Nothing was recorded: repeat with --yes",
-				)
-			}
-			return nil
-		}
-		recorded, err := opts.product().Baseline(ctx, pool, verify)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "recorded as applied without running: %v\n", recorded)
+		return migrateDown(ctx, pool, opts, f, out)
+	default:
+		return migrateBaseline(ctx, pool, opts, entities, f.yes, out)
+	}
+}
+
+type migrateFlags struct {
+	dir, name                               string
+	renames                                 renameFlags
+	to                                      int64
+	check, allowType, dryRun, allowDataLoss bool
+	includeFirst, platform, yes             bool
+}
+
+func parseMigrateFlags(
+	command string,
+	rest []string,
+	opts Options,
+	out io.Writer,
+) (migrateFlags, error) {
+	var f migrateFlags
+	flags := flag.NewFlagSet("migrate "+command, flag.ContinueOnError)
+	flags.SetOutput(out)
+	flags.StringVar(&f.dir, "dir", opts.MigrationsDir, "migration files")
+	flags.BoolVar(&f.check, "check", false, "")
+	flags.BoolVar(&f.allowType, "allow-type-change", false, "")
+	flags.BoolVar(&f.dryRun, "dry-run", false, "")
+	flags.Int64Var(&f.to, "to", -1, "")
+	flags.BoolVar(&f.allowDataLoss, "allow-data-loss", false, "")
+	flags.BoolVar(&f.includeFirst, "include-first", false, "")
+	flags.BoolVar(&f.platform, "platform", false, "")
+	flags.BoolVar(&f.yes, "yes", false, "")
+	flags.Var(&f.renames, "rename", "")
+	// The name may come before the flags.
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		f.name, rest = rest[0], rest[1:]
+	}
+	if err := flags.Parse(rest); err != nil {
+		return f, err
+	}
+	if flags.NArg() > 0 {
+		return f, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+	return f, nil
+}
+
+// migrationPool connects to the database the environment or CONFIG_FILE names.
+func migrationPool(ctx context.Context) (*pgxpool.Pool, error) {
+	_ = godotenv.Load()
+	if err := config.LoadFileFromEnv(); err != nil {
+		return nil, err
+	}
+	databaseURL, err := env.Require("DATABASE_URL")
+	if err != nil {
+		return nil, err
+	}
+	pool, err := db.ConnectForMigrate(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to postgres: %w", err)
+	}
+	return pool, nil
+}
+
+func migrateStatus(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	entities []metadata.EntityDefinition,
+	out io.Writer,
+) error {
+	r, err := inspectSchema(ctx, pool, opts, entities)
+	if err != nil {
+		return err
+	}
+	for _, w := range r.warnings {
+		fmt.Fprintln(out, "warning: "+w)
+	}
+	if len(r.problems) == 0 {
+		fmt.Fprintln(out, "up to date: the database has everything this build needs")
 		return nil
 	}
+	for _, p := range r.problems {
+		fmt.Fprintln(out, p)
+	}
+	return ErrSchemaNotReady
+}
+
+func migrateDown(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	f migrateFlags,
+	out io.Writer,
+) error {
+	set := opts.Name
+	var state dbmigrate.State
+	var err error
+	if f.platform {
+		set = "platform"
+		state, err = dbmigrate.PlatformState(ctx, pool, migrations.FS)
+	} else {
+		state, err = opts.product().State(ctx, pool)
+	}
+	if err != nil {
+		return err
+	}
+	if f.to < 0 {
+		return fmt.Errorf(
+			"name the version to return to with --to (%s has applied %v; the one before the newest undoes just that one)",
+			set,
+			state.Applied,
+		)
+	}
+	// Which database, before anything is read as being about to happen to it. No password.
+	target := pool.Config().ConnConfig
+	fmt.Fprintf(
+		out,
+		"Database %q on %s:%d, %s migrations\n",
+		target.Database,
+		target.Host,
+		target.Port,
+		set,
+	)
+	show := func(plan dbmigrate.RollbackPlan) error {
+		plan.Describe(out)
+		return plan.Confirm(dbmigrate.Confirmation{
+			Yes:           f.yes,
+			AllowDataLoss: f.allowDataLoss,
+			IncludeFirst:  f.includeFirst,
+		})
+	}
+	var done []int64
+	if f.platform {
+		done, err = dbmigrate.Rollback(ctx, pool, migrations.FS, f.to, show)
+	} else {
+		done, err = opts.product().Down(ctx, pool, f.to, show)
+	}
+	if err != nil {
+		return err
+	}
+	if len(done) == 0 {
+		fmt.Fprintf(out, "nothing to roll back: no applied migration is newer than %d\n", f.to)
+		return nil
+	}
+	fmt.Fprintf(out, "rolled back: %v\n", done)
+	return nil
+}
+
+func migrateBaseline(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	opts Options,
+	entities []metadata.EntityDefinition,
+	yes bool,
+	out io.Writer,
+) error {
+	verify := func(ctx context.Context) error {
+		if err := verifyComplete(ctx, pool, entities); err != nil {
+			return err
+		}
+		if !yes {
+			return errors.New(
+				"the database has every table, column, index and constraint. Nothing was recorded: repeat with --yes",
+			)
+		}
+		return nil
+	}
+	recorded, err := opts.product().Baseline(ctx, pool, verify)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "recorded as applied without running: %v\n", recorded)
+	return nil
+}
+
+// verifyComplete refuses a database that lacks a platform migration or anything an entity needs.
+func verifyComplete(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	entities []metadata.EntityDefinition,
+) error {
+	state, err := dbmigrate.PlatformState(ctx, pool, migrations.FS)
+	if err != nil {
+		return err
+	}
+	if len(state.Pending) > 0 {
+		return fmt.Errorf(
+			"%d platform migrations are not applied: apply them first",
+			len(state.Pending),
+		)
+	}
+	var missing []string
+	for _, entity := range entities {
+		gap, err := reconciler.Check(ctx, pool, entity)
+		if err != nil {
+			return err
+		}
+		for _, m := range gap.Missing {
+			missing = append(missing, entity.Name+": "+m)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf(
+			"the database does not have everything, so its migrations cannot be recorded as applied:\n  - %s",
+			strings.Join(missing, "\n  - "),
+		)
+	}
+	return nil
 }
 
 func migrateUp(
@@ -410,9 +484,10 @@ type renameFlags []reconciler.Rename
 func (f *renameFlags) String() string { return "" }
 
 func (f *renameFlags) Set(v string) error {
-	table, pair, ok := strings.Cut(v, ":")
-	from, to, ok2 := strings.Cut(pair, "=")
-	if !ok || !ok2 || table == "" || from == "" || to == "" {
+	// A missing ":" leaves pair empty, and a missing "=" leaves to empty.
+	table, pair, _ := strings.Cut(v, ":")
+	from, to, _ := strings.Cut(pair, "=")
+	if slices.Contains([]string{table, from, to}, "") {
 		return fmt.Errorf("want table:old=new, got %q", v)
 	}
 	*f = append(*f, reconciler.Rename{

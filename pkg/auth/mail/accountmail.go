@@ -21,6 +21,9 @@ import (
 	"time"
 )
 
+// mailTime is how a deadline reads in an email.
+const mailTime = "2006-01-02 15:04 UTC"
+
 // SendTimeout bounds one email (connect + conversation).
 const SendTimeout = 10 * time.Second
 
@@ -110,7 +113,7 @@ Nhận lời mời / Accept the invitation:
 
 Link hết hạn lúc / The link expires at %[5]s.
 Nếu bạn không chờ thư này, cứ bỏ qua. / If you weren't expecting this, ignore it.
-`, inviter, tenant, inv.Link, next, inv.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+`, inviter, tenant, inv.Link, next, inv.ExpiresAt.UTC().Format(mailTime))
 	return m.deliver(ctx, inv.To, "Lời mời tham gia "+tenant+" / Invitation to "+tenant, body)
 }
 
@@ -131,7 +134,7 @@ Someone asked to reset the password of this account.
 Link dùng được một lần, hết hạn lúc / Single use, expires at %s.
 Đặt xong, mọi phiên đăng nhập đang mở sẽ bị đăng xuất. / Every open session is signed out afterwards.
 Nếu không phải bạn yêu cầu, cứ bỏ qua thư này: mật khẩu không đổi. / If it wasn't you, ignore this email: your password stays the same.
-`, r.Link, r.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+`, r.Link, r.ExpiresAt.UTC().Format(mailTime))
 	return m.deliver(ctx, r.To, "Đặt lại mật khẩu / Reset your password", body)
 }
 
@@ -157,7 +160,7 @@ Nếu không phải bạn, cứ bỏ qua thư này: sẽ không có gì được
 		v.TenantName,
 		v.TenantName,
 		v.Link,
-		v.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"),
+		v.ExpiresAt.UTC().Format(mailTime),
 	)
 	return m.deliver(ctx, v.To, "Xác nhận đăng ký / Confirm your signup", body)
 }
@@ -197,7 +200,7 @@ Lý do / Reason: %[4]s
 
 Việc này chỉ hoàn tất sau %[5]s. Nếu bạn không đồng ý, hủy yêu cầu trong phần quản trị trước thời điểm đó.
 It completes only after %[5]s. If you do not agree, cancel it in the admin area before then.
-`, tenant, n.NewOwner, n.RequestedBy, n.Reason, n.EffectiveAt.UTC().Format("2006-01-02 15:04 UTC"))
+`, tenant, n.NewOwner, n.RequestedBy, n.Reason, n.EffectiveAt.UTC().Format(mailTime))
 	}
 	return m.deliver(ctx, n.To, subject, body)
 }
@@ -224,7 +227,7 @@ Nếu đây là nhầm lẫn, huỷ việc xoá bằng liên kết này / If thi
 `,
 		n.TenantName,
 		n.RequestedBy,
-		n.EffectiveAt.UTC().Format("2006-01-02 15:04 UTC"),
+		n.EffectiveAt.UTC().Format(mailTime),
 		n.CancelLink,
 	)
 	return m.deliver(ctx, n.To, subject, body)

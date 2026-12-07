@@ -53,9 +53,7 @@ func callbackURL(publicURL string) string {
 // checkIssuer is the 400 for an issuer that is not https (plain http is accepted only for loopback,
 // local development providers). Pure.
 func checkIssuer(issuer string) error {
-	u, err := url.Parse(issuer)
-	if err != nil || u.Host == "" ||
-		!(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+	if !sso.SecureProviderURL(issuer) {
 		return bad("`issuerUrl` must be an https URL.")
 	}
 	return nil
@@ -95,16 +93,9 @@ func (a *accessSettings) roles() []string {
 // checkAccess checks and normalises the shape of the shared settings; every refusal is a 400 with the
 // reason. That the named roles exist, and who may enforce, need the tenant and are the service's. Pure.
 func checkAccess(in accessInput, publicURL string) (*accessSettings, error) {
-	var domains []string
-	for _, d := range in.EmailDomains {
-		d = strings.ToLower(strings.TrimSpace(d))
-		if !emailDomainPattern.MatchString(d) {
-			return nil, bad("`" + d + "` is not an email domain.")
-		}
-		domains = append(domains, d)
-	}
-	if len(domains) > 20 {
-		return nil, bad("At most 20 email domains.")
+	domains, err := checkDomains(in.EmailDomains)
+	if err != nil {
+		return nil, err
 	}
 	// The landing page must be on the service's own origin: the callback redirects there with a fresh
 	// session cookie, so it cannot point anywhere else.
@@ -117,25 +108,9 @@ func checkAccess(in accessInput, publicURL string) (*accessSettings, error) {
 		return nil, bad("People provisioned by single sign-on cannot start as admin.")
 	}
 	roleClaim := strings.TrimSpace(in.RoleClaim)
-	roleMap := map[string]string{}
-	for value, mapped := range in.RoleMap {
-		value, mapped = strings.TrimSpace(value), strings.TrimSpace(mapped)
-		if value == "" || mapped == "" {
-			return nil, bad("`roleMap` needs a provider value and a role on every line.")
-		}
-		roleMap[value] = mapped
-	}
-	if len(roleMap) > 50 {
-		return nil, bad("At most 50 role mappings.")
-	}
-	if len(roleMap) > 0 && roleClaim == "" {
-		return nil, bad("`roleClaim` is required when `roleMap` is set.")
-	}
-	for _, mapped := range roleMap {
-		// Like `defaultRole`: the provider never decides who administers the workspace.
-		if mapped == permission.RoleAdmin || mapped == access.RolePlatformAdmin {
-			return nil, bad("A provider group cannot be mapped to " + mapped + ".")
-		}
+	roleMap, err := checkRoleMap(in.RoleMap, roleClaim)
+	if err != nil {
+		return nil, err
 	}
 	if in.Enforced && !in.Enabled {
 		return nil, bad("Single sign-on must be enabled to be enforced.")
@@ -241,4 +216,43 @@ func checkNameID(format, emailAttribute string) error {
 		)
 	}
 	return nil
+}
+
+func checkDomains(in []string) ([]string, error) {
+	var domains []string
+	for _, d := range in {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if !emailDomainPattern.MatchString(d) {
+			return nil, bad("`" + d + "` is not an email domain.")
+		}
+		domains = append(domains, d)
+	}
+	if len(domains) > 20 {
+		return nil, bad("At most 20 email domains.")
+	}
+	return domains, nil
+}
+
+func checkRoleMap(in map[string]string, roleClaim string) (map[string]string, error) {
+	roleMap := map[string]string{}
+	for value, mapped := range in {
+		value, mapped = strings.TrimSpace(value), strings.TrimSpace(mapped)
+		if value == "" || mapped == "" {
+			return nil, bad("`roleMap` needs a provider value and a role on every line.")
+		}
+		roleMap[value] = mapped
+	}
+	if len(roleMap) > 50 {
+		return nil, bad("At most 50 role mappings.")
+	}
+	if len(roleMap) > 0 && roleClaim == "" {
+		return nil, bad("`roleClaim` is required when `roleMap` is set.")
+	}
+	for _, mapped := range roleMap {
+		// Like `defaultRole`: the provider never decides who administers the workspace.
+		if mapped == permission.RoleAdmin || mapped == access.RolePlatformAdmin {
+			return nil, bad("A provider group cannot be mapped to " + mapped + ".")
+		}
+	}
+	return roleMap, nil
 }

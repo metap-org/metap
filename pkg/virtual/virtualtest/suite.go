@@ -30,125 +30,141 @@ func rec(kind string) virtual.Record {
 
 // Run runs the suite against a store.
 func Run(t *testing.T, newRepo Factory) {
+	t.Run(
+		"a scope limited on a dimension hides the rest",
+		func(t *testing.T) { scopeHidesTheRest(t, newRepo) },
+	)
+	t.Run("a filter narrows the result", func(t *testing.T) { filterNarrows(t, newRepo) })
+	t.Run(
+		"pages cover every record exactly once",
+		func(t *testing.T) { pagesCoverEveryRecordOnce(t, newRepo) },
+	)
+	t.Run(
+		"writes are bound to scope and version",
+		func(t *testing.T) { writesAreBound(t, newRepo) },
+	)
+}
+
+func scopeHidesTheRest(t *testing.T, newRepo Factory) {
 	ctx := context.Background()
+	repo, seed := newRepo(t)
+	inZ1, inZ2 := rec("a"), rec("a")
+	seed(map[string]string{"zone": "z1"}, inZ1)
+	seed(map[string]string{"zone": "z2"}, inZ2)
+	s := scope.All().Limit("zone", "z1")
 
-	t.Run("a scope limited on a dimension hides the rest", func(t *testing.T) {
-		repo, seed := newRepo(t)
-		inZ1, inZ2 := rec("a"), rec("a")
-		seed(map[string]string{"zone": "z1"}, inZ1)
-		seed(map[string]string{"zone": "z2"}, inZ2)
-		s := scope.All().Limit("zone", "z1")
+	page, err := repo.Find(ctx, virtual.Query{
+		Scope: s,
+		Limit: 50,
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 1)
+	assert.Equal(t, inZ1.ID, page.Records[0].ID)
 
+	_, err = repo.FindOne(ctx, s, inZ2.ID)
+	assert.ErrorIs(t, err, virtual.ErrNotFound)
+}
+
+func filterNarrows(t *testing.T, newRepo Factory) {
+	ctx := context.Background()
+	repo, seed := newRepo(t)
+	seed(nil, rec("x"))
+	seed(nil, rec("y"))
+	page, err := repo.Find(ctx, virtual.Query{
+		Scope:   scope.All(),
+		Limit:   50,
+		Filters: [][2]string{{"kind", "x"}},
+	})
+	require.NoError(t, err)
+	assert.Len(t, page.Records, 1)
+}
+
+func pagesCoverEveryRecordOnce(t *testing.T, newRepo Factory) {
+	ctx := context.Background()
+	repo, seed := newRepo(t)
+	if !repo.Capabilities().Cursor {
+		t.Skip("store has no cursor paging")
+	}
+	want := map[uuid.UUID]bool{}
+	for i := 0; i < 5; i++ {
+		r := rec("p")
+		want[r.ID] = true
+		seed(nil, r)
+	}
+	got := map[uuid.UUID]int{}
+	var cursor *string
+	for pages := 0; pages < 10; pages++ {
 		page, err := repo.Find(ctx, virtual.Query{
-			Scope: s,
-			Limit: 50,
+			Scope:  scope.All(),
+			Limit:  2,
+			Cursor: cursor,
 		})
 		require.NoError(t, err)
-		require.Len(t, page.Records, 1)
-		assert.Equal(t, inZ1.ID, page.Records[0].ID)
+		for _, r := range page.Records {
+			got[r.ID]++
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	require.Len(t, got, len(want))
+	for id, n := range got {
+		assert.True(t, want[id])
+		assert.Equal(t, 1, n, "record returned more than once")
+	}
+}
 
-		_, err = repo.FindOne(ctx, s, inZ2.ID)
-		assert.ErrorIs(t, err, virtual.ErrNotFound)
+func writesAreBound(t *testing.T, newRepo Factory) {
+	ctx := context.Background()
+	repo, _ := newRepo(t)
+	w, ok := repo.(virtual.Writer)
+	if !ok {
+		t.Skip("store is read-only")
+	}
+	s := scope.All()
+	now := time.Now().UTC()
+	in, err := w.Insert(ctx, s, virtual.Record{
+		ID:        uuid.New(),
+		Data:      map[string]any{"kind": "a"},
+		Version:   1,
+		CreatedAt: now,
+		UpdatedAt: now,
 	})
+	require.NoError(t, err)
 
-	t.Run("a filter narrows the result", func(t *testing.T) {
-		repo, seed := newRepo(t)
-		seed(nil, rec("x"))
-		seed(nil, rec("y"))
-		page, err := repo.Find(ctx, virtual.Query{
-			Scope:   scope.All(),
-			Limit:   50,
-			Filters: [][2]string{{"kind", "x"}},
-		})
-		require.NoError(t, err)
-		assert.Len(t, page.Records, 1)
-	})
+	got, err := repo.FindOne(ctx, s, in.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "a", got.Data["kind"])
 
-	t.Run("pages cover every record exactly once", func(t *testing.T) {
-		repo, seed := newRepo(t)
-		if !repo.Capabilities().Cursor {
-			t.Skip("store has no cursor paging")
-		}
-		want := map[uuid.UUID]bool{}
-		for i := 0; i < 5; i++ {
-			r := rec("p")
-			want[r.ID] = true
-			seed(nil, r)
-		}
-		got := map[uuid.UUID]int{}
-		var cursor *string
-		for pages := 0; pages < 10; pages++ {
-			page, err := repo.Find(ctx, virtual.Query{
-				Scope:  scope.All(),
-				Limit:  2,
-				Cursor: cursor,
-			})
-			require.NoError(t, err)
-			for _, r := range page.Records {
-				got[r.ID]++
-			}
-			if page.NextCursor == nil {
-				break
-			}
-			cursor = page.NextCursor
-		}
-		require.Len(t, got, len(want))
-		for id, n := range got {
-			assert.True(t, want[id])
-			assert.Equal(t, 1, n, "record returned more than once")
-		}
-	})
+	elsewhere := scope.All().Limit("zone", "somewhere-else")
+	_, err = w.Update(ctx, elsewhere, in.ID, 1, map[string]any{"kind": "b"})
+	assert.ErrorIs(
+		t,
+		err,
+		virtual.ErrNotFound,
+		"a scope that does not reach the record cannot update it",
+	)
+	_, err = w.Delete(ctx, elsewhere, in.ID, 1)
+	assert.ErrorIs(
+		t,
+		err,
+		virtual.ErrNotFound,
+		"a scope that does not reach the record cannot delete it",
+	)
 
-	t.Run("writes are bound to scope and version", func(t *testing.T) {
-		repo, _ := newRepo(t)
-		w, ok := repo.(virtual.Writer)
-		if !ok {
-			t.Skip("store is read-only")
-		}
-		s := scope.All()
-		now := time.Now().UTC()
-		in, err := w.Insert(ctx, s, virtual.Record{
-			ID:        uuid.New(),
-			Data:      map[string]any{"kind": "a"},
-			Version:   1,
-			CreatedAt: now,
-			UpdatedAt: now,
-		})
-		require.NoError(t, err)
+	_, err = w.Update(ctx, s, in.ID, 9, map[string]any{"kind": "b"})
+	assert.ErrorIs(t, err, virtual.ErrVersionConflict)
 
-		got, err := repo.FindOne(ctx, s, in.ID)
-		require.NoError(t, err)
-		assert.Equal(t, "a", got.Data["kind"])
+	up, err := w.Update(ctx, s, in.ID, 1, map[string]any{"kind": "b"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, up.Version)
+	assert.Equal(t, "b", up.Data["kind"])
 
-		elsewhere := scope.All().Limit("zone", "somewhere-else")
-		_, err = w.Update(ctx, elsewhere, in.ID, 1, map[string]any{"kind": "b"})
-		assert.ErrorIs(
-			t,
-			err,
-			virtual.ErrNotFound,
-			"a scope that does not reach the record cannot update it",
-		)
-		_, err = w.Delete(ctx, elsewhere, in.ID, 1)
-		assert.ErrorIs(
-			t,
-			err,
-			virtual.ErrNotFound,
-			"a scope that does not reach the record cannot delete it",
-		)
-
-		_, err = w.Update(ctx, s, in.ID, 9, map[string]any{"kind": "b"})
-		assert.ErrorIs(t, err, virtual.ErrVersionConflict)
-
-		up, err := w.Update(ctx, s, in.ID, 1, map[string]any{"kind": "b"})
-		require.NoError(t, err)
-		assert.EqualValues(t, 2, up.Version)
-		assert.Equal(t, "b", up.Data["kind"])
-
-		_, err = w.Delete(ctx, s, in.ID, 1)
-		assert.ErrorIs(t, err, virtual.ErrVersionConflict)
-		_, err = w.Delete(ctx, s, in.ID, 2)
-		require.NoError(t, err)
-		_, err = repo.FindOne(ctx, s, in.ID)
-		assert.ErrorIs(t, err, virtual.ErrNotFound)
-	})
+	_, err = w.Delete(ctx, s, in.ID, 1)
+	assert.ErrorIs(t, err, virtual.ErrVersionConflict)
+	_, err = w.Delete(ctx, s, in.ID, 2)
+	require.NoError(t, err)
+	_, err = repo.FindOne(ctx, s, in.ID)
+	assert.ErrorIs(t, err, virtual.ErrNotFound)
 }

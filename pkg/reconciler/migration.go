@@ -153,18 +153,17 @@ type MigrationOutcome struct {
 }
 
 // RunMigration runs one MigrationOp end to end: preflight -> apply policy -> batched transform
-// (only the rows still needing it — idempotent, safe to call again). migrationID identifies
+// (only the rows still needing it — idempotent, safe to call again). job.ID identifies
 // this run in meta_reconciler_backfill_progress/quarantine rows (checkpoint/resume key) —
 // callers should pass something stable across retries of the *same* logical migration.
 func RunMigration(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
-	entityName, table string,
+	job Job,
 	op MigrationOp,
 	policy QuarantinePolicy,
-	migrationID string,
 ) (MigrationOutcome, error) {
+	tenantID, table, migrationID := job.TenantID, job.Table, job.ID
 	report, err := Preflight(ctx, pool, tenantID, table, op)
 	if err != nil {
 		return MigrationOutcome{}, err
@@ -213,25 +212,14 @@ func RunMigration(
 		return outcome, nil
 	}
 
-	opID := fmt.Sprintf("migration:%s:%s", table, migrationID)
+	batch := job
+	batch.ID = fmt.Sprintf("migration:%s:%s", table, migrationID)
 	setClause, whereExtra, hasSQL, err := applySQL(op, table, policy)
 	if err != nil {
 		return outcome, err
 	}
 	if hasSQL {
-		// ScopeSingleTenant: every current caller of RunMigration already reconciles one real
-		// tenant at a time.
-		if err := RunBatchedUpdate(
-			ctx,
-			pool,
-			tenantID,
-			entityName,
-			table,
-			opID,
-			setClause,
-			whereExtra,
-			ScopeSingleTenant,
-		); err != nil {
+		if err := RunBatchedUpdate(ctx, pool, batch, setClause, whereExtra); err != nil {
 			return outcome, err
 		}
 	}

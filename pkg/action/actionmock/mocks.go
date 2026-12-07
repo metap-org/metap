@@ -542,7 +542,16 @@ func (_c *Backend_List_Call) RunAndReturn(run func(ctx context.Context, entity s
 }
 
 // Transition provides a mock function for the type Backend
-func (_mock *Backend) Transition(ctx context.Context, entity string, id uuid.UUID, action1 string, expectedVersion int32, data action.Object, rc *permission.RequestContext, reason *string) (action.Record, error) {
+func (_mock *Backend) Transition(
+	ctx context.Context,
+	entity string,
+	id uuid.UUID,
+	move action.Move,
+	data action.Object,
+	rc *permission.RequestContext,
+	reason *string,
+) (action.Record, error) {
+	action1, expectedVersion := move.Action, move.ExpectedVersion
 	ret := _mock.Called(ctx, entity, id, action1, expectedVersion, data, rc, reason)
 
 	if len(ret) == 0 {

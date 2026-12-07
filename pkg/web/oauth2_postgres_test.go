@@ -50,13 +50,13 @@ var noRedirectClient = &http.Client{
 
 func oauthFormRequest(
 	t *testing.T,
-	method, url_ string,
+	method, target string,
 	token string,
 	form url.Values,
 	basicUser, basicPass string,
 ) *http.Response {
 	t.Helper()
-	req, err := http.NewRequest(method, url_, strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(method, target, strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if token != "" {

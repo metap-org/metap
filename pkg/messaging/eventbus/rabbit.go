@@ -77,44 +77,8 @@ func (b *RabbitEventBus) Subscribe(
 		return nil, err
 	}
 
-	dlqName := queue + ".dlq"
-	if _, err := ch.QueueDeclare(dlqName, true, false, false, false, nil); err != nil {
+	if err := declareQueues(ch, queue, routingKey, retryPolicy); err != nil {
 		return nil, err
-	}
-
-	queueArgs := amqp.Table{
-		"x-dead-letter-exchange":    "",
-		"x-dead-letter-routing-key": dlqName,
-	}
-	if _, err := ch.QueueDeclare(queue, true, false, false, false, queueArgs); err != nil {
-		return nil, err
-	}
-	if err := ch.QueueBind(queue, routingKey, exchange, false, nil); err != nil {
-		return nil, err
-	}
-
-	// Retry tiers: <queue>.retry.1, <queue>.retry.2, ... — a message sitting here until its
-	// x-message-ttl expires, at which point RabbitMQ dead-letters it back onto queue (the
-	// classic TTL+DLX "delay queue" pattern).
-	if retryPolicy != nil {
-		for i, delay := range retryPolicy.Delays {
-			tierQueue := queue + ".retry." + strconv.Itoa(i+1)
-			tierArgs := amqp.Table{
-				"x-message-ttl":             delay.Milliseconds(),
-				"x-dead-letter-exchange":    "",
-				"x-dead-letter-routing-key": queue,
-			}
-			if _, err := ch.QueueDeclare(
-				tierQueue,
-				true,
-				false,
-				false,
-				false,
-				tierArgs,
-			); err != nil {
-				return nil, err
-			}
-		}
 	}
 
 	if err := ch.Qos(prefetchCount, 0, false); err != nil {
@@ -128,42 +92,87 @@ func (b *RabbitEventBus) Subscribe(
 	slog.Info("subscribed", standard.LogQueue, queue, standard.LogRoutingKey, routingKey)
 
 	out := make(chan *ConsumedEvent)
-	go func() {
-		defer close(out)
-		for delivery := range deliveries {
-			var payload json.RawMessage
-			if err := json.Unmarshal(delivery.Body, &payload); err != nil {
-				slog.Warn(
-					"dropping malformed message, routed to dead-letter queue",
-					standard.LogQueue,
-					queue,
-					standard.LogError,
-					err,
-				)
-				_ = delivery.Nack(false, false)
-				continue
-			}
-			rk := delivery.RoutingKey
-			if orig, ok := delivery.Headers[originalRoutingKeyHeader].(string); ok {
-				rk = orig
-			}
-			select {
-			case out <- &ConsumedEvent{
-				RoutingKey:   rk,
-				Payload:      payload,
-				delivery:     delivery,
-				retryChannel: ch,
-				queue:        queue,
-			}:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	go forward(ctx, ch, queue, deliveries, out)
 	return out, nil
 }
 
 func (b *RabbitEventBus) Close() error {
 	_ = b.channel.Close()
 	return b.conn.Close()
+}
+
+// declareQueues declares the queue, its dead-letter queue and one retry tier per delay.
+func declareQueues(ch *amqp.Channel, queue, routingKey string, retryPolicy *RetryPolicy) error {
+	dlqName := queue + ".dlq"
+	if _, err := ch.QueueDeclare(dlqName, true, false, false, false, nil); err != nil {
+		return err
+	}
+	queueArgs := amqp.Table{
+		"x-dead-letter-exchange":    "",
+		"x-dead-letter-routing-key": dlqName,
+	}
+	if _, err := ch.QueueDeclare(queue, true, false, false, false, queueArgs); err != nil {
+		return err
+	}
+	if err := ch.QueueBind(queue, routingKey, exchange, false, nil); err != nil {
+		return err
+	}
+	if retryPolicy == nil {
+		return nil
+	}
+	// Retry tiers: <queue>.retry.1, <queue>.retry.2, ... — a message sits there until its
+	// x-message-ttl expires, at which point RabbitMQ dead-letters it back onto queue (the
+	// classic TTL+DLX "delay queue" pattern).
+	for i, delay := range retryPolicy.Delays {
+		tierArgs := amqp.Table{
+			"x-message-ttl":             delay.Milliseconds(),
+			"x-dead-letter-exchange":    "",
+			"x-dead-letter-routing-key": queue,
+		}
+		tier := queue + ".retry." + strconv.Itoa(i+1)
+		if _, err := ch.QueueDeclare(tier, true, false, false, false, tierArgs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forward turns deliveries into events until the broker closes the stream or ctx ends.
+func forward(
+	ctx context.Context,
+	ch *amqp.Channel,
+	queue string,
+	deliveries <-chan amqp.Delivery,
+	out chan<- *ConsumedEvent,
+) {
+	defer close(out)
+	for delivery := range deliveries {
+		var payload json.RawMessage
+		if err := json.Unmarshal(delivery.Body, &payload); err != nil {
+			slog.Warn(
+				"dropping malformed message, routed to dead-letter queue",
+				standard.LogQueue,
+				queue,
+				standard.LogError,
+				err,
+			)
+			_ = delivery.Nack(false, false)
+			continue
+		}
+		rk := delivery.RoutingKey
+		if orig, ok := delivery.Headers[originalRoutingKeyHeader].(string); ok {
+			rk = orig
+		}
+		select {
+		case out <- &ConsumedEvent{
+			RoutingKey:   rk,
+			Payload:      payload,
+			delivery:     delivery,
+			retryChannel: ch,
+			queue:        queue,
+		}:
+		case <-ctx.Done():
+			return
+		}
+	}
 }

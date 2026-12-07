@@ -23,6 +23,9 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// msgBadAuthorization says nothing about which part of the header was wrong.
+const msgBadAuthorization = "Missing or invalid authorization header."
+
 type callerKey struct{}
 
 // WithCaller is ctx carrying the authenticated caller a service acts as.
@@ -74,7 +77,7 @@ func Principal(ctx context.Context) (*permission.RequestContext, error) {
 		return nil, Err(
 			http.StatusUnauthorized,
 			errcode.Unauthorized,
-			"Missing or invalid authorization header.",
+			msgBadAuthorization,
 		)
 	}
 	return rc, nil
@@ -107,7 +110,7 @@ func Authenticated(ctx context.Context) (Caller, error) {
 		return Caller{}, Err(
 			http.StatusUnauthorized,
 			errcode.Unauthorized,
-			"Missing or invalid authorization header.",
+			msgBadAuthorization,
 		)
 	}
 	tenant, err := uuid.Parse(rc.TenantID)
@@ -246,7 +249,24 @@ func (a StoreAuditor) Record(
 	if a.Now != nil {
 		now = a.Now()
 	}
-	WriteAudit(ctx, a.Store, c.Tenant, c.Self, entity, id, verb, diff, now)
+	WriteAudit(ctx, a.Store, AuditedChange{
+		Tenant: c.Tenant,
+		Actor:  c.Self,
+		Entity: entity,
+		ID:     id,
+		Verb:   verb,
+		Diff:   diff,
+	}, now)
+}
+
+// AuditedChange is one audit entry of an administrative change.
+type AuditedChange struct {
+	Tenant uuid.UUID
+	Actor  uuid.UUID
+	Entity string
+	ID     uuid.UUID
+	Verb   audit.AuditAction
+	Diff   map[string][2]any
 }
 
 // WriteAudit records one audit entry for an administrative change: who (actor, uuid.Nil for none),
@@ -255,13 +275,10 @@ func (a StoreAuditor) Record(
 func WriteAudit(
 	ctx context.Context,
 	store audit.Store,
-	tenant, actor uuid.UUID,
-	entity string,
-	id uuid.UUID,
-	verb audit.AuditAction,
-	diff map[string][2]any,
+	change AuditedChange,
 	now time.Time,
 ) {
+	tenant, actor, entity, id, verb, diff := change.Tenant, change.Actor, change.Entity, change.ID, change.Verb, change.Diff
 	if store == nil {
 		return
 	}

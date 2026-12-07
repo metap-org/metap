@@ -324,11 +324,13 @@ func runOneStep(
 			ctx,
 			config.Webhook,
 			config.Secrets,
-			chain.TenantID,
-			chain.JobID,
-			chain.RunID,
-			chain.TriggerEntity,
-			chain.TriggerRecordID,
+			Firing{
+				TenantID:        chain.TenantID,
+				JobID:           chain.JobID,
+				RunID:           chain.RunID,
+				TriggerEntity:   chain.TriggerEntity,
+				TriggerRecordID: chain.TriggerRecordID,
+			},
 			step.TargetConfig,
 		)
 	case cron.TargetEmail:

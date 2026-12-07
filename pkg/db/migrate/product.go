@@ -14,6 +14,11 @@ import (
 
 const productLedger = "metap_product_migrations"
 
+const (
+	insertLedger = "INSERT INTO " + productLedger
+	updateLedger = "UPDATE " + productLedger
+)
+
 // The ledger lives next to the platform tables (search_path), so the platform migrations run first.
 const productLedgerDDL = `
 CREATE TABLE IF NOT EXISTS metap_product_migrations (
@@ -134,58 +139,8 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 			return err
 		}
 		for _, m := range state.Pending {
-			if !NoTransaction(m.SQL) {
-				if err := inTx(
-					ctx,
-					conn,
-					m.SQL,
-					"INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
-					p.Name,
-					m.Version,
-					m.Description,
-					m.Checksum[:],
-				); err != nil {
-					return fmt.Errorf("applying %s (nothing of it was kept): %w", m.Filename, err)
-				}
-				applied = append(applied, m.Version)
-				continue
-			}
 			row, started := rows[m.Version]
-			if started {
-				if err := sameChecksum(m, row.checksum); err != nil {
-					return err
-				}
-			} else if _, err := conn.Exec(ctx, "INSERT INTO "+productLedger+" (product, version, description, checksum, completed) VALUES ($1, $2, $3, $4, false)",
-				p.Name, m.Version, m.Description, m.Checksum[:]); err != nil {
-				return err
-			}
-			statements := Statements(m.SQL)
-			for i := row.done; i < len(statements); i++ {
-				if _, err := conn.Exec(ctx, statements[i]); err != nil {
-					return fmt.Errorf(
-						"applying %s, statement %d of %d (the earlier ones are kept; fix the cause and run up again, or run down): %w",
-						m.Filename,
-						i+1,
-						len(statements),
-						err,
-					)
-				}
-				if _, err := conn.Exec(
-					ctx,
-					"UPDATE "+productLedger+" SET statements_done = $3 WHERE product = $1 AND version = $2",
-					p.Name,
-					m.Version,
-					i+1,
-				); err != nil {
-					return err
-				}
-			}
-			if _, err := conn.Exec(
-				ctx,
-				"UPDATE "+productLedger+" SET completed = true, installed_on = now() WHERE product = $1 AND version = $2",
-				p.Name,
-				m.Version,
-			); err != nil {
+			if err := p.apply(ctx, conn, m, row, started); err != nil {
 				return err
 			}
 			applied = append(applied, m.Version)
@@ -193,6 +148,77 @@ func (p Product) Up(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 		return nil
 	})
 	return applied, err
+}
+
+// apply runs one pending migration. row is what an earlier, unfinished run recorded.
+func (p Product) apply(
+	ctx context.Context,
+	conn *pgxpool.Conn,
+	m Migration,
+	row productRow,
+	started bool,
+) error {
+	if !NoTransaction(m.SQL) {
+		if err := inTx(
+			ctx,
+			conn,
+			m.SQL,
+			insertLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
+			p.Name,
+			m.Version,
+			m.Description,
+			m.Checksum[:],
+		); err != nil {
+			return fmt.Errorf("applying %s (nothing of it was kept): %w", m.Filename, err)
+		}
+		return nil
+	}
+	if started {
+		if err := sameChecksum(m, row.checksum); err != nil {
+			return err
+		}
+	} else if _, err := conn.Exec(ctx, insertLedger+" (product, version, description, checksum, completed) VALUES ($1, $2, $3, $4, false)",
+		p.Name, m.Version, m.Description, m.Checksum[:]); err != nil {
+		return err
+	}
+	return p.applyStatements(ctx, conn, m, row.done)
+}
+
+// applyStatements runs a no-transaction migration from the first statement not yet recorded.
+func (p Product) applyStatements(
+	ctx context.Context,
+	conn *pgxpool.Conn,
+	m Migration,
+	done int,
+) error {
+	statements := Statements(m.SQL)
+	for i := done; i < len(statements); i++ {
+		if _, err := conn.Exec(ctx, statements[i]); err != nil {
+			return fmt.Errorf(
+				"applying %s, statement %d of %d (the earlier ones are kept; fix the cause and run up again, or run down): %w",
+				m.Filename,
+				i+1,
+				len(statements),
+				err,
+			)
+		}
+		if _, err := conn.Exec(
+			ctx,
+			updateLedger+" SET statements_done = $3 WHERE product = $1 AND version = $2",
+			p.Name,
+			m.Version,
+			i+1,
+		); err != nil {
+			return err
+		}
+	}
+	_, err := conn.Exec(
+		ctx,
+		updateLedger+" SET completed = true, installed_on = now() WHERE product = $1 AND version = $2",
+		p.Name,
+		m.Version,
+	)
+	return err
 }
 
 // Down returns the product to version to: it undoes the applied migrations newer than it, newest
@@ -233,42 +259,44 @@ func (p Product) Down(
 				return err
 			}
 		}
-		const forget = "DELETE FROM " + productLedger + " WHERE product = $1 AND version = $2"
 		for _, m := range targets {
-			if !NoTransaction(m.Down) {
-				if err := inTx(ctx, conn, m.Down, forget, p.Name, m.Version); err != nil {
-					return fmt.Errorf(
-						"rolling back %s (nothing of it was undone): %w",
-						m.Filename,
-						err,
-					)
-				}
-			} else {
-				// From here the migration is only partly in place: recorded as such first, so a failure
-				// leaves it visible and neither status nor boot takes it for applied. Up then runs it
-				// again from its first statement, down finishes undoing it.
-				if _, err := conn.Exec(
-					ctx,
-					"UPDATE "+productLedger+" SET completed = false, statements_done = 0 WHERE product = $1 AND version = $2",
-					p.Name,
-					m.Version,
-				); err != nil {
-					return err
-				}
-				for i, statement := range Statements(m.Down) {
-					if _, err := conn.Exec(ctx, statement); err != nil {
-						return fmt.Errorf("rolling back %s, statement %d: %w", m.Filename, i+1, err)
-					}
-				}
-				if _, err := conn.Exec(ctx, forget, p.Name, m.Version); err != nil {
-					return err
-				}
+			if err := p.undo(ctx, conn, m); err != nil {
+				return err
 			}
 			done = append(done, m.Version)
 		}
 		return nil
 	})
 	return done, err
+}
+
+// undo runs one down script and forgets the migration.
+func (p Product) undo(ctx context.Context, conn *pgxpool.Conn, m Migration) error {
+	const forget = "DELETE FROM " + productLedger + " WHERE product = $1 AND version = $2"
+	if !NoTransaction(m.Down) {
+		if err := inTx(ctx, conn, m.Down, forget, p.Name, m.Version); err != nil {
+			return fmt.Errorf("rolling back %s (nothing of it was undone): %w", m.Filename, err)
+		}
+		return nil
+	}
+	// From here the migration is only partly in place: recorded as such first, so a failure
+	// leaves it visible and neither status nor boot takes it for applied. Up then runs it
+	// again from its first statement, down finishes undoing it.
+	if _, err := conn.Exec(
+		ctx,
+		updateLedger+" SET completed = false, statements_done = 0 WHERE product = $1 AND version = $2",
+		p.Name,
+		m.Version,
+	); err != nil {
+		return err
+	}
+	for i, statement := range Statements(m.Down) {
+		if _, err := conn.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("rolling back %s, statement %d: %w", m.Filename, i+1, err)
+		}
+	}
+	_, err := conn.Exec(ctx, forget, p.Name, m.Version)
+	return err
 }
 
 // Baseline records every pending migration as applied without running it, for a database whose
@@ -317,7 +345,7 @@ func (p Product) Baseline(
 		for _, m := range state.Pending {
 			if _, err := tx.Exec(
 				ctx,
-				"INSERT INTO "+productLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
+				insertLedger+" (product, version, description, checksum) VALUES ($1, $2, $3, $4)",
 				p.Name,
 				m.Version,
 				m.Description,

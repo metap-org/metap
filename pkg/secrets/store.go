@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/metap-org/metap/pkg/kit/ascii"
 )
 
 // DbCreds carries a resolved tenant DSN.
@@ -35,7 +36,7 @@ type DbCreds struct {
 func TenantSecretRef(tenantID uuid.UUID, key string) string {
 	var b strings.Builder
 	for _, c := range key {
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		if ascii.IsAlnum(c) {
 			b.WriteRune(c)
 		} else {
 			b.WriteByte('_')

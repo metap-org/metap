@@ -12,6 +12,7 @@ package sso
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -70,7 +71,7 @@ func OAuth2LoginConfigFor(
 		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oauth2' AND enabled = true",
 	).Scan(&raw)
 	if err != nil {
-		if err == pgx.ErrNoRows {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err

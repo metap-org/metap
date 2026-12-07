@@ -15,6 +15,9 @@ package events
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/metap-org/metap/pkg/kit/ascii"
 )
 
 // RecordAction is the verb in an <entity>.record.<action> topic.
@@ -106,21 +109,21 @@ func ValidateTopic(topic string) error {
 		if word == "" {
 			return fmt.Errorf("event topic %q has an empty word", topic)
 		}
-		for _, c := range word {
-			ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
-				c == '_' ||
-				c == '-'
-			if !ok {
-				return fmt.Errorf(
-					"event topic %q: invalid character %q (wildcards are for subscribers only)",
-					topic,
-					c,
-				)
-			}
+		if i := strings.IndexFunc(word, notTopicCharacter); i >= 0 {
+			c, _ := utf8.DecodeRuneInString(word[i:])
+			return fmt.Errorf(
+				"event topic %q: invalid character %q (wildcards are for subscribers only)",
+				topic,
+				c,
+			)
 		}
 	}
 	if ParseTopic(topic).Kind != KindOther {
 		return fmt.Errorf("event topic %q is reserved for platform record/workflow events", topic)
 	}
 	return nil
+}
+
+func notTopicCharacter(c rune) bool {
+	return !ascii.IsAlnum(c) && c != '_' && c != '-'
 }

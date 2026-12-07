@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -32,14 +33,24 @@ type Options struct {
 	Resolve Resolver
 }
 
+// localKinds are the netip classes that never name a public host.
+var localKinds = []func(netip.Addr) bool{
+	netip.Addr.IsUnspecified,
+	netip.Addr.IsLoopback,
+	netip.Addr.IsPrivate,
+	netip.Addr.IsMulticast,
+	netip.Addr.IsLinkLocalUnicast,
+	netip.Addr.IsLinkLocalMulticast,
+	netip.Addr.IsInterfaceLocalMulticast,
+}
+
 // PublicAddress reports whether ip is one a customer's site could legitimately live on. It is the
 // one list of "inside the deployment, or not an address at all" every outbound client of this
 // platform uses (this package, the cron webhook executor, the SAML metadata fetch).
 func PublicAddress(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsPrivate() ||
-		ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() {
+	local := func(is func(netip.Addr) bool) bool { return is(ip) }
+	if !ip.IsValid() || slices.ContainsFunc(localKinds, local) {
 		return false
 	}
 	// Carrier-grade NAT, the "this network" block, documentation and benchmarking ranges and the

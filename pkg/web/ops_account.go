@@ -1,0 +1,110 @@
+// Operations on the caller's own account.
+
+package web
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/metap-org/metap/internal/admin"
+	"github.com/metap-org/metap/internal/admin/account"
+	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/internal/admin/mfa"
+	"github.com/metap-org/metap/pkg/action"
+)
+
+type tenantUsersIn struct {
+	Search string `query:"search"`
+	Limit  int32  `query:"limit"`
+}
+
+func registerAccountOperations(api huma.API, state *State, s *account.Service) {
+	const tag = "Account"
+	empty := &admin.Empty{}
+
+	adminOp(api, state, opOf("getMe", http.MethodGet, "/me", "The caller", tag),
+		func(ctx context.Context, _ *struct{}) (*account.Me, error) { return s.Get(ctx, empty) })
+	adminOp(
+		api,
+		state,
+		opOf("updateMyProfile", http.MethodPatch, "/me", "Change the caller's display name", tag),
+		func(ctx context.Context, in *bodyIn[account.UpdateProfileRequest]) (*account.Me, error) {
+			return s.UpdateProfile(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"listTenantUsers",
+			http.MethodGet,
+			"/tenant-users",
+			"Active members of the caller's tenant (for pickers)",
+			tag,
+		),
+		func(ctx context.Context, in *tenantUsersIn) (*account.ListTenantUsersResponse, error) {
+			return s.ListTenantUsers(ctx, &account.ListTenantUsersRequest{
+				Search: in.Search,
+				Limit:  in.Limit,
+			})
+		},
+	)
+	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
+		WithSink(action.NewSink(state.Router))
+	adminOp(
+		api,
+		state,
+		opOf("getMyMfa", http.MethodGet, "/me/mfa", "The caller's two-step sign-in status", tag),
+		func(ctx context.Context, _ *struct{}) (*mfa.MfaStatus, error) { return mfaSvc.Status(ctx) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"beginMfaEnrollment",
+			http.MethodPost,
+			"/me/mfa/enrollment",
+			"Start turning on two-step sign-in",
+			tag,
+		),
+		func(ctx context.Context, _ *struct{}) (*mfa.MfaEnrollment, error) { return mfaSvc.Begin(ctx) },
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"confirmMfaEnrollment",
+			http.MethodPost,
+			"/me/mfa/enrollment/confirm",
+			"Finish turning on two-step sign-in",
+			tag,
+		),
+		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*mfa.MfaRecoveryCodes, error) {
+			return mfaSvc.Confirm(ctx, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf("disableMyMfa", http.MethodPost, "/me/mfa/disable", "Turn off two-step sign-in", tag),
+		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*admin.Empty, error) {
+			return &admin.Empty{}, mfaSvc.Disable(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"regenerateRecoveryCodes",
+			http.MethodPost,
+			"/me/mfa/recovery-codes",
+			"Replace the caller's recovery codes",
+			tag,
+		),
+		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*mfa.MfaRecoveryCodes, error) {
+			return mfaSvc.RegenerateRecoveryCodes(ctx, &in.Body)
+		},
+	)
+}

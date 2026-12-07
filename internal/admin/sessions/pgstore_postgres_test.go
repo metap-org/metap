@@ -35,12 +35,14 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 				sid, err := identity.CreateSession(
 					ctx,
 					pool,
-					id,
-					member,
-					tenant,
-					ttl,
-					"203.0.113.7",
-					"test",
+					identity.NewSession{
+						AccountID: id,
+						MemberID:  member,
+						TenantID:  tenant,
+						TTL:       ttl,
+						IP:        "203.0.113.7",
+						UserAgent: "test",
+					},
 					now,
 				)
 				require.NoError(t, err)

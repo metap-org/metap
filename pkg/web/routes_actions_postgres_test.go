@@ -522,15 +522,14 @@ func TestDeclaredActionRolesAndTenantPolicyOverride(t *testing.T) {
 	_, err := state.Permissions.CreatePolicy(
 		ctx,
 		tenantID,
-		"test.orders",
-		permission.ActionPolicy("probe"),
-		[]string{"viewer"},
-		true,
-		nil,
-		nil,
-		"",
-		&subject,
-		permission.EffectAllow,
+		permission.NewPolicy{
+			Entity:   "test.orders",
+			Action:   permission.ActionPolicy("probe"),
+			Roles:    []string{"viewer"},
+			HasRoles: true,
+			Subject:  &subject,
+			Effect:   permission.EffectAllow,
+		},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, 200, run(viewerID), "a tenant policy grants it")

@@ -77,72 +77,19 @@ func Generate(
 		next.Tables[table] = s
 		schemas[schemaOf(table)] = true
 	}
-
-	desired := map[string]PhysicalSchema{}
-	for _, e := range entities {
-		d, err := Compile(e)
-		if err != nil {
-			return Script{}, err
-		}
-		if _, dup := desired[d.Table]; dup {
-			return Script{}, fmt.Errorf("two entities use the table %s", d.Table)
-		}
-		desired[d.Table] = d
+	desired, err := compileTables(entities)
+	if err != nil {
+		return Script{}, err
 	}
 
 	used := map[Rename]bool{}
 	var steps []step
 	for _, table := range sortedKeys(desired) {
-		want := desired[table]
-		var have *PhysicalSchema
-		before := EmptySchema(table)
-		if s, ok := prev.Tables[table]; ok {
-			before = clonePhysicalSchema(s)
-			have = &before
+		tableSteps, after, err := planTable(desired[table], prev, opts, used)
+		if err != nil {
+			return Script{}, err
 		}
-		var renames [][2]string
-		for _, r := range opts.Renames {
-			if r.Table == table {
-				renames = append(renames, [2]string{r.From, r.To})
-			}
-		}
-		mismatches := ColumnTypeMismatches(want, have)
-		if len(mismatches) > 0 && !opts.AllowTypeChange {
-			return Script{}, fmt.Errorf(
-				"%s: %w: %v (generate with --allow-type-change to write ALTER COLUMN TYPE, then review it)",
-				table,
-				ErrColumnTypeChanged,
-				mismatches,
-			)
-		}
-		for i := range mismatches {
-			steps = append(steps, step{
-				rank:   rankTypeChange,
-				table:  table,
-				before: before,
-				retype: &mismatches[i],
-			})
-		}
-		for _, op := range Diff(want, have, renames) {
-			if op.Kind == OpRenameColumn {
-				used[Rename{table, op.RenameFrom, op.RenameTo}] = true
-			}
-			steps = append(steps, step{
-				rank:     opRank(op),
-				table:    table,
-				op:       op,
-				before:   before,
-				newTable: have == nil,
-			})
-		}
-
-		// What the table holds afterwards: what is wanted, and the columns nothing drops.
-		after := clonePhysicalSchema(want)
-		for name, column := range before.Columns {
-			if _, ok := after.Columns[name]; !ok && !renamedFrom(used, table, name) {
-				after.Columns[name] = column
-			}
-		}
+		steps = append(steps, tableSteps...)
 		next.Tables[table] = after
 	}
 	for _, r := range opts.Renames {
@@ -161,15 +108,100 @@ func Generate(
 	sort.SliceStable(steps, func(i, j int) bool { return steps[i].rank < steps[j].rank })
 
 	script := Script{Next: next}
-	for _, s := range steps {
-		if !s.newTable &&
-			(s.op.Kind == OpCreateIndexConcurrently || s.op.Kind == OpDropIndexConcurrently) &&
-			s.retype == nil {
-			script.UpNoTransaction = true
+	if err := script.writeUp(steps, schemas); err != nil {
+		return Script{}, err
+	}
+	if err := script.writeDown(steps); err != nil {
+		return Script{}, err
+	}
+	return script, nil
+}
+
+func compileTables(entities []metadata.EntityDefinition) (map[string]PhysicalSchema, error) {
+	desired := map[string]PhysicalSchema{}
+	for _, e := range entities {
+		d, err := Compile(e)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := desired[d.Table]; dup {
+			return nil, fmt.Errorf("two entities use the table %s", d.Table)
+		}
+		desired[d.Table] = d
+	}
+	return desired, nil
+}
+
+// planTable is the steps for one table and what the table holds after them. It marks in used the
+// renames that applied.
+func planTable(
+	want PhysicalSchema,
+	prev Snapshot,
+	opts GenerateOptions,
+	used map[Rename]bool,
+) ([]step, PhysicalSchema, error) {
+	table := want.Table
+	var have *PhysicalSchema
+	before := EmptySchema(table)
+	if s, ok := prev.Tables[table]; ok {
+		before = clonePhysicalSchema(s)
+		have = &before
+	}
+	var renames [][2]string
+	for _, r := range opts.Renames {
+		if r.Table == table {
+			renames = append(renames, [2]string{r.From, r.To})
 		}
 	}
+	mismatches := ColumnTypeMismatches(want, have)
+	if len(mismatches) > 0 && !opts.AllowTypeChange {
+		return nil, PhysicalSchema{}, fmt.Errorf(
+			"%s: %w: %v (generate with --allow-type-change to write ALTER COLUMN TYPE, then review it)",
+			table,
+			ErrColumnTypeChanged,
+			mismatches,
+		)
+	}
+	var steps []step
+	for i := range mismatches {
+		steps = append(steps, step{
+			rank:   rankTypeChange,
+			table:  table,
+			before: before,
+			retype: &mismatches[i],
+		})
+	}
+	for _, op := range Diff(want, have, renames) {
+		if op.Kind == OpRenameColumn {
+			used[Rename{table, op.RenameFrom, op.RenameTo}] = true
+		}
+		steps = append(steps, step{
+			rank:     opRank(op),
+			table:    table,
+			op:       op,
+			before:   before,
+			newTable: have == nil,
+		})
+	}
+
+	// What the table holds afterwards: what is wanted, and the columns nothing drops.
+	after := clonePhysicalSchema(want)
+	for name, column := range before.Columns {
+		if _, ok := after.Columns[name]; !ok && !renamedFrom(used, table, name) {
+			after.Columns[name] = column
+		}
+	}
+	return steps, after, nil
+}
+
+// writeUp writes the forward statements; schemas are the ones that already exist.
+func (script *Script) writeUp(steps []step, schemas map[string]bool) error {
 	newSchemas := map[string]bool{}
 	for _, s := range steps {
+		concurrent := s.op.Kind == OpCreateIndexConcurrently || s.op.Kind == OpDropIndexConcurrently
+		if !s.newTable && concurrent && s.retype == nil {
+			script.UpNoTransaction = true
+		}
 		if s.newTable && schemaOf(s.table) != "" && !schemas[schemaOf(s.table)] {
 			newSchemas[schemaOf(s.table)] = true
 		}
@@ -180,18 +212,22 @@ func Generate(
 	for _, s := range steps {
 		up, err := s.up(script.UpNoTransaction)
 		if err != nil {
-			return Script{}, err
+			return err
 		}
 		script.Up = append(script.Up, up...)
 	}
-	// Undoing is not the up list backwards: an old index names the old column, so it can only come
-	// back after the column has its old name and type again. Hence phases, newest step first within
-	// each.
+	return nil
+}
+
+// writeDown writes the undo statements. Undoing is not the up list backwards: an old index names
+// the old column, so it can only come back after the column has its old name and type again. Hence
+// phases, newest step first within each.
+func (script *Script) writeDown(steps []step) error {
 	var phases [downPhases][]string
 	for i := len(steps) - 1; i >= 0; i-- {
 		down, concurrent, err := steps[i].down()
 		if err != nil {
-			return Script{}, err
+			return err
 		}
 		phase := steps[i].downPhase()
 		phases[phase] = append(phases[phase], down...)
@@ -200,7 +236,7 @@ func Generate(
 	for _, statements := range phases {
 		script.Down = append(script.Down, statements...)
 	}
-	return script, nil
+	return nil
 }
 
 const (

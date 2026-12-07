@@ -12,6 +12,7 @@
 package attachmentroutes
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
 )
+
+// msgNoStorage answers every route that needs object storage when there is none.
+const msgNoStorage = "Object storage is not configured."
 
 func attachmentsTableFor(state *web.State, entity string) string {
 	if t, ok := state.AttachmentTables[entity]; ok {
@@ -75,6 +79,54 @@ func attachmentToJSON(record *attachments.Record) map[string]any {
 	}
 }
 
+type upload struct {
+	name, contentType string
+	data              []byte
+}
+
+// readUpload reads the first file of a multipart body. The whole file is held in memory, so it is
+// bounded; the body cap is a little over the file cap to leave room for the multipart framing.
+func readUpload(w http.ResponseWriter, r *http.Request) (upload, error) {
+	maxBytes := maxUploadBytes()
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+multipartOverheadBytes)
+	invalid := func(err error) error {
+		return action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error())
+	}
+
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return upload{}, invalid(err)
+	}
+	part, err := mr.NextPart()
+	if errors.Is(err, io.EOF) {
+		return upload{}, action.NewError(
+			http.StatusBadRequest,
+			"missing_file",
+			"No file field found in the upload.",
+		)
+	}
+	if err != nil {
+		return upload{}, invalid(err)
+	}
+	file := upload{
+		name:        cmp.Or(part.FileName(), "upload"),
+		contentType: part.Header.Get(standard.HeaderContentType),
+	}
+	file.data, err = io.ReadAll(io.LimitReader(part, maxBytes+1))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) || int64(len(file.data)) > maxBytes {
+		return upload{}, action.NewError(
+			http.StatusRequestEntityTooLarge,
+			errcode.PayloadTooLarge,
+			fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes),
+		)
+	}
+	if err != nil {
+		return upload{}, invalid(err)
+	}
+	return file, nil
+}
+
 func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) {
 	if state.ObjectStore == nil {
 		web.Error(
@@ -82,7 +134,7 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 			action.NewError(
 				http.StatusServiceUnavailable,
 				"storage_not_configured",
-				"Object storage is not configured.",
+				msgNoStorage,
 			),
 		)
 		return
@@ -103,54 +155,12 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 		return
 	}
 
-	// The whole file is read into memory below, so the upload is bounded. The body cap is a little
-	// over the file cap to leave room for the multipart framing.
-	maxBytes := maxUploadBytes()
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+multipartOverheadBytes)
-
-	mr, err := r.MultipartReader()
-	if err != nil {
-		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
+	file, refused := readUpload(w, r)
+	if refused != nil {
+		web.Error(w, refused)
 		return
 	}
-	part, err := mr.NextPart()
-	if err == io.EOF {
-		web.Error(
-			w,
-			action.NewError(
-				http.StatusBadRequest,
-				"missing_file",
-				"No file field found in the upload.",
-			),
-		)
-		return
-	}
-	if err != nil {
-		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
-		return
-	}
-	filename := part.FileName()
-	if filename == "" {
-		filename = "upload"
-	}
-	contentType := part.Header.Get(standard.HeaderContentType)
-	data, err := io.ReadAll(io.LimitReader(part, maxBytes+1))
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) || int64(len(data)) > maxBytes {
-		web.Error(
-			w,
-			action.NewError(
-				http.StatusRequestEntityTooLarge,
-				errcode.PayloadTooLarge,
-				fmt.Sprintf("The file is larger than the %d byte limit.", maxBytes),
-			),
-		)
-		return
-	}
-	if err != nil {
-		web.Error(w, action.NewError(http.StatusBadRequest, errcode.InvalidMultipart, err.Error()))
-		return
-	}
+	filename, contentType, data := file.name, file.contentType, file.data
 
 	key := fmt.Sprintf("%s/%s/%s/%s", entity, recordID, uuid.New(), filename)
 	if err := state.ObjectStore.Put(r.Context(), tenantID, key, data, contentType); err != nil {
@@ -174,14 +184,16 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 		r.Context(),
 		tx,
 		table,
-		tenantID,
-		entity,
-		recordID,
-		filename,
-		key,
-		int64(len(data)),
-		contentTypePtr,
-		createdBy,
+		attachments.NewAttachment{
+			TenantID:    tenantID,
+			Entity:      entity,
+			RecordID:    recordID,
+			Filename:    filename,
+			Key:         key,
+			Size:        int64(len(data)),
+			ContentType: contentTypePtr,
+			CreatedBy:   createdBy,
+		},
 	)
 	if err != nil {
 		tx.Rollback(r.Context())                             //nolint:errcheck
@@ -234,6 +246,13 @@ func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
 	web.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
+// attachmentRef names an attachment of one record.
+type attachmentRef struct {
+	entity                     string
+	record, attachment, tenant uuid.UUID
+	table                      string
+}
+
 // loadOwnedAttachment looks up the attachment and checks it actually belongs to
 // (entity, recordID) — the attachmentId path segment alone is already tenant-scoped, but
 // cross-checking the parent keeps a mismatched URL a clean 404 rather than silently serving it.
@@ -242,11 +261,9 @@ func loadOwnedAttachment(
 	w http.ResponseWriter,
 	r *http.Request,
 	state *web.State,
-	entity string,
-	recordID,
-	attachmentID, tenantID uuid.UUID,
-	table string,
+	ref attachmentRef,
 ) (*attachments.Record, bool) {
+	entity, recordID, attachmentID, tenantID, table := ref.entity, ref.record, ref.attachment, ref.tenant, ref.table
 	tx, err := state.Router.Begin(r.Context(), tenantID)
 	if err != nil {
 		web.Error(w, err)
@@ -273,7 +290,7 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 			action.NewError(
 				http.StatusServiceUnavailable,
 				"storage_not_configured",
-				"Object storage is not configured.",
+				msgNoStorage,
 			),
 		)
 		return
@@ -299,7 +316,13 @@ func downloadAttachment(w http.ResponseWriter, r *http.Request, state *web.State
 		return
 	}
 	table := attachmentsTableFor(state, entity)
-	record, ok := loadOwnedAttachment(w, r, state, entity, recordID, attachmentID, tenantID, table)
+	record, ok := loadOwnedAttachment(w, r, state, attachmentRef{
+		entity:     entity,
+		record:     recordID,
+		attachment: attachmentID,
+		tenant:     tenantID,
+		table:      table,
+	})
 	if !ok {
 		return
 	}
@@ -333,7 +356,7 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 			action.NewError(
 				http.StatusServiceUnavailable,
 				"storage_not_configured",
-				"Object storage is not configured.",
+				msgNoStorage,
 			),
 		)
 		return
@@ -359,7 +382,13 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 		return
 	}
 	table := attachmentsTableFor(state, entity)
-	record, ok := loadOwnedAttachment(w, r, state, entity, recordID, attachmentID, tenantID, table)
+	record, ok := loadOwnedAttachment(w, r, state, attachmentRef{
+		entity:     entity,
+		record:     recordID,
+		attachment: attachmentID,
+		tenant:     tenantID,
+		table:      table,
+	})
 	if !ok {
 		return
 	}

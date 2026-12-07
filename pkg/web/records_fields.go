@@ -37,18 +37,7 @@ func parseFields(
 		Error(w, action.BadRequest("`fields` lists too many fields."))
 		return nil, false
 	}
-	known := map[string]bool{}
-	haveEntity := false
-	if tenant, err := uuid.Parse(rc.TenantID); err == nil {
-		if reg, err := state.MetadataFor(r.Context(), tenant); err == nil && reg != nil {
-			if def, ok := reg.GetEntity(entity); ok {
-				haveEntity = true
-				for _, f := range def.Fields {
-					known[f.Name] = true
-				}
-			}
-		}
-	}
+	known, haveEntity := fieldNamesOf(r, state, rc, entity)
 	set := make(map[string]bool, len(names))
 	var unknown []string
 	for _, n := range names {
@@ -71,6 +60,32 @@ func parseFields(
 		return nil, false
 	}
 	return set, true
+}
+
+// fieldNamesOf is the field names of the entity, false when this service does not know it.
+func fieldNamesOf(
+	r *http.Request,
+	state *State,
+	rc *permission.RequestContext,
+	entity string,
+) (map[string]bool, bool) {
+	tenant, err := uuid.Parse(rc.TenantID)
+	if err != nil {
+		return nil, false
+	}
+	reg, err := state.MetadataFor(r.Context(), tenant)
+	if err != nil || reg == nil {
+		return nil, false
+	}
+	def, ok := reg.GetEntity(entity)
+	if !ok {
+		return nil, false
+	}
+	known := make(map[string]bool, len(def.Fields))
+	for _, f := range def.Fields {
+		known[f.Name] = true
+	}
+	return known, true
 }
 
 // projectData keeps only the named keys of a record's data (nil set: untouched).

@@ -5,6 +5,7 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
@@ -30,7 +31,7 @@ func checkInner(ctx context.Context, pool *pgxpool.Pool, entities []EntitySummar
 			"SELECT hash FROM meta_metadata_versions WHERE entity_name = $1",
 			entity.Name,
 		)
-		if err := row.Scan(&existing); err != nil && err != pgx.ErrNoRows {
+		if err := row.Scan(&existing); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 

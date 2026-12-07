@@ -69,10 +69,24 @@ func CreateServiceAccount(
 	return m, err
 }
 
+// NewAPIKey is a key to issue to a member; a nil ExpiresAt never expires.
+type NewAPIKey struct {
+	TenantID  uuid.UUID
+	MemberID  uuid.UUID
+	Name      string
+	ExpiresAt *time.Time
+	CreatedBy *uuid.UUID
+}
+
 // CreateAPIKey issues a key for memberID and returns it once; only its hash is kept. expiresAt nil
 // means it does not expire (a deployment may cap that through config).
-func CreateAPIKey(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, name string,
-	expiresAt *time.Time, createdBy *uuid.UUID, now time.Time) (string, *APIKey, error) {
+func CreateAPIKey(
+	ctx context.Context,
+	db DBTX,
+	key NewAPIKey,
+	now time.Time,
+) (string, *APIKey, error) {
+	tenantID, memberID, name, expiresAt, createdBy := key.TenantID, key.MemberID, key.Name, key.ExpiresAt, key.CreatedBy
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 200 {
 		return "", nil, errors.New("a key name of 1-200 characters is required")

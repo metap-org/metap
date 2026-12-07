@@ -132,7 +132,10 @@ func TestErrReturnsFailuresThroughOneWriter(t *testing.T) {
 	r.Get(
 		"/fine",
 		r.Err(
-			func(w http.ResponseWriter, _ *http.Request) error { _, _ = w.Write([]byte("fine")); return nil },
+			func(w http.ResponseWriter, _ *http.Request) error {
+				_, _ = w.Write([]byte("fine"))
+				return nil
+			},
 		),
 	)
 

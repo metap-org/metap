@@ -30,8 +30,16 @@ func TestCreateListGetDeleteRoundTripAgainstTheSharedTable(t *testing.T) {
 	contentType := "image/png"
 	creator := uuid.New()
 
-	created, err := CreateAttachment(ctx, pool, "meta_attachments", tenant, "crm.customers", record,
-		"logo.png", "k1", 1234, &contentType, &creator)
+	created, err := CreateAttachment(ctx, pool, "meta_attachments", NewAttachment{
+		TenantID:    tenant,
+		Entity:      "crm.customers",
+		RecordID:    record,
+		Filename:    "logo.png",
+		Key:         "k1",
+		Size:        1234,
+		ContentType: &contentType,
+		CreatedBy:   &creator,
+	})
 	require.NoError(t, err)
 	require.Equal(t, "logo.png", created.Filename, "got %+v", created)
 	require.EqualValues(t, 1234, created.Size, "got %+v", created)
@@ -76,14 +84,14 @@ func TestEnsureDedicatedTableIsIdempotentAndIsolatesRows(t *testing.T) {
 		ctx,
 		pool,
 		table,
-		tenant,
-		"waf.zones",
-		record,
-		"report.pdf",
-		"k2",
-		42,
-		nil,
-		nil,
+		NewAttachment{
+			TenantID: tenant,
+			Entity:   "waf.zones",
+			RecordID: record,
+			Filename: "report.pdf",
+			Key:      "k2",
+			Size:     42,
+		},
 	); err != nil {
 		require.FailNow(t, fmt.Sprint(err))
 	}
