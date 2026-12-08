@@ -2,7 +2,7 @@
 
 package action
 
-// Phase 106 (docs/roadmap/106-native-entity-columns-no-data-jsonb.md): every field is its own typed
+// Phase 106 (docs/architectures/09-adr/00-index.md): every field is its own typed
 // column. These tests pin what that must still look like from the service boundary — a record is a
 // JSON object going in and out — and what it must now do that the data jsonb column could not:
 // store real types, filter/sort/compare by type, and keep a JSON field's contents exactly.

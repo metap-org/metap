@@ -6,7 +6,7 @@
 //  2. VerifyLegacy    — count, per field, rows whose data holds a value the column does not.
 //  3. DropLegacyData  — only when step 2 reports nothing missing: drop the data column.
 //
-// docs/roadmap/106-native-entity-columns-no-data-jsonb.md section 3.
+// docs/architectures/09-adr/00-index.md section 3.
 package reconciler
 
 import (

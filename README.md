@@ -62,12 +62,12 @@ forget — the table just silently never exists until you add the call.
 separate `reconciler-orchestrator` process applies it asynchronously — see that repo's own docs.)
 
 Docs: moved to a separate repo, [`../metap-docs`](../metap-docs) (2026-08-31,
-`docs/roadmap/54-docs-repo-split.md` in that repo) — every `docs/...` path below (and everywhere
+`docs/roadmap.md` in that repo) — every `docs/...` path below (and everywhere
 else in this repo, including `CLAUDE.md`) resolves relative to that repo now, e.g.
 `docs/roadmap.md` means `../metap-docs/docs/roadmap.md`.
 
 - Architecture: `docs/architectures/index.md`
-- Why This Stack: `docs/why.md`
+- Why This Stack: `docs/vision.md`
 - Roadmap: `docs/roadmap.md`
 - Architecture Decisions: `docs/architectures/09-adr/00-index.md` — decision log, including why the backend moved to Rust and later to Go
 - Vision: `docs/vision.md` — where this is headed (low-code), and why

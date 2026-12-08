@@ -163,7 +163,7 @@ func (v *validation) computedShape(field EntityField) {
 	}
 	if boolVal(field.Searchable) || boolVal(field.Sortable) {
 		v.add(
-			"field %q declares computed and searchable/sortable — not supported in v1, there is no materialize step yet (see docs/features/13-computed-derived-field.md)",
+			"field %q declares computed and searchable/sortable — not supported in v1, there is no materialize step yet (see docs/architectures/09-adr/dropped.md)",
 			field.Name,
 		)
 	}
