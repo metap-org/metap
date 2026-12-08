@@ -185,8 +185,8 @@ func printOp(op reconciler.PlannedOp) {
 }
 
 // migrateToNativeColumns moves one entity's table from the pre-Phase-106 shape (every field inside a
-// data jsonb column) to one typed column per field — docs/architectures/09-adr/00-index.md,
-// section 3. Thin wrapper over reconciler.MigrateLegacy / VerifyLegacy / DropLegacyData.
+// data jsonb column) to one typed column per field.
+// Thin wrapper over reconciler.MigrateLegacy / VerifyLegacy / DropLegacyData.
 //
 // Run it BEFORE deploying the code that reads native columns: a service built on this version refuses
 // to reconcile a table that still has a data column (ErrLegacyDataColumn) rather than serve NULLs.

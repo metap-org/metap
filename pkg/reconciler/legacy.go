@@ -5,8 +5,6 @@
 //     drop the old sync triggers. data is left intact, so the old code keeps working until cutover.
 //  2. VerifyLegacy    — count, per field, rows whose data holds a value the column does not.
 //  3. DropLegacyData  — only when step 2 reports nothing missing: drop the data column.
-//
-// docs/architectures/09-adr/00-index.md section 3.
 package reconciler
 
 import (

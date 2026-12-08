@@ -11,7 +11,7 @@ Stack:
 - Outbox Pattern for reliable event publishing.
 
 The backend moved from TypeScript to Rust on 2026-08-07, then from Rust to Go — see
-`docs/architectures/09-adr/00-index.md` for the decision record and `docs/roadmap.md` for status
+`docs/architectures/09-adr/00-index.md` for the decision record
 (both moved to `../metap-docs`, see "Docs" below). **The Rust implementation (`crates/`,
 `Cargo.toml`, `templates/metap-app/`) was removed from this repo once the Go port reached feature
 parity** — `go/` is the sole backend implementation from that point on. A sibling repo still on
@@ -67,8 +67,6 @@ else in this repo, including `CLAUDE.md`) resolves relative to that repo now, e.
 `docs/roadmap.md` means `../metap-docs/docs/roadmap.md`.
 
 - Architecture: `docs/architectures/index.md`
-- Why This Stack: `docs/vision.md`
 - Roadmap: `docs/roadmap.md`
 - Architecture Decisions: `docs/architectures/09-adr/00-index.md` — decision log, including why the backend moved to Rust and later to Go
-- Vision: `docs/vision.md` — where this is headed (low-code), and why
-- Low-code Platform V1 Direction: `docs/low-code-platform-v1.md` — a concrete phased path there
+- Vision: `docs/vision.md`

@@ -1,7 +1,6 @@
 package action
 
-// SQL for reading and writing a record when every field has its own typed column (Phase 106,
-// docs/architectures/09-adr/00-index.md).
+// SQL for reading and writing a record when every field has its own typed column.
 //
 // The service boundary is unchanged: a record is still a JSON object (RecordDto.Data) going in and
 // out. This file is the only place that translates between that object and the table's columns:
