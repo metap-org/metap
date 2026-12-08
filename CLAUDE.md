@@ -13,7 +13,7 @@ When working **locally**, do not commit after completing a feature — keep the 
 gRPC/GraphQL mention below is history. Today:
 - Entity CRUD is REST `/api/{entity}` (list, `?ids=` batch read, get, create, PATCH, DELETE, transitions, `POST
   /api/{entity}/aggregate`); `ids`, `expand`, `fields` are reserved query keys. Declared actions are `POST
-  /api/{entity}[/{id}]/actions/{action}` (`{"input":{}}` in, `{"data":...}` out). Routes serve `State.action.Backend()` —
+  /api/{entity}[/{id}]/actions/{action}` (`{"input":{}}` in, `{"data":...}` out). Routes serve `State.RecordBackend()` —
   the service's `app.Options.WrapBackend` decorator when it has one, so a product's guards hold on REST.
 - Typed (non-CRUD) operations are huma v2 operations (`pkg/web/typedapi.go`, OpenAPI at `/metadata/api.json`): the
   caller's account (`/me`, `/me/tenants`, `/me/mfa*`, `/me/sessions*`, `/tenant-users`) and administration (`/admin/users*`,
@@ -96,15 +96,15 @@ is dropped, and `../metap-demo-jira` is undecided. Use `../waap` as the one real
   `localhost:5433`, override with `METAP_TEST_DATABASE_URL`/`DATABASE_URL`). Never hand-roll a
   per-package `testPool` again, and never rely on another test having created a table — each
   test's database starts from migrations only (the move to per-test databases surfaced exactly
-  one such hidden dependency, `httpapi`'s OAuth2 test needing `entities.test_orders`).
+  one such hidden dependency, `web`'s OAuth2 test needing `entities.test_orders`).
   Gotcha baked into testkit: `CREATE DATABASE ... TEMPLATE` does not copy `ALTER DATABASE ... SET`
   settings (migration 0028's `search_path`), so testkit re-applies them to each clone.
 - **Assertions: testify** (`require`/`assert`) for new and touched tests; no bulk rewrite of
   existing ones.
-- **Mocks: mockery v3, testify template** (`.mockery.yml`, `go generate ./pkg/crud/...`; the
+- **Mocks: mockery v3, testify template** (`.mockery.yml`, `go generate ./pkg/action/...`; the
   version is pinned in the `//go:generate go run ...@v3.8.1` line so no tool dependency enters
   `go.mod`). Package-private mocks → `mocks_test.go` beside the interface; mocks downstream repos
-  need → an exported `<pkg>mock` package (`pkg/action/crudmock.action.Backend`, used by `../waap`).
+  need → an exported `<pkg>mock` package (`pkg/action/actionmock.Backend`, used by `../waap`).
   Define small interfaces at the consumer (`action.TxBeginner`, `action.PermissionChecker`,
   `query.TenantScoper`) and accept them in constructors — concrete types still satisfy them.
   Never mock pgx/SQL; database behavior is an integration test.
@@ -385,7 +385,7 @@ is dropped, and `../metap-demo-jira` is undecided. Use `../waap` as the one real
 - **`pkg/secrets` — the cloud secret stores** (AWS Secrets Manager, GCP Secret Manager, Vault)
   and the factory (`secrets.Build(ctx, secrets.ConfigFromAppConfig(cfg))`, was
   `control.BuildSecretStore`). `control` keeps only the `SecretStore` interface, `DbCreds` and the
-  stdlib `EnvStore`, so `control`/`crud`/`httpapi`/`grpcapi` no longer link three cloud SDKs
+  stdlib `EnvStore`, so `control`/`action`/`web` no longer link three cloud SDKs
   into every binary — only a binary that calls `secrets.Build` does.
   **`VaultStore` targets OpenBao (2026-11-08)**: client is `github.com/openbao/openbao/api/v2`
   (MPL-2.0; `hashicorp/vault/api` is gone from `go.mod`) and the compose `vault` service runs
@@ -399,13 +399,13 @@ is dropped, and `../metap-demo-jira` is undecided. Use `../waap` as the one real
   `web.BuildRouter(state, cors, mounts...)` serves only the core groups (health, metrics,
   metadata, auth, records, users, admin, preferences, platform/tenant config, workflow/audit
   events) plus whatever is passed; `pkg/app` passes `app.DefaultModules()` (all four — the
-  previous behavior) unless `Options.Modules` says otherwise. Core `httpapi` no longer imports
+  previous behavior) unless `Options.Modules` says otherwise. Core `web` no longer imports
   `oauthserver`/`cron`/`dashboards`/`attachments`. Route modules outside the package use the
-  exported helpers in `pkg/web/api.go` (`RequireAuth`, `WriteJSON`,
-  `WriteCrudServiceError`, ...). `httpapi`'s own tests are an external `httpapi_test`
+  exported helpers of `pkg/web` (`RequireAuth`, `WriteJSON`,
+  `web.Error`, ...). `web`'s own tests are an external `web_test`
   package that mounts all four, so they exercise the composed server through exported API only.
 - **`pkg/storage` is the `ObjectStore` interface only; S3 lives in `pkg/storage/s3store`.**
-  Before this, `httpapi` imported `storage` and so linked the AWS SDK (69 packages) into every
+  Before this, the HTTP side imported `storage` and so linked the AWS SDK (69 packages) into every
   service, although nothing constructs an S3 store yet. `storage.ScopedKey` is the shared
   tenant-prefixing rule every `ObjectStore` implementation must use.
 - **`peripherals.Reconcile` (the records-table index reconciler) is deleted** — it targeted the
