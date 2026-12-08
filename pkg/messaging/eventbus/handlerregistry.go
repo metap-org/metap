@@ -140,7 +140,7 @@ func settleAll(
 		)
 	}
 	if retryPolicy != nil {
-		_ = event.RetryOrGiveUp(ctx, retryPolicy)
+		event.RetryOrGiveUpLogged(ctx, retryPolicy)
 		return
 	}
 	event.NackLogged(false)

@@ -111,6 +111,23 @@ func (e *ConsumedEvent) RetryOrGiveUp(ctx context.Context, policy *RetryPolicy) 
 	return e.republishToTier(ctx, attempt+1)
 }
 
+// RetryOrGiveUpLogged is RetryOrGiveUp with the same failure logging as AckLogged. A failed retry
+// or give-up means the broker will redeliver the original, so the handler must stay idempotent; the
+// failure must not vanish, because it is the sign of a retry loop that is not making progress.
+func (e *ConsumedEvent) RetryOrGiveUpLogged(ctx context.Context, policy *RetryPolicy) {
+	if err := e.RetryOrGiveUp(ctx, policy); err != nil {
+		slog.Warn(
+			"event retry or give-up failed; the broker will redeliver it",
+			standard.LogRoutingKey,
+			e.RoutingKey,
+			standard.LogQueue,
+			e.queue,
+			standard.LogError,
+			err,
+		)
+	}
+}
+
 // Defer sends the message back after policy's first delay, however many times it has been deferred:
 // for work that is not failing, only not this consumer's to do yet. Use it only where whatever it
 // waits for must end by itself, as there is no giving up. Resolves the original delivery unless it

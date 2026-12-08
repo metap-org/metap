@@ -271,7 +271,7 @@ func finishDispatch(
 			"retry_count",
 			event.RetryCount(),
 		)
-		_ = event.RetryOrGiveUp(ctx, policy)
+		event.RetryOrGiveUpLogged(ctx, policy)
 		return
 	}
 
