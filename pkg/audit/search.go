@@ -99,6 +99,7 @@ func (s *PostgresStore) Search(
 			return nil, err
 		}
 		r.TenantID = tenantID
+		r.normalizeDiff()
 		if hash != nil {
 			r.Hash = fmt.Sprintf("%x", hash)
 		}

@@ -461,3 +461,31 @@ func TestACustomActionEntryRoundTripsAndKeepsTheChainValid(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, report.OK, "the chain must stay valid with a custom entry in it: %+v", report)
 }
+
+func TestAnEntryWithoutFieldChangesReadsAsAnEmptyDiff(t *testing.T) {
+	store := NewPostgresStore(testPool(t))
+	ctx := context.Background()
+	tenant, record := uuid.New(), uuid.New()
+	name := "enableUnderAttack"
+	require.NoError(t, store.Record(ctx, tenant, Entry{
+		TenantID:         tenant,
+		Entity:           "crm.customers",
+		RecordID:         record,
+		Action:           ActionCustom,
+		TransitionAction: &name,
+		OccurredAt:       time.Now(),
+	}))
+
+	listed, err := store.Query(ctx, tenant, Query{
+		Entity:   "crm.customers",
+		RecordID: record,
+	})
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.JSONEq(t, `{}`, string(listed[0].Diff))
+
+	found, err := store.Search(ctx, tenant, SearchQuery{})
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	require.JSONEq(t, `{}`, string(found[0].Diff))
+}

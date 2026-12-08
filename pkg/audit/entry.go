@@ -95,6 +95,14 @@ type Row struct {
 	Hash string `json:"hash,omitempty"`
 }
 
+// normalizeDiff keeps the wire shape of Diff an object. An entry with no field changes (a delete,
+// a declared action) is stored as JSON null, which clients iterating the keys cannot read.
+func (r *Row) normalizeDiff() {
+	if len(r.Diff) == 0 || string(r.Diff) == "null" {
+		r.Diff = json.RawMessage("{}")
+	}
+}
+
 // RedactedMarker is the key of the marker that stands in for a redacted field's
 // {"before", "after"} pair.
 const RedactedMarker = "redacted"
