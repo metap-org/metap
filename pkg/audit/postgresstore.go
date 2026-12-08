@@ -187,6 +187,7 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 			return nil, err
 		}
 		r.TenantID = tenantID
+		r.normalizeDiff()
 		out = append(out, r)
 	}
 	return out, rows.Err()
