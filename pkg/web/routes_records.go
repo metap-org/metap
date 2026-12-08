@@ -23,7 +23,7 @@ import (
 )
 
 // reservedQueryKeys are list parameters, never field filters. "ids", "expand" and "fields" are
-// roadmap 116's: ids and fields are served here, expand by the API gateway (pkg/apigateway).
+// roadmap 116's: ids and fields are served here; expand is reserved but resolved by nobody now.
 var reservedQueryKeys = map[string]bool{
 	"limit":     true,
 	"sort":      true,

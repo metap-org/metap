@@ -19,8 +19,8 @@ import (
 	"github.com/metap-org/metap/internal/signin"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/httpmw"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
 type loginBody struct {
@@ -298,7 +298,7 @@ func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
 // identities or many reset tokens either. One instance, so every route that uses it shares it.
 func authGuard(state *State) router.Middleware {
 	cfg := state.Config.Current()
-	return httpmw.RateLimitBehind(
+	return middleware.RateLimitBehind(
 		time.Duration(cfg.GetU64(config.HTTPAuthRateLimitPerMs))*time.Millisecond,
 		int(cfg.GetU64(config.HTTPAuthRateLimitBurst)),
 		state.TrustedProxies,

@@ -26,11 +26,11 @@ import (
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/httpmw"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/storage"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
 // Optional features (TokenSigner/TokenVerifier/JwksKeys for the JWKS trust root, MetadataResolver,
@@ -118,7 +118,7 @@ type State struct {
 	// absent from this map uses the shared default table ("attachments").
 	AttachmentTables map[string]string
 
-	Metrics *httpmw.MetricsRegistry
+	Metrics *middleware.MetricsRegistry
 }
 
 func NewState(
@@ -143,7 +143,7 @@ func NewState(
 		ContextAttributesCache: authctx.NewContextAttributesCache(contextAttributesCacheTTL),
 		Config:                 config.Unloaded(pool),
 		CookieSecure:           true,
-		Metrics:                httpmw.NewMetricsRegistry(),
+		Metrics:                middleware.NewMetricsRegistry(),
 	}
 }
 

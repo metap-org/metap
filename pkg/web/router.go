@@ -10,8 +10,8 @@ import (
 
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/config"
-	"github.com/metap-org/metap/pkg/httpmw"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
 // BuildRouter builds the HTTP handler: middleware, then the core route groups every service has
@@ -22,7 +22,7 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	r := router.New()
 
 	cfg := state.Config.Current()
-	rateLimit := httpmw.RateLimitBehind(
+	rateLimit := middleware.RateLimitBehind(
 		time.Duration(cfg.GetU64(config.HTTPRateLimitPerMs))*time.Millisecond,
 		int(cfg.GetU64(config.HTTPRateLimitBurst)),
 		state.TrustedProxies,
