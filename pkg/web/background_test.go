@@ -28,7 +28,8 @@ func TestBackgroundTasksAreBoundedAndTheOverflowIsDropped(t *testing.T) {
 		}
 	}
 	assert.Equal(t, maxBackground, started)
-	assert.False(t, goBackground("test", func() { t.Error("must not run") }), "full: dropped")
+	overflow := goBackground("test", func() { assert.Fail(t, "must not run") })
+	assert.False(t, overflow, "full: dropped")
 
 	close(release)
 	require.Eventually(t, func() bool { return len(backgroundSlots) == 0 },

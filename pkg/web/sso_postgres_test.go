@@ -257,7 +257,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cb, _ := ssoLogin(t, base, tenant)
 	if cb.StatusCode != 302 {
 		b, _ := io.ReadAll(cb.Body)
-		t.Fatalf("callback: %d %s", cb.StatusCode, b)
+		require.Failf(t, "callback", "%d %s", cb.StatusCode, b)
 	}
 	cb.Body.Close()
 	assert.Equal(t, base+"/home", cb.Header.Get("Location"))
