@@ -18,7 +18,7 @@ services:
     # *existing* local container needs `docker compose down` then `up` again (recreate, not just
     # restart) for the new command to take effect.
     #
-    # shared_buffers/effective_cache_size (2026-08-23, docs/roadmap.md's 10M-row/10-tenant
+    # shared_buffers/effective_cache_size (2026-08-23, a 10M-row/10-tenant
     # benchmark) — bumped from the image's 128MB default, found to be the root cause of a ~6.8x
     # throughput drop / p95 1.3s once the working set reached ~6.5GB. 2GB is sized for this dev
     # host's ~9.7GB total RAM (roughly the usual 20-25% guidance), not tuned for a production box.
@@ -33,7 +33,7 @@ services:
       - "5672:5672"
       - "15672:15672"
 
-  # Opt-in (docs/roadmap.md's storage-evaluation phase) — dev SeaweedFS for
+  # Opt-in — dev SeaweedFS for
   # `metap-storage::S3ObjectStore`. NOT part of the default `docker compose up -d postgres
   # rabbitmq` dev stack. `server -s3` boots master+volume+filer+the S3 gateway all in one
   # process/container — the right shape for a small self-hosted dev stack (SeaweedFS's own
@@ -50,7 +50,7 @@ services:
       - "9333:9333" # master UI/API
       - "8888:8888" # filer UI/API
 
-  # Opt-in (docs/roadmap.md's caching-layer phase) — dev DragonflyDB for
+  # Opt-in — dev DragonflyDB for
   # `metap-cache::RedisCache`. NOT part of the default `docker compose up -d postgres rabbitmq`
   # dev stack; `MokaCache` stays the default for a single-instance boot. Speaks the same RESP
   # protocol real Redis/Valkey do — `RedisCache` connects with a plain `redis://` URL and doesn't
@@ -73,7 +73,7 @@ services:
     ports:
       - "6379:6379"
 
-  # Opt-in (docs/roadmap.md Phase 16 Giai đoạn 4) — dev-mode OpenBao (MPL-2.0 fork of Vault, same
+  # Opt-in — dev-mode OpenBao (MPL-2.0 fork of Vault, same
   # HTTP API) for pkg/secrets.VaultStore. Service name stays `vault` and the port 8200, so
   # VAULT_ADDR=http://localhost:8200 / VAULT_TOKEN=metap-dev-root-token keep working.
   # NOT part of the default `docker compose up -d postgres rabbitmq` dev stack; EnvStore stays
@@ -89,7 +89,7 @@ services:
     ports:
       - "8200:8200"
 
-  # Opt-in (docs/roadmap.md Phase 39) — dev SMTP server for `metap-cron`'s `TargetType::Email`
+  # Opt-in — dev SMTP server for `metap-cron`'s `TargetType::Email`
   # target (`cron-scheduler`'s `run_email`). NOT part of the default `docker compose up -d
   # postgres rabbitmq` dev stack. Catches every email sent to it — no real provider account, no
   # real delivery — viewable at its web UI (`http://localhost:8025`) or `GET :8025/api/v2/messages`,

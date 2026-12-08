@@ -58,7 +58,7 @@ gRPC/GraphQL mention below is history. Today:
   identity's password is not judged: sign-in then answers `invalid_credentials`. SAML and OIDC sign-ins are bound to the browser
   that started them. Every `EntityAction` declares `Requires`, `Roles` or `AnyMember`, or the metadata does not compile.
 
-**`docs/` moved to a separate repo, `../metap-docs` (2026-08-31, `docs/roadmap/54-docs-repo-split.md`
+**`docs/` moved to a separate repo, `../metap-docs` (2026-08-31, `docs/roadmap.md`
 in that repo).** Every `docs/...` path mentioned anywhere below in this file, in `README.md`, or in
 any `crates/*.rs` doc comment (150+ occurrences, none rewritten — see that phase entry for why) now
 resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md` means
@@ -75,9 +75,9 @@ metap's backend was TypeScript (Fastify + Zod + Drizzle), then Rust (axum + sqlx
 2026-10-30. The Go module is `github.com/metap-org/metap` at the repo root (since 2026-11-07): library packages in `pkg/`, binaries in
 `cmd/`, private code in `internal/`, SQL migrations embedded from `migrations/` (`migrations.FS`). Every `crates/`, `Cargo.toml`, `cargo`,
 `go/...`, `metap-*` crate, GraphQL or gRPC mention in `../metap-docs` is history; read a crate name through the package map below. The full
-account, with the reasons, is `../metap-docs/docs/history/claude-md-metap-2026-12.md` (the previous version of this file, unedited).
+account is in the `metap-docs` git history.
 Commands, from the repo root: `go build ./...`, `go vet ./...`, `go test ./...` (unit), `go test -tags integration ./...` (needs
-Postgres/Redis, see "Go conventions"), `gofmt -l .`, `golangci-lint run ./...`. Sibling repos that were built on the Rust crates (decided 2026-12-05, `../metap-docs/docs/roadmap/128-tenancy-out-of-core.md`, section 10):
+Postgres/Redis, see "Go conventions"), `gofmt -l .`, `golangci-lint run ./...`. Sibling repos that were built on the Rust crates (decided 2026-12-05):
 `../metap-lowcode` is archived (its Go code imports packages that no longer exist and is built around tenants; not ported), `../metap-demo-crm`
 and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as the one real downstream app.
 
@@ -137,7 +137,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
 - **`pkg/graphqlgateway` — removed (2026-11-21, roadmap 116).** It was the generic GraphQL BFF over gRPC upstreams; its
   job went to a REST gateway, `pkg/apigateway`, which was itself deleted on 2026-12-08 because no product used it (waap is one
   service). `EntityField.RefersTo` and the `expand` query key are what is left of it.
-- **`pkg/bootstrap` — first-run roles, grants and initial accounts (2026-11-14, `docs/roadmap/108-bootstrap-roles-accounts-permissions.md`
+- **`pkg/bootstrap` — first-run roles, grants and initial accounts (2026-11-14
   in `../metap-docs`).** Declare `bootstrap.Bootstrap{Roles, Grants, Users}` in Go next to the entities
   (`bootstrap.Submit` from an `init()`, gathered by `Collect`), apply with `bootstrap.Apply(ctx, Deps, tenantID, b, Options{Production})`.
   **Additive only**: a policy row is created only when no identical basic one exists, an existing account is never touched
@@ -151,7 +151,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   services two could race and create the same policy); `dev-tools apply-bootstrap <tenant> <file> [entity.json...]` applies a JSON
   declaration; `provision-tenant` prints the follow-up. `bootstrap.ScopedIdentity` resolves a dedicated_db tenant's own database.
   Policies carry no `source` marker, so an admin-deleted bootstrap policy comes back on re-run.
-- **Entity actions — declared, served over REST (2026-11-14 `docs/roadmap/109-grpc-first-actions.md`, transport changed to REST
+- **Entity actions — declared, served over REST (2026-11-14, transport changed to REST
   2026-11-21 by roadmap 116).** A named operation that is neither CRUD nor a workflow transition (verify DNS, run a scan,
   correlate) is declared once on its entity (`EntityDefinition.Actions`: `Name` camelCase, `Scope` record|entity), registered with
   `action.Registry` through `app.Options.Actions` (boot refuses a declared action with no handler), and served at `POST
@@ -159,7 +159,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   action or the wrong scope is 404 `action_not_found`. A handler must read/write through a `action.Backend` with `call.RC` — it
   adds no permission of its own, so an action can never do more than the caller could with plain CRUD *on records*; an action that does something else (probes an address, calls a service) declares `EntityAction.Requires` (`read|create|update|delete|transition`, checked on the entity before the handler runs) or authorizes itself — signed in is not enough. `recordclient.Client`
   implements `action.Invoker` for calling a sibling's actions.
-- **Names are declared once (2026-11-14, `docs/roadmap/110-magic-literals-audit.md` in `../metap-docs`).** Error codes come from
+- **Names are declared once (2026-11-14).** Error codes come from
   `pkg/kit/errcode` (`errcode.ValidationFailed`, `RecordNotFound`, ...), never a quoted string; `ServiceError` constructors take
   `http.Status*`, not a number; the admin role and policy action names are `permission.RoleAdmin` / `permission.PolicyAction*`;
   the JWT clock-skew tolerance is `jwks.DefaultLeeway`. A new code, role, action or tunable goes in that one place first.
@@ -436,7 +436,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   actions → HTTP (REST only since roadmap 116). This *is* the `metap-app` equivalent the paragraph above says was skipped — `../waap`'s
   three management-plane services needed it (each `main.go` was ~150 copied lines, now ~20).
 
-**Entity fields are native typed columns, no `data jsonb` (2026-11-14, `docs/roadmap/106-native-entity-columns-no-data-jsonb.md`
+**Entity fields are native typed columns, no `data jsonb` (2026-11-14
 in `../metap-docs`).** Project owner did not want entity values inside a `data` blob. Every field of an
 `EntityDefinition` is now its own typed, nullable column (`FieldKindSQLType`: text, double precision,
 numeric(18,4), boolean, date, timestamptz, uuid, jsonb for kind `json`); `code`/`status` stay framework columns.
