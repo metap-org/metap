@@ -1,10 +1,11 @@
 package safehttp
 
 import (
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"strings"
 	"testing"
 	"time"
 )
@@ -19,9 +20,7 @@ func TestPublicAddress(t *testing.T) {
 		"64:ff9b::808:808": true, "64:ff9b::a00:1": false, "64:ff9b::7f00:1": false, "64:ff9b::a9fe:a9fe": false,
 		"2002:0808:0808::1": true, "2002:0a00:0001::1": false, "2001:0:4136:e378:8000:63bf:3fff:fdd2": false, "2001:db8::1": false, "224.0.0.1": false, "::1": false, "fe80::1": false, "fd00::1": false, "::ffff:10.0.0.1": false,
 	} {
-		if got := PublicAddress(netip.MustParseAddr(addr)); got != want {
-			t.Errorf("%s: got %v want %v", addr, got, want)
-		}
+		assert.Equal(t, want, PublicAddress(netip.MustParseAddr(addr)), addr)
 	}
 }
 
@@ -34,21 +33,14 @@ func TestClientRefusesPrivateUnlessAllowed(t *testing.T) {
 	defer srv.Close()
 	url := srv.URL
 
-	if _, err := NewClient(
-		Options{Timeout: time.Second},
-	).Get(url); err == nil ||
-		!strings.Contains(err.Error(), "not a public one") {
-		t.Fatalf("a loopback server must be refused, got %v", err)
-	}
+	_, err := NewClient(Options{Timeout: time.Second}).Get(url)
+	require.Error(t, err, "a loopback server must be refused")
+	assert.Contains(t, err.Error(), "not a public one")
 	resp, err := NewClient(Options{
 		Timeout:      time.Second,
 		AllowPrivate: true,
 	}).Get(url)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusTeapot {
-		t.Fatalf("got %d", resp.StatusCode)
-	}
+	assert.Equal(t, http.StatusTeapot, resp.StatusCode)
 }

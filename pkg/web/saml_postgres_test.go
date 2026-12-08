@@ -282,7 +282,7 @@ func TestSAMLSignInProvisionsAndMapsRoles(t *testing.T) {
 	cb := postACS(t, acs, form)
 	if cb.StatusCode != 302 {
 		b, _ := io.ReadAll(cb.Body)
-		t.Fatalf("acs: %d %s", cb.StatusCode, b)
+		require.Failf(t, "acs", "%d %s", cb.StatusCode, b)
 	}
 	cb.Body.Close()
 	assert.Equal(t, base+"/home", cb.Header.Get("Location"))

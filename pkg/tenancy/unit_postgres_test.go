@@ -274,14 +274,17 @@ func TestWithKeyLockInsideAUnitHoldsTheLockUntilTheUnitEnds(t *testing.T) {
 	}()
 	select {
 	case <-got:
-		t.Fatal("the lock was released when WithKeyLock returned, not when the unit ended")
+		require.FailNow(
+			t,
+			"the lock was released when WithKeyLock returned, not when the unit ended",
+		)
 	case <-time.After(300 * time.Millisecond):
 	}
 	require.NoError(t, unit.Commit(ctx))
 	select {
 	case <-got:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the waiting caller did not get the lock after the unit committed")
+		require.FailNow(t, "the waiting caller did not get the lock after the unit committed")
 	}
 }
 

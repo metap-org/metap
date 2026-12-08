@@ -26,7 +26,8 @@ func rootClient(t *testing.T) (*vaultapi.Client, string) {
 	t.Helper()
 	addr, token := os.Getenv("VAULT_ADDR"), os.Getenv("VAULT_TOKEN")
 	if addr == "" || token == "" {
-		t.Fatal(
+		require.FailNow(
+			t,
 			"VAULT_ADDR and VAULT_TOKEN must be set (e.g. http://127.0.0.1:8200 / metap-dev-root-token, `docker compose up -d vault`)",
 		)
 	}

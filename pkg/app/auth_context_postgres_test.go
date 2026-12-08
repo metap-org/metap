@@ -198,7 +198,9 @@ func startService(t *testing.T) *running {
 		select {
 		case err := <-s.stopped:
 			s.stopped <- err
-			t.Fatalf("the service stopped: %v", err)
+			// Not t.Fatalf: this closure runs on Eventually's goroutine, not the test's.
+			assert.Failf(t, "the service stopped", "%v", err)
+			return true
 		default:
 		}
 		res, err := http.Get(s.base + "/health")

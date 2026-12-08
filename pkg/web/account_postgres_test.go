@@ -53,7 +53,7 @@ func (o *outbox) waitToken(t *testing.T, to string) string {
 		o.mu.Unlock()
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("no email to %s", to)
+	require.Failf(t, "no email", "no email to %s", to)
 	return ""
 }
 

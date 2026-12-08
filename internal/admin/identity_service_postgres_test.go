@@ -68,7 +68,7 @@ func (m *capturedMail) last(t *testing.T, to string) string {
 			return m.sent[i][1]
 		}
 	}
-	t.Fatalf("no email to %s", to)
+	require.Failf(t, "no email", "no email to %s", to)
 	return ""
 }
 

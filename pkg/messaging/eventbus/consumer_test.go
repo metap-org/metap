@@ -119,7 +119,7 @@ func TestACancelledConsumerNeverConnects(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := RunResilientConsumer(ctx, "q", "#", nil, func() (EventBus, error) {
-		t.Fatal("connected")
+		require.FailNow(t, "connected")
 		return nil, nil
 	}, nil)
 	require.NoError(t, err)
