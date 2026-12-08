@@ -79,8 +79,8 @@ func forgotPassword(w http.ResponseWriter, r *http.Request, state *State) {
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	go state.Signin().
-		RequestPasswordReset(context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email))
+	ctx, email := context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email)
+	goBackground("password-reset-email", func() { state.Signin().RequestPasswordReset(ctx, email) })
 	WriteJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{"accepted": true}})
 }
 
