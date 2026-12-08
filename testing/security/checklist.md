@@ -24,7 +24,7 @@ tính chất đó có test chặn hồi quy, không phải là đã được aud
 | Khoá tài khoản sau nhiều lần sai, kể cả gửi song song | `pkg/auth/identity/lockout_postgres_test.go`: `TestParallelWrongGuessesCannotOutrunTheLockout`, `TestParallelSignInGuessesLockTheAccount` |
 | Tài khoản đang khoá không lộ mật khẩu đúng | `pkg/auth/identity/lockout_postgres_test.go`: `TestALockedSignInDoesNotTellTheRightPasswordApart` |
 | Route đăng nhập có rate limit riêng chặt hơn | `pkg/web/auth_ratelimit_postgres_test.go`: `TestAuthRoutesShareAStricterPerIPLimit`, `TestSSOStartRoutesShareTheCredentialBucket` |
-| Rate limit sau proxy đếm theo người gọi | `pkg/httpmw/ratelimit_behind_test.go`: `TestRateLimitBehindCountsEachCallerSeparately` |
+| Rate limit sau proxy đếm theo người gọi | `pkg/web/middleware/ratelimit_behind_test.go`: `TestRateLimitBehindCountsEachCallerSeparately` |
 | Mã TOTP không dùng lại được | `pkg/auth/identity/mfa_test.go`: `TestMatchTOTPWindowAndReplay` |
 | SAML từ chối phản hồi giả, phát lại, không được yêu cầu; chỉ đăng nhập trình duyệt đã bắt đầu | `pkg/web/saml_postgres_test.go`: `TestSAMLRefusesForgedReplayedAndUnsolicitedResponses`, `TestSAMLAnswerOnlySignsInTheBrowserThatStarted` |
 | SSO: ràng buộc trình duyệt, địa chỉ đã xác minh, domain đã chứng minh | `pkg/web/sso_postgres_test.go`: `TestSSOCallbackNeedsTheBrowserThatStarted`, `TestSSORefusesAnAddressTheProviderDidNotVerify`, `TestSSODomainMustBeVerified` |

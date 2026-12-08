@@ -41,8 +41,8 @@ func RefField(name, label, refEntity, displayField string) EntityField {
 
 // RefersTo marks a string field as holding the id of a record of refEntity that another service
 // owns (roadmap 116): a cross-service link. Nothing here checks it — no foreign key, no lookup in
-// this registry, no related display — since the target lives elsewhere; it tells the API gateway
-// (pkg/apigateway) what `?expand=` on the field resolves to. A same-service link is a RefField.
+// this registry, no related display — since the target lives elsewhere; it records what the field points at (the API
+// gateway that resolved `?expand=` from it was removed). A same-service link is a RefField.
 func (f EntityField) RefersTo(refEntity string) EntityField {
 	f.RefEntity = Ptr(refEntity)
 	return f

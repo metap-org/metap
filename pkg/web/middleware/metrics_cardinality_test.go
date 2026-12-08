@@ -1,4 +1,4 @@
-package httpmw_test
+package middleware_test
 
 import (
 	"fmt"
@@ -9,13 +9,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/metap-org/metap/pkg/httpmw"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
+	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
 // /metrics is public, so the route label must never carry an attacker-chosen path.
 func TestUnknownPathsShareOneSeries(t *testing.T) {
-	m := httpmw.NewMetricsRegistry()
+	m := middleware.NewMetricsRegistry()
 	r := router.New()
 	r.Use(m.Middleware)
 	r.Get("/health", func(http.ResponseWriter, *http.Request) {})
@@ -36,6 +36,6 @@ func TestUnknownPathsShareOneSeries(t *testing.T) {
 		strings.Count(body, `http_requests_total{`),
 		"50 unknown paths must be one series",
 	)
-	assert.Contains(t, body, `route="`+httpmw.UnmatchedRoute+`"`)
+	assert.Contains(t, body, `route="`+middleware.UnmatchedRoute+`"`)
 	assert.NotContains(t, body, "/scan-")
 }

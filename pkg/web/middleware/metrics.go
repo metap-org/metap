@@ -1,6 +1,6 @@
 // GET /metrics — Prometheus text exposition.
 // Public (no auth), same convention as /health.
-package httpmw
+package middleware
 
 import (
 	"net/http"
