@@ -33,7 +33,8 @@ func TestASilentCallerIsForgottenAndAnActiveOneIsKept(t *testing.T) {
 
 func TestTheIdleTimeCoversTheTimeABucketTakesToRefill(t *testing.T) {
 	slow := newLimiterTable(10*time.Minute, 10, time.Now)
-	assert.Equal(t, 100*time.Minute, slow.idleAfter, "burst x refill: a dropped bucket equals a fresh one")
+	assert.Equal(t, 100*time.Minute, slow.idleAfter,
+		"burst x refill: a dropped bucket equals a fresh one")
 	fast := newLimiterTable(time.Millisecond, 10, time.Now)
 	assert.Equal(t, minIdleBeforeEvict, fast.idleAfter)
 }
