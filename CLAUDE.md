@@ -79,7 +79,7 @@ account, with the reasons, is `../metap-docs/docs/history/claude-md-metap-2026-1
 Commands, from the repo root: `go build ./...`, `go vet ./...`, `go test ./...` (unit), `go test -tags integration ./...` (needs
 Postgres/Redis, see "Go conventions"), `gofmt -l .`, `golangci-lint run ./...`. Sibling repos that were built on the Rust crates (decided 2026-12-05, `../metap-docs/docs/roadmap/128-tenancy-out-of-core.md`, section 10):
 `../metap-lowcode` is archived (its Go code imports packages that no longer exist and is built around tenants; not ported), `../metap-demo-crm`
-is dropped, and `../metap-demo-jira` is undecided. Use `../waap` as the one real downstream app.
+and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as the one real downstream app.
 
 **Go conventions added the same pass (2026-11-07) — follow these for new code:**
 - **Tests: unit vs. integration.** Anything needing real Postgres/Redis carries
