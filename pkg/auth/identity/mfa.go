@@ -500,7 +500,9 @@ func loadMFASecret(accountID uuid.UUID, stored string) (secret string, plain boo
 	}
 	p := mfaSealer.Load()
 	if p == nil {
-		return "", false, errors.New("the second factor is sealed but no SECRETS_ENCRYPTION_KEYS is set")
+		return "", false, errors.New(
+			"the second factor is sealed but no SECRETS_ENCRYPTION_KEYS is set",
+		)
 	}
 	raw, err := (*p).Open(mfaRef(accountID), stored)
 	if err != nil {
