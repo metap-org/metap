@@ -72,3 +72,43 @@ func TestParseKeyringRejectsBadInput(t *testing.T) {
 		assert.Error(t, err, name)
 	}
 }
+
+func TestKeyringSealOpenStringForm(t *testing.T) {
+	ring, err := ParseKeyring("k1:" + testKey(t))
+	require.NoError(t, err)
+
+	sealed, err := ring.Seal("mfa:abc", []byte("JBSWY3DPEHPK3PXP"))
+	require.NoError(t, err)
+	assert.True(t, len(sealed) > len(SealedPrefix) && sealed[:len(SealedPrefix)] == SealedPrefix)
+	assert.NotContains(t, sealed, "JBSWY3DPEHPK3PXP")
+
+	got, err := ring.Open("mfa:abc", sealed)
+	require.NoError(t, err)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", string(got))
+
+	_, err = ring.Open("mfa:other", sealed)
+	require.Error(t, err, "bound to its reference")
+	_, err = ring.Open("mfa:abc", "JBSWY3DPEHPK3PXP")
+	require.Error(t, err, "plain text is not a sealed value")
+	_, err = ring.Open("mfa:abc", sealed[:len(sealed)-4])
+	require.Error(t, err, "an altered value does not open")
+}
+
+func TestKeyringOpenAfterRotation(t *testing.T) {
+	oldKey, newKey := testKey(t), testKey(t)
+	oldRing, err := ParseKeyring("k1:" + oldKey)
+	require.NoError(t, err)
+	sealed, err := oldRing.Seal("r", []byte("x"))
+	require.NoError(t, err)
+
+	rotated, err := ParseKeyring("k2:" + newKey + ",k1:" + oldKey)
+	require.NoError(t, err)
+	got, err := rotated.Open("r", sealed)
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(got))
+
+	dropped, err := ParseKeyring("k2:" + newKey)
+	require.NoError(t, err)
+	_, err = dropped.Open("r", sealed)
+	require.Error(t, err)
+}

@@ -198,7 +198,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   what is built on it) returns nil for one; a script uses an API key. Account API on `AccountService` (`GetMfaStatus`, `BeginMfaEnrollment`,
   `ConfirmMfaEnrollment`, `DisableMfa`/`RegenerateRecoveryCodes` need a current or recovery code) and `UserAdminService.ResetMfa` (same
   shared-identity guard as `ResetPassword`); gateway `mfaStatus`, `beginMfaEnrollment`, `confirmMfaEnrollment`, `disableMfa`,
-  `regenerateRecoveryCodes`, `resetUserMfa`. Not built: WebAuthn, encryption of the TOTP secret at rest (plain column), MFA for the OIDC/OAuth2
+  `regenerateRecoveryCodes`, `resetUserMfa`. **The TOTP secret is sealed at rest (2026-12-10):** with `SECRETS_ENCRYPTION_KEYS` set, `app.Run` calls `identity.UseMFASecretSealer` and the `meta_mfa_factors.secret` column holds `v1:<keyId>:<base64>` (AES-256-GCM, bound to `mfa:<account id>`); a plain secret stored earlier keeps working and is sealed at the account's next verified code; a sealed secret with no key refuses to open (the sign-in fails, nothing falls back to plain). Not built: WebAuthn, MFA for the OIDC/OAuth2
   provider logins (the IdP is the second factor there), a per-tenant enrolment grace period.
 - **`tenant_id` is gone from the database (2026-11-30, roadmap 128 P3, migration 0064).** A database holds one tenant, so the platform tables in
   `metadata` (users, roles, policies, sessions, audit, cron, oauth, ... except `low_code_*`, `lowcode_*`, `reconciler_entity_*` and `control.*`) and every entity
