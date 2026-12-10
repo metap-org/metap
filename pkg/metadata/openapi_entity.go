@@ -140,7 +140,7 @@ func listQueryParams(entity map[string]any) []any {
 		),
 		queryParam(
 			"expand",
-			"Comma-separated reference fields to resolve into record.expanded (across services when the API gateway serves the call).",
+			"Reserved and currently ignored: no service resolves references into record.expanded since the API gateway was removed.",
 			strSchema,
 		),
 		queryParam(
