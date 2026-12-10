@@ -113,3 +113,40 @@ func (k *Keyring) open(ref, keyID string, nonce, ciphertext []byte) ([]byte, err
 	}
 	return plaintext, nil
 }
+
+// SealedPrefix starts every string Seal returns, so a sealed value is told apart from plain text.
+const SealedPrefix = "v1:"
+
+// Seal encrypts plaintext under the active key, bound to ref, as
+// "v1:<keyID>:<base64(nonce|ciphertext)>".
+func (k *Keyring) Seal(ref string, plaintext []byte) (string, error) {
+	ct, nonce, id, err := k.seal(ref, plaintext)
+	if err != nil {
+		return "", err
+	}
+	return SealedPrefix + id + ":" + base64.RawStdEncoding.EncodeToString(append(nonce, ct...)), nil
+}
+
+// Open reverses Seal for the same ref; a key rotated out, another ref or an altered value fails.
+func (k *Keyring) Open(ref, sealed string) ([]byte, error) {
+	rest, ok := strings.CutPrefix(sealed, SealedPrefix)
+	if !ok {
+		return nil, errors.New("value is not sealed")
+	}
+	id, encoded, ok := strings.Cut(rest, ":")
+	if !ok {
+		return nil, errors.New("sealed value is malformed")
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, errors.New("sealed value is malformed")
+	}
+	aead, err := k.gcm(id)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) < aead.NonceSize() {
+		return nil, errors.New("sealed value is malformed")
+	}
+	return k.open(ref, id, raw[:aead.NonceSize()], raw[aead.NonceSize():])
+}

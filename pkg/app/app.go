@@ -44,6 +44,7 @@ import (
 	"github.com/metap-org/metap/internal/oauth2routes"
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
+	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/db"
@@ -184,6 +185,10 @@ func Run(ctx context.Context, opts Options) error {
 	secretManager, err := backend.NewManager(ctx, backend.ConfigFromAppConfig(appCfg), pool)
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
+	}
+	if ring := secretManager.Sealer(); ring != nil {
+		// With SECRETS_ENCRYPTION_KEYS set, a TOTP secret is kept sealed, not as plain text.
+		identity.UseMFASecretSealer(ring)
 	}
 	router := newTenancyRouter(opts.SingleDatabase, opts.Registry, pool, secretManager)
 	policies := policypg.NewPostgresPolicyStore(router)

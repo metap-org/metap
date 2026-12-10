@@ -1,9 +1,12 @@
 package identity
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,4 +43,63 @@ func TestRecoveryCodeShapeAndHashNormalisation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, c, 11)
 	assert.Equal(t, hashRecoveryCode(c), hashRecoveryCode(" "+c+" "))
+}
+
+type fakeSealer struct{ prefix string }
+
+func (f fakeSealer) Seal(ref string, p []byte) (string, error) {
+	return "v1:" + f.prefix + ":" + ref + ":" + string(p), nil
+}
+
+func (f fakeSealer) Open(ref, sealed string) ([]byte, error) {
+	want := "v1:" + f.prefix + ":" + ref + ":"
+	if !strings.HasPrefix(sealed, want) {
+		return nil, errors.New("cannot open")
+	}
+	return []byte(strings.TrimPrefix(sealed, want)), nil
+}
+
+func TestMFASecretIsPlainWithoutASealer(t *testing.T) {
+	UseMFASecretSealer(nil)
+	id := uuid.New()
+	stored, err := storeMFASecret(id, "JBSWY3DPEHPK3PXP")
+	require.NoError(t, err)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", stored)
+	got, plain, err := loadMFASecret(id, stored)
+	require.NoError(t, err)
+	assert.True(t, plain)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", got)
+}
+
+func TestMFASecretIsSealedAndBoundToTheAccount(t *testing.T) {
+	UseMFASecretSealer(fakeSealer{prefix: "k"})
+	t.Cleanup(func() { UseMFASecretSealer(nil) })
+	id := uuid.New()
+	stored, err := storeMFASecret(id, "JBSWY3DPEHPK3PXP")
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(stored, "v1:"))
+
+	got, plain, err := loadMFASecret(id, stored)
+	require.NoError(t, err)
+	assert.False(t, plain)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", got)
+
+	_, _, err = loadMFASecret(uuid.New(), stored)
+	require.Error(t, err, "another account's row does not open")
+
+	// A plain secret stored before sealing was on is still readable, and reported as plain.
+	got, plain, err = loadMFASecret(id, "JBSWY3DPEHPK3PXP")
+	require.NoError(t, err)
+	assert.True(t, plain)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", got)
+}
+
+func TestSealedMFASecretNeedsAKeyToRead(t *testing.T) {
+	UseMFASecretSealer(fakeSealer{prefix: "k"})
+	id := uuid.New()
+	stored, err := storeMFASecret(id, "JBSWY3DPEHPK3PXP")
+	require.NoError(t, err)
+	UseMFASecretSealer(nil)
+	_, _, err = loadMFASecret(id, stored)
+	require.Error(t, err)
 }

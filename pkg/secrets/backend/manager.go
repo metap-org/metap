@@ -73,6 +73,15 @@ func NewManagerWith(db *DBStore, external secrets.Store, kind string) *Manager {
 	}
 }
 
+// Sealer is the keyring that seals data kept in the metap database (the same
+// SECRETS_ENCRYPTION_KEYS as tenant credentials), or nil when no key is configured.
+func (m *Manager) Sealer() *Keyring {
+	if m.db == nil {
+		return nil
+	}
+	return m.db.keys
+}
+
 func (m *Manager) externalWritable() bool { return m.kind != KindEnv }
 
 func (m *Manager) DbCredentials(ctx context.Context, ref string) (*secrets.DbCreds, error) {

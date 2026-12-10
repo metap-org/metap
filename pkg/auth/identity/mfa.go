@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -107,13 +108,17 @@ func BeginMFAEnrollment(
 		return "", "", err
 	}
 	secret = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
+	stored, err := storeMFASecret(accountID, secret)
+	if err != nil {
+		return "", "", err
+	}
 	if _, err := db.Exec(
 		ctx,
 		`INSERT INTO meta_mfa_factors (user_id, secret, created_at) VALUES ($1,$2,$3)
 		ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, confirmed_at = NULL, last_used_step = 0,
 		created_at = EXCLUDED.created_at`,
 		accountID,
-		secret,
+		stored,
 		now,
 	); err != nil {
 		return "", "", err
@@ -146,7 +151,11 @@ func ConfirmMFAEnrollment(
 	if confirmed != nil {
 		return nil, ErrMFAAlreadyOn
 	}
-	secret, err := decodeSecret(secretText)
+	plainText, _, err := loadMFASecret(accountID, secretText)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := decodeSecret(plainText)
 	if err != nil {
 		return nil, err
 	}
@@ -269,9 +278,26 @@ func VerifyMFA(
 	if lockedUntil != nil && lockedUntil.After(now) {
 		return ErrMFALocked
 	}
-	secret, err := decodeSecret(secretText)
+	plainText, wasPlain, err := loadMFASecret(accountID, secretText)
 	if err != nil {
 		return err
+	}
+	secret, err := decodeSecret(plainText)
+	if err != nil {
+		return err
+	}
+	if wasPlain && mfaSealer.Load() != nil {
+		// A secret stored before sealing was turned on: seal it now, while the row is locked.
+		if sealed, err := storeMFASecret(accountID, plainText); err == nil {
+			if _, err := db.Exec(
+				ctx,
+				`UPDATE meta_mfa_factors SET secret = $2 WHERE user_id = $1`,
+				accountID,
+				sealed,
+			); err != nil {
+				return err
+			}
+		}
 	}
 	ok := false
 	if step := matchTOTP(secret, code, now, last); step != 0 {
@@ -433,4 +459,52 @@ func TOTPAt(secret string, at time.Time) (string, error) {
 		return "", err
 	}
 	return totpCode(raw, at.Unix()/totpPeriod), nil
+}
+
+// SecretSealer seals the TOTP secret kept in meta_mfa_factors. backend.Keyring is one.
+type SecretSealer interface {
+	Seal(ref string, plaintext []byte) (string, error)
+	Open(ref, sealed string) ([]byte, error)
+}
+
+const sealedMFAPrefix = "v1:"
+
+var mfaSealer atomic.Pointer[SecretSealer]
+
+// UseMFASecretSealer makes new TOTP secrets be stored sealed (AES-256-GCM, bound to the account).
+// Call it once at start; nil goes back to plain text. A plain secret already stored keeps
+// working and is sealed the next time its owner signs in with a code.
+func UseMFASecretSealer(s SecretSealer) {
+	if s == nil {
+		mfaSealer.Store(nil)
+		return
+	}
+	mfaSealer.Store(&s)
+}
+
+func mfaRef(accountID uuid.UUID) string { return "mfa:" + accountID.String() }
+
+// storeMFASecret is the column value for a base32 secret.
+func storeMFASecret(accountID uuid.UUID, secret string) (string, error) {
+	p := mfaSealer.Load()
+	if p == nil {
+		return secret, nil
+	}
+	return (*p).Seal(mfaRef(accountID), []byte(secret))
+}
+
+// loadMFASecret is the base32 secret behind a column value, and whether it was plain text.
+func loadMFASecret(accountID uuid.UUID, stored string) (secret string, plain bool, err error) {
+	if !strings.HasPrefix(stored, sealedMFAPrefix) {
+		return stored, true, nil
+	}
+	p := mfaSealer.Load()
+	if p == nil {
+		return "", false, errors.New("the second factor is sealed but no SECRETS_ENCRYPTION_KEYS is set")
+	}
+	raw, err := (*p).Open(mfaRef(accountID), stored)
+	if err != nil {
+		return "", false, err
+	}
+	return string(raw), false, nil
 }
