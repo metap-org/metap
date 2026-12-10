@@ -206,6 +206,7 @@ const (
 	AuthPasswordMinLength          = "auth.passwordMinLength"
 	AuthRequireMFA                 = "auth.requireMfa"
 	AuthAPIKeyMaxLifetimeDays      = "auth.apiKeyMaxLifetimeDays"
+	AuthMaxConcurrentSessions      = "auth.maxConcurrentSessions"
 	CronWebhookAuthorization       = "cron.webhookAuthorization"
 	ThemePrimaryColor              = "theme.primaryColor"
 	ThemeLogoURL                   = "theme.logoUrl"
@@ -279,6 +280,12 @@ var Registry = []KeyDef{
 		Level:    LevelTenant,
 		Default:  func() json.RawMessage { return num(0) },
 		Validate: positiveIntIn(0, 3650),
+	},
+	{
+		Key:      AuthMaxConcurrentSessions,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return num(0) },
+		Validate: positiveIntIn(0, 1000),
 	},
 	{
 		Key:      AuthSessionAbsoluteMaxSeconds,

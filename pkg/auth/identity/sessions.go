@@ -43,6 +43,9 @@ type NewSession struct {
 	TTL       time.Duration
 	IP        string
 	UserAgent string
+	// MaxActive caps the account's live sessions (auth.maxConcurrentSessions): the oldest ones beyond
+	// it are revoked when this one is created. 0 is no cap.
+	MaxActive int
 }
 
 // CreateSession records a sign-in and returns its id (the token's "sid").
@@ -58,6 +61,15 @@ func CreateSession(
 		VALUES ($1,$2,$3,$3,$4,$5,$6) RETURNING id`,
 		accountID, memberID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).
 		Scan(&id)
+	if err != nil || s.MaxActive <= 0 {
+		return id, err
+	}
+	// The new session always counts first, so it is never the one revoked.
+	_, err = db.Exec(ctx, `UPDATE meta_sessions SET revoked_at = $2 WHERE id IN (
+		SELECT id FROM meta_sessions
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
+		ORDER BY (id = $3) DESC, created_at DESC, id DESC OFFSET $4)`,
+		accountID, now, id, s.MaxActive)
 	return id, err
 }
 

@@ -114,6 +114,7 @@ func (s *Service) Issue(
 		TTL:       time.Duration(ttl) * time.Second,
 		IP:        c.IP,
 		UserAgent: c.UserAgent,
+		MaxActive: int(cfg.GetU64(config.AuthMaxConcurrentSessions)),
 	}, now)
 	if err != nil {
 		return nil, err
