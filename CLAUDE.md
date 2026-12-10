@@ -234,7 +234,7 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   `/auth/token` re-mint with the same sid (renewal also moves `expires_at`); `/auth/logout` now revokes the session server-side, so a copied token
   dies. API on `AccountService`: `ListMySessions` (all tenants, current one flagged), `RevokeMySession` (own only; another person's id is a 404),
   `RevokeOtherSessions`; gateway `mySessions`, `revokeSession`, `revokeOtherSessions`. The older "revoke all" (`sessions_revoked_at`, used on
-  password change/disable) still applies on top. Not built: an admin view of a member's sessions, a cap on concurrent sessions, geo-IP/device
+  password change/disable) still applies on top. **Concurrent sessions are capped per tenant (2026-12-10):** `auth.maxConcurrentSessions` (Tenant tier, 0 = no cap, max 1000); `identity.CreateSession` revokes the account's oldest live sessions beyond it in the same call (`NewSession.MaxActive`, read by `signin.Issue`), the new one never the one revoked, so the cap can briefly be exceeded by two sign-ins racing. Not built: an admin view of a member's sessions, geo-IP/device
   names, notifying the person of a new sign-in.
 - **Permissions that belong to no entity (2026-11-20, roadmap 115 M6).** A product declares a virtual resource from an `init()`
   (`permission.DeclareResource(Resource{Name: "waf.requestdata", Actions: [...]})`; panics on a bad or duplicate name) with its
