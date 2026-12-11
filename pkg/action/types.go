@@ -26,6 +26,9 @@ type Record struct {
 	// other response (get/create/update/transition/delete) and for a list response on an entity
 	// with no such field.
 	RelatedDisplay map[string]string `json:"relatedDisplay,omitempty"`
+	// Expanded: with GET /api/{entity}?expand=a,b, the record each named reference field points at,
+	// read with the caller's rights; nil (JSON null) when it is gone or not readable. Absent otherwise.
+	Expanded map[string]*Record `json:"expanded,omitempty"`
 }
 
 type TransitionAvailability struct {

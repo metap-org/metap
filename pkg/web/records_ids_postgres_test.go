@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// GET /api/{entity}?ids=: the records that exist and the caller may read, in one call (what the
-// API gateway's cross-service expand batches into). expand/fields are list parameters, never filters.
+// GET /api/{entity}?ids=: the records that exist and the caller may read, in one call.
+// expand/fields are list parameters, never filters.
 func TestListByIDs(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
@@ -80,7 +80,9 @@ func TestListByIDs(t *testing.T) {
 	require.Equal(t, 400, res.StatusCode)
 	assert.Contains(t, decodeJSON(t, res)["error"].(map[string]any)["fieldErrors"], "ids")
 
-	res = doRequest(t, "GET", base+"/api/test.orders?expand=customerId&fields=name", token, nil)
+	res = doRequest(t, "GET", base+"/api/test.orders?fields=name", token, nil)
 	require.Equal(t, 200, res.StatusCode, "reserved parameters are not field filters")
 	assert.Len(t, decodeJSON(t, res)["data"], 3)
+	res = doRequest(t, "GET", base+"/api/test.orders?expand=customerId", token, nil)
+	require.Equal(t, 400, res.StatusCode, "expand names a field the entity does not have")
 }

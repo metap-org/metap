@@ -23,7 +23,7 @@ import (
 )
 
 // reservedQueryKeys are list parameters, never field filters. "ids", "expand" and "fields" are
-// roadmap 116's: ids and fields are served here; expand is accepted and ignored (nobody resolves it).
+// roadmap 116's, all served here (expand within this service, roadmap 129).
 var reservedQueryKeys = map[string]bool{
 	"limit":     true,
 	"sort":      true,
@@ -111,6 +111,10 @@ func listRecordsByID(
 	if !ok {
 		return
 	}
+	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	if !ok {
+		return
+	}
 	parts := strings.Split(raw, ",")
 	if len(parts) > maxIDsPerRequest {
 		Error(
@@ -141,6 +145,10 @@ func listRecordsByID(
 	for _, res := range results {
 		records = append(records, res.Record)
 	}
+	if err := expandRecords(r.Context(), state.RecordBackend(), rc, records, expand); err != nil {
+		Error(w, err)
+		return
+	}
 	projectRecords(records, fields)
 	httpx.WriteJSON(
 		w,
@@ -167,6 +175,10 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	if !ok {
 		return
 	}
+	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	if !ok {
+		return
+	}
 	input, ok := parseListInput(w, r.URL.Query())
 	if !ok {
 		return
@@ -174,6 +186,10 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 
 	result, err := state.RecordBackend().List(r.Context(), entity, input, rc)
 	if err != nil {
+		Error(w, err)
+		return
+	}
+	if err := expandRecords(r.Context(), state.RecordBackend(), rc, result.Data, expand); err != nil {
 		Error(w, err)
 		return
 	}
@@ -206,11 +222,21 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	if !ok {
 		return
 	}
+	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	if !ok {
+		return
+	}
 	result, err := state.RecordBackend().Get(r.Context(), entity, id, rc)
 	if err != nil {
 		Error(w, err)
 		return
 	}
+	one := []action.Record{result.Record}
+	if err := expandRecords(r.Context(), state.RecordBackend(), rc, one, expand); err != nil {
+		Error(w, err)
+		return
+	}
+	result.Record = one[0]
 	result.Record.Data = projectData(result.Record.Data, fields) // get carries no RelatedDisplay
 	// The record plus a "capabilities" key merged in at the top level.
 	recordJSON, err := json.Marshal(result.Record)
