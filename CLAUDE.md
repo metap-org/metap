@@ -465,7 +465,7 @@ Fixed boundaries (a review should enforce them):
 - **`query.PlanList`/`PlanAggregate`** are the only place a list or filter becomes SQL; filters, sort and fields must come from entity
   metadata, never from a client-supplied operator.
 - **Workflow and events**: side effects go through the outbox in the business transaction (`events.Emit`, `audit.Enqueue`), never straight
-  to RabbitMQ. `cmd/outbox-publisher` (or `app.Run`) drains it.
+  to RabbitMQ. `cmd/outbox-publisher` drains it (`app.Run` drains only the audit entries, never the broker events).
 - Route code never imports pgx or an AMQP client; handlers write no SQL. No library package in `pkg/` knows a business entity: that is a
   product's code (`../waap`, `../tenant-manager`).
 - Every business route assumes real authentication and a caller context (`web.RC(r)`); tenant is a routing key, not data.

@@ -2,7 +2,7 @@ package tenancy
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -96,8 +96,8 @@ func (l *MemoryLifecycle) DeletionAt(tenant uuid.UUID) (time.Time, bool) {
 	return at, ok
 }
 
-var errAlreadyScheduled = errors.New("a deletion is already scheduled")
-var errNotScheduled = errors.New("no deletion is scheduled")
+var errAlreadyScheduled = fmt.Errorf("%w: a deletion is already scheduled", ErrWrongState)
+var errNotScheduled = fmt.Errorf("%w: no deletion is scheduled", ErrWrongState)
 
 func (l *MemoryLifecycle) RequestDeletion(
 	_ context.Context,

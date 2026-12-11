@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/google/uuid"
@@ -199,6 +200,15 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 	}
 	tenant = tenantctx.Or(ctx, tenant)
 	if err := s.store.CancelDeletion(ctx, tenant, now); err != nil {
+		if !errors.Is(err, tenancy.ErrWrongState) {
+			slog.Error("cancel workspace deletion: lifecycle", standard.LogError, err)
+			return serviceErr(
+				http.StatusInternalServerError,
+				errcode.InternalError,
+				"Something went wrong.",
+				nil,
+			)
+		}
 		// Already cancelled by a platform admin, or past the point of no return: the link is spent
 		// either way, and saying "invalid" matches what the person would find.
 		return serviceErr(

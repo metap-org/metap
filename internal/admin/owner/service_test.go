@@ -18,6 +18,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/tenancy"
 )
 
 type fakeStore struct {
@@ -30,6 +31,7 @@ type fakeStore struct {
 	pwOK     bool
 	mfa      bool
 	mfaOK    bool
+	schedErr error
 }
 
 func (f *fakeStore) OwnerID(context.Context, uuid.UUID) (uuid.UUID, error) { return f.owner, nil }
@@ -79,8 +81,11 @@ func (f *fakeStore) CancelRecovery(
 	return r, nil
 }
 func (f *fakeStore) ScheduleDeletion(context.Context, uuid.UUID, time.Time, time.Duration) error {
+	if f.schedErr != nil {
+		return f.schedErr
+	}
 	if f.deleted {
-		return errors.New("already")
+		return tenancy.ErrWrongState
 	}
 	f.deleted = true
 	return nil
@@ -323,4 +328,29 @@ func TestWorkspaceDeletionNeedsTheNamePasswordAndMFA(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusConflict, statusOf(err), "already scheduled")
 	_ = mail.OwnerRecoveryNotice{}
+}
+
+func TestALifecycleThatCannotBeAskedIsNotReportedAsAConflict(t *testing.T) {
+	w := newWorld()
+	w.store.pwOK = true
+	w.store.schedErr = errors.New("tenant-manager unreachable")
+	_, err := w.svc.RequestWorkspaceDeletion(
+		w.as(w.tenant, w.alice.ID, "admin"),
+		&RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok"},
+	)
+	require.Error(t, err)
+	assert.NotEqual(
+		t,
+		http.StatusConflict,
+		statusOf(err),
+		"a down lifecycle is not a state conflict",
+	)
+	assert.False(t, w.store.deleted)
+
+	w.store.schedErr = tenancy.ErrNoLifecycle
+	_, err = w.svc.RequestWorkspaceDeletion(
+		w.as(w.tenant, w.alice.ID, "admin"),
+		&RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok"},
+	)
+	assert.Equal(t, http.StatusNotImplemented, statusOf(err))
 }

@@ -15,6 +15,12 @@ const DefaultDeletionRetention = 30 * 24 * time.Hour
 // tenancy service is not wired in), so the operation is not available.
 var ErrNoLifecycle = errors.New("this deployment does not manage workspaces")
 
+// ErrWrongState: the workspace is not in a state the operation applies to (a deletion is already
+// scheduled, or none is, or the retention has run out). An implementation returns it, or an error
+// wrapping it, for exactly that case; any other error means the lifecycle could not be asked (down,
+// misconfigured) and is the caller's internal failure, never reported as a state conflict.
+var ErrWrongState = errors.New("the workspace is not in a state this applies to")
+
 // WorkspaceLifecycle is what a service asks of whatever owns its tenants (a tenancy service such as
 // tenant-manager) about the workspace it runs in. metap keeps no tenant registry of its own: the
 // registry, the deletion schedule and the hostname map live with that service, and a product plugs
