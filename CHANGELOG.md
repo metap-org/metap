@@ -1,0 +1,50 @@
+# Nhật ký thay đổi
+
+Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/); phiên bản theo [SemVer](https://semver.org/lang/vi/).
+Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "Chưa phát hành" gom thay đổi sau bản mới nhất.
+
+## [Chưa phát hành]
+
+## [1.0.0] - chưa gắn tag
+
+Bản ổn định đầu tiên. Từ đây các bề mặt trong `compatibility.md` (REST API, metadata, Go API tầng 1, lược đồ DB, cấu hình, hợp đồng giữa
+dịch vụ) theo SemVer. Bản `v0.1.0` cũ là thời Rust và không liên quan; không có đường nâng cấp từ nó.
+
+### Nền tảng
+
+- **Thực thể khai báo bằng metadata**: field có kiểu gốc (mỗi field một cột, không còn `data jsonb`), list view, workflow, action khai báo
+  (`record`/`entity`), scope, audit theo thực thể; một DSL (`pkg/metadata/dsl.go`) và một đường đăng ký (`metadata.SubmitEntity`).
+- **REST/JSON**: `/api/{entity}` (list, `ids`, get, tạo, PATCH, xoá, transition, `aggregate`), `limit/sort/cursor/offset/withTotal/search/
+  listView/jql/fields/expand`; action `POST /api/{entity}[/{id}]/actions/{action}`; mô tả OpenAPI ở `/metadata/openapi.json` và
+  `/metadata/api.json`, cả hai được ghim bằng golden test. Bộ lọc không được phép là 400, không bị bỏ qua.
+- **Quyền**: RBAC mặc định từ chối ở mức thực thể, chính sách theo field và bản ghi, vai trò gắn với một tập tài nguyên (scope), tài nguyên
+  không thuộc thực thể, OAuth scope; vai trò luôn đọc lại từ DB.
+- **Audit**: chuỗi băm chống giả mạo, ghi nguyên tử qua outbox, tìm kiếm và xuất CSV/JSON, partition theo tháng do mọi tiến trình
+  có audit drain giữ (`app.Run`, `outbox-publisher`, `cron-scheduler`).
+- **Sự kiện**: outbox trong cùng transaction, `outbox-publisher` đẩy sang RabbitMQ; `pkg/events` là nơi duy nhất biết topic và payload.
+- **Cron**: lượt chạy được claim bằng lease, ít nhất một lần; webhook, email, workflow.
+- **Danh tính**: phiên có `sid` và thu hồi phía máy chủ, giới hạn phiên đồng thời, TOTP (bí mật được niêm phong khi có
+  `SECRETS_ENCRYPTION_KEYS`), API key và tài khoản dịch vụ, SSO OIDC/SAML, SCIM 2.0, chủ workspace và khôi phục, truy cập hỗ trợ có thời hạn.
+- **Tenancy**: một DB một tenant, tenant chỉ là khoá định tuyến; `app.Options.Registry` và `app.Options.Lifecycle` là hai điểm cắm cho dịch vụ
+  tenancy (ví dụ `tenant-manager`); sản phẩm một DB dùng `SingleDatabase`.
+- **Bí mật**: nhiều credential có tên, hai nơi lưu (DB mã hoá AES-256-GCM hoặc kho ngoài Vault/OpenBao/AWS/GCP).
+- **Thực thể ảo** (`pkg/virtual`) cho dữ liệu nằm ngoài Postgres; **bootstrap** vai trò, quyền và tài khoản đầu tiên (chỉ thêm).
+- **Migration do người chạy**: `app.Run` không bao giờ đổi schema, chỉ kiểm; `migrate generate/up/down/status/baseline`.
+
+### Đã bỏ so với các bản trước 1.0 (không còn trong API)
+
+GraphQL và gRPC (chỉ còn HTTP/JSON); cột `tenant_id` trong mọi bảng nền tảng và thực thể; tầng cấu hình `platform` trong DB và
+`/platform/config*`; bảng đăng ký tenant (`meta_tenants`); cổng và tên miền `platform-admin` trong lõi; bộ nhớ đệm chính sách
+(`pkg/permission/cache`), `eventbus.HandlerRegistry`, `action.Gated`, helper đăng nhập OAuth2 của `pkg/auth/sso`,
+`reconciler.RunMigration` và quarantine; cổng chuyển tenant (`switch-tenant`).
+
+### Đổi tên đáng chú ý
+
+`web.Record`, `RecordWith`, `Collection`, `CollectionWith` thành `RecordAction`, `RecordActionWith`, `CollectionAction`,
+`CollectionActionWith`; `pkg/crud` thành `pkg/action`; `pkg/internal/httpapi` hợp vào `pkg/web`; lỗi của lifecycle dùng chung
+`tenancy.ErrWrongState`.
+
+### Bảo mật
+
+Go tối thiểu 1.26.12 (sửa lỗ hổng thư viện chuẩn và `x/net`); `etree` 1.7.1; cookie phiên `Secure` theo mặc định; đếm lần thử mật khẩu trước khi
+so; đăng nhập SAML/OIDC gắn với trình duyệt đã bắt đầu; mọi `EntityAction` phải khai báo `Requires`, `Roles` hoặc `AnyMember`.

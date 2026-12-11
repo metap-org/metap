@@ -1,0 +1,1631 @@
+{
+  "components": {
+    "schemas": {
+      "EntitySummary": {
+        "properties": {
+          "audit": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "redactedFields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "fieldDisplayHints": {
+            "items": {
+              "properties": {
+                "enumTones": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "field": {
+                  "type": "string"
+                },
+                "resolveVia": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "properties": {
+                "computed": {
+                  "properties": {
+                    "dependsOn": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "expression": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "expression",
+                    "dependsOn"
+                  ],
+                  "type": "object"
+                },
+                "enumValues": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "indexed": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "id",
+                    "string",
+                    "number",
+                    "boolean",
+                    "date",
+                    "datetime",
+                    "money",
+                    "enum",
+                    "reference",
+                    "json"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "maxLength": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "minLength": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "refDisplayField": {
+                  "type": "string"
+                },
+                "refEntity": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "searchMode": {
+                  "enum": [
+                    "substring",
+                    "fts"
+                  ],
+                  "type": "string"
+                },
+                "searchable": {
+                  "type": "boolean"
+                },
+                "sortable": {
+                  "type": "boolean"
+                },
+                "storage": {
+                  "enum": [
+                    "native",
+                    "column"
+                  ],
+                  "type": "string"
+                },
+                "system": {
+                  "type": "boolean"
+                },
+                "unique": {
+                  "type": "boolean"
+                },
+                "widget": {
+                  "description": "Input control a generic form renders for this field (presentation only).",
+                  "enum": [
+                    "switch",
+                    "checkbox",
+                    "select",
+                    "radio",
+                    "combobox",
+                    "textarea",
+                    "multiselect",
+                    "checkboxGroup",
+                    "tags"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "label",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "listViews": {
+            "items": {
+              "properties": {
+                "defaultSort": {
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "filters": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "maxLimit": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "requiredFields": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "label",
+                "fields",
+                "filters",
+                "maxLimit"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "relatedViews": {
+            "items": {
+              "properties": {
+                "entity": {
+                  "type": "string"
+                },
+                "fields": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "filterField": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "label",
+                "entity",
+                "filterField",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          },
+          "workflow": {
+            "properties": {
+              "initialState": {
+                "type": "string"
+              },
+              "stateField": {
+                "type": "string"
+              },
+              "terminalStates": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "transitions": {
+                "items": {
+                  "properties": {
+                    "action": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "guard": {},
+                    "guardMessage": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "setFields": {
+                      "type": "object"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "validator": {},
+                    "validatorMessage": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "from",
+                    "to",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "stateField",
+              "initialState",
+              "terminalStates",
+              "transitions"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "fields",
+          "listViews",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": {},
+              "fieldErrors": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "Page": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Record": {
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "entity": {
+            "type": "string"
+          },
+          "expanded": {
+            "description": "Present with ?expand=: the referenced records by field name, null when gone or not readable.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "relatedDisplay": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "entity",
+          "data",
+          "version"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Metap API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/{entity}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1-200 (default 30; a list view may cap it lower).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "One sortable field, `-` prefix for descending (`-createdAt`). Default: the list view's, else `-createdAt`.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keyset cursor from page.nextCursor; cannot be combined with offset.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rows to skip for numbered pages (max 100000).",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "true: also count every matching row into page.total.",
+            "in": "query",
+            "name": "withTotal",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Free text matched against the entity's searchable string/enum fields.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "List view name; its filters list the fields `field=value` may use.",
+            "in": "query",
+            "name": "listView",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Boolean query: AND/OR/NOT with parentheses, =, !=, \u003e, \u003e=, \u003c, \u003c=, ~ (contains), IN, IS EMPTY, ORDER BY. Use this for anything beyond `field=value`.",
+            "in": "query",
+            "name": "jql",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated record ids (at most 200): those that exist and are readable, in one call. Other list parameters are ignored.",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated field names: keep only those in each record's data. Unknown name: 400. Default: every readable field.",
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated reference fields (at most 5) to resolve into record.expanded, read with the caller's rights; null when gone or not readable. A field that is not a reference to an entity this service serves: 400.",
+            "in": "query",
+            "name": "expand",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Any field named by the list view's filters, `?status=open`; an empty value means \"unset\".",
+            "in": "query",
+            "name": "{field}",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "capabilities": {
+                      "description": "What the caller may do with the entity as a whole.",
+                      "type": "object"
+                    },
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Record"
+                      },
+                      "type": "array"
+                    },
+                    "page": {
+                      "$ref": "#/components/schemas/Page"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "List records of an entity"
+      },
+      "post": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "additionalProperties": true,
+                    "description": "Field values; the shape is the entity's metadata.",
+                    "type": "object"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Record"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Create a record"
+      }
+    },
+    "/api/{entity}/actions/{action}": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action name declared on the entity.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "input": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {}
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Run a declared entity-scope action"
+      }
+    },
+    "/api/{entity}/aggregate": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bucket": {
+                    "type": "string"
+                  },
+                  "filters": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "groupBy": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "metrics": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "since": {
+                    "type": "string"
+                  },
+                  "timeField": {
+                    "type": "string"
+                  },
+                  "until": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {}
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Aggregate records (counts, sums, groups, time buckets)"
+      }
+    },
+    "/api/{entity}/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Record"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Delete a record (optimistic lock on version)"
+      },
+      "get": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "As on the list.",
+            "in": "query",
+            "name": "fields",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "As on the list.",
+            "in": "query",
+            "name": "expand",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Record"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK (the record plus its capabilities)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Get a record"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "additionalProperties": true,
+                    "description": "Field values; the shape is the entity's metadata.",
+                    "type": "object"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Record"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Update a record (optimistic lock on version)"
+      }
+    },
+    "/api/{entity}/{id}/actions/{action}": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action name declared on the entity.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "input": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {}
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Run a declared record-scope action"
+      }
+    },
+    "/api/{entity}/{id}/transitions/{action}": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Entity name, e.g. waf.zones (see /metadata/entities).",
+            "in": "path",
+            "name": "entity",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Record id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Transition action name.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "additionalProperties": true,
+                    "description": "Field values; the shape is the entity's metadata.",
+                    "type": "object"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Record"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Failure: {\"error\":{\"code\",\"message\",\"fieldErrors\",\"details\"}}"
+          }
+        },
+        "summary": "Move a record through a workflow transition"
+      }
+    },
+    "/metadata/actions": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List the fixed set of actions a policy can grant"
+      }
+    },
+    "/metadata/entities": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/EntitySummary"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List entity metadata"
+      }
+    },
+    "/metadata/entities/{entity}": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitySummary"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "summary": "Get one entity's metadata"
+      }
+    }
+  }
+}
