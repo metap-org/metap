@@ -339,7 +339,12 @@ func TestALifecycleThatCannotBeAskedIsNotReportedAsAConflict(t *testing.T) {
 		&RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok"},
 	)
 	require.Error(t, err)
-	assert.NotEqual(t, http.StatusConflict, statusOf(err), "a down lifecycle is not a state conflict")
+	assert.NotEqual(
+		t,
+		http.StatusConflict,
+		statusOf(err),
+		"a down lifecycle is not a state conflict",
+	)
 	assert.False(t, w.store.deleted)
 
 	w.store.schedErr = tenancy.ErrNoLifecycle
