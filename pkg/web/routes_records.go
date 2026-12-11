@@ -189,7 +189,8 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	if err := expandRecords(r.Context(), state.RecordBackend(), rc, result.Data, expand); err != nil {
+	backend := state.RecordBackend()
+	if err := expandRecords(r.Context(), backend, rc, result.Data, expand); err != nil {
 		Error(w, err)
 		return
 	}
