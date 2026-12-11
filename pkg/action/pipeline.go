@@ -116,7 +116,7 @@ func (s *Service) loadCurrent(
 ) (*current, error) {
 	tx, err := s.router.Begin(ctx, c.tenantID)
 	if err != nil {
-		if r, ok := routerUnavailable(err); ok {
+		if r, ok := RouterUnavailable(err); ok {
 			return nil, r
 		}
 		return nil, err
@@ -222,7 +222,7 @@ func (s *Service) persist(
 ) (Record, error) {
 	tx, err := s.router.Begin(ctx, c.tenantID)
 	if err != nil {
-		if r, ok := routerUnavailable(err); ok {
+		if r, ok := RouterUnavailable(err); ok {
 			return Record{}, r
 		}
 		return Record{}, err

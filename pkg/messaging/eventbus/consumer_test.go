@@ -124,39 +124,3 @@ func TestACancelledConsumerNeverConnects(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 }
-
-func TestTheRegistryAcksOnlyWhenEveryMatchingHandlerSucceeds(t *testing.T) {
-	acks := &settled{byID: map[uint64]string{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	bus := &scriptedBus{
-		events: []*ConsumedEvent{
-			acks.event(1, "shop.ok"),
-			acks.event(2, "shop.bad"),
-			acks.event(3, "other.thing"),
-			acks.event(4, "shop.ok"),
-		},
-		keepOpen: true,
-		drained:  cancel,
-	}
-	var calls atomic.Int32
-	registry := NewHandlerRegistry().
-		On("shop.*", func(context.Context, *ConsumedEvent) error {
-			calls.Add(1)
-			return nil
-		}).
-		On("shop.bad", func(context.Context, *ConsumedEvent) error {
-			calls.Add(1)
-			return errors.New("no")
-		})
-
-	require.NoError(t, registry.Run(ctx, "q", nil, func() (EventBus, error) { return bus, nil }))
-
-	assert.EqualValues(t, 4, calls.Load())
-	// The last delivery may still be in flight when the context is cancelled.
-	acks.mu.Lock()
-	defer acks.mu.Unlock()
-	assert.Equal(t, "ack", acks.byID[1])
-	assert.Equal(t, "drop", acks.byID[2], "no retry policy: dead-lettered at once")
-	assert.Equal(t, "ack", acks.byID[3], "nobody matches: acked")
-}

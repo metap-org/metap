@@ -53,7 +53,7 @@ func (s *Service) CheckRecordPermission(
 
 	tx, err := s.router.Begin(ctx, tenantID)
 	if err != nil {
-		if r, ok := routerUnavailable(err); ok {
+		if r, ok := RouterUnavailable(err); ok {
 			return r
 		}
 		return err

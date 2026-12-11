@@ -127,7 +127,7 @@ func prepareTransition(
 	payload Object,
 ) (transitioned, error) {
 	if entity.Workflow == nil {
-		return transitioned{}, NewError(http.StatusBadRequest, "no_workflow", "")
+		return transitioned{}, NewError(http.StatusBadRequest, errcode.NoWorkflow, "")
 	}
 	workflowDef := entity.Workflow
 	existing := cur.record

@@ -19,51 +19,6 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// The JIT-provisioning decision: first OIDC login for an externalSubject creates a users row; a
-// second login with the same externalSubject must find and reuse that exact row, never create a
-// duplicate — the whole reason lookup is by externalSubject, not email.
-func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOidc(t *testing.T) {
-	pool := testPool(t)
-	ctx := context.Background()
-	tenantID := uuid.New()
-	t.Cleanup(func() { pool.Exec(context.Background(), "DELETE FROM meta_users") })
-
-	noneYet, err := FindOidcUser(ctx, pool, tenantID, "repeat-subject-1")
-	require.NoError(t, err, "expected no user yet, got %+v err=", noneYet)
-	require.Nil(t, noneYet, "expected no user yet, got %+v err=%v", noneYet, err)
-
-	created, err := JitProvisionOidcUser(
-		ctx,
-		pool,
-		tenantID,
-		"first-login@example.com",
-		"repeat-subject-1",
-	)
-	require.NoError(t, err)
-	require.Equal(t, "first-login@example.com", created.Email, "got email %q", created.Email)
-
-	foundAgain, err := FindOidcUser(ctx, pool, tenantID, "repeat-subject-1")
-	require.NoError(
-		t,
-		err,
-		"second login must find the row JIT-provisioned by the first, got %+v err=",
-		foundAgain,
-	)
-	require.NotNil(
-		t,
-		foundAgain,
-		"second login must find the row JIT-provisioned by the first, got %+v err=%v",
-		foundAgain,
-		err,
-	)
-	require.Equal(
-		t,
-		created.ID,
-		foundAgain.ID,
-		"must link to the same user, not create a duplicate",
-	)
-}
-
 // Same guarantee, run against the generalized FindExternalUser/JitProvisionExternalUser with
 // "oauth2" — confirms the generalization didn't change behavior for either provider.
 func TestJitProvisioningCreatesOnceThenLinksOnRepeatLoginOauth2(t *testing.T) {
@@ -156,33 +111,4 @@ func TestSameExternalSubjectUnderDifferentProvidersDoesNotCollide(t *testing.T) 
 		foundOauth2.ID,
 		"each provider's lookup must resolve to its own user",
 	)
-}
-
-func TestEnabledProvidersReturnsOnlyEnabledRows(t *testing.T) {
-	pool := testPool(t)
-	ctx := context.Background()
-	tenantID := uuid.New()
-	t.Cleanup(func() {
-		pool.Exec(context.Background(), "DELETE FROM meta_tenant_auth_configs")
-	})
-
-	none, err := EnabledProviders(ctx, pool, tenantID)
-	require.NoError(t, err, "expected no providers yet, got %v err=", none)
-	require.Len(t, none, 0, "expected no providers yet, got %v err=%v", none, err)
-
-	_, err = pool.Exec(
-		ctx,
-		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('local', true, '{}'::jsonb)",
-	)
-	require.NoError(t, err)
-	_, err = pool.Exec(
-		ctx,
-		"INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('oidc', false, '{}'::jsonb)",
-	)
-	require.NoError(t, err)
-
-	enabled, err := EnabledProviders(ctx, pool, tenantID)
-	require.NoError(t, err)
-	require.Len(t, enabled, 1, "expected only [local], got %v", enabled)
-	require.Equal(t, ProviderLocal, enabled[0], "expected only [local], got %v", enabled)
 }

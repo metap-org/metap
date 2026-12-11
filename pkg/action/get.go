@@ -44,7 +44,7 @@ func (s *Service) Get(
 
 	tx, err := s.router.Begin(ctx, tenantID)
 	if err != nil {
-		if r, ok := routerUnavailable(err); ok {
+		if r, ok := RouterUnavailable(err); ok {
 			return GetResult{}, r
 		}
 		return GetResult{}, err
