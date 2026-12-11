@@ -111,10 +111,14 @@ func newTestState(
 	t *testing.T,
 	pool *pgxpool.Pool,
 	entity metadata.EntityDefinition,
+	more ...metadata.EntityDefinition,
 ) (*web.State, string) {
 	privPEM, _, pubKey := genRSAKeyPair(t)
 	reg := metadata.NewMetadataRegistry()
 	require.NoError(t, reg.Register(entity))
+	for _, e := range more {
+		require.NoError(t, reg.Register(e))
+	}
 	var mdPtr atomic.Pointer[metadata.MetadataRegistry]
 	mdPtr.Store(reg)
 	permissions := permission.NewPermissionService(

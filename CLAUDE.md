@@ -43,7 +43,9 @@ gRPC/GraphQL mention below is history. Today:
   rest, never reconciled, every call going to its own backend (`action.RouteBackends`).
 - `GET /api/{entity}` takes `limit`, `sort` (one field), `cursor`/`offset`, `withTotal`, `search`, `listView`, `field=value`
   (list-view filters), `jql` (anything nested/ranged: AND/OR/NOT, comparisons, IN, IS EMPTY, ORDER BY), `ids`, `fields` (trim
-  `data`; unknown name = 400; `expand` is reserved and documented, but no service resolves it since the API gateway that did was deleted on 2026-12-08) and `expand`. The generic
+  `data`; unknown name = 400) and `expand` (2026-12-11: up to 5 reference fields, `RefField` or `RefersTo`, of an entity this
+  service serves; each resolved in batches of 200 through `GetMany` with the caller's own rights into `record.expanded`, null when
+  gone or unreadable, an entity the caller may not read at all included; another field = 400; `pkg/web/records_expand.go`). The generic
   routes are in `/metadata/openapi.json` (`pkg/metadata/openapi_entity.go`). Conventions: `docs/architectures/08-cross-cutting`
   "Quy ước REST" in `../metap-docs`.
 - **Who is calling** (rate limit, signup captcha, session IP) is `httpx.ClientIP(r, state.TrustedProxies)`: the TCP peer, unless
