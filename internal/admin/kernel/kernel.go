@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
 )
 
@@ -271,7 +273,8 @@ type AuditedChange struct {
 
 // WriteAudit records one audit entry for an administrative change: who (actor, uuid.Nil for none),
 // on which administered thing (entity, id), what kind of change, and a before/after pair per field.
-// A nil store records nothing.
+// A nil store records nothing. Production runs with a Sink (the entry joins the change's
+// transaction, see Change); this older path serves a service built without one, and tests.
 func WriteAudit(
 	ctx context.Context,
 	store audit.Store,
@@ -282,7 +285,25 @@ func WriteAudit(
 	if store == nil {
 		return
 	}
-	_ = store.Record(ctx, tenant, AuditEntryOf(tenant, actor, entity, id, verb, diff, now))
+	if err := store.Record(
+		ctx,
+		tenant,
+		AuditEntryOf(tenant, actor, entity, id, verb, diff, now),
+	); err != nil {
+		// Best effort by design (this is the path without a Sink), but never silent: a lost
+		// entry shows in the log with what it was about.
+		slog.Error(
+			"administrative change was not audited",
+			standard.LogError,
+			err,
+			"entity",
+			entity,
+			"record_id",
+			id,
+			"action",
+			verb,
+		)
+	}
 }
 
 // AuditEntryOf is the audit entry of an administrative change, in the form WriteAudit records it:
