@@ -15,9 +15,14 @@ const (
 	PayloadTooLarge  = "payload_too_large" // 413: request body over the limit
 	InternalError    = "internal_error"    // 500: unexpected failure, details are in the server log
 
-	EntityNotFound = "entity_not_found" // 404: no such entity in the metadata registry
-	ActionNotFound = "action_not_found" // 404: the entity declares no such action
-	NotTokenIssuer = "not_token_issuer" // 501: this service only verifies tokens, login goes to the issuer
+	EntityNotFound    = "entity_not_found"   // 404: no such entity in the metadata registry
+	TenantUnavailable = "tenant_unavailable" // 403/503: the tenant is suspended, expired, migrating or being provisioned
+	TenantNotFound    = "tenant_not_found"   // 404: the tenant was deleted
+	UnknownListView   = "unknown_list_view"  // 400: the list view asked for is not declared on the entity
+	NoWorkflow        = "no_workflow"        // 400: the entity declares no workflow
+	CronJobNotFound   = "cron_job_not_found" // 404: no such cron job
+	ActionNotFound    = "action_not_found"   // 404: the entity declares no such action
+	NotTokenIssuer    = "not_token_issuer"   // 501: this service only verifies tokens, login goes to the issuer
 
 	InvalidTransition          = "invalid_transition"   // 409/400: the workflow does not allow this action from the current state
 	InvalidRequestBody         = "invalid_request_body" // 400: the body is not the JSON this route takes

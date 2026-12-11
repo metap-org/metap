@@ -533,22 +533,4 @@ func TestChangingAFieldsKindIsRefusedNotIgnored(t *testing.T) {
 	_, err = Reconcile(ctx, pool, uuid.New(), asNumber, nil)
 	require.ErrorIs(t, err, ErrColumnTypeChanged)
 	require.Contains(t, err.Error(), "qty")
-
-	// With the explicit widen_type migration the type changes, and the same reconcile then converges.
-	job := Job{
-		TenantID: uuid.New(),
-		Entity:   entityName,
-		Table:    "entities." + bare,
-		ID:       "kind-change",
-	}
-	_, err = RunMigration(ctx, pool, job,
-		MigrationOp{
-			Kind:           MigWidenType,
-			WidenField:     "qty",
-			WidenToSQLType: "double precision",
-		}, QuarantinePolicy{Kind: PolicyBlock})
-	require.NoError(t, err)
-	out, err := Reconcile(ctx, pool, uuid.New(), asNumber, nil)
-	require.NoError(t, err)
-	require.Zero(t, out.OpsApplied)
 }

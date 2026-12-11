@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 )
 
@@ -149,7 +150,7 @@ func (s *shared) dispatch(w http.ResponseWriter, req *http.Request) {
 			"Method not allowed.",
 		)
 	case http.StatusNotFound:
-		httpx.WriteError(w, http.StatusNotFound, "not_found", "No such route.")
+		httpx.WriteError(w, http.StatusNotFound, errcode.NotFound, "No such route.")
 	default:
 		// A redirect ServeMux chose (trailing slash, cleaned path): pass it on as it wrote it.
 		for k, v := range probe.header {

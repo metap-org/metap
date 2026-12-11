@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
@@ -29,7 +30,10 @@ const cronJobPath = "/admin/cron-jobs/{id}"
 const msgRunNotFound = "Workflow run not found."
 
 func cronNotFound(w http.ResponseWriter) {
-	web.Error(w, action.NewError(http.StatusNotFound, "cron_job_not_found", "Cron job not found."))
+	web.Error(
+		w,
+		action.NewError(http.StatusNotFound, errcode.CronJobNotFound, "Cron job not found."),
+	)
 }
 
 func cronValidationError(w http.ResponseWriter, message string) {

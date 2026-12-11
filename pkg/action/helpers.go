@@ -182,21 +182,21 @@ func unnamedUniqueViolation(entity metadata.EntityDefinition) *Error {
 	)
 }
 
-// routerUnavailable maps a tenancy.RouterError (an expected part of the tenant lifecycle) to a
+// RouterUnavailable maps a tenancy.RouterError (an expected part of the tenant lifecycle) to a
 // clean 4xx/5xx. Returns (zero, false) for any other error, so the caller's generic error
 // fallback still applies.
-func routerUnavailable(err error) (*Error, bool) {
+func RouterUnavailable(err error) (*Error, bool) {
 	var routerErr *tenancy.RouterError
 	if !errors.As(err, &routerErr) {
 		return nil, false
 	}
 	switch routerErr.Kind {
 	case tenancy.ErrTenantSuspended, tenancy.ErrTenantExpired:
-		return NewError(http.StatusForbidden, "tenant_unavailable", ""), true
+		return NewError(http.StatusForbidden, errcode.TenantUnavailable, ""), true
 	case tenancy.ErrTenantMigrating, tenancy.ErrTenantProvisioning:
-		return NewError(http.StatusServiceUnavailable, "tenant_unavailable", ""), true
+		return NewError(http.StatusServiceUnavailable, errcode.TenantUnavailable, ""), true
 	case tenancy.ErrTenantDeleted:
-		return NewError(http.StatusNotFound, "tenant_not_found", ""), true
+		return NewError(http.StatusNotFound, errcode.TenantNotFound, ""), true
 	default: // ErrInvalidSchemaName: should never occur from real data — fall through as a real error
 		return nil, false
 	}

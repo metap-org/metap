@@ -1,4 +1,4 @@
-// Per-entity reconcile status (a database holds one tenant) (meta_reconciler_entity_status) — what the executor
+// Per-entity reconcile status (meta_reconciler_entity_status; a database holds one tenant) — what the executor
 // flips to Migrating before running a Cost::Heavy op and back to Active once done, and what the
 // watchdog scans for entities stuck past their lease.
 package reconciler

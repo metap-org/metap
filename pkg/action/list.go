@@ -81,7 +81,7 @@ func (s *Service) List(
 
 	tx, err := s.router.Begin(ctx, tenantID)
 	if err != nil {
-		if r, ok := routerUnavailable(err); ok {
+		if r, ok := RouterUnavailable(err); ok {
 			return ListResult{}, r
 		}
 		return ListResult{}, err
@@ -163,7 +163,7 @@ func planListError(err error) error {
 	case errors.As(err, &unknownFilter):
 		return unknownFilterError(unknownFilter)
 	case errors.As(err, &unknownListView):
-		return NewError(http.StatusBadRequest, "unknown_list_view", err.Error())
+		return NewError(http.StatusBadRequest, errcode.UnknownListView, err.Error())
 	case errors.As(err, &invalidJql):
 		return NewError(http.StatusBadRequest, errcode.InvalidJQL, err.Error())
 	case errors.As(err, &crossRecord), errors.As(err, &unsupportedContains):

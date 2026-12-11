@@ -104,7 +104,7 @@ type SharedSink interface {
 // Deps is what every action of a service shares.
 type Deps struct {
 	// Records is what handlers read and write through. It should already enforce the caller's
-	// permissions (a CrudService, or a backend wrapped with crud.Gated).
+	// permissions (an action.Service).
 	Records Backend
 	Sink    Sink
 }

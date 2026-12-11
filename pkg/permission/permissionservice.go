@@ -2,32 +2,19 @@ package permission
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
-	"github.com/metap-org/metap/pkg/kit/standard"
-	mcache "github.com/metap-org/metap/pkg/permission/cache"
 )
 
 type PermissionService struct {
 	store PolicyStore
-	cache mcache.Cache // nil by default — every call site queries PolicyStore fresh
 }
 
 func NewPermissionService(store PolicyStore) *PermissionService {
 	return &PermissionService{store: store}
 }
-
-func NewPermissionServiceWithCache(store PolicyStore, cache mcache.Cache) *PermissionService {
-	return &PermissionService{
-		store: store,
-		cache: cache,
-	}
-}
-
-func policiesCacheKey(entity string) string { return "policies:" + entity }
 
 // ScopedTenant: RequestContext.TenantID is required and always derived from a verified JWT by
 // the auth hook before this is ever called.
@@ -298,53 +285,7 @@ func (s *PermissionService) LoadSnapshot(
 	tenantID uuid.UUID,
 	entity string,
 ) (*PermissionSnapshot, error) {
-	if s.cache == nil {
-		return LoadPermissionSnapshot(ctx, s.store, tenantID, entity)
-	}
-
-	key := policiesCacheKey(entity)
-	if bytes, ok, err := s.cache.Get(ctx, tenantID, key); err == nil && ok {
-		var rows []PolicyRow
-		if jerr := json.Unmarshal(bytes, &rows); jerr == nil {
-			return PermissionSnapshotFromRows(rows), nil
-		}
-		slog.Warn(
-			"policy cache entry failed to deserialize, falling back to store",
-			standard.LogTenantID,
-			tenantID,
-			"entity",
-			entity,
-		)
-	} else if err != nil {
-		slog.Warn(
-			"policy cache read failed, falling back to store",
-			standard.LogTenantID,
-			tenantID,
-			"entity",
-			entity,
-			standard.LogError,
-			err,
-		)
-	}
-
-	rows, err := s.store.LoadAllPolicies(ctx, tenantID, entity)
-	if err != nil {
-		return nil, err
-	}
-	if bytes, err := json.Marshal(rows); err == nil {
-		if err := s.cache.Set(ctx, tenantID, key, bytes); err != nil {
-			slog.Warn(
-				"policy cache write failed (non-fatal)",
-				standard.LogTenantID,
-				tenantID,
-				"entity",
-				entity,
-				standard.LogError,
-				err,
-			)
-		}
-	}
-	return PermissionSnapshotFromRows(rows), nil
+	return LoadPermissionSnapshot(ctx, s.store, tenantID, entity)
 }
 
 func (s *PermissionService) ListPolicies(
@@ -394,7 +335,6 @@ func (s *PermissionService) CreatePolicy(
 	if err != nil {
 		return PolicyRow{}, err
 	}
-	s.invalidatePoliciesCache(ctx, tenantID, entity)
 	return row, nil
 }
 
@@ -409,43 +349,11 @@ func (s *PermissionService) SyncBasicPolicies(
 	if err != nil {
 		return nil, err
 	}
-	s.invalidatePoliciesCache(ctx, tenantID, entity)
 	return rows, nil
 }
 
 func (s *PermissionService) DeletePolicy(ctx context.Context, tenantID, id uuid.UUID) error {
-	if s.cache != nil {
-		if rows, err := s.store.ListPolicies(ctx, tenantID, "", false); err == nil {
-			for _, row := range rows {
-				if row.ID == id {
-					s.invalidatePoliciesCache(ctx, tenantID, row.Entity)
-					break
-				}
-			}
-		}
-	}
 	return s.store.DeletePolicy(ctx, tenantID, id)
-}
-
-func (s *PermissionService) invalidatePoliciesCache(
-	ctx context.Context,
-	tenantID uuid.UUID,
-	entity string,
-) {
-	if s.cache == nil {
-		return
-	}
-	if err := s.cache.Invalidate(ctx, tenantID, policiesCacheKey(entity)); err != nil {
-		slog.Warn(
-			"policy cache invalidate failed (non-fatal, entry will expire via TTL)",
-			standard.LogTenantID,
-			tenantID,
-			"entity",
-			entity,
-			standard.LogError,
-			err,
-		)
-	}
 }
 
 // ExplainTarget is the access being explained: an action on an entity, optionally on one field,
