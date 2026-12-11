@@ -83,7 +83,7 @@ func invokeDeclaredAction(w http.ResponseWriter, r *http.Request, state *State, 
 	if result == nil {
 		result = action.Object{}
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 // decodeActionBody is DecodeJSONBody for the {"input": {...}} envelope, which takes no other key.

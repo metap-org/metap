@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/internal/signin"
@@ -44,10 +45,14 @@ func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	if !d.Available {
-		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"ssoAvailable": false}})
+		httpx.WriteJSON(
+			w,
+			http.StatusOK,
+			map[string]any{"data": map[string]any{"ssoAvailable": false}},
+		)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"ssoAvailable": true,
 		"tenantId":     d.TenantID,
 		"protocol":     d.Protocol,

@@ -90,19 +90,19 @@ func writeOutcome(w http.ResponseWriter, state *State, out *signin.Outcome) {
 	case out.Session != nil:
 		writeGrant(w, state, out.Session)
 	case out.MFARequired != nil:
-		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"mfaRequired": true,
 			"mfaToken":    out.MFARequired.Token,
 			"tenantId":    out.MFARequired.TenantID,
 		}})
 	case out.MFASetupRequired != nil:
-		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"mfaSetupRequired": true,
 			"mfaToken":         out.MFASetupRequired.Token,
 			"tenantId":         out.MFASetupRequired.TenantID,
 		}})
 	default:
-		WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"selectTenant": true, "tenants": membershipsJSON(out.SelectTenant),
 		}})
 	}
@@ -140,7 +140,7 @@ func writeGrant(w http.ResponseWriter, state *State, g *signin.Grant) {
 	if g.RecoveryCodes != nil {
 		data["recoveryCodes"] = g.RecoveryCodes
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": data})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 type changePasswordBody struct {
@@ -188,7 +188,7 @@ func me(w http.ResponseWriter, r *http.Request, state *State) {
 	email := nullableString(state.Signin().OwnEmail(r.Context(), rc))
 	tryRefreshSession(w, r, state, rc)
 
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"userId": nullableString(
 			rc.UserID,
 		),
@@ -289,7 +289,7 @@ func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"token": token}})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"token": token}})
 }
 
 // authGuard is the stricter per-IP bucket the routes someone guessing credentials, codes or tokens

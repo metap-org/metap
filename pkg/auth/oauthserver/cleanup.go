@@ -133,7 +133,7 @@ func deleteInBatches(
 }
 
 // Run runs DeleteExpired on a fixed interval until ctx is canceled — same inline-or-standalone
-// shape as outboxpublisher.Run/notificationworker.Run: a host binary spawns this directly
+// shape as the outbox publisher loop: a host binary spawns this directly
 // against its own already-resolved pool (no separate process needed, this sweep is cheap and
 // infrequent) rather than this package shipping its own cmd/ binary, since there is exactly one
 // of these per deployment regardless of how many tenants or services it has (oauth_clients/

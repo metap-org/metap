@@ -21,7 +21,7 @@ build against this repo again.
 This repo is a single Go module at the repo root (module `github.com/metap-org/metap`; it lived
 under `go/` as `github.com/metap-org/metap-go` until 2026-11-07). Layout: `pkg/*` — the reusable
 library packages (import as `github.com/metap-org/metap/pkg/action` etc.); `cmd/*` — the
-`outbox-publisher`/`db-migrate`/`dev-tools`/`cron-scheduler`/`notification-worker` ops binaries;
+`outbox-publisher`/`db-migrate`/`dev-tools`/`cron-scheduler` ops binaries;
 `migrations/` — the SQL migrations, also embedded into binaries as `migrations.FS`
 (`cmd/db-migrate` applies the embedded set unless `MIGRATIONS_DIR` is set). No example app, no
 SaaS low-code control-plane, no frontend, no Node/pnpm live here (see `CLAUDE.md`'s "No example

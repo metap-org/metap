@@ -142,7 +142,7 @@ func listRecordsByID(
 		records = append(records, res.Record)
 	}
 	projectRecords(records, fields)
-	WriteJSON(
+	httpx.WriteJSON(
 		w,
 		http.StatusOK,
 		map[string]any{"data": records, "page": map[string]any{"limit": len(ids)}},
@@ -186,7 +186,7 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	if result.Page.Total != nil {
 		page["total"] = *result.Page.Total
 	}
-	WriteJSON(
+	httpx.WriteJSON(
 		w,
 		http.StatusOK,
 		map[string]any{"data": result.Data, "page": page, "capabilities": result.Capabilities},
@@ -225,7 +225,7 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	capsJSON, _ := json.Marshal(result.Capabilities)
 	data["capabilities"] = capsJSON
-	WriteJSON(w, http.StatusOK, map[string]any{"data": data})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 type recordBody struct {
@@ -246,7 +246,7 @@ func createRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusCreated, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"data": result})
 }
 
 type updateBody struct {
@@ -274,7 +274,7 @@ func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 type deleteBody struct {
@@ -301,7 +301,7 @@ func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 type transitionBody struct {
@@ -333,7 +333,7 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 // aggregateRecords: POST /api/{entity}/aggregate's body is query.AggregateSpec directly — the
@@ -371,7 +371,7 @@ func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": result})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 func mountRecords(r *router.Router, state *State) {

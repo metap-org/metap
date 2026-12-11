@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/dashboards"
@@ -64,7 +65,7 @@ func getMyDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
 }
 
 func saveMyDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -98,7 +99,7 @@ func saveMyDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
 }
 
 func getTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -120,7 +121,7 @@ func getTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *we
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
 }
 
 func saveTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -154,7 +155,7 @@ func saveTenantDefaultDashboard(w http.ResponseWriter, r *http.Request, state *w
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": dashboardConfigJSON(config)})
 }
 
 func Mount(r *router.Router, state *web.State) {

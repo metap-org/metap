@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/action"
@@ -37,7 +38,7 @@ func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State)
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"data": result.Data,
 		"page": map[string]any{"nextCursor": result.NextCursor},
 	})
