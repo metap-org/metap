@@ -12,12 +12,12 @@ import (
 // the record id and the input, calls the method as the caller, and answers {"data": out} or the
 // error envelope, so a service writes and tests no handler:
 //
-//	may(name).Post("/api/x/{id}/actions/verify", web.Record(svc.Verify))
+//	may(name).Post("/api/x/{id}/actions/verify", web.RecordAction(svc.Verify))
 //
 // Anything these do not fit is an ordinary handler.
 
-// Record is an action on one record that takes no input.
-func Record[Out any](
+// RecordAction is an action on one record that takes no input.
+func RecordAction[Out any](
 	fn func(ctx context.Context, who *permission.RequestContext, id uuid.UUID) (Out, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -30,8 +30,8 @@ func Record[Out any](
 	}
 }
 
-// RecordWith is an action on one record with an input.
-func RecordWith[In, Out any](
+// RecordActionWith is an action on one record with an input.
+func RecordActionWith[In, Out any](
 	fn func(ctx context.Context, who *permission.RequestContext, id uuid.UUID, in In) (Out, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,8 +45,8 @@ func RecordWith[In, Out any](
 	}
 }
 
-// Collection is an action on the entity as a whole that takes no input.
-func Collection[Out any](
+// CollectionAction is an action on the entity as a whole that takes no input.
+func CollectionAction[Out any](
 	fn func(ctx context.Context, who *permission.RequestContext) (Out, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -58,8 +58,8 @@ func Collection[Out any](
 	}
 }
 
-// CollectionWith is an action on the entity as a whole with an input.
-func CollectionWith[In, Out any](
+// CollectionActionWith is an action on the entity as a whole with an input.
+func CollectionActionWith[In, Out any](
 	fn func(ctx context.Context, who *permission.RequestContext, in In) (Out, error),
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

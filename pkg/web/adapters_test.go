@@ -23,7 +23,7 @@ func TestActionAdapters(t *testing.T) {
 		authed := web.Authenticated(r, state)
 		authed.Post(
 			"/r/{id}",
-			web.Record(
+			web.RecordAction(
 				func(_ context.Context, _ *permission.RequestContext, id uuid.UUID) (uuid.UUID, error) {
 					return id, nil
 				},
@@ -31,7 +31,7 @@ func TestActionAdapters(t *testing.T) {
 		)
 		authed.Post(
 			"/rw/{id}",
-			web.RecordWith(
+			web.RecordActionWith(
 				func(_ context.Context, _ *permission.RequestContext, _ uuid.UUID, in echoInput) (string, error) {
 					return in.Name, nil
 				},
@@ -39,13 +39,13 @@ func TestActionAdapters(t *testing.T) {
 		)
 		authed.Post(
 			"/c",
-			web.Collection(func(context.Context, *permission.RequestContext) (string, error) {
+			web.CollectionAction(func(context.Context, *permission.RequestContext) (string, error) {
 				return "", action.Forbidden("no")
 			}),
 		)
 		authed.Post(
 			"/cw",
-			web.CollectionWith(
+			web.CollectionActionWith(
 				func(_ context.Context, _ *permission.RequestContext, in echoInput) (string, error) {
 					return in.Name, nil
 				},
