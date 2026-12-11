@@ -4,6 +4,7 @@ package web_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -65,4 +66,50 @@ func TestCancelWorkspaceDeletionByLink(t *testing.T) {
 		map[string]any{"token": token},
 	)
 	assert.Equal(t, 400, res.StatusCode, "a link works once")
+}
+
+// failingLifecycle answers every cancel with err, as a tenancy service that refuses or is down would.
+type failingLifecycle struct {
+	tenancy.NoLifecycle
+	err error
+}
+
+func (f failingLifecycle) CancelDeletion(context.Context, uuid.UUID, time.Time) error { return f.err }
+
+// A cancel link whose workspace is no longer in a state to reopen is an invalid link (400); a
+// tenancy service that cannot be asked is a server error (500), never "invalid link".
+func TestCancelByLinkSeparatesAWrongStateFromAnUnreachableLifecycle(t *testing.T) {
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"wrong state", tenancy.ErrWrongState, 400},
+		{"unreachable", errors.New("tenant-manager unreachable"), 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tenant := uuid.New()
+			token, err := identity.CreateDeletionCancelToken(
+				ctx,
+				pool,
+				tenant,
+				time.Now().Add(time.Hour),
+			)
+			require.NoError(t, err)
+			state, _ := newTestState(t, pool, httpTestEntity())
+			state.DefaultTenant = tenant
+			state.Lifecycle = failingLifecycle{err: tc.err}
+			base := startTestServer(t, state, nil)
+			res := doRequest(
+				t,
+				"POST",
+				base+"/auth/workspace-deletion/cancel",
+				"",
+				map[string]any{"token": token},
+			)
+			assert.Equal(t, tc.status, res.StatusCode)
+		})
+	}
 }
