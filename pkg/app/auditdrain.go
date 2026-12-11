@@ -31,6 +31,7 @@ func startAuditDrain(
 	registry tenancy.TenantRegistry,
 	store *audit.PostgresStore,
 ) {
+	startAuditPartitions(ctx, shared)
 	if env.Bool("AUDIT_DRAIN_DISABLED") {
 		return
 	}
@@ -38,6 +39,22 @@ func startAuditDrain(
 	batch := env.Int("AUDIT_DRAIN_BATCH_SIZE", 100)
 	lister, _ := registry.(tenancy.TenantLister)
 	go audit.RunDrain(ctx, DrainPools(shared, router, lister), store, poll, batch)
+}
+
+// startAuditPartitions keeps the audit table's month partitions created ahead (every day, three
+// months ahead by default; AUDIT_PARTITION_INTERVAL_SECONDS=0 turns it off), so a service that does
+// not run cmd/cron-scheduler never lets entries fall into the default partition.
+func startAuditPartitions(ctx context.Context, shared *pgxpool.Pool) {
+	every := env.Int("AUDIT_PARTITION_INTERVAL_SECONDS", 86400)
+	if every <= 0 {
+		return
+	}
+	go audit.RunPartitionMaintenance(
+		ctx,
+		shared,
+		time.Duration(every)*time.Second,
+		env.Int("AUDIT_PARTITION_MONTHS_AHEAD", 3),
+	)
 }
 
 // DrainPools lists the databases whose outbox holds audit entries: the shared one, and the dedicated

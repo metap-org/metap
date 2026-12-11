@@ -264,8 +264,11 @@ and `../metap-demo-jira` are dropped (jira decided 2026-12-08). Use `../waap` as
   write's own transaction (`audit.Enqueue`, topic `audit.entry`, never sent to the broker), and `audit.Drain`/`RunDrain` move it into the
   tenant's hash chain, idempotently (`PostgresStore.RecordOnce`, the outbox row id is the entry id). `app.Run` and `cmd/outbox-publisher`
   run the drain (`AUDIT_DRAIN_DISABLED=true` turns it off); audit is therefore eventually consistent (poll 500 ms), and a test that reads it
-  right after a write calls `audit.DrainAll`. `internal/admin` and `ops_sessions` still write audit the old way until their slices move
-  (roadmap 122, P2/P3).
+  right after a write calls `audit.DrainAll`. Every `internal/admin` slice writes its entry in the change's transaction (`kernel.Change` with the Sink `app.Run` builds);
+  the Fallback auditor (`kernel.WriteAudit`) only serves a service built without a Sink, and logs a failed write instead of dropping it.
+  **Audit partitions are kept by every process that drains** (2026-12-11, audit 129 #4): `audit.RunPartitionMaintenance` runs from `app.Run` and
+  `cmd/outbox-publisher` as well as `cmd/cron-scheduler` (`AUDIT_PARTITION_INTERVAL_SECONDS`, 0 = off; `AUDIT_PARTITION_MONTHS_AHEAD`, 3), under an
+  advisory lock so only one process creates a month at a time; a product without the scheduler (waap) no longer fills the default partition.
 - **SCIM 2.0 user provisioning (2026-11-20, roadmap 115 M12).** `/scim/v2` (`web.SCIMHandler`, `pkg/web/scim.go`, mounted on the token issuer) is a
   REST skin over `UserAdminService`, called in-process with the caller authenticated by the same `web.authenticate` every route uses — so authentication (an API
   key of an admin service account), the admin check, last-admin guards, invitations and audit are the admin API's own; never reimplement a

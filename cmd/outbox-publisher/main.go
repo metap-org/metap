@@ -55,6 +55,14 @@ func main() {
 			os.Exit(1)
 		}
 		defer chainPool.Close()
+		if every := env.Int("AUDIT_PARTITION_INTERVAL_SECONDS", 86400); every > 0 {
+			go audit.RunPartitionMaintenance(
+				ctx,
+				chainPool,
+				time.Duration(every)*time.Second,
+				env.Int("AUDIT_PARTITION_MONTHS_AHEAD", 3),
+			)
+		}
 		drain := func(context.Context) ([]*pgxpool.Pool, error) { return []*pgxpool.Pool{pool}, nil }
 		go audit.RunDrain(
 			ctx,
