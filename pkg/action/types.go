@@ -27,7 +27,8 @@ type Record struct {
 	// with no such field.
 	RelatedDisplay map[string]string `json:"relatedDisplay,omitempty"`
 	// Expanded: with GET /api/{entity}?expand=a,b, the record each named reference field points
-	// at, read with the caller's rights; nil (JSON null) when gone or not readable. Absent otherwise.
+	// at, read with the caller's rights; nil (JSON null) when gone or not readable. Absent
+	// otherwise.
 	Expanded map[string]*Record `json:"expanded,omitempty"`
 }
 
