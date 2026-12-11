@@ -21,6 +21,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/env"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/web"
 
 	"github.com/google/uuid"
@@ -206,7 +207,7 @@ func uploadAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusCreated, map[string]any{"data": attachmentToJSON(record)})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"data": attachmentToJSON(record)})
 }
 
 func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -243,7 +244,7 @@ func listAttachments(w http.ResponseWriter, r *http.Request, state *web.State) {
 	for i, rec := range records {
 		data[i] = attachmentToJSON(rec)
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 // attachmentRef names an attachment of one record.

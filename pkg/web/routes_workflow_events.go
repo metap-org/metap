@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/permission"
@@ -53,7 +54,7 @@ func listWorkflowEvents(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	tx.Commit(r.Context()) //nolint:errcheck
-	WriteJSON(w, http.StatusOK, map[string]any{"data": events})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": events})
 }
 
 func mountWorkflowEvents(r *router.Router, state *State) {

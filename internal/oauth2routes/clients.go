@@ -14,6 +14,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/oauthserver"
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 )
 
 type createOAuthClientBody struct {
@@ -86,7 +87,7 @@ func createOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.S
 	}
 	dto := oauthClientToJSON(client)
 	dto["clientSecret"] = secret
-	web.WriteJSON(w, http.StatusCreated, map[string]any{"data": dto})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"data": dto})
 }
 
 func listOAuthClientsAdmin(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -105,7 +106,7 @@ func listOAuthClientsAdmin(w http.ResponseWriter, r *http.Request, state *web.St
 	for i, c := range clients {
 		data[i] = oauthClientToJSON(c)
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 func revokeOAuthClientAdmin(w http.ResponseWriter, r *http.Request, state *web.State) {

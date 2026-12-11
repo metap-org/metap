@@ -1,6 +1,10 @@
 package web
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/metap-org/metap/pkg/kit/httpx"
+)
 
 type mfaCodeBody struct {
 	MFAToken string `json:"mfaToken"`
@@ -35,7 +39,7 @@ func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(
+	httpx.WriteJSON(
 		w,
 		http.StatusOK,
 		map[string]any{"data": map[string]any{"secret": secret, "otpauthUri": uri}},

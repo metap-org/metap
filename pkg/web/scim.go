@@ -36,7 +36,7 @@ func SCIMHandler(svc *users.Service, auth SCIMAuthenticator) http.Handler {
 		users: svc,
 		auth:  auth,
 	}
-	mux := http.NewServeMux()
+	mux := http.NewServeMux() //nolint:forbidigo // SCIM keeps its own error shape
 	mux.HandleFunc("GET /ServiceProviderConfig", h.serviceProviderConfig)
 	mux.HandleFunc("GET /ResourceTypes", h.resourceTypes)
 	mux.HandleFunc("GET /Schemas", h.schemas)

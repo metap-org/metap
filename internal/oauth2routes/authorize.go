@@ -18,6 +18,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/auth/oauthserver"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
@@ -347,7 +348,7 @@ func authorizeDecision(w http.ResponseWriter, r *http.Request, state *web.State)
 	}
 
 	if !body.Approve {
-		web.WriteJSON(
+		httpx.WriteJSON(
 			w,
 			http.StatusOK,
 			map[string]any{"redirectTo": deniedRedirect(pending.RedirectURI, pending.ClientState)},
@@ -379,7 +380,7 @@ func authorizeDecision(w http.ResponseWriter, r *http.Request, state *web.State)
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"redirectTo": redirectTo})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"redirectTo": redirectTo})
 }
 
 func refuse(w http.ResponseWriter, status uint16, code, message string) {

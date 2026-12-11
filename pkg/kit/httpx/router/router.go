@@ -73,7 +73,7 @@ func WithErrorWriter(w ErrorWriter) Option { return func(s *shared) { s.onError 
 // New returns an empty Router.
 func New(opts ...Option) *Router {
 	s := &shared{
-		mux:     http.NewServeMux(),
+		mux:     http.NewServeMux(), //nolint:forbidigo // the router itself
 		onError: defaultErrorWriter,
 	}
 	for _, o := range opts {

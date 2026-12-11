@@ -11,6 +11,7 @@ package web
 import (
 	"net/http"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/config"
@@ -49,7 +50,7 @@ func publicConfig(w http.ResponseWriter, r *http.Request, state *State) {
 	for i, entry := range view {
 		items[i] = map[string]any{"key": entry.Key, "value": entry.Value}
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": items})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 
 func mountPublicConfig(r *router.Router, state *State) {

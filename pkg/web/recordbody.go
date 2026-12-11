@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 )
 
 // What a handler written for one entity needs of the record routes' own protocol, so that the
@@ -41,5 +42,5 @@ func Respond(w http.ResponseWriter, status int, out any, err error) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, status, map[string]any{"data": out})
+	httpx.WriteJSON(w, status, map[string]any{"data": out})
 }

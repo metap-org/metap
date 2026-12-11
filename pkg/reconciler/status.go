@@ -1,4 +1,4 @@
-// Per-(tenant, entity) reconcile status (meta_reconciler_entity_status) — what the executor
+// Per-entity reconcile status (a database holds one tenant) (meta_reconciler_entity_status) — what the executor
 // flips to Migrating before running a Cost::Heavy op and back to Active once done, and what the
 // watchdog scans for entities stuck past their lease.
 package reconciler
@@ -36,14 +36,13 @@ func (s EntityStatus) String() string {
 func GetStatus(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
+	_ uuid.UUID, // the tenant: a database holds one
 	entityName string,
 ) (EntityStatus, error) {
 	var row *string
 	err := pool.QueryRow(
 		ctx,
-		"SELECT status FROM meta_reconciler_entity_status WHERE tenant_id = $1 AND entity_name = $2",
-		tenantID,
+		"SELECT status FROM meta_reconciler_entity_status WHERE entity_name = $1",
 		entityName,
 	).Scan(&row)
 	if err != nil {
@@ -71,7 +70,7 @@ func GetStatus(
 func SetStatus(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
+	_ uuid.UUID, // the tenant: a database holds one
 	entityName string,
 	status EntityStatus,
 	leaseOwner uuid.UUID,
@@ -84,12 +83,11 @@ func SetStatus(
 	}
 	_, err := pool.Exec(
 		ctx,
-		`INSERT INTO meta_reconciler_entity_status (tenant_id, entity_name, status, lease_owner, lease_expires_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, now())
-		 ON CONFLICT (tenant_id, entity_name) DO UPDATE
+		`INSERT INTO meta_reconciler_entity_status (entity_name, status, lease_owner, lease_expires_at, updated_at)
+		 VALUES ($1, $2, $3, $4, now())
+		 ON CONFLICT (entity_name) DO UPDATE
 		 SET status = EXCLUDED.status, lease_owner = EXCLUDED.lease_owner,
 		     lease_expires_at = EXCLUDED.lease_expires_at, updated_at = now()`,
-		tenantID,
 		entityName,
 		status.String(),
 		leaseOwner,
@@ -101,21 +99,20 @@ func SetStatus(
 func RecordError(
 	ctx context.Context,
 	pool *pgxpool.Pool,
-	tenantID uuid.UUID,
+	_ uuid.UUID, // the tenant: a database holds one
 	entityName, errMsg string,
 ) error {
 	_, err := pool.Exec(
 		ctx,
-		`INSERT INTO meta_reconciler_entity_status (tenant_id, entity_name, status, attempts, last_error, updated_at)
-		 VALUES ($1, $2, `+sqlLit(
+		`INSERT INTO meta_reconciler_entity_status (entity_name, status, attempts, last_error, updated_at)
+		 VALUES ($1, `+sqlLit(
 			entityStatusError,
-		)+`, 1, $3, now())
-		 ON CONFLICT (tenant_id, entity_name) DO UPDATE
+		)+`, 1, $2, now())
+		 ON CONFLICT (entity_name) DO UPDATE
 		 SET status = `+sqlLit(
 			entityStatusError,
 		)+`, attempts = meta_reconciler_entity_status.attempts + 1,
 		     last_error = EXCLUDED.last_error, updated_at = now()`,
-		tenantID,
 		entityName,
 		errMsg,
 	)

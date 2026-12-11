@@ -6,7 +6,21 @@ linters:
   default: none
   enable:
     - depguard
+    - forbidigo
+  exclusions:
+    rules:
+      # Tests stand up fake servers (an IdP, a mounted handler) with a plain ServeMux.
+      - path: _test\.go
+        linters:
+          - forbidigo
   settings:
+    # One router (roadmap 118): depguard can deny a package but not a call, so the standard library's
+    # bare ServeMux is refused here. pkg/kit/httpx/router builds on it; SCIM keeps its own error shape.
+    forbidigo:
+      forbid:
+        - pattern: ^http\.NewServeMux$
+          msg: use pkg/kit/httpx/router, not a bare ServeMux
+      analyze-types: true
     depguard:
       rules:
         # pkg/kit is imported by code outside the management plane (../waap's control-plane and
@@ -52,6 +66,65 @@ linters:
               desc: routing belongs to the transport (pkg/web)
             - pkg: github.com/danielgtaylor/huma
               desc: typed-operation wiring belongs to the transport (pkg/web)
+        # The core and the services under it never reach up to the HTTP transport (ADR-005, roadmap 129).
+        core-below-transport:
+          files:
+            - "**/pkg/metadata/**"
+            - "**/pkg/query/**"
+            - "**/pkg/workflow/**"
+            - "**/pkg/audit/**"
+            - "**/pkg/reconciler/**"
+            - "**/pkg/jobs/**"
+            - "**/pkg/messaging/**"
+            - "**/pkg/tenancy/**"
+            - "**/pkg/secrets/**"
+            - "**/pkg/config/**"
+            - "**/pkg/db/**"
+            - "**/pkg/storage/**"
+            - "**/pkg/virtual/**"
+            - "**/pkg/recordclient/**"
+            - "**/pkg/bootstrap/**"
+            - "**/pkg/auth/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/metap-org/metap/pkg/web
+              desc: the core does not know the HTTP transport
+            - pkg: github.com/metap-org/metap/internal
+              desc: pkg/ never imports internal/
+        # A slice of internal/admin never imports another slice (roadmap 122).
+        slice-isolation:
+          files:
+            - "**/internal/admin/*/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/metap-org/metap/internal/admin/account
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/apikeys
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/credentials
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/mfa
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/owner
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/policies
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/preferences
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/roles
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/sessions
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/settings
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/ssoconfig
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/support
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/trail
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
+            - pkg: github.com/metap-org/metap/internal/admin/users
+              desc: a slice never imports another; take what it needs as an interface in New (admin/wiring.go)
         # Slices (roadmap 122): internal/admin/<slice> keeps decisions apart from I/O. rules.go has no
         # database driver and no HTTP; service.go reaches the database only through its Store port, so
         # only pgstore.go imports the driver. This is what lets a slice's rules and service be unit tested.

@@ -30,6 +30,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/web"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 )
 
@@ -65,7 +66,7 @@ func discoveryMetadata(w http.ResponseWriter, r *http.Request, state *web.State)
 	if state.JwksKeys != nil {
 		doc["jwks_uri"] = "/.well-known/jwks.json"
 	}
-	web.WriteJSON(w, http.StatusOK, doc)
+	httpx.WriteJSON(w, http.StatusOK, doc)
 }
 
 // client management

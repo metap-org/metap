@@ -14,6 +14,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/auth/oauthserver"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
@@ -196,7 +197,7 @@ func clientCredentialsGrant(
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, oauthTokenResponse{
+	httpx.WriteJSON(w, http.StatusOK, oauthTokenResponse{
 		AccessToken: accessToken,
 		TokenType:   "Bearer",
 		ExpiresIn:   oauthAccessTokenTTLSeconds,
@@ -312,7 +313,7 @@ func authorizationCodeGrant(
 		return
 	}
 
-	web.WriteJSON(w, http.StatusOK, oauthTokenResponse{
+	httpx.WriteJSON(w, http.StatusOK, oauthTokenResponse{
 		AccessToken:  accessToken,
 		TokenType:    "Bearer",
 		ExpiresIn:    oauthAccessTokenTTLSeconds,
@@ -411,7 +412,7 @@ func refreshTokenGrant(
 			web.Error(w, err)
 			return
 		}
-		web.WriteJSON(w, http.StatusOK, oauthTokenResponse{
+		httpx.WriteJSON(w, http.StatusOK, oauthTokenResponse{
 			AccessToken:  accessToken,
 			TokenType:    "Bearer",
 			ExpiresIn:    oauthAccessTokenTTLSeconds,

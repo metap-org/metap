@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/jobs/cron"
@@ -310,7 +311,7 @@ func createCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusCreated, map[string]any{"data": job})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"data": job})
 }
 
 func listCronJobs(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -325,7 +326,7 @@ func listCronJobs(w http.ResponseWriter, r *http.Request, state *web.State) {
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": jobs})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": jobs})
 }
 
 func getCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -349,7 +350,7 @@ func getCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		cronNotFound(w)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": job})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": job})
 }
 
 type updateCronJobBody struct {
@@ -421,7 +422,7 @@ func updateCronJob(w http.ResponseWriter, r *http.Request, state *web.State) {
 		cronNotFound(w)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": job})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": job})
 }
 
 // problem is what is wrong with the values of the update taken on their own.
@@ -611,7 +612,7 @@ func listCronJobRuns(w http.ResponseWriter, r *http.Request, state *web.State) {
 		web.Error(w, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": runs})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": runs})
 }
 
 // getWorkflowRun is step-level progress for one TargetType::Steps firing — the workflow_runs
@@ -664,7 +665,7 @@ func getWorkflowRun(w http.ResponseWriter, r *http.Request, state *web.State) {
 		)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]any{"data": run})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": run})
 }
 
 func Mount(r *router.Router, state *web.State) {

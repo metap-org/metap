@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/kit/errcode"
@@ -20,14 +21,14 @@ import (
 func mountMetadata(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
 	acc.Public.Get("/metadata/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
-		WriteJSON(w, http.StatusOK, metadata.GenerateOpenAPIDocument())
+		httpx.WriteJSON(w, http.StatusOK, metadata.GenerateOpenAPIDocument())
 	})
 	acc.Authenticated.Get("/metadata/entities", func(w http.ResponseWriter, r *http.Request) {
 		registry, ok := tenantMetadata(w, r, state)
 		if !ok {
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": registry.ListEntities()})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": registry.ListEntities()})
 	})
 	acc.Authenticated.Get(
 		"/metadata/entities/{entity}",
@@ -48,7 +49,7 @@ func mountMetadata(r *router.Router, state *State) {
 				)
 				return
 			}
-			WriteJSON(w, http.StatusOK, map[string]any{"data": summary})
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": summary})
 		},
 	)
 	acc.Authenticated.Get("/metadata/entity-access", func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +59,7 @@ func mountMetadata(r *router.Router, state *State) {
 		if _, ok := RequireAuth(w, r, state); !ok {
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{"data": permission.EntityActionNames()})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": permission.EntityActionNames()})
 	})
 }
 
@@ -107,7 +108,7 @@ func entityAccess(w http.ResponseWriter, r *http.Request, state *State) {
 			CanDelete: can(permission.ActionDelete),
 		}
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": out})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
 // tenantMetadata authenticates the caller and resolves the registry their tenant sees (tenant-

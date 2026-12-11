@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/metap-org/metap/pkg/kit/httpx"
 )
 
 type tokenBody struct {
@@ -27,7 +29,7 @@ func lookupInvitation(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"email":       v.Email,
 		"displayName": v.DisplayName,
 		"tenantId":    v.TenantID,
@@ -81,7 +83,7 @@ func forgotPassword(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	ctx, email := context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email)
 	goBackground("password-reset-email", func() { state.Signin().RequestPasswordReset(ctx, email) })
-	WriteJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{"accepted": true}})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{"accepted": true}})
 }
 
 type resetPasswordBody struct {
@@ -122,5 +124,5 @@ func cancelWorkspaceDeletion(w http.ResponseWriter, r *http.Request, state *Stat
 		Error(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"cancelled": true}})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"cancelled": true}})
 }
