@@ -5,7 +5,7 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-## [1.0.0] - chưa gắn tag
+## [1.0.0] - 2026-12-11
 
 Bản ổn định đầu tiên. Từ đây các bề mặt trong `compatibility.md` (REST API, metadata, Go API tầng 1, lược đồ DB, cấu hình, hợp đồng giữa
 dịch vụ) theo SemVer. Bản `v0.1.0` cũ là thời Rust và không liên quan; không có đường nâng cấp từ nó.
