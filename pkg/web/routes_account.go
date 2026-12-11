@@ -83,7 +83,11 @@ func forgotPassword(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	ctx, email := context.WithoutCancel(r.Context()), strings.TrimSpace(body.Email)
 	goBackground("password-reset-email", func() { state.Signin().RequestPasswordReset(ctx, email) })
-	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"data": map[string]any{"accepted": true}})
+	httpx.WriteJSON(
+		w,
+		http.StatusAccepted,
+		map[string]any{"data": map[string]any{"accepted": true}},
+	)
 }
 
 type resetPasswordBody struct {

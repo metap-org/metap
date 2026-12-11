@@ -45,7 +45,11 @@ func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	if !d.Available {
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"ssoAvailable": false}})
+		httpx.WriteJSON(
+			w,
+			http.StatusOK,
+			map[string]any{"data": map[string]any{"ssoAvailable": false}},
+		)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
