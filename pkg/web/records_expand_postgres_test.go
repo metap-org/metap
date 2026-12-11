@@ -72,8 +72,8 @@ func reconcileExpandEntities(t *testing.T, pool *pgxpool.Pool) {
 	}
 }
 
-// ?expand= resolves reference fields in one batch per field, with the caller's own rights: a record
-// they may not read, or one that is gone, expands to null; a field that is not a reference is a 400.
+// ?expand= resolves reference fields in one batch per field, with the caller's own rights: a
+// record they may not read, or one that is gone, expands to null; a non-reference field is a 400.
 func TestExpandResolvesReferencesWithTheCallersRights(t *testing.T) {
 	pool := httpTestPool(t)
 	ctx := context.Background()
