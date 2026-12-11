@@ -231,11 +231,14 @@ func (s *Service) RequestWorkspaceDeletion(
 		now,
 		tenancy.DefaultDeletionRetention,
 	); err != nil {
-		return nil, kernel.Err(
-			http.StatusConflict,
-			errcode.ValidationFailed,
-			"A deletion is already scheduled for this workspace.",
-		)
+		if errors.Is(err, tenancy.ErrWrongState) {
+			return nil, kernel.Err(
+				http.StatusConflict,
+				errcode.ValidationFailed,
+				"A deletion is already scheduled for this workspace.",
+			)
+		}
+		return nil, kernel.TenantErr(err)
 	}
 	effective := now.Add(tenancy.DefaultDeletionRetention)
 	var token string
