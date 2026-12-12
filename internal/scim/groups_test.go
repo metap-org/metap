@@ -48,12 +48,42 @@ func TestGroupPatchReadsTheShapesProvidersSend(t *testing.T) {
 		rem  []string
 		repl *[]string
 	}{
-		{"add with path", `[{"op":"add","path":"members","value":[{"value":"u1"},{"value":"u2"}]}]`, []string{"u1", "u2"}, nil, nil},
-		{"add without path", `[{"op":"Add","value":{"members":[{"value":"u1"}]}}]`, []string{"u1"}, nil, nil},
-		{"remove by filter path", `[{"op":"remove","path":"members[value eq \"u1\"]"}]`, nil, []string{"u1"}, nil},
-		{"remove with a list", `[{"op":"remove","path":"members","value":[{"value":"u2"}]}]`, nil, []string{"u2"}, nil},
+		{
+			"add with path",
+			`[{"op":"add","path":"members","value":[{"value":"u1"},{"value":"u2"}]}]`,
+			[]string{"u1", "u2"},
+			nil,
+			nil,
+		},
+		{
+			"add without path",
+			`[{"op":"Add","value":{"members":[{"value":"u1"}]}}]`,
+			[]string{"u1"},
+			nil,
+			nil,
+		},
+		{
+			"remove by filter path",
+			`[{"op":"remove","path":"members[value eq \"u1\"]"}]`,
+			nil,
+			[]string{"u1"},
+			nil,
+		},
+		{
+			"remove with a list",
+			`[{"op":"remove","path":"members","value":[{"value":"u2"}]}]`,
+			nil,
+			[]string{"u2"},
+			nil,
+		},
 		{"remove all", `[{"op":"remove","path":"members"}]`, nil, nil, &[]string{}},
-		{"replace", `[{"op":"replace","path":"members","value":[{"value":"u3"}]}]`, nil, nil, &[]string{"u3"}},
+		{
+			"replace",
+			`[{"op":"replace","path":"members","value":[{"value":"u3"}]}]`,
+			nil,
+			nil,
+			&[]string{"u3"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -91,12 +121,19 @@ func TestAGroupsNameCannotChange(t *testing.T) {
 
 func TestWhatAPatchAddsAndRemovesComparedWithTheCurrentMembers(t *testing.T) {
 	current := []string{"u1", "u2"}
-	p, _ := ParseGroupPatch(ops(t, `[{"op":"add","path":"members","value":[{"value":"u2"},{"value":"u3"}]},{"op":"remove","path":"members[value eq \"u1\"]"}]`))
+	p, _ := ParseGroupPatch(
+		ops(
+			t,
+			`[{"op":"add","path":"members","value":[{"value":"u2"},{"value":"u3"}]},{"op":"remove","path":"members[value eq \"u1\"]"}]`,
+		),
+	)
 	add, remove := p.Target(current)
 	assert.Equal(t, []string{"u3"}, add, "u2 is already there")
 	assert.Equal(t, []string{"u1"}, remove)
 
-	p, _ = ParseGroupPatch(ops(t, `[{"op":"replace","path":"members","value":[{"value":"u2"},{"value":"u4"}]}]`))
+	p, _ = ParseGroupPatch(
+		ops(t, `[{"op":"replace","path":"members","value":[{"value":"u2"},{"value":"u4"}]}]`),
+	)
 	add, remove = p.Target(current)
 	assert.Equal(t, []string{"u4"}, add)
 	assert.Equal(t, []string{"u1"}, remove)
@@ -109,6 +146,14 @@ func TestWhatAPatchAddsAndRemovesComparedWithTheCurrentMembers(t *testing.T) {
 
 func TestABodyNamesItsMembersOnce(t *testing.T) {
 	var b GroupBody
-	require.NoError(t, json.Unmarshal([]byte(`{"displayName":"x","members":[{"value":"u1"},{"value":" "},{"value":"u1"},{"value":"u2"}]}`), &b))
+	require.NoError(
+		t,
+		json.Unmarshal(
+			[]byte(
+				`{"displayName":"x","members":[{"value":"u1"},{"value":" "},{"value":"u1"},{"value":"u2"}]}`,
+			),
+			&b,
+		),
+	)
 	assert.Equal(t, []string{"u1", "u2"}, b.MemberIDs())
 }

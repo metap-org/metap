@@ -155,8 +155,11 @@ func (h *scimHandler) schemas(w http.ResponseWriter, _ *http.Request) {
 			"itemsPerPage": 2, "Resources": []map[string]any{
 				{"id": scim.UserSchema, "name": "User",
 					"description": "A member of the tenant (userName is the email address)."},
-				{"id": scim.GroupSchema, "name": "Group",
-					"description": "A tenant-wide role (displayName is the role's name) and the members holding it."},
+				{
+					"id":          scim.GroupSchema,
+					"name":        "Group",
+					"description": "A tenant-wide role (displayName is the role's name) and the members holding it.",
+				},
 			}},
 	)
 }
