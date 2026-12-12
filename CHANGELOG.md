@@ -5,6 +5,13 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thay đổi lược đồ
+
+- **Migration 0071 (chuẩn bị WebAuthn, roadmap 130):** bảng `meta_mfa_guard` (đếm mã sai và khoá, chuyển từ hai cột của `meta_mfa_factors`;
+  giá trị cũ được chép), `meta_webauthn_credentials`, `meta_webauthn_ceremonies`. Có `.down.sql`. Chưa có endpoint WebAuthn nào.
+  `identity.MFAEnabled` nay tính cả khoá WebAuthn; thêm `identity.SecondFactorsOf`, `EnsureRecoveryCodes`, `PruneRecoveryCodes`;
+  `DisableMFA` xoá mọi yếu tố thứ hai. Với người dùng TOTP hiện có, hành vi không đổi.
+
 ### Thêm
 
 - **SCIM Groups** (`/scim/v2/Groups`): nhóm là vai trò tenant-wide của workspace. `GET` (danh sách, `filter=displayName eq "..."`, một
