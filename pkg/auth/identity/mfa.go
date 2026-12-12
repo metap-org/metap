@@ -80,12 +80,32 @@ func matchTOTP(secret []byte, code string, now time.Time, lastUsed int64) int64 
 	return 0
 }
 
-// MFAEnabled reports whether the identity has a confirmed second factor.
+// SecondFactors is what an account has registered as a second step of sign-in.
+type SecondFactors struct {
+	// TOTP: a confirmed authenticator-app factor.
+	TOTP bool
+	// WebAuthn: how many security keys or passkeys are registered.
+	WebAuthn int
+}
+
+// Any reports whether the account has at least one second factor.
+func (f SecondFactors) Any() bool { return f.TOTP || f.WebAuthn > 0 }
+
+// SecondFactorsOf reads which second factors the account has.
+func SecondFactorsOf(ctx context.Context, db DBTX, accountID uuid.UUID) (SecondFactors, error) {
+	var f SecondFactors
+	err := db.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM meta_mfa_factors WHERE user_id = $1 AND confirmed_at IS NOT NULL),
+		(SELECT count(*) FROM meta_webauthn_credentials WHERE user_id = $1)`, accountID).
+		Scan(&f.TOTP, &f.WebAuthn)
+	return f, err
+}
+
+// MFAEnabled reports whether the identity has a second factor of any kind: a confirmed TOTP factor or
+// at least one registered security key or passkey.
 func MFAEnabled(ctx context.Context, db DBTX, accountID uuid.UUID) (bool, error) {
-	var ok bool
-	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_mfa_factors
-		WHERE user_id = $1 AND confirmed_at IS NOT NULL)`, accountID).Scan(&ok)
-	return ok, err
+	f, err := SecondFactorsOf(ctx, db, accountID)
+	return f.Any(), err
 }
 
 // BeginMFAEnrollment creates (or restarts) an unconfirmed TOTP factor and returns the base32
@@ -98,9 +118,9 @@ func BeginMFAEnrollment(
 	account string,
 	now time.Time,
 ) (secret, uri string, err error) {
-	if on, err := MFAEnabled(ctx, db, accountID); err != nil {
+	if f, err := SecondFactorsOf(ctx, db, accountID); err != nil {
 		return "", "", err
-	} else if on {
+	} else if f.TOTP {
 		return "", "", ErrMFAAlreadyOn
 	}
 	raw := make([]byte, 20)
@@ -172,7 +192,36 @@ func ConfirmMFAEnrollment(
 	); err != nil {
 		return nil, err
 	}
+	return EnsureRecoveryCodes(ctx, db, accountID)
+}
+
+// EnsureRecoveryCodes makes sure the account has recovery codes: when it has none yet (this is its first
+// second factor) it creates a set and returns it, shown once; when it already has some (from an earlier
+// factor) it returns nil and leaves them. Call it after a factor of any kind is turned on.
+func EnsureRecoveryCodes(ctx context.Context, db DBTX, accountID uuid.UUID) ([]string, error) {
+	var has bool
+	if err := db.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM meta_mfa_recovery_codes WHERE user_id = $1)`,
+		accountID,
+	).Scan(&has); err != nil {
+		return nil, err
+	}
+	if has {
+		return nil, nil
+	}
 	return replaceRecoveryCodes(ctx, db, accountID)
+}
+
+// PruneRecoveryCodes deletes the recovery codes of an account that no longer has any second factor:
+// they only make sense next to one. Call it after a factor of any kind is removed.
+func PruneRecoveryCodes(ctx context.Context, db DBTX, accountID uuid.UUID) error {
+	on, err := MFAEnabled(ctx, db, accountID)
+	if err != nil || on {
+		return err
+	}
+	_, err = db.Exec(ctx, `DELETE FROM meta_mfa_recovery_codes WHERE user_id = $1`, accountID)
+	return err
 }
 
 func newRecoveryCode() (string, error) {
@@ -255,8 +304,9 @@ func MFAAttemptCounts(err error) bool {
 
 // VerifyMFA accepts a current TOTP code or an unused recovery code (which it then burns). A TOTP
 // code is single use: the step it matched is recorded and anything at or before it is refused.
-// Wrong codes are counted and lock the factor (see MaxMFAFailures); commit the transaction when
-// MFAAttemptCounts(err) so the count is kept.
+// Wrong codes are counted and lock the account's second factors (see MaxMFAFailures), whichever kind
+// was tried; commit the transaction when MFAAttemptCounts(err) so the count is kept. An account with a
+// security key but no authenticator app can still use a recovery code here.
 func VerifyMFA(
 	ctx context.Context,
 	db DBTX,
@@ -264,53 +314,32 @@ func VerifyMFA(
 	code string,
 	now time.Time,
 ) error {
-	var secretText string
-	var last int64
-	var lockedUntil *time.Time
-	err := db.QueryRow(ctx, `SELECT secret, last_used_step, locked_until FROM meta_mfa_factors
-		WHERE user_id = $1 AND confirmed_at IS NOT NULL FOR UPDATE`, accountID).Scan(&secretText, &last, &lockedUntil)
-	if errors.Is(err, pgx.ErrNoRows) {
+	f, err := SecondFactorsOf(ctx, db, accountID)
+	if err != nil {
+		return err
+	}
+	if !f.Any() {
 		return ErrMFANotEnrolled
 	}
-	if err != nil {
+	// One row per account carries the count and the lock, taken first so concurrent guesses queue up.
+	var lockedUntil *time.Time
+	if err := db.QueryRow(ctx, `INSERT INTO meta_mfa_guard (user_id) VALUES ($1)
+		ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+		RETURNING locked_until`, accountID).Scan(&lockedUntil); err != nil {
 		return err
 	}
 	if lockedUntil != nil && lockedUntil.After(now) {
 		return ErrMFALocked
 	}
-	plainText, wasPlain, err := loadMFASecret(accountID, secretText)
-	if err != nil {
-		return err
-	}
-	secret, err := decodeSecret(plainText)
-	if err != nil {
-		return err
-	}
-	if wasPlain && mfaSealer.Load() != nil {
-		// A secret stored before sealing was turned on: seal it now, while the row is locked.
-		if sealed, err := storeMFASecret(accountID, plainText); err == nil {
-			if _, err := db.Exec(
-				ctx,
-				`UPDATE meta_mfa_factors SET secret = $2 WHERE user_id = $1`,
-				accountID,
-				sealed,
-			); err != nil {
-				return err
-			}
-		}
-	}
 	ok := false
-	if step := matchTOTP(secret, code, now, last); step != 0 {
-		if _, err := db.Exec(
-			ctx,
-			`UPDATE meta_mfa_factors SET last_used_step = $2 WHERE user_id = $1`,
-			accountID,
-			step,
-		); err != nil {
+	if f.TOTP {
+		matched, err := verifyTOTP(ctx, db, accountID, code, now)
+		if err != nil {
 			return err
 		}
-		ok = true
-	} else {
+		ok = matched
+	}
+	if !ok {
 		tag, err := db.Exec(ctx, `UPDATE meta_mfa_recovery_codes SET used_at = $3
 			WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL`, accountID, hashRecoveryCode(code), now)
 		if err != nil {
@@ -321,12 +350,12 @@ func VerifyMFA(
 	if ok {
 		_, err := db.Exec(
 			ctx,
-			`UPDATE meta_mfa_factors SET failed_attempts = 0, locked_until = NULL WHERE user_id = $1`,
+			`UPDATE meta_mfa_guard SET failed_attempts = 0, locked_until = NULL WHERE user_id = $1`,
 			accountID,
 		)
 		return err
 	}
-	if _, err := db.Exec(ctx, `UPDATE meta_mfa_factors SET
+	if _, err := db.Exec(ctx, `UPDATE meta_mfa_guard SET
 			failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END,
 			locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN $3::timestamptz ELSE locked_until END
 		WHERE user_id = $1`, accountID, MaxMFAFailures, now.Add(MFALockout)); err != nil {
@@ -335,18 +364,76 @@ func VerifyMFA(
 	return ErrMFAInvalidCode
 }
 
-// DisableMFA removes the factor and its recovery codes (the caller proved a code, or an admin
-// reset it for a locked-out person).
-func DisableMFA(ctx context.Context, db DBTX, accountID uuid.UUID) error {
+// verifyTOTP checks a code against the account's confirmed TOTP factor and records the step it matched.
+func verifyTOTP(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	code string,
+	now time.Time,
+) (bool, error) {
+	var secretText string
+	var last int64
+	err := db.QueryRow(ctx, `SELECT secret, last_used_step FROM meta_mfa_factors
+		WHERE user_id = $1 AND confirmed_at IS NOT NULL FOR UPDATE`, accountID).Scan(&secretText, &last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	plainText, wasPlain, err := loadMFASecret(accountID, secretText)
+	if err != nil {
+		return false, err
+	}
+	secret, err := decodeSecret(plainText)
+	if err != nil {
+		return false, err
+	}
+	if wasPlain && mfaSealer.Load() != nil {
+		// A secret stored before sealing was turned on: seal it now, while the row is locked.
+		if sealed, err := storeMFASecret(accountID, plainText); err == nil {
+			if _, err := db.Exec(
+				ctx,
+				`UPDATE meta_mfa_factors SET secret = $2 WHERE user_id = $1`,
+				accountID,
+				sealed,
+			); err != nil {
+				return false, err
+			}
+		}
+	}
+	step := matchTOTP(secret, code, now, last)
+	if step == 0 {
+		return false, nil
+	}
 	if _, err := db.Exec(
 		ctx,
-		`DELETE FROM meta_mfa_recovery_codes WHERE user_id = $1`,
+		`UPDATE meta_mfa_factors SET last_used_step = $2 WHERE user_id = $1`,
 		accountID,
+		step,
 	); err != nil {
-		return err
+		return false, err
 	}
-	_, err := db.Exec(ctx, `DELETE FROM meta_mfa_factors WHERE user_id = $1`, accountID)
-	return err
+	return true, nil
+}
+
+// DisableMFA removes every second factor the account has (the authenticator app, the security keys and
+// passkeys, the recovery codes and the wrong-code counter): the caller proved a code, or an admin reset
+// the account for a locked-out person.
+func DisableMFA(ctx context.Context, db DBTX, accountID uuid.UUID) error {
+	for _, q := range []string{
+		`DELETE FROM meta_webauthn_ceremonies WHERE user_id = $1`,
+		`DELETE FROM meta_webauthn_credentials WHERE user_id = $1`,
+		`DELETE FROM meta_mfa_recovery_codes WHERE user_id = $1`,
+		`DELETE FROM meta_mfa_guard WHERE user_id = $1`,
+		`DELETE FROM meta_mfa_factors WHERE user_id = $1`,
+	} {
+		if _, err := db.Exec(ctx, q, accountID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Challenge is the "password was right" proof between the two sign-in steps.

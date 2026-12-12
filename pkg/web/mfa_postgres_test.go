@@ -158,7 +158,7 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	assert.Equal(t, "account_locked", decodeJSON(t, res)["error"].(map[string]any)["code"])
 	_, err = pool.Exec(
 		ctx,
-		`UPDATE meta_mfa_factors SET locked_until = NULL, failed_attempts = 0 WHERE user_id = $1`,
+		`UPDATE meta_mfa_guard SET locked_until = NULL, failed_attempts = 0 WHERE user_id = $1`,
 		m.AccountID,
 	)
 	require.NoError(t, err)

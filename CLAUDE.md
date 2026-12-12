@@ -156,7 +156,8 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   - *Accounts and sessions.* `metadata.users` is the account, one per tenant. Every sign-in ends in `signin.Service.Issue`, which writes
     a `meta_sessions` row and mints a token carrying its `sid`; a revoked or missing row is 401 `session_revoked`. API keys (`mk_`,
     SHA-256 only) and service accounts authenticate AS their member. Any password-only path must refuse an account with a second factor
-    (`identity.VerifyCredentials`); the TOTP secret is sealed at rest with `SECRETS_ENCRYPTION_KEYS`. SSO is OIDC/SAML; "enforced" leaves
+    of any kind (`identity.SecondFactorsOf`/`MFAEnabled`: TOTP or a registered security key; `identity.VerifyCredentials`); one lockout
+    (`meta_mfa_guard`) covers every way of checking a second factor, and recovery codes belong to the account, not to the TOTP row; the TOTP secret is sealed at rest with `SECRETS_ENCRYPTION_KEYS`. SSO is OIDC/SAML; "enforced" leaves
     the owner password sign-in. Never build a session by hand.
   - *Roles scoped to a resource set.* Access is the OR of role groups (tenant-wide plus one per scoped role set); evaluate record
     policies per group, never with the union of every role a user holds (`TestScopedRoleDoesNotLeakAcrossScopes`). Use

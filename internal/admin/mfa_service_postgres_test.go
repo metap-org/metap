@@ -109,7 +109,7 @@ func TestWrongMFACodesLockTheFactor(t *testing.T) {
 	// The lock lapses: the right code works again, and the counter starts over.
 	_, err = h.pool.Exec(
 		context.Background(),
-		`UPDATE meta_mfa_factors SET locked_until = now() - interval '1 minute'
+		`UPDATE meta_mfa_guard SET locked_until = now() - interval '1 minute'
 		WHERE user_id = $1`,
 		bob.ID,
 	)
