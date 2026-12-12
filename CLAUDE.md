@@ -167,7 +167,8 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
     into the chain (eventually consistent; tests call `audit.DrainAll`). Every admin change goes through `kernel.Change`.
   - *Owner, support, SCIM.* The owner (`is_owner`) cannot be disabled, demoted or reset by other admins (`owner_protected`). Support
     access is a time-boxed service account with one granted role, attributed in the audit trail. SCIM is a skin over the admin
-    services; never reimplement a rule in it.
+    services; never reimplement a rule in it. SCIM Groups are the tenant-wide roles (`displayName` = role name, members via
+    `users.AssignRole/RevokeRole`, create/delete via `roles.Create/Delete`).
   - *Credentials and secrets.* A tenant credential's value lives under `secrets.TenantCredentialRef(tenant, id)`, derived from the row,
     never typed; values are write-only and never in the audit trail. Every binary that reads tenant secrets builds `secrets.Manager`.
   - *Virtual entities* (`pkg/virtual`): access is explicit (`AccessByEntity`, ...), no record- or field-level policy applies, writes

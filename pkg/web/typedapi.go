@@ -179,7 +179,11 @@ func mountTypedAPI(r *router.Router, state *State) {
 	if state.Identity != nil {
 		self.Mount(
 			"/scim/v2",
-			SCIMHandler(admin.NewUserService(*state.Identity), scimAuthenticate(state)),
+			SCIMHandler(
+				admin.NewUserService(*state.Identity),
+				admin.NewRoleService(*state.Identity),
+				scimAuthenticate(state),
+			),
 		)
 	}
 }
