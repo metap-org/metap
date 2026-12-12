@@ -1,0 +1,103 @@
+// Package webauthn is the relying-party side of WebAuthn (security keys and passkeys) as a second
+// factor of sign-in (roadmap 130): the options a browser needs to register or use a key, and the
+// verification of what the authenticator sends back. It wraps github.com/go-webauthn/webauthn behind
+// the small Ceremony interface so the library, which is still v0.x, can change without touching the
+// callers; the account storage and the HTTP routes are elsewhere (identity, signin, web).
+package webauthn
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/metap-org/metap/pkg/kit/env"
+)
+
+// ErrNotConfigured: neither WEBAUTHN_RP_ID nor a public application URL says where the relying party
+// is, so WebAuthn is off for this deployment.
+var ErrNotConfigured = errors.New(
+	"webauthn: no relying party id: set WEBAUTHN_RP_ID or the public app URL",
+)
+
+// Config says who the relying party is. A credential is bound to the RP ID it was registered under:
+// changing RPID makes every registered key unusable, so it is an operator decision, set once.
+type Config struct {
+	// RPID is the registrable domain keys are scoped to, without scheme or port ("acme.example").
+	// Every origin below must be that host or one of its subdomains.
+	RPID string
+	// RPDisplayName is shown by some authenticators.
+	RPDisplayName string
+	// Origins are the web origins a ceremony may come from ("https://app.acme.example").
+	Origins []string
+}
+
+// ConfigFromEnv reads WEBAUTHN_RP_ID, WEBAUTHN_ORIGINS (comma separated) and WEBAUTHN_RP_NAME. What is
+// not set is taken from publicAppURL: its host is the RP ID and its origin the only origin. A product
+// whose tenants have their own hostnames sets WEBAUTHN_RP_ID to the parent domain and lists the origins.
+// ErrNotConfigured when there is nothing to derive an RP ID from.
+func ConfigFromEnv(publicAppURL string) (Config, error) {
+	c := Config{
+		RPID:          strings.ToLower(strings.TrimSpace(env.String("WEBAUTHN_RP_ID", ""))),
+		RPDisplayName: env.String("WEBAUTHN_RP_NAME", "Metap"),
+		Origins:       env.List("WEBAUTHN_ORIGINS"),
+	}
+	if base, ok := originOf(publicAppURL); ok {
+		if c.RPID == "" {
+			c.RPID = hostOf(base)
+		}
+		if len(c.Origins) == 0 {
+			c.Origins = []string{base}
+		}
+	}
+	if c.RPID == "" {
+		return Config{}, ErrNotConfigured
+	}
+	return c, c.Validate()
+}
+
+// Validate checks the configuration is coherent: an RP ID that is a bare domain, at least one origin,
+// every origin https (http only for localhost) and on the RP ID.
+func (c Config) Validate() error {
+	if c.RPID == "" || c.RPID != strings.ToLower(c.RPID) || strings.ContainsAny(c.RPID, "/:@ ") {
+		return fmt.Errorf(
+			"webauthn: RP ID %q must be a bare lower-case domain without scheme or port",
+			c.RPID,
+		)
+	}
+	if len(c.Origins) == 0 {
+		return errors.New("webauthn: at least one origin is required")
+	}
+	for _, o := range c.Origins {
+		origin, ok := originOf(o)
+		if !ok || origin != o {
+			return fmt.Errorf("webauthn: origin %q must be scheme://host[:port] with no path", o)
+		}
+		u, _ := url.Parse(o)
+		host := u.Hostname()
+		if u.Scheme != "https" && host != "localhost" {
+			return fmt.Errorf("webauthn: origin %q must be https (http is only for localhost)", o)
+		}
+		if host != c.RPID && !strings.HasSuffix(host, "."+c.RPID) {
+			return fmt.Errorf("webauthn: origin %q is not on the RP ID %q", o, c.RPID)
+		}
+	}
+	return nil
+}
+
+// originOf is scheme://host[:port] of a URL, false when it has none.
+func originOf(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), true
+}
+
+func hostOf(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}

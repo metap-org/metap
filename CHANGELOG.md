@@ -14,6 +14,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **`pkg/auth/webauthn`** (tầng 2, thử nghiệm; chuẩn bị WebAuthn, roadmap 130): giao diện `Ceremony` (bắt đầu và hoàn tất đăng ký, đăng nhập bằng khoá
+  bảo mật hoặc passkey) trên `go-webauthn/webauthn v0.18.2`, cấu hình RP ID và origin từ `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`
+  (mặc định lấy từ URL công khai của ứng dụng), và `webauthntest.Authenticator` (khoá phần mềm để test, không cần trình duyệt). Mọi từ chối
+  xác minh là một lỗi `ErrVerification`; bộ đếm chữ ký đi lùi là `ErrCloned`. Chưa nối vào endpoint nào. Thêm phụ thuộc `go-webauthn/webauthn`
+  và `fxamacker/cbor` vào `go.mod`.
+
 - **SCIM Groups** (`/scim/v2/Groups`): nhóm là vai trò tenant-wide của workspace. `GET` (danh sách, `filter=displayName eq "..."`, một
   nhóm), `POST` (tạo vai trò rỗng, không có quyền nào), `PUT` và `PATCH` (thêm, bớt, thay thành viên bằng `add`/`remove`/`replace`,
   kể cả đường dẫn `members[value eq "id"]`), `DELETE` (vai trò không ai giữ). Thành viên đổi qua dịch vụ người dùng của admin nên
