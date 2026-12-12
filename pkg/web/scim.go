@@ -20,6 +20,7 @@ import (
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 
+	"github.com/metap-org/metap/internal/admin/roles"
 	"github.com/metap-org/metap/internal/admin/users"
 	"github.com/metap-org/metap/internal/scim"
 	"github.com/metap-org/metap/pkg/kit/httpx"
@@ -31,9 +32,14 @@ import (
 // SCIMAuthenticator authenticates a SCIM request's bearer token; a failure is a *crud.ServiceError.
 type SCIMAuthenticator func(r *http.Request) (*permission.RequestContext, error)
 
-func SCIMHandler(svc *users.Service, auth SCIMAuthenticator) http.Handler {
+func SCIMHandler(
+	svc *users.Service,
+	roleSvc *roles.Service,
+	auth SCIMAuthenticator,
+) http.Handler {
 	h := &scimHandler{
 		users: svc,
+		roles: roleSvc,
 		auth:  auth,
 	}
 	mux := http.NewServeMux() //nolint:forbidigo // SCIM keeps its own error shape
@@ -46,6 +52,12 @@ func SCIMHandler(svc *users.Service, auth SCIMAuthenticator) http.Handler {
 	mux.HandleFunc("PUT /Users/{id}", h.replace)
 	mux.HandleFunc("PATCH /Users/{id}", h.patch)
 	mux.HandleFunc("DELETE /Users/{id}", h.remove)
+	mux.HandleFunc("GET /Groups", h.listGroups)
+	mux.HandleFunc("POST /Groups", h.createGroup)
+	mux.HandleFunc("GET /Groups/{id}", h.getGroup)
+	mux.HandleFunc("PUT /Groups/{id}", h.replaceGroup)
+	mux.HandleFunc("PATCH /Groups/{id}", h.patchGroup)
+	mux.HandleFunc("DELETE /Groups/{id}", h.removeGroup)
 	return mux
 }
 
@@ -53,6 +65,7 @@ func SCIMHandler(svc *users.Service, auth SCIMAuthenticator) http.Handler {
 // internal/scim decided. The rules (resources, bodies, patches, filters, problems) are in that package.
 type scimHandler struct {
 	users *users.Service
+	roles *roles.Service
 	auth  SCIMAuthenticator
 }
 
@@ -123,11 +136,12 @@ func (h *scimHandler) resourceTypes(w http.ResponseWriter, _ *http.Request) {
 		http.StatusOK,
 		map[string]any{
 			"schemas":      []string{scim.ListSchema},
-			"totalResults": 1,
+			"totalResults": 2,
 			"startIndex":   1,
-			"itemsPerPage": 1,
+			"itemsPerPage": 2,
 			"Resources": []map[string]any{
 				{"id": "User", "name": "User", "endpoint": "/Users", "schema": scim.UserSchema},
+				{"id": "Group", "name": "Group", "endpoint": "/Groups", "schema": scim.GroupSchema},
 			},
 		},
 	)
@@ -137,9 +151,16 @@ func (h *scimHandler) schemas(w http.ResponseWriter, _ *http.Request) {
 	scimWrite(
 		w,
 		http.StatusOK,
-		map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": 1, "startIndex": 1,
-			"itemsPerPage": 1, "Resources": []map[string]any{{"id": scim.UserSchema, "name": "User",
-				"description": "A member of the tenant (userName is the email address)."}}},
+		map[string]any{"schemas": []string{scim.ListSchema}, "totalResults": 2, "startIndex": 1,
+			"itemsPerPage": 2, "Resources": []map[string]any{
+				{"id": scim.UserSchema, "name": "User",
+					"description": "A member of the tenant (userName is the email address)."},
+				{
+					"id":          scim.GroupSchema,
+					"name":        "Group",
+					"description": "A tenant-wide role (displayName is the role's name) and the members holding it.",
+				},
+			}},
 	)
 }
 

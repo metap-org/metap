@@ -8,6 +8,7 @@ import (
 	"github.com/metap-org/metap/internal/admin/account"
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/internal/admin/owner"
+	"github.com/metap-org/metap/internal/admin/roles"
 	"github.com/metap-org/metap/internal/admin/ssoconfig"
 	"github.com/metap-org/metap/internal/admin/users"
 	"github.com/metap-org/metap/pkg/auth/sso"
@@ -44,6 +45,12 @@ func NewUserService(cfg IdentityConfig) *users.Service {
 		notify = cfg.Mailer
 	}
 	return users.New(users.NewPgStore(deps), ownersOf{owner.NewPgStore(deps)}, notify, deps)
+}
+
+// NewRoleService is the tenant's role catalog (what SCIM calls groups).
+func NewRoleService(cfg IdentityConfig) *roles.Service {
+	deps := kernel.Deps{Cfg: cfg}
+	return roles.New(roles.NewPgStore(deps), deps)
 }
 
 // NewAccountService is the signed-in person's own view.

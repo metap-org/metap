@@ -5,6 +5,15 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thêm
+
+- **SCIM Groups** (`/scim/v2/Groups`): nhóm là vai trò tenant-wide của workspace. `GET` (danh sách, `filter=displayName eq "..."`, một
+  nhóm), `POST` (tạo vai trò rỗng, không có quyền nào), `PUT` và `PATCH` (thêm, bớt, thay thành viên bằng `add`/`remove`/`replace`,
+  kể cả đường dẫn `members[value eq "id"]`), `DELETE` (vai trò không ai giữ). Thành viên đổi qua dịch vụ người dùng của admin nên
+  khoá admin cuối cùng, bảo vệ chủ workspace và audit giữ nguyên. `displayName` của nhóm (tên vai trò) không đổi được, và phải
+  là tên vai trò hợp lệ (chữ thường, số, gạch dưới). Vai trò gắn với một scope không phải nhóm. `ResourceTypes` và `Schemas` giờ có
+  thêm `Group`. Đây là thay đổi tương thích (thêm endpoint).
+
 ## [1.0.0] - 2026-12-11
 
 Bản ổn định đầu tiên. Từ đây các bề mặt trong `compatibility.md` (REST API, metadata, Go API tầng 1, lược đồ DB, cấu hình, hợp đồng giữa
