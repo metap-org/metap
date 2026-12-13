@@ -10,6 +10,7 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
@@ -23,13 +24,13 @@ func (s *Service) mfaGate(
 	m identity.Membership,
 	now time.Time,
 ) (ch *Challenge, setup bool, err error) {
-	enabled, err := s.store.MFAEnabled(ctx, ident.ID)
+	factors, err := s.store.SecondFactors(ctx, ident.ID)
 	if err != nil {
 		return nil, false, err
 	}
 	purpose := ""
 	switch {
-	case enabled:
+	case factors.Any():
 		purpose = identity.ChallengeSignIn
 	case s.d.Effective(ctx, m.TenantID).GetBool(config.AuthRequireMFA):
 		purpose, setup = identity.ChallengeSetup, true
@@ -42,10 +43,176 @@ func (s *Service) mfaGate(
 	if err != nil {
 		return nil, false, err
 	}
+	var methods []string
+	if !setup {
+		methods = s.methods(ctx, factors, m.TenantID)
+	}
 	return &Challenge{
 		Token:    token,
 		TenantID: m.TenantID,
+		Methods:  methods,
 	}, setup, nil
+}
+
+// webauthnOn is whether security keys can be used for tenant: the deployment has a relying party and
+// the tenant has not turned them off.
+func (s *Service) webauthnOn(ctx context.Context, tenant uuid.UUID) bool {
+	return s.d.WebAuthn != nil && s.d.Effective(ctx, tenant).GetBool(config.AuthWebAuthnEnabled)
+}
+
+// methods lists how the person can answer a second step. A recovery code always works.
+func (s *Service) methods(
+	ctx context.Context,
+	f identity.SecondFactors,
+	tenant uuid.UUID,
+) []string {
+	var out []string
+	if f.TOTP {
+		out = append(out, MethodTOTP)
+	}
+	if f.WebAuthn > 0 && s.webauthnOn(ctx, tenant) {
+		out = append(out, MethodWebAuthn)
+	}
+	return append(out, MethodRecovery)
+}
+
+// The second-step methods a challenge offers.
+const (
+	MethodTOTP     = "totp"
+	MethodWebAuthn = "webauthn"
+	MethodRecovery = "recovery"
+)
+
+func webauthnInvalid() error {
+	return serviceErr(
+		http.StatusUnauthorized,
+		errcode.WebAuthnInvalid,
+		"The security key could not be verified.",
+		nil,
+	)
+}
+
+// LoginWebAuthnOptions starts answering a sign-in challenge with a security key: the request options
+// the browser hands to navigator.credentials.get. The state is kept for five minutes, used once.
+func (s *Service) LoginWebAuthnOptions(ctx context.Context, token string) ([]byte, error) {
+	now := s.now()
+	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
+	if err != nil {
+		return nil, MFAError(err)
+	}
+	m, err := s.membershipFor(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	if !s.webauthnOn(ctx, m.TenantID) {
+		return nil, serviceErr(
+			http.StatusNotImplemented,
+			errcode.WebAuthnDisabled,
+			"Security keys are not available here.",
+			nil,
+		)
+	}
+	u, err := s.webauthnUser(ctx, ch.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	options, session, err := s.d.WebAuthn.BeginLogin(u)
+	if errors.Is(err, webauthn.ErrNoCredentials) {
+		return nil, webauthnInvalid()
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = s.store.SaveCeremony(
+		ctx, ch.AccountID, identity.CeremonyLogin, session, now.Add(webauthn.CeremonyTTL), now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return options, nil
+}
+
+// LoginWebAuthn is the second step answered with a security key: the challenge token plus the
+// authenticator's assertion. A refusal counts against the challenge like a wrong code.
+func (s *Service) LoginWebAuthn(
+	ctx context.Context,
+	token string,
+	credential []byte,
+	c Client,
+) (*Grant, error) {
+	now := s.now()
+	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
+	if err != nil {
+		return nil, MFAError(err)
+	}
+	m, err := s.membershipFor(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	if !s.webauthnOn(ctx, m.TenantID) {
+		return nil, webauthnInvalid()
+	}
+	fail := func() (*Grant, error) {
+		_ = s.store.FailChallenge(ctx, token)
+		return nil, webauthnInvalid()
+	}
+	session, err := s.store.TakeCeremony(ctx, ch.AccountID, identity.CeremonyLogin, now)
+	if errors.Is(err, identity.ErrWebAuthnCeremony) {
+		return fail()
+	}
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.webauthnUser(ctx, ch.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.d.WebAuthn.FinishLogin(u, session, credential)
+	if errors.Is(err, webauthn.ErrVerification) ||
+		errors.Is(err, webauthn.ErrUnknownCredential) ||
+		errors.Is(err, webauthn.ErrCloned) {
+		return fail()
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = s.store.UseWebAuthnKey(
+		ctx, ch.AccountID, used.ID, used.SignCount, used.BackupState, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.store.ConsumeChallenge(ctx, token)
+	return s.Issue(ctx, ch.AccountID, m, c)
+}
+
+func (s *Service) webauthnUser(ctx context.Context, person uuid.UUID) (webauthn.User, error) {
+	ident, err := s.store.FindAccountByID(ctx, person)
+	if err != nil {
+		return webauthn.User{}, err
+	}
+	keys, err := s.store.WebAuthnKeys(ctx, person)
+	if err != nil {
+		return webauthn.User{}, err
+	}
+	creds := make([]webauthn.Credential, 0, len(keys))
+	for _, k := range keys {
+		creds = append(creds, webauthn.Credential{
+			ID:             k.CredentialID,
+			PublicKey:      k.PublicKey,
+			SignCount:      k.SignCount,
+			Transports:     k.Transports,
+			AAGUID:         k.AAGUID,
+			BackupEligible: k.BackupEligible,
+			BackupState:    k.BackupState,
+		})
+	}
+	return webauthn.User{
+		ID:          person[:],
+		Name:        ident.Email,
+		DisplayName: ident.Email,
+		Credentials: creds,
+	}, nil
 }
 
 // membershipFor finds the identity's membership in the challenge's tenant, still active.

@@ -14,6 +14,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **Đăng nhập bằng khoá bảo mật hoặc passkey (roadmap 130, PR 4):** bước hai của đăng nhập nhận thêm khoá. `POST /auth/login/webauthn/options`
+  `{mfaToken}` trả `options` cho `navigator.credentials.get`; `POST /auth/login/webauthn` `{mfaToken, credential}` hoàn tất đăng nhập
+  (cùng phiên, cookie và giới hạn như mọi đường khác). Sai chữ ký, sai origin hoặc bộ đếm đi lùi là `webauthn_invalid` và tính vào số lần
+  thử của challenge (5 lần thì hết hiệu lực); mỗi lượt `options` dùng được một lần, 5 phút. Phản hồi `/auth/login` khi cần bước hai có thêm
+  `mfaMethods` (`totp`, `webauthn`, `recovery`; thêm trường là thay đổi tương thích). `/auth/login/mfa` giữ nguyên. Khoá tenant mới
+  `auth.webauthnEnabled` (mặc định `true`): tắt thì không đăng ký khoá mới và bước hai không đưa ra `webauthn`; khoá cũ giữ, mã khôi phục vẫn dùng được.
 - **Quản lý khoá bảo mật và passkey của chính mình (roadmap 130, PR 3):** `POST /me/mfa/webauthn/registration` (bắt đầu, trả
   `options` cho `navigator.credentials.create`), `POST /me/mfa/webauthn/registration/confirm` (`name`, `password`, `code` nếu đã có yếu tố thứ hai,
   `credential`; khoá đầu tiên trả mã khôi phục một lần), `PATCH` và `DELETE /me/mfa/webauthn/{id}`; `GET /me/mfa` có thêm `webauthn`

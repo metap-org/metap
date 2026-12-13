@@ -190,3 +190,20 @@ func TakeCeremony(
 	}
 	return session, nil
 }
+
+// UseWebAuthnKey records a successful sign-in with a key: the signature counter and backup state the
+// authenticator reported, and when it was used. ErrNotFound when the credential is not the account's.
+func UseWebAuthnKey(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	credentialID []byte,
+	signCount uint32,
+	backupState bool,
+	now time.Time,
+) error {
+	return expectOne(db.Exec(ctx, `UPDATE meta_webauthn_credentials
+		SET sign_count = $3, backup_state = $4, last_used_at = $5
+		WHERE user_id = $1 AND credential_id = $2`,
+		accountID, credentialID, int64(signCount), backupState, now))
+}

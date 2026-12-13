@@ -4,6 +4,8 @@ package web
 
 import (
 	"context"
+	"github.com/google/uuid"
+	"github.com/metap-org/metap/pkg/config"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -53,7 +55,10 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 	)
 	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
 		WithSink(action.NewSink(state.Router)).
-		WithWebAuthn(state.WebAuthn)
+		WithWebAuthn(state.WebAuthn).
+		WithEnabled(func(ctx context.Context, tenant uuid.UUID) bool {
+			return state.EffectiveConfig(ctx, tenant).GetBool(config.AuthWebAuthnEnabled)
+		})
 	adminOp(
 		api,
 		state,

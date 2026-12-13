@@ -35,6 +35,19 @@ type Service struct {
 	now  func() time.Time
 	// ceremony runs the WebAuthn registrations; nil means this deployment has none configured.
 	ceremony webauthn.Ceremony
+	// enabled says whether the tenant lets its members register keys (auth.webauthnEnabled); nil: yes.
+	enabled func(ctx context.Context, tenant uuid.UUID) bool
+}
+
+// WithEnabled lets a tenant turn registering keys off and returns s.
+func (s *Service) WithEnabled(f func(ctx context.Context, tenant uuid.UUID) bool) *Service {
+	s.enabled = f
+	return s
+}
+
+// available is whether the caller may register a key now.
+func (s *Service) available(ctx context.Context, c kernel.Caller) bool {
+	return s.ceremony != nil && (s.enabled == nil || s.enabled(ctx, c.Tenant))
 }
 
 // WithWebAuthn turns security keys on with the given relying party and returns s.
@@ -302,12 +315,12 @@ func credentialsOf(keys []identity.WebAuthnKey) []webauthn.Credential {
 // BeginWebauthn starts registering a key: the options the browser hands to the authenticator. The
 // state is kept for five minutes and used once by ConfirmWebauthn.
 func (s *Service) BeginWebauthn(ctx context.Context) (*WebauthnRegistrationOptions, error) {
-	if s.ceremony == nil {
-		return nil, errWebAuthnOff
-	}
-	_, id, err := s.own(ctx)
+	c, id, err := s.own(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !s.available(ctx, c) {
+		return nil, errWebAuthnOff
 	}
 	u, err := s.webauthnUser(ctx, id)
 	if err != nil {
@@ -329,12 +342,12 @@ func (s *Service) ConfirmWebauthn(
 	ctx context.Context,
 	req *WebauthnRegistrationRequest,
 ) (*WebauthnRegistered, error) {
-	if s.ceremony == nil {
-		return nil, errWebAuthnOff
-	}
 	c, id, err := s.own(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !s.available(ctx, c) {
+		return nil, errWebAuthnOff
 	}
 	name, err := keyName(req.Name)
 	if err != nil {

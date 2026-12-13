@@ -8,6 +8,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"net/http"
 	"time"
 
@@ -47,6 +48,9 @@ type Deps struct {
 	Router *tenancy.Router
 	// Mailer sends the account emails; its methods are safe on a nil Mailer (they send none).
 	Mailer *mail.Mailer
+	// WebAuthn checks security-key sign-ins; nil means this deployment has none, and a second step
+	// then offers only a code.
+	WebAuthn webauthn.Ceremony
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -147,6 +151,9 @@ func (s *Service) Issue(
 type Challenge struct {
 	Token    string
 	TenantID uuid.UUID
+	// Methods are the ways the second step can be answered: "totp", "webauthn", "recovery". Empty on a
+	// setup challenge.
+	Methods []string
 }
 
 // Outcome is where a password sign-in stands. Exactly one field is set.

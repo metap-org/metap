@@ -205,6 +205,7 @@ const (
 	AuthSessionAbsoluteMaxSeconds  = "auth.sessionAbsoluteMaxSeconds"
 	AuthPasswordMinLength          = "auth.passwordMinLength"
 	AuthRequireMFA                 = "auth.requireMfa"
+	AuthWebAuthnEnabled            = "auth.webauthnEnabled"
 	AuthAPIKeyMaxLifetimeDays      = "auth.apiKeyMaxLifetimeDays"
 	AuthMaxConcurrentSessions      = "auth.maxConcurrentSessions"
 	CronWebhookAuthorization       = "cron.webhookAuthorization"
@@ -270,6 +271,15 @@ var Registry = []KeyDef{
 		Key:      AuthRequireMFA,
 		Level:    LevelTenant,
 		Default:  func() json.RawMessage { return json.RawMessage("false") },
+		Validate: boolValue,
+	},
+	// Members of this tenant may register and sign in with security keys and passkeys (roadmap 130). Off
+	// stops new keys and hides the key step at sign-in; keys already registered stay, and recovery codes
+	// still work.
+	{
+		Key:      AuthWebAuthnEnabled,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return json.RawMessage("true") },
 		Validate: boolValue,
 	},
 	// The longest an API key of this tenant may live (roadmap 115 M11). 0 = no tenant cap (the

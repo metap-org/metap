@@ -87,8 +87,11 @@ func (f *fakeStore) SSOEnforced(
 	return f.enforced, nil
 }
 func (f *fakeStore) MFAEnabled(context.Context, uuid.UUID) (bool, error) { return f.mfa, nil }
-func (f *fakeStore) PurgeSessions(context.Context, time.Time) error      { return nil }
-func (f *fakeStore) PurgeChallenges(context.Context, time.Time) error    { return nil }
+func (f *fakeStore) SecondFactors(context.Context, uuid.UUID) (identity.SecondFactors, error) {
+	return identity.SecondFactors{TOTP: f.mfa}, nil
+}
+func (f *fakeStore) PurgeSessions(context.Context, time.Time) error   { return nil }
+func (f *fakeStore) PurgeChallenges(context.Context, time.Time) error { return nil }
 
 func (f *fakeStore) CreateSession(
 	_ context.Context,
