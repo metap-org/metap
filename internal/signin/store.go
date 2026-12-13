@@ -70,6 +70,32 @@ type Sessions interface {
 // Challenges are the second step of a sign-in (roadmap 115 M3).
 type Challenges interface {
 	MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error)
+	// SecondFactors says which kinds of second factor the person has.
+	SecondFactors(ctx context.Context, person uuid.UUID) (identity.SecondFactors, error)
+	// WebAuthnKeys, SaveCeremony and TakeCeremony are the security-key side of a sign-in step;
+	// UseWebAuthnKey records the key that was used.
+	WebAuthnKeys(ctx context.Context, person uuid.UUID) ([]identity.WebAuthnKey, error)
+	SaveCeremony(
+		ctx context.Context,
+		person uuid.UUID,
+		kind string,
+		session []byte,
+		expires, now time.Time,
+	) error
+	TakeCeremony(
+		ctx context.Context,
+		person uuid.UUID,
+		kind string,
+		now time.Time,
+	) ([]byte, error)
+	UseWebAuthnKey(
+		ctx context.Context,
+		person uuid.UUID,
+		credentialID []byte,
+		signCount uint32,
+		backupState bool,
+		now time.Time,
+	) error
 	PurgeChallenges(ctx context.Context, now time.Time) error
 	CreateChallenge(
 		ctx context.Context,

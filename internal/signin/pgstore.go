@@ -156,6 +156,51 @@ func (s *PgStore) RecordSignIn(
 func (s *PgStore) MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error) {
 	return identity.MFAEnabled(ctx, s.pool, person)
 }
+
+func (s *PgStore) SecondFactors(
+	ctx context.Context,
+	person uuid.UUID,
+) (identity.SecondFactors, error) {
+	return identity.SecondFactorsOf(ctx, s.pool, person)
+}
+
+func (s *PgStore) WebAuthnKeys(
+	ctx context.Context,
+	person uuid.UUID,
+) ([]identity.WebAuthnKey, error) {
+	return identity.WebAuthnKeys(ctx, s.pool, person)
+}
+
+func (s *PgStore) SaveCeremony(
+	ctx context.Context,
+	person uuid.UUID,
+	kind string,
+	session []byte,
+	expires, now time.Time,
+) error {
+	return identity.SaveCeremony(ctx, s.pool, person, kind, session, expires, now)
+}
+
+func (s *PgStore) TakeCeremony(
+	ctx context.Context,
+	person uuid.UUID,
+	kind string,
+	now time.Time,
+) ([]byte, error) {
+	return identity.TakeCeremony(ctx, s.pool, person, kind, now)
+}
+
+func (s *PgStore) UseWebAuthnKey(
+	ctx context.Context,
+	person uuid.UUID,
+	credentialID []byte,
+	signCount uint32,
+	backupState bool,
+	now time.Time,
+) error {
+	return identity.UseWebAuthnKey(ctx, s.pool, person, credentialID, signCount, backupState, now)
+}
+
 func (s *PgStore) PurgeChallenges(ctx context.Context, now time.Time) error {
 	return identity.PurgeChallenges(ctx, s.pool, now)
 }

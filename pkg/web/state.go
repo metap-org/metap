@@ -313,5 +313,6 @@ func (s *State) Signin() *signin.Service {
 		PublicURL:      s.PublicAppURL,
 		Router:         s.Router,
 		Lifecycle:      s.Lifecycle,
+		WebAuthn:       s.WebAuthn,
 	})
 }

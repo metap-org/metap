@@ -278,3 +278,12 @@ func TestWithoutARelyingPartyTheEndpointsAnswerDisabled(t *testing.T) {
 	require.Equal(t, http.StatusNotImplemented, status)
 	require.Equal(t, "webauthn_disabled", code)
 }
+
+func TestATenantThatTurnedKeysOffCannotRegisterOne(t *testing.T) {
+	w := newKeyWorld(t)
+	off := w.svc.WithEnabled(func(context.Context, uuid.UUID) bool { return false })
+	_, err := off.BeginWebauthn(w.ctx)
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusNotImplemented, status)
+	require.Equal(t, "webauthn_disabled", code)
+}

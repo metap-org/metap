@@ -94,6 +94,7 @@ func writeOutcome(w http.ResponseWriter, state *State, out *signin.Outcome) {
 			"mfaRequired": true,
 			"mfaToken":    out.MFARequired.Token,
 			"tenantId":    out.MFARequired.TenantID,
+			"mfaMethods":  out.MFARequired.Methods,
 		}})
 	case out.MFASetupRequired != nil:
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
@@ -313,6 +314,8 @@ func mountAuth(r *router.Router, state *State, guard router.Middleware) {
 	guarded := r.Labelled(LabelPublic, guard)
 	guarded.Post("/auth/login", wrap(login))
 	guarded.Post("/auth/login/mfa", wrap(loginMFA))
+	guarded.Post("/auth/login/webauthn/options", wrap(loginWebAuthnOptions))
+	guarded.Post("/auth/login/webauthn", wrap(loginWebAuthn))
 	acc.Public.Post("/auth/mfa/setup", wrap(mfaSetup))
 	acc.Public.Post("/auth/mfa/setup/confirm", wrap(mfaSetupConfirm))
 	acc.Public.Post("/auth/logout", wrap(logout))
