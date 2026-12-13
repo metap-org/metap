@@ -178,7 +178,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
 - **Package layout** (older names in dated notes or in `../metap-docs` are history). `pkg/kit` (stdlib-only: `env`, `shutdown`, `httpx`
   with `httpx/router`, `errcode`, `standard`) · data core `metadata`, `permission` (+`rolestore`, `policypg`), `query`, `workflow`,
   `audit`, `action` (record service, declared actions, `*action.Error`; was `crud`), `reconciler`, `virtual` · `tenancy` (router,
-  registry and lifecycle interfaces) · `auth/` (`identity`, `jwks`, `sso`, `oauthserver`, `captcha`, `mail`, `workspace`) · `messaging/`
+  registry and lifecycle interfaces) · `auth/` (`identity`, `jwks`, `sso`, `oauthserver`, `captcha`, `mail`, `workspace`, `webauthn`: relying-party ceremonies behind `Ceremony`, tier 2) · `messaging/`
   (`outbox`, `eventbus`, `events`, `notify`) · `jobs/` (`cron`, `scheduler`) · `secrets` (dependency-free; cloud stores, `Manager` and
   `Build` in `secrets/backend`) · `config` · `db` (`Connect`, `db/migrate`) · `web` (the whole HTTP side in one package, with
   `web/middleware`) · `recordclient`, `app`, `bootstrap`, `testkit`. `internal/`: route groups `attachmentroutes`, `cronroutes`,
