@@ -14,6 +14,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **Quản lý khoá bảo mật và passkey của chính mình (roadmap 130, PR 3):** `POST /me/mfa/webauthn/registration` (bắt đầu, trả
+  `options` cho `navigator.credentials.create`), `POST /me/mfa/webauthn/registration/confirm` (`name`, `password`, `code` nếu đã có yếu tố thứ hai,
+  `credential`; khoá đầu tiên trả mã khôi phục một lần), `PATCH` và `DELETE /me/mfa/webauthn/{id}`; `GET /me/mfa` có thêm `webauthn`
+  (danh sách khoá, không có khoá công khai). Tối đa 10 khoá mỗi tài khoản; sai mật khẩu hay mã được đếm vào cùng bộ khoá. Mã lỗi mới
+  `webauthn_invalid`, `webauthn_limit`, `webauthn_disabled` (501 khi không cấu hình RP ID). Mọi thay đổi có audit, không ghi nội dung khoá.
+  Thêm trường vào `MfaStatus` là thay đổi tương thích. Chưa đăng nhập được bằng khoá (PR 4).
 - **`pkg/auth/webauthn`** (tầng 2, thử nghiệm; chuẩn bị WebAuthn, roadmap 130): giao diện `Ceremony` (bắt đầu và hoàn tất đăng ký, đăng nhập bằng khoá
   bảo mật hoặc passkey) trên `go-webauthn/webauthn v0.18.2`, cấu hình RP ID và origin từ `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`
   (mặc định lấy từ URL công khai của ứng dụng), và `webauthntest.Authenticator` (khoá phần mềm để test, không cần trình duyệt). Mọi từ chối

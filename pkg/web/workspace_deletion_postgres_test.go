@@ -74,7 +74,13 @@ type failingLifecycle struct {
 	err error
 }
 
-func (f failingLifecycle) CancelDeletion(context.Context, uuid.UUID, time.Time) error { return f.err }
+func (f failingLifecycle) CancelDeletion(
+	context.Context,
+	uuid.UUID,
+	time.Time,
+) error {
+	return f.err
+}
 
 // A cancel link whose workspace is no longer in a state to reopen is an invalid link (400); a
 // tenancy service that cannot be asked is a server error (500), never "invalid link".

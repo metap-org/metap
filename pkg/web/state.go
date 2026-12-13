@@ -6,6 +6,7 @@ package web
 
 import (
 	"context"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"net/http"
 	"net/netip"
 	"sync/atomic"
@@ -67,6 +68,9 @@ type State struct {
 	Identity *admin.IdentityConfig
 	// PublicAppURL is the origin people reach this service at (the SSO callback is PublicAppURL + /auth/sso/callback); "" turns SSO off.
 	PublicAppURL string
+	// WebAuthn runs security-key registrations and sign-ins (roadmap 130); nil when the deployment has
+	// no relying party configured, and the key endpoints then answer 501 webauthn_disabled.
+	WebAuthn webauthn.Ceremony
 	// Audit is the tenant's audit trail, for the admin export; nil when none is configured.
 	Audit audit.Store
 

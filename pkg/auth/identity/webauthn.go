@@ -1,0 +1,192 @@
+package identity
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// MaxWebAuthnKeys is how many security keys or passkeys one account may register.
+const MaxWebAuthnKeys = 10
+
+var (
+	// ErrWebAuthnLimit: the account already has MaxWebAuthnKeys keys.
+	ErrWebAuthnLimit = errors.New("too many security keys are registered")
+	// ErrWebAuthnDuplicate: this authenticator credential is already registered (by anyone).
+	ErrWebAuthnDuplicate = errors.New("this security key is already registered")
+	// ErrWebAuthnCeremony: no begun registration or sign-in is waiting (never begun, already used,
+	// or older than the ceremony lifetime).
+	ErrWebAuthnCeremony = errors.New("start the security key setup first")
+)
+
+// WebAuthnKey is one registered security key or passkey as the database keeps it.
+type WebAuthnKey struct {
+	ID             uuid.UUID
+	Name           string
+	CredentialID   []byte
+	PublicKey      []byte
+	SignCount      uint32
+	Transports     []string
+	AAGUID         []byte
+	BackupEligible bool
+	BackupState    bool
+	CreatedAt      time.Time
+	LastUsedAt     *time.Time
+}
+
+// CeremonyKind says what a stored ceremony was begun for.
+const (
+	CeremonyRegister = "register"
+	CeremonyLogin    = "login"
+)
+
+const webauthnKeyColumns = `id, name, credential_id, public_key, sign_count, transports, aaguid,
+	backup_eligible, backup_state, created_at, last_used_at`
+
+func scanWebAuthnKey(row pgx.Row) (WebAuthnKey, error) {
+	var (
+		k     WebAuthnKey
+		count int64
+	)
+	err := row.Scan(&k.ID, &k.Name, &k.CredentialID, &k.PublicKey, &count, &k.Transports,
+		&k.AAGUID, &k.BackupEligible, &k.BackupState, &k.CreatedAt, &k.LastUsedAt)
+	k.SignCount = uint32(count)
+	return k, err
+}
+
+// WebAuthnKeys lists the account's keys, oldest first.
+func WebAuthnKeys(ctx context.Context, db DBTX, accountID uuid.UUID) ([]WebAuthnKey, error) {
+	rows, err := db.Query(ctx, `SELECT `+webauthnKeyColumns+` FROM meta_webauthn_credentials
+		WHERE user_id = $1 ORDER BY created_at, id`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WebAuthnKey
+	for rows.Next() {
+		k, err := scanWebAuthnKey(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// AddWebAuthnKey stores a verified credential under name. ErrWebAuthnLimit past MaxWebAuthnKeys,
+// ErrWebAuthnDuplicate when the credential id exists. The count is taken under a lock on the account's
+// row so two registrations cannot both pass it.
+func AddWebAuthnKey(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	k WebAuthnKey,
+	now time.Time,
+) (WebAuthnKey, error) {
+	if _, err := db.Exec(
+		ctx,
+		`SELECT 1 FROM meta_users WHERE id = $1 FOR UPDATE`,
+		accountID,
+	); err != nil {
+		return WebAuthnKey{}, err
+	}
+	var n int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM meta_webauthn_credentials WHERE user_id = $1`, accountID).
+		Scan(&n); err != nil {
+		return WebAuthnKey{}, err
+	}
+	if n >= MaxWebAuthnKeys {
+		return WebAuthnKey{}, ErrWebAuthnLimit
+	}
+	transports := k.Transports
+	if transports == nil {
+		transports = []string{}
+	}
+	out, err := scanWebAuthnKey(db.QueryRow(ctx, `INSERT INTO meta_webauthn_credentials
+		(user_id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible,
+		 backup_state, name, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING `+webauthnKeyColumns,
+		accountID, k.CredentialID, k.PublicKey, int64(k.SignCount), transports, k.AAGUID,
+		k.BackupEligible, k.BackupState, strings.TrimSpace(k.Name), now))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return WebAuthnKey{}, ErrWebAuthnDuplicate
+	}
+	return out, err
+}
+
+// RenameWebAuthnKey renames one of the account's keys; ErrNotFound when it is not theirs.
+func RenameWebAuthnKey(
+	ctx context.Context,
+	db DBTX,
+	accountID, keyID uuid.UUID,
+	name string,
+) error {
+	return expectOne(db.Exec(ctx, `UPDATE meta_webauthn_credentials SET name = $3
+		WHERE id = $2 AND user_id = $1`, accountID, keyID, strings.TrimSpace(name)))
+}
+
+// DeleteWebAuthnKey removes one of the account's keys (ErrNotFound when it is not theirs) and, when
+// that was its last second factor, its recovery codes.
+func DeleteWebAuthnKey(ctx context.Context, db DBTX, accountID, keyID uuid.UUID) error {
+	if err := expectOne(db.Exec(ctx, `DELETE FROM meta_webauthn_credentials
+		WHERE id = $2 AND user_id = $1`, accountID, keyID)); err != nil {
+		return err
+	}
+	return PruneRecoveryCodes(ctx, db, accountID)
+}
+
+// SaveCeremony keeps the state of a begun ceremony. An account has at most one of each kind waiting:
+// beginning again replaces the earlier one. Expired ceremonies of every account are swept on the way.
+func SaveCeremony(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	kind string,
+	session []byte,
+	expires, now time.Time,
+) error {
+	if !json.Valid(session) {
+		return errors.New("identity: a ceremony session must be JSON")
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE expires_at <= $1 OR (user_id = $2 AND kind = $3)`, now, accountID, kind); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `INSERT INTO meta_webauthn_ceremonies
+		(user_id, kind, session_data, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)`,
+		accountID, kind, session, expires, now)
+	return err
+}
+
+// TakeCeremony returns and deletes the account's waiting ceremony of kind: it can be finished once.
+// ErrWebAuthnCeremony when there is none or it has expired.
+func TakeCeremony(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	kind string,
+	now time.Time,
+) ([]byte, error) {
+	var (
+		session []byte
+		expires time.Time
+	)
+	err := db.QueryRow(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE user_id = $1 AND kind = $2 RETURNING session_data, expires_at`, accountID, kind).
+		Scan(&session, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !expires.After(now)) {
+		return nil, ErrWebAuthnCeremony
+	}
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
+}

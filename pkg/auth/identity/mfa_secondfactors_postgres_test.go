@@ -65,7 +65,11 @@ func TestAKeyAloneIsASecondFactor(t *testing.T) {
 	assert.Equal(t, 1, f.WebAuthn)
 	on, err := identity.MFAEnabled(ctx, pool, id)
 	require.NoError(t, err)
-	assert.True(t, on, "every caller of MFAEnabled now sees an account with only a key as protected")
+	assert.True(
+		t,
+		on,
+		"every caller of MFAEnabled now sees an account with only a key as protected",
+	)
 }
 
 // HTTP Basic and the other password-only paths must refuse an account with only a key, as with a TOTP.
@@ -109,13 +113,25 @@ func TestRecoveryCodesWorkWithoutTOTPAndWrongOnesLock(t *testing.T) {
 	now := time.Now()
 
 	require.NoError(t, identity.VerifyMFA(ctx, pool, id, codes[0], now))
-	assert.ErrorIs(t, identity.VerifyMFA(ctx, pool, id, codes[0], now), identity.ErrMFAInvalidCode, "once")
+	assert.ErrorIs(
+		t,
+		identity.VerifyMFA(ctx, pool, id, codes[0], now),
+		identity.ErrMFAInvalidCode,
+		"once",
+	)
 	for range identity.MaxMFAFailures - 1 {
-		assert.ErrorIs(t, identity.VerifyMFA(ctx, pool, id, "nope-nope", now), identity.ErrMFAInvalidCode)
+		assert.ErrorIs(
+			t,
+			identity.VerifyMFA(ctx, pool, id, "nope-nope", now),
+			identity.ErrMFAInvalidCode,
+		)
 	}
 	assert.ErrorIs(t, identity.VerifyMFA(ctx, pool, id, codes[1], now), identity.ErrMFALocked,
 		"locked: even a right code is refused")
-	assert.NoError(t, identity.VerifyMFA(ctx, pool, id, codes[1], now.Add(identity.MFALockout+time.Minute)))
+	assert.NoError(
+		t,
+		identity.VerifyMFA(ctx, pool, id, codes[1], now.Add(identity.MFALockout+time.Minute)),
+	)
 }
 
 func TestVerifyMFAWithNoSecondFactorIsNotEnrolled(t *testing.T) {
@@ -133,7 +149,11 @@ func TestRemovingTheLastFactorDropsTheRecoveryCodes(t *testing.T) {
 	_, err := identity.EnsureRecoveryCodes(ctx, pool, id)
 	require.NoError(t, err)
 
-	_, err = pool.Exec(ctx, `DELETE FROM meta_webauthn_credentials WHERE name = 'one' AND user_id = $1`, id)
+	_, err = pool.Exec(
+		ctx,
+		`DELETE FROM meta_webauthn_credentials WHERE name = 'one' AND user_id = $1`,
+		id,
+	)
 	require.NoError(t, err)
 	require.NoError(t, identity.PruneRecoveryCodes(ctx, pool, id))
 	left, _ := identity.RecoveryCodesLeft(ctx, pool, id)
@@ -160,6 +180,10 @@ func TestDisablingMFAClearsEveryFactor(t *testing.T) {
 	left, _ := identity.RecoveryCodesLeft(ctx, pool, id)
 	assert.Zero(t, left)
 	var guards int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM meta_mfa_guard WHERE user_id = $1`, id).Scan(&guards))
+	require.NoError(
+		t,
+		pool.QueryRow(ctx, `SELECT count(*) FROM meta_mfa_guard WHERE user_id = $1`, id).
+			Scan(&guards),
+	)
 	assert.Zero(t, guards)
 }

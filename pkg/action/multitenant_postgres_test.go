@@ -54,7 +54,11 @@ func TestTwoTenantsOnTheirOwnDatabasesNeverSeeEachOther(t *testing.T) {
 	require.NoError(t, md.Register(auditedOrderEntity()))
 	var ptr atomic.Pointer[metadata.MetadataRegistry]
 	ptr.Store(md)
-	svc := NewService(router, &ptr, permission.NewPermissionService(policypg.NewPostgresPolicyStore(router)))
+	svc := NewService(
+		router,
+		&ptr,
+		permission.NewPermissionService(policypg.NewPostgresPolicyStore(router)),
+	)
 
 	rcA, rcB := adminContext(a), adminContext(b)
 	name := func(n string) Object { return Object{"name": raw(n)} }
@@ -87,7 +91,11 @@ func TestTwoTenantsOnTheirOwnDatabasesNeverSeeEachOther(t *testing.T) {
 		Strategy: tenancy.DedicatedDbStrategy("unused"),
 	})
 	router2 := tenancy.NewRouter(shared, tenancy.NewRegistryCache(registry), secrets.EnvStore{})
-	svc2 := NewService(router2, &ptr, permission.NewPermissionService(policypg.NewPostgresPolicyStore(router2)))
+	svc2 := NewService(
+		router2,
+		&ptr,
+		permission.NewPermissionService(policypg.NewPostgresPolicyStore(router2)),
+	)
 	_, err = svc2.Create(ctx, "test.audited_orders", name("late"), rcB, nil)
 	require.Error(t, err, "a suspended tenant cannot write")
 	assert.Equal(t, 0, count(dbs[b], rows))

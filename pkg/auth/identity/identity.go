@@ -549,6 +549,15 @@ func CheckPassword(
 	return VerifyPassword(password, *hash)
 }
 
+// HasPassword reports whether the account has a password (an account that only signs in through SSO
+// has none, so there is nothing to re-enter).
+func HasPassword(ctx context.Context, db DBTX, accountID uuid.UUID) (bool, error) {
+	var has bool
+	err := db.QueryRow(ctx, `SELECT password_hash IS NOT NULL FROM meta_users WHERE id = $1`, accountID).
+		Scan(&has)
+	return has, err
+}
+
 // VerifyCurrentPassword checks that password is accountID's current one, for an action by a
 // person who is already signed in (changing the password). It counts a wrong password toward the
 // same lockout as signing in (ErrInvalidCredentials, then ErrLocked once locked), so a stolen

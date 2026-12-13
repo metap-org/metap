@@ -48,6 +48,9 @@ const (
 	MFAChallenge      = "mfa_challenge"       // 401: the second-step token expired or ran out of tries
 	MFAAlreadyOn      = "mfa_already_on"      // 409
 	MFANotEnrolled    = "mfa_not_enrolled"    // 409
+	WebAuthnInvalid   = "webauthn_invalid"    // 400: the authenticator's answer did not verify, or no setup was begun
+	WebAuthnLimit     = "webauthn_limit"      // 409: the account has the most security keys it may
+	WebAuthnDisabled  = "webauthn_disabled"   // 501: this deployment has no WebAuthn relying party configured
 	AccountLocked     = "account_locked"      // 429: too many failed sign-ins, retry later
 	AccountDisabled   = "account_disabled"    // 403: the identity or this membership is disabled
 	// AuthContextUnavailable (503): the AUTH_CONTEXT_ENTITY attributes could not be read, so the

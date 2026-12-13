@@ -2,6 +2,7 @@ package mfa
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -165,4 +166,32 @@ func recoveryCodes(n int) []string {
 		out[i] = uuid.NewString()
 	}
 	return out
+}
+
+// The unit tests do not exercise security keys; webauthn_postgres_test.go does, against the real store.
+func (m *memStore) Keys(context.Context, uuid.UUID) ([]identity.WebAuthnKey, error) {
+	return nil, nil
+}
+
+func (m *memStore) SaveRegistration(context.Context, uuid.UUID, []byte, time.Time) error {
+	return errors.New("memStore has no security keys")
+}
+
+func (m *memStore) AddKey(
+	context.Context,
+	uuid.UUID,
+	Proof,
+	string,
+	Verifier,
+	time.Time,
+) (identity.WebAuthnKey, []string, error) {
+	return identity.WebAuthnKey{}, nil, errors.New("memStore has no security keys")
+}
+
+func (m *memStore) RenameKey(context.Context, uuid.UUID, uuid.UUID, string) error {
+	return errors.New("memStore has no security keys")
+}
+
+func (m *memStore) RemoveKey(context.Context, uuid.UUID, uuid.UUID, Proof, time.Time) error {
+	return errors.New("memStore has no security keys")
 }

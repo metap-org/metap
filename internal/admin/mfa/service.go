@@ -7,7 +7,11 @@ package mfa
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -15,6 +19,8 @@ import (
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
+	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
 // AuditEntityUsers is the audit entity a member's own account changes are recorded under.
@@ -27,6 +33,14 @@ type Service struct {
 	// keeps "change, then record best-effort".
 	sink action.Sink
 	now  func() time.Time
+	// ceremony runs the WebAuthn registrations; nil means this deployment has none configured.
+	ceremony webauthn.Ceremony
+}
+
+// WithWebAuthn turns security keys on with the given relying party and returns s.
+func (s *Service) WithWebAuthn(c webauthn.Ceremony) *Service {
+	s.ceremony = c
+	return s
 }
 
 // WithSink makes every change atomic with its audit entry and returns s.
@@ -58,10 +72,10 @@ func (s *Service) change(
 			switch {
 			case err == nil:
 				return diff, nil
-			case identity.MFAAttemptCounts(err):
-				return nil, kernel.CommitDespite{Err: kernel.IdentityErr(err)}
+			case attemptCounts(err):
+				return nil, kernel.CommitDespite{Err: mapErr(err)}
 			default:
-				return nil, kernel.IdentityErr(err)
+				return nil, mapErr(err)
 			}
 		},
 	)
@@ -103,9 +117,14 @@ func (s *Service) Status(ctx context.Context) (*MfaStatus, error) {
 	if err != nil {
 		return nil, err
 	}
+	keys, err := s.store.Keys(ctx, id)
+	if err != nil {
+		return nil, kernel.IdentityErr(err)
+	}
 	return &MfaStatus{
 		Enabled:           on,
 		RecoveryCodesLeft: int32(left),
+		Webauthn:          keysOf(keys),
 	}, nil
 }
 
@@ -180,4 +199,244 @@ func (s *Service) RegenerateRecoveryCodes(
 		return nil, err
 	}
 	return &MfaRecoveryCodes{Codes: codes}, nil
+}
+
+// mapErr is the platform error for what the store returned: a wrong password is its own code (the
+// identity mapping has none for it), a refused ceremony is webauthn_invalid.
+func mapErr(err error) error {
+	switch {
+	case errors.Is(err, identity.ErrInvalidCredentials):
+		return kernel.Err(http.StatusBadRequest, errcode.WrongPassword, "The password is wrong.")
+	case errors.Is(err, identity.ErrLocked):
+		return kernel.Err(http.StatusTooManyRequests, errcode.AccountLocked, err.Error())
+	case errors.Is(err, webauthn.ErrVerification):
+		return kernel.Err(
+			http.StatusBadRequest,
+			errcode.WebAuthnInvalid,
+			"The security key could not be verified.",
+		)
+	default:
+		return kernel.IdentityErr(err)
+	}
+}
+
+func keyOf(k identity.WebAuthnKey) WebauthnKey {
+	transports := k.Transports
+	if transports == nil {
+		transports = []string{}
+	}
+	return WebauthnKey{
+		ID:             k.ID.String(),
+		Name:           k.Name,
+		CreatedAt:      k.CreatedAt,
+		LastUsedAt:     k.LastUsedAt,
+		Transports:     transports,
+		BackupEligible: k.BackupEligible,
+	}
+}
+
+func keysOf(keys []identity.WebAuthnKey) []WebauthnKey {
+	out := make([]WebauthnKey, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, keyOf(k))
+	}
+	return out
+}
+
+// MaxKeyNameLength is the longest name a person may give a key.
+const MaxKeyNameLength = 64
+
+// DefaultKeyName names a key the person did not name.
+const DefaultKeyName = "Security key"
+
+func keyName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return DefaultKeyName, nil
+	case utf8.RuneCountInString(name) > MaxKeyNameLength:
+		return "", action.Invalid("name", "The name is too long.")
+	}
+	return name, nil
+}
+
+var errWebAuthnOff = kernel.Err(
+	http.StatusNotImplemented,
+	errcode.WebAuthnDisabled,
+	"Security keys are not available on this service.",
+)
+
+func (s *Service) webauthnUser(ctx context.Context, id uuid.UUID) (webauthn.User, error) {
+	email, err := s.store.Email(ctx, id)
+	if err != nil {
+		return webauthn.User{}, kernel.IdentityErr(err)
+	}
+	keys, err := s.store.Keys(ctx, id)
+	if err != nil {
+		return webauthn.User{}, kernel.IdentityErr(err)
+	}
+	return webauthn.User{
+		ID:          id[:],
+		Name:        email,
+		DisplayName: email,
+		Credentials: credentialsOf(keys),
+	}, nil
+}
+
+func credentialsOf(keys []identity.WebAuthnKey) []webauthn.Credential {
+	out := make([]webauthn.Credential, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, webauthn.Credential{
+			ID:             k.CredentialID,
+			PublicKey:      k.PublicKey,
+			SignCount:      k.SignCount,
+			Transports:     k.Transports,
+			AAGUID:         k.AAGUID,
+			BackupEligible: k.BackupEligible,
+			BackupState:    k.BackupState,
+		})
+	}
+	return out
+}
+
+// BeginWebauthn starts registering a key: the options the browser hands to the authenticator. The
+// state is kept for five minutes and used once by ConfirmWebauthn.
+func (s *Service) BeginWebauthn(ctx context.Context) (*WebauthnRegistrationOptions, error) {
+	if s.ceremony == nil {
+		return nil, errWebAuthnOff
+	}
+	_, id, err := s.own(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.webauthnUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	options, session, err := s.ceremony.BeginRegistration(u)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SaveRegistration(ctx, id, session, s.now()); err != nil {
+		return nil, kernel.IdentityErr(err)
+	}
+	return &WebauthnRegistrationOptions{Options: options}, nil
+}
+
+// ConfirmWebauthn finishes a registration: it needs the account's password and, when it has a second
+// factor, a code. The first second factor also brings the recovery codes, in the answer once.
+func (s *Service) ConfirmWebauthn(
+	ctx context.Context,
+	req *WebauthnRegistrationRequest,
+) (*WebauthnRegistered, error) {
+	if s.ceremony == nil {
+		return nil, errWebAuthnOff
+	}
+	c, id, err := s.own(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name, err := keyName(req.Name)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.webauthnUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		key      identity.WebAuthnKey
+		recovery []string
+	)
+	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
+		var err error
+		key, recovery, err = s.store.AddKey(
+			ctx,
+			id,
+			Proof{Password: req.Password, Code: req.Code},
+			name,
+			func(session []byte, _ []webauthn.Credential) (webauthn.Credential, error) {
+				return s.ceremony.FinishRegistration(u, session, req.Credential)
+			},
+			s.now(),
+		)
+		return map[string][2]any{"securityKey": {"", name}}, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &WebauthnRegistered{Key: keyOf(key), RecoveryCodes: recovery}, nil
+}
+
+// keyID reads a key's id from the path.
+func keyID(raw string) (uuid.UUID, error) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, action.NotFound("security key")
+	}
+	return id, nil
+}
+
+// RenameWebauthn renames one of the caller's keys.
+func (s *Service) RenameWebauthn(ctx context.Context, rawID string, req *WebauthnRename) error {
+	c, id, err := s.own(ctx)
+	if err != nil {
+		return err
+	}
+	key, err := keyID(rawID)
+	if err != nil {
+		return err
+	}
+	name, err := keyName(req.Name)
+	if err != nil {
+		return err
+	}
+	return s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
+		old, err := s.nameOf(ctx, id, key)
+		if err != nil {
+			return nil, err
+		}
+		return map[string][2]any{"securityKey": {old, name}}, s.store.RenameKey(ctx, id, key, name)
+	})
+}
+
+// RemoveWebauthn deletes one of the caller's keys; it needs the password and a code, and the last
+// second factor takes the recovery codes with it.
+func (s *Service) RemoveWebauthn(ctx context.Context, rawID string, req *WebauthnProof) error {
+	c, id, err := s.own(ctx)
+	if err != nil {
+		return err
+	}
+	key, err := keyID(rawID)
+	if err != nil {
+		return err
+	}
+	return s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
+		old, err := s.nameOf(ctx, id, key)
+		if err != nil {
+			return nil, err
+		}
+		err = s.store.RemoveKey(
+			ctx,
+			id,
+			key,
+			Proof{Password: req.Password, Code: req.Code},
+			s.now(),
+		)
+		return map[string][2]any{"securityKey": {old, ""}}, err
+	})
+}
+
+// nameOf is the key's current name, identity.ErrNotFound when the person has no such key.
+func (s *Service) nameOf(ctx context.Context, id, key uuid.UUID) (string, error) {
+	keys, err := s.store.Keys(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	for _, k := range keys {
+		if k.ID == key {
+			return k.Name, nil
+		}
+	}
+	return "", identity.ErrNotFound
 }

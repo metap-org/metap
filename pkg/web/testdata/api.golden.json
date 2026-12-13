@@ -719,6 +719,15 @@
           "recoveryCodesLeft": {
             "format": "int32",
             "type": "integer"
+          },
+          "webauthn": {
+            "items": {
+              "$ref": "#/components/schemas/WebauthnKey"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -1754,6 +1763,103 @@
             ]
           },
           "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnKey": {
+        "additionalProperties": false,
+        "properties": {
+          "backupEligible": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnProof": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnRegistered": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/WebauthnKey"
+          },
+          "recoveryCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnRegistrationOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {}
+        },
+        "type": "object"
+      },
+      "WebauthnRegistrationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "credential": {},
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnRename": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
             "type": "string"
           }
         },
@@ -4414,6 +4520,164 @@
           }
         },
         "summary": "Replace the caller's recovery codes",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/me/mfa/webauthn/registration": {
+      "post": {
+        "operationId": "beginWebauthnRegistration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebauthnRegistrationOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start registering a security key or passkey",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/me/mfa/webauthn/registration/confirm": {
+      "post": {
+        "operationId": "confirmWebauthnRegistration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebauthnRegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebauthnRegistered"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Finish registering a security key or passkey",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/me/mfa/webauthn/{id}": {
+      "delete": {
+        "operationId": "deleteWebauthnKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebauthnProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a security key or passkey",
+        "tags": [
+          "Account"
+        ]
+      },
+      "patch": {
+        "operationId": "renameWebauthnKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebauthnRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename a security key or passkey",
         "tags": [
           "Account"
         ]

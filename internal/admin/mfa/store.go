@@ -5,7 +5,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 )
+
+// Proof is how a caller shows it is the account owner before a key is added or removed.
+type Proof struct {
+	Password string
+	// Code is a current or recovery code; checked when the account already has a second factor.
+	Code string
+}
+
+// Verifier turns the authenticator's answer into the credential to store, from the ceremony session
+// kept at begin and the keys the account already has.
+type Verifier func(session []byte, existing []webauthn.Credential) (webauthn.Credential, error)
 
 // Store is where a person's second factor lives. It belongs to the person's identity (one factor for
 // someone in several tenants), not to one membership. Every error is pkg/auth/identity's
@@ -35,4 +49,24 @@ type Store interface {
 	Disable(ctx context.Context, id uuid.UUID, code string, now time.Time) error
 	// Regenerate checks a current or recovery code and replaces every recovery code.
 	Regenerate(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error)
+
+	// Keys lists the person's security keys and passkeys.
+	Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error)
+	// SaveRegistration keeps the state of a begun registration, replacing an earlier one.
+	SaveRegistration(ctx context.Context, id uuid.UUID, session []byte, now time.Time) error
+	// AddKey checks proof, takes the begun registration, lets verify judge the answer and stores the
+	// key, in ONE unit of work. A wrong password or code is counted. recovery holds the recovery codes
+	// when this is the account's first second factor, nil otherwise.
+	AddKey(
+		ctx context.Context,
+		id uuid.UUID,
+		proof Proof,
+		name string,
+		verify Verifier,
+		now time.Time,
+	) (key identity.WebAuthnKey, recovery []string, err error)
+	// RenameKey renames one of the person's keys (identity.ErrNotFound when it is not theirs).
+	RenameKey(ctx context.Context, id, key uuid.UUID, name string) error
+	// RemoveKey checks proof and deletes the key (and the recovery codes if no factor is left).
+	RemoveKey(ctx context.Context, id, key uuid.UUID, proof Proof, now time.Time) error
 }

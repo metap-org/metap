@@ -2,12 +2,14 @@ package mfa
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 )
 
 // DB is what PgStore needs: queries, and transactions for the two checks that act on a code.
@@ -102,10 +104,136 @@ func (s *PgStore) inTx(ctx context.Context, fn func(db identity.DBTX) error) err
 	}
 	defer tx.Rollback(ctx)
 	if err := fn(tx); err != nil {
-		if identity.MFAAttemptCounts(err) {
+		if attemptCounts(err) {
 			_ = tx.Commit(ctx)
 		}
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// attemptCounts is whether a refused proof must still be committed: a wrong password, a wrong code
+// and a lockout all move a counter that stops guessing.
+func attemptCounts(err error) bool {
+	return identity.MFAAttemptCounts(err) ||
+		errors.Is(err, identity.ErrInvalidCredentials) ||
+		errors.Is(err, identity.ErrLocked)
+}
+
+func (s *PgStore) Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error) {
+	return identity.WebAuthnKeys(ctx, s.db, id)
+}
+
+func (s *PgStore) SaveRegistration(
+	ctx context.Context,
+	id uuid.UUID,
+	session []byte,
+	now time.Time,
+) error {
+	return identity.SaveCeremony(
+		ctx, s.db, id, identity.CeremonyRegister, session, now.Add(webauthn.CeremonyTTL), now,
+	)
+}
+
+// prove checks the password and, when the account has a second factor, a code.
+func prove(
+	ctx context.Context,
+	db identity.DBTX,
+	id uuid.UUID,
+	proof Proof,
+	now time.Time,
+) error {
+	// An account that signs in only through SSO has no password to give: the second factor, when it
+	// has one, is then the whole proof.
+	has, err := identity.HasPassword(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	if has {
+		if err := identity.VerifyCurrentPassword(ctx, db, id, proof.Password, now); err != nil {
+			return err
+		}
+	}
+	on, err := identity.MFAEnabled(ctx, db, id)
+	if err != nil || !on {
+		return err
+	}
+	return identity.VerifyMFA(ctx, db, id, proof.Code, now)
+}
+
+func (s *PgStore) AddKey(
+	ctx context.Context,
+	id uuid.UUID,
+	proof Proof,
+	name string,
+	verify Verifier,
+	now time.Time,
+) (identity.WebAuthnKey, []string, error) {
+	var (
+		key      identity.WebAuthnKey
+		recovery []string
+	)
+	err := s.inTx(ctx, func(db identity.DBTX) error {
+		if err := prove(ctx, db, id, proof, now); err != nil {
+			return err
+		}
+		session, err := identity.TakeCeremony(ctx, db, id, identity.CeremonyRegister, now)
+		if err != nil {
+			return err
+		}
+		existing, err := identity.WebAuthnKeys(ctx, db, id)
+		if err != nil {
+			return err
+		}
+		creds := make([]webauthn.Credential, 0, len(existing))
+		for _, k := range existing {
+			creds = append(creds, webauthn.Credential{
+				ID:             k.CredentialID,
+				PublicKey:      k.PublicKey,
+				SignCount:      k.SignCount,
+				Transports:     k.Transports,
+				AAGUID:         k.AAGUID,
+				BackupEligible: k.BackupEligible,
+				BackupState:    k.BackupState,
+			})
+		}
+		c, err := verify(session, creds)
+		if err != nil {
+			return err
+		}
+		key, err = identity.AddWebAuthnKey(ctx, db, id, identity.WebAuthnKey{
+			Name:           name,
+			CredentialID:   c.ID,
+			PublicKey:      c.PublicKey,
+			SignCount:      c.SignCount,
+			Transports:     c.Transports,
+			AAGUID:         c.AAGUID,
+			BackupEligible: c.BackupEligible,
+			BackupState:    c.BackupState,
+		}, now)
+		if err != nil {
+			return err
+		}
+		recovery, err = identity.EnsureRecoveryCodes(ctx, db, id)
+		return err
+	})
+	return key, recovery, err
+}
+
+func (s *PgStore) RenameKey(ctx context.Context, id, key uuid.UUID, name string) error {
+	return identity.RenameWebAuthnKey(ctx, s.db, id, key, name)
+}
+
+func (s *PgStore) RemoveKey(
+	ctx context.Context,
+	id, key uuid.UUID,
+	proof Proof,
+	now time.Time,
+) error {
+	return s.inTx(ctx, func(db identity.DBTX) error {
+		if err := prove(ctx, db, id, proof, now); err != nil {
+			return err
+		}
+		return identity.DeleteWebAuthnKey(ctx, db, id, key)
+	})
 }
