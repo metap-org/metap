@@ -59,7 +59,10 @@ func TestSCIMGroupsAreRoles(t *testing.T) {
 		Roles:    []string{"admin"},
 		HasRoles: true,
 	})
-	sa, err := userSvc.CreateServiceAccount(asAdmin, &users.CreateServiceAccountRequest{Name: "idp"})
+	sa, err := userSvc.CreateServiceAccount(
+		asAdmin,
+		&users.CreateServiceAccountRequest{Name: "idp"},
+	)
 	require.NoError(t, err)
 	_, err = userSvc.AssignRole(asAdmin, &users.RoleRequest{Id: sa.Id, Role: "admin"})
 	require.NoError(t, err)
@@ -128,8 +131,11 @@ func TestSCIMGroupsAreRoles(t *testing.T) {
 	require.Equal(t, 200, code, "%v", group)
 	assert.Equal(t, []string{carol}, memberValues(group))
 	assert.True(t, holds(carol, "analyst"))
-	code, group = call("PATCH", "/Groups/"+gid,
-		`{"Operations":[{"op":"add","path":"members","value":[{"value":"`+carol+`"},{"value":"`+dave+`"}]}]}`)
+	code, group = call(
+		"PATCH",
+		"/Groups/"+gid,
+		`{"Operations":[{"op":"add","path":"members","value":[{"value":"`+carol+`"},{"value":"`+dave+`"}]}]}`,
+	)
 	require.Equal(t, 200, code)
 	assert.ElementsMatch(t, []string{carol, dave}, memberValues(group))
 
@@ -151,7 +157,12 @@ func TestSCIMGroupsAreRoles(t *testing.T) {
 	assert.EqualValues(t, 1, found["totalResults"])
 	code, all := call("GET", "/Groups", "")
 	require.Equal(t, 200, code)
-	assert.GreaterOrEqual(t, int(all["totalResults"].(float64)), 2, "analyst and the built-in admin")
+	assert.GreaterOrEqual(
+		t,
+		int(all["totalResults"].(float64)),
+		2,
+		"analyst and the built-in admin",
+	)
 	code, _ = call("GET", `/Groups?filter=displayName%20co%20%22a%22`, "")
 	assert.Equal(t, 400, code)
 	code, _ = call("PATCH", "/Groups/"+gid,

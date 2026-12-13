@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -356,6 +357,9 @@ func configureState(
 	auditStore *audit.PostgresStore,
 ) error {
 	state.PublicAppURL = appCfg.PublicAppURL
+	if err := configureWebAuthn(state, appCfg.PublicAppURL); err != nil {
+		return err
+	}
 	state.Crud = action.WithAudit(state.Router, state.Metadata, state.Permissions, auditStore)
 	// Before anything keeps state.Crud: the record backends below are built over it.
 	if err := useAuthContext(state, appCfg, authContext); err != nil {
@@ -590,4 +594,23 @@ func newTenancyRouter(
 		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
 	}
 	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secretStore)
+}
+
+// configureWebAuthn turns security keys on when there is a relying party to bind them to (WEBAUTHN_RP_ID
+// or the public app URL). Nothing to derive one from leaves them off; a configuration that is there
+// but wrong stops the boot, since a key registered under a wrong RP ID could never be used.
+func configureWebAuthn(state *web.State, publicAppURL string) error {
+	cfg, err := webauthn.ConfigFromEnv(publicAppURL)
+	if errors.Is(err, webauthn.ErrNotConfigured) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ceremonies, err := webauthn.New(cfg)
+	if err != nil {
+		return err
+	}
+	state.WebAuthn = ceremonies
+	return nil
 }

@@ -203,6 +203,11 @@ func IdentityErr(err error) error {
 		return Err(http.StatusUnauthorized, errcode.MFAInvalidCode, err.Error())
 	case errors.Is(err, identity.ErrMFALocked):
 		return Err(http.StatusTooManyRequests, errcode.AccountLocked, err.Error())
+	case errors.Is(err, identity.ErrWebAuthnLimit):
+		return Err(http.StatusConflict, errcode.WebAuthnLimit, err.Error())
+	case errors.Is(err, identity.ErrWebAuthnDuplicate),
+		errors.Is(err, identity.ErrWebAuthnCeremony):
+		return Err(http.StatusBadRequest, errcode.WebAuthnInvalid, err.Error())
 	case errors.Is(err, identity.ErrMFAAlreadyOn):
 		return Err(http.StatusConflict, errcode.MFAAlreadyOn, err.Error())
 	case errors.Is(err, identity.ErrMFANotEnrolled), errors.Is(err, identity.ErrMFAEnrollNotRun):

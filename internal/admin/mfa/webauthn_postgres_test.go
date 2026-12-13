@@ -1,0 +1,280 @@
+//go:build integration
+
+package mfa
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/webauthn"
+	"github.com/metap-org/metap/pkg/auth/webauthn/webauthntest"
+	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/secrets"
+	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/testkit"
+)
+
+const (
+	testRP     = "acme.example"
+	testOrigin = "https://app.acme.example"
+	testPass   = "password-1"
+)
+
+type keyWorld struct {
+	pool *pgxpool.Pool
+	svc  *Service
+	ctx  context.Context
+	id   uuid.UUID // the member, which is also the account here
+}
+
+func newKeyWorld(t *testing.T) keyWorld {
+	t.Helper()
+	pool := testkit.NewPostgres(t)
+	tenant := uuid.New()
+	m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    uuid.NewString() + "@example.com",
+		Password: testPass,
+	})
+	require.NoError(t, err)
+	ceremonies, err := webauthn.New(webauthn.Config{
+		RPID:          testRP,
+		RPDisplayName: "Test",
+		Origins:       []string{testOrigin},
+	})
+	require.NoError(t, err)
+	router := tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
+	svc := New(NewPgStore(kernel.IdentityDB{Pool: pool}), nil, nil).
+		WithSink(action.NewSink(router)).
+		WithWebAuthn(ceremonies)
+	ctx := kernel.WithCaller(context.Background(), &permission.RequestContext{
+		TenantID: tenant.String(),
+		UserID:   m.ID.String(),
+	})
+	return keyWorld{
+		pool: pool,
+		svc:  svc,
+		ctx:  ctx,
+		id:   m.ID,
+	}
+}
+
+// register runs a whole registration with key and returns the answer.
+func (w keyWorld) register(
+	t *testing.T,
+	key *webauthntest.Authenticator,
+	name, password, code string,
+) (*WebauthnRegistered, error) {
+	t.Helper()
+	began, err := w.svc.BeginWebauthn(w.ctx)
+	require.NoError(t, err)
+	answer, err := key.Register(began.Options)
+	require.NoError(t, err)
+	return w.svc.ConfirmWebauthn(w.ctx, &WebauthnRegistrationRequest{
+		Name:       name,
+		Password:   password,
+		Code:       code,
+		Credential: answer,
+	})
+}
+
+func codeOf(t *testing.T, err error) (int, string) {
+	t.Helper()
+	se, ok := action.AsError(err)
+	require.True(t, ok, "%v", err)
+	return int(se.Status), se.Code
+}
+
+func TestTheFirstKeyTurnsTwoStepOnAndBringsTheRecoveryCodes(t *testing.T) {
+	w := newKeyWorld(t)
+	got, err := w.register(t, webauthntest.New(testRP, testOrigin), "Laptop", testPass, "")
+	require.NoError(t, err)
+	require.Equal(t, "Laptop", got.Key.Name)
+	require.Len(t, got.RecoveryCodes, 10)
+
+	status, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.True(t, status.Enabled)
+	require.EqualValues(t, 10, status.RecoveryCodesLeft)
+	require.Len(t, status.Webauthn, 1)
+	require.Equal(t, got.Key.ID, status.Webauthn[0].ID)
+}
+
+func TestASecondKeyNeedsACodeAndBringsNoNewRecoveryCodes(t *testing.T) {
+	w := newKeyWorld(t)
+	first, err := w.register(t, webauthntest.New(testRP, testOrigin), "One", testPass, "")
+	require.NoError(t, err)
+
+	_, err = w.register(t, webauthntest.New(testRP, testOrigin), "Two", testPass, "000000")
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusUnauthorized, status)
+	require.Equal(t, "mfa_invalid_code", code)
+
+	second, err := w.register(
+		t, webauthntest.New(testRP, testOrigin), "Two", testPass, first.RecoveryCodes[0],
+	)
+	require.NoError(t, err)
+	require.Empty(t, second.RecoveryCodes, "the account already has its codes")
+	status2, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.Len(t, status2.Webauthn, 2)
+	require.EqualValues(t, 9, status2.RecoveryCodesLeft, "the code that proved it is spent")
+}
+
+func TestAWrongPasswordIsRefusedAndCounted(t *testing.T) {
+	w := newKeyWorld(t)
+	for i := 0; i < identity.MaxFailedLogins; i++ {
+		_, err := w.register(t, webauthntest.New(testRP, testOrigin), "K", "wrong-password", "")
+		status, code := codeOf(t, err)
+		if i < identity.MaxFailedLogins-1 {
+			require.Equal(t, http.StatusBadRequest, status)
+			require.Equal(t, "wrong_password", code)
+		}
+	}
+	_, err := w.register(t, webauthntest.New(testRP, testOrigin), "K", testPass, "")
+	status, _ := codeOf(t, err)
+	require.Equal(t, http.StatusTooManyRequests, status, "the wrong attempts were kept")
+}
+
+func TestARegistrationOnAnotherOriginOrOutOfOrderIsRefused(t *testing.T) {
+	w := newKeyWorld(t)
+	_, err := w.svc.ConfirmWebauthn(w.ctx, &WebauthnRegistrationRequest{
+		Password:   testPass,
+		Credential: []byte(`{}`),
+	})
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "webauthn_invalid", code, "nothing was begun")
+
+	_, err = w.register(t, webauthntest.New(testRP, "https://evil.example"), "K", testPass, "")
+	status, code = codeOf(t, err)
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "webauthn_invalid", code)
+
+	// The begun registration is used up even by a refusal: it cannot be retried with another answer.
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.False(t, st.Enabled)
+}
+
+func TestAnExpiredRegistrationIsRefused(t *testing.T) {
+	w := newKeyWorld(t)
+	began, err := w.svc.BeginWebauthn(w.ctx)
+	require.NoError(t, err)
+	_, err = w.pool.Exec(
+		context.Background(),
+		`UPDATE meta_webauthn_ceremonies SET expires_at = now() - interval '1 minute'`,
+	)
+	require.NoError(t, err)
+	answer, err := webauthntest.New(testRP, testOrigin).Register(began.Options)
+	require.NoError(t, err)
+	_, err = w.svc.ConfirmWebauthn(w.ctx, &WebauthnRegistrationRequest{
+		Password:   testPass,
+		Credential: answer,
+	})
+	_, code := codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code)
+}
+
+func TestTheSameKeyCannotBeRegisteredTwice(t *testing.T) {
+	w := newKeyWorld(t)
+	key := webauthntest.New(testRP, testOrigin)
+	first, err := w.register(t, key, "One", testPass, "")
+	require.NoError(t, err)
+	_, err = w.register(t, key, "Again", testPass, first.RecoveryCodes[0])
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "webauthn_invalid", code, "the browser excludes it, and the store refuses it")
+}
+
+func TestAnAccountHasAtMostTenKeys(t *testing.T) {
+	w := newKeyWorld(t)
+	first, err := w.register(t, webauthntest.New(testRP, testOrigin), "K0", testPass, "")
+	require.NoError(t, err)
+	for i := 1; i < identity.MaxWebAuthnKeys; i++ {
+		_, err := w.register(
+			t, webauthntest.New(testRP, testOrigin), "K", testPass, first.RecoveryCodes[i-1],
+		)
+		require.NoError(t, err)
+	}
+	_, err = w.register(
+		t,
+		webauthntest.New(testRP, testOrigin),
+		"K",
+		testPass,
+		first.RecoveryCodes[9],
+	)
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusConflict, status)
+	require.Equal(t, "webauthn_limit", code)
+}
+
+func TestRenameAndRemoveAndTheLastKeyTakesTheRecoveryCodes(t *testing.T) {
+	w := newKeyWorld(t)
+	got, err := w.register(t, webauthntest.New(testRP, testOrigin), "Old", testPass, "")
+	require.NoError(t, err)
+
+	require.NoError(t, w.svc.RenameWebauthn(w.ctx, got.Key.ID, &WebauthnRename{Name: " New "}))
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.Equal(t, "New", st.Webauthn[0].Name)
+
+	err = w.svc.RenameWebauthn(w.ctx, uuid.NewString(), &WebauthnRename{Name: "x"})
+	status, _ := codeOf(t, err)
+	require.Equal(t, http.StatusNotFound, status)
+	err = w.svc.RenameWebauthn(w.ctx, got.Key.ID, &WebauthnRename{Name: string(make([]byte, 200))})
+	status, _ = codeOf(t, err)
+	require.Equal(t, http.StatusUnprocessableEntity, status)
+
+	err = w.svc.RemoveWebauthn(w.ctx, got.Key.ID, &WebauthnProof{Password: testPass, Code: "nope"})
+	status, _ = codeOf(t, err)
+	require.Equal(
+		t,
+		http.StatusUnauthorized,
+		status,
+		"a code is needed while it is the only factor",
+	)
+
+	require.NoError(t, w.svc.RemoveWebauthn(w.ctx, got.Key.ID, &WebauthnProof{
+		Password: testPass,
+		Code:     got.RecoveryCodes[0],
+	}))
+	st, err = w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.False(t, st.Enabled)
+	require.Empty(t, st.Webauthn)
+	require.EqualValues(t, 0, st.RecoveryCodesLeft, "no factor left, so no recovery codes")
+}
+
+func TestKeysAreAuditedWithoutTheirContent(t *testing.T) {
+	w := newKeyWorld(t)
+	got, err := w.register(t, webauthntest.New(testRP, testOrigin), "Laptop", testPass, "")
+	require.NoError(t, err)
+	require.NoError(t, w.svc.RenameWebauthn(w.ctx, got.Key.ID, &WebauthnRename{Name: "Desk"}))
+	require.Equal(t, 2, outboxAudits(t, w.pool, w.id))
+	var diff string
+	require.NoError(t, w.pool.QueryRow(
+		context.Background(),
+		`SELECT payload::text FROM meta_outbox_events WHERE topic = 'audit.entry' ORDER BY created_at LIMIT 1`,
+	).
+		Scan(&diff))
+	require.Contains(t, diff, "securityKey")
+	require.NotContains(t, diff, "public")
+}
+
+func TestWithoutARelyingPartyTheEndpointsAnswerDisabled(t *testing.T) {
+	w := newKeyWorld(t)
+	off := New(NewPgStore(kernel.IdentityDB{Pool: w.pool}), nil, nil)
+	_, err := off.BeginWebauthn(w.ctx)
+	status, code := codeOf(t, err)
+	require.Equal(t, http.StatusNotImplemented, status)
+	require.Equal(t, "webauthn_disabled", code)
+}

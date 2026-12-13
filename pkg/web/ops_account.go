@@ -52,7 +52,8 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 		},
 	)
 	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
-		WithSink(action.NewSink(state.Router))
+		WithSink(action.NewSink(state.Router)).
+		WithWebAuthn(state.WebAuthn)
 	adminOp(
 		api,
 		state,
@@ -105,6 +106,65 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 		),
 		func(ctx context.Context, in *bodyIn[mfa.MfaCodeRequest]) (*mfa.MfaRecoveryCodes, error) {
 			return mfaSvc.RegenerateRecoveryCodes(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"beginWebauthnRegistration",
+			http.MethodPost,
+			"/me/mfa/webauthn/registration",
+			"Start registering a security key or passkey",
+			tag,
+		),
+		func(ctx context.Context, _ *struct{}) (*mfa.WebauthnRegistrationOptions, error) {
+			return mfaSvc.BeginWebauthn(ctx)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"confirmWebauthnRegistration",
+			http.MethodPost,
+			"/me/mfa/webauthn/registration/confirm",
+			"Finish registering a security key or passkey",
+			tag,
+		),
+		func(
+			ctx context.Context,
+			in *bodyIn[mfa.WebauthnRegistrationRequest],
+		) (*mfa.WebauthnRegistered, error) {
+			return mfaSvc.ConfirmWebauthn(ctx, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"renameWebauthnKey",
+			http.MethodPatch,
+			"/me/mfa/webauthn/{id}",
+			"Rename a security key or passkey",
+			tag,
+		),
+		func(ctx context.Context, in *idBodyIn[mfa.WebauthnRename]) (*admin.Empty, error) {
+			return &admin.Empty{}, mfaSvc.RenameWebauthn(ctx, in.ID, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"deleteWebauthnKey",
+			http.MethodDelete,
+			"/me/mfa/webauthn/{id}",
+			"Remove a security key or passkey",
+			tag,
+		),
+		func(ctx context.Context, in *idBodyIn[mfa.WebauthnProof]) (*admin.Empty, error) {
+			return &admin.Empty{}, mfaSvc.RemoveWebauthn(ctx, in.ID, &in.Body)
 		},
 	)
 }
