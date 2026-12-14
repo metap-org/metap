@@ -172,4 +172,32 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 			return &admin.Empty{}, mfaSvc.RemoveWebauthn(ctx, in.ID, &in.Body)
 		},
 	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"beginWebauthnStepUp",
+			http.MethodPost,
+			"/me/mfa/webauthn/assertion/options",
+			"Start confirming a sensitive action with a security key",
+			tag,
+		),
+		func(ctx context.Context, _ *struct{}) (*mfa.WebauthnRegistrationOptions, error) {
+			return mfaSvc.StepUpOptions(ctx)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"finishWebauthnStepUp",
+			http.MethodPost,
+			"/me/mfa/webauthn/assertion",
+			"Finish confirming with a security key: a one-use token for the next sensitive request",
+			tag,
+		),
+		func(ctx context.Context, in *bodyIn[mfa.WebauthnAssertion]) (*mfa.WebauthnStepUp, error) {
+			return mfaSvc.StepUp(ctx, &in.Body)
+		},
+	)
 }

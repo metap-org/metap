@@ -5,6 +5,14 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thêm
+
+- **Xác nhận lại bằng khoá bảo mật cho thao tác nhạy cảm (roadmap 130, D10 pha 2):** `POST /me/mfa/webauthn/assertion/options` rồi `POST
+  /me/mfa/webauthn/assertion {credential}` trả `{token, expiresInSeconds}`; token dùng một lần, 2 phút, bắt đầu bằng `wap_`, và được nhận ở mọi chỗ đang
+  đòi mã (`code`/`mfaCode`: tắt hai bước, tạo lại mã khôi phục, thêm hoặc gỡ khoá, xoá workspace) thông qua `identity.VerifyMFA`, nên người chỉ có
+  khoá không phải dùng mã khôi phục. Chỉ tài khoản có khoá mới dùng được token; chỉ băm được lưu. Tôn trọng `auth.webauthnEnabled`. Thêm endpoint
+  và trường là thay đổi tương thích.
+
 ## [1.1.0] - 2026-12-14
 
 Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 trước khi

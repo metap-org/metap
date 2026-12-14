@@ -69,3 +69,14 @@ type WebauthnProof struct {
 	Password string `json:"password" required:"false"`
 	Code     string `json:"code"     required:"false"`
 }
+
+// WebauthnAssertion is the authenticator's answer to the options StepUpOptions returned.
+type WebauthnAssertion struct {
+	Credential json.RawMessage `json:"credential" required:"false"`
+}
+
+// WebauthnStepUp is a one-use proof that stands for a second-factor code in the next sensitive request.
+type WebauthnStepUp struct {
+	Token            string `json:"token"            required:"false"`
+	ExpiresInSeconds int32  `json:"expiresInSeconds" required:"false"`
+}

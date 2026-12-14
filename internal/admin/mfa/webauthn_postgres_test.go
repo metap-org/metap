@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -286,4 +287,97 @@ func TestATenantThatTurnedKeysOffCannotRegisterOne(t *testing.T) {
 	status, code := codeOf(t, err)
 	require.Equal(t, http.StatusNotImplemented, status)
 	require.Equal(t, "webauthn_disabled", code)
+}
+
+// stepUp runs a whole key assertion and returns the one-use token it earns.
+func (w keyWorld) stepUp(t *testing.T, key *webauthntest.Authenticator) (*WebauthnStepUp, error) {
+	t.Helper()
+	began, err := w.svc.StepUpOptions(w.ctx)
+	require.NoError(t, err)
+	answer, err := key.Assert(began.Options)
+	require.NoError(t, err)
+	return w.svc.StepUp(w.ctx, &WebauthnAssertion{Credential: answer})
+}
+
+func TestAKeyAssertionStandsForACodeOnceAndOnlyBriefly(t *testing.T) {
+	w := newKeyWorld(t)
+	key := webauthntest.New(testRP, testOrigin)
+	first, err := w.register(t, key, "Laptop", testPass, "")
+	require.NoError(t, err)
+
+	// The token replaces the code that removing a key asks for, and only once.
+	proof, err := w.stepUp(t, key)
+	require.NoError(t, err)
+	require.Contains(t, proof.Token, identity.StepUpProofPrefix)
+	require.EqualValues(t, 120, proof.ExpiresInSeconds)
+	second, err := w.register(t, webauthntest.New(testRP, testOrigin), "Two", testPass, proof.Token)
+	require.NoError(t, err)
+	require.Empty(t, second.RecoveryCodes)
+
+	_, err = w.register(t, webauthntest.New(testRP, testOrigin), "Three", testPass, proof.Token)
+	status, code := codeOf(t, err)
+	require.Equal(
+		t,
+		http.StatusUnauthorized,
+		status,
+		"a proof is used up by the request it confirmed",
+	)
+	require.Equal(t, "mfa_invalid_code", code)
+
+	// A token that has outlived its time is refused.
+	proof, err = w.stepUp(t, key)
+	require.NoError(t, err)
+	_, err = w.pool.Exec(
+		context.Background(),
+		`UPDATE meta_webauthn_ceremonies SET expires_at = now() - interval '1 second' WHERE kind = 'proof'`,
+	)
+	require.NoError(t, err)
+	err = w.svc.RemoveWebauthn(w.ctx, first.Key.ID, &WebauthnProof{
+		Password: testPass,
+		Code:     proof.Token,
+	})
+	status, _ = codeOf(t, err)
+	require.Equal(t, http.StatusUnauthorized, status)
+
+	// And it turns two-step sign-in off like a code would.
+	proof, err = w.stepUp(t, key)
+	require.NoError(t, err)
+	require.NoError(t, w.svc.Disable(w.ctx, &MfaCodeRequest{Code: proof.Token}))
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.False(t, st.Enabled)
+}
+
+func TestAStepUpNeedsABeginAKeyAndARightSignature(t *testing.T) {
+	w := newKeyWorld(t)
+	_, err := w.svc.StepUpOptions(w.ctx)
+	_, code := codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code, "no key, nothing to assert")
+
+	key := webauthntest.New(testRP, testOrigin)
+	_, err = w.register(t, key, "Laptop", testPass, "")
+	require.NoError(t, err)
+
+	_, err = w.svc.StepUp(w.ctx, &WebauthnAssertion{Credential: []byte(`{}`)})
+	_, code = codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code, "no assertion was begun")
+
+	key.CorruptSignature = true
+	_, err = w.stepUp(t, key)
+	_, code = codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code)
+}
+
+// A proof is worth nothing to an account that has no key (a code is all it has).
+func TestAProofIsNotACodeForAnAccountWithoutAKey(t *testing.T) {
+	w := newKeyWorld(t)
+	enrol, err := w.svc.Begin(w.ctx)
+	require.NoError(t, err)
+	totp, err := identity.TOTPAt(enrol.Secret, time.Now())
+	require.NoError(t, err)
+	_, err = w.svc.Confirm(w.ctx, &MfaCodeRequest{Code: totp})
+	require.NoError(t, err)
+	err = w.svc.Disable(w.ctx, &MfaCodeRequest{Code: identity.StepUpProofPrefix + "forged"})
+	status, _ := codeOf(t, err)
+	require.Equal(t, http.StatusUnauthorized, status)
 }

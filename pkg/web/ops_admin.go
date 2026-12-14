@@ -134,6 +134,8 @@ var operationAccess = map[string]access.Level{
 	"disableMyMfa":                access.Authenticated, // POST "/me/mfa/disable"
 	"beginWebauthnRegistration":   access.Authenticated, // POST "/me/mfa/webauthn/registration"
 	"confirmWebauthnRegistration": access.Authenticated, // POST "/me/mfa/webauthn/registration/confirm"
+	"beginWebauthnStepUp":         access.Authenticated, // POST "/me/mfa/webauthn/assertion/options"
+	"finishWebauthnStepUp":        access.Authenticated, // POST "/me/mfa/webauthn/assertion"
 	"renameWebauthnKey":           access.Authenticated, // PATCH "/me/mfa/webauthn/{id}"
 	"deleteWebauthnKey":           access.Authenticated, // DELETE "/me/mfa/webauthn/{id}"
 	"regenerateRecoveryCodes":     access.Authenticated, // POST "/me/mfa/recovery-codes"

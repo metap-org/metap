@@ -240,3 +240,45 @@ func (s *PgStore) RemoveKey(
 		return identity.DeleteWebAuthnKey(ctx, db, id, key)
 	})
 }
+
+func (s *PgStore) SaveStepUp(
+	ctx context.Context,
+	id uuid.UUID,
+	session []byte,
+	now time.Time,
+) error {
+	return identity.SaveCeremony(
+		ctx, s.db, id, identity.CeremonyStepUp, session, now.Add(webauthn.CeremonyTTL), now,
+	)
+}
+
+func (s *PgStore) FinishStepUp(
+	ctx context.Context,
+	id uuid.UUID,
+	verify AssertionVerifier,
+	now time.Time,
+) (string, error) {
+	var token string
+	err := s.inTx(ctx, func(db identity.DBTX) error {
+		session, err := identity.TakeCeremony(ctx, db, id, identity.CeremonyStepUp, now)
+		if err != nil {
+			return err
+		}
+		keys, err := identity.WebAuthnKeys(ctx, db, id)
+		if err != nil {
+			return err
+		}
+		used, err := verify(session, credentialsOf(keys))
+		if err != nil {
+			return err
+		}
+		if err := identity.UseWebAuthnKey(
+			ctx, db, id, used.ID, used.SignCount, used.BackupState, now,
+		); err != nil {
+			return err
+		}
+		token, err = identity.NewStepUpProof(ctx, db, id, now)
+		return err
+	})
+	return token, err
+}

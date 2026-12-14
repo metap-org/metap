@@ -197,3 +197,16 @@ func (m *memStore) RenameKey(context.Context, uuid.UUID, uuid.UUID, string) erro
 func (m *memStore) RemoveKey(context.Context, uuid.UUID, uuid.UUID, Proof, time.Time) error {
 	return errors.New("memStore has no security keys")
 }
+
+func (m *memStore) SaveStepUp(context.Context, uuid.UUID, []byte, time.Time) error {
+	return errors.New("memStore has no security keys")
+}
+
+func (m *memStore) FinishStepUp(
+	context.Context,
+	uuid.UUID,
+	AssertionVerifier,
+	time.Time,
+) (string, error) {
+	return "", errors.New("memStore has no security keys")
+}
