@@ -14,7 +14,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thay đổi lược đồ
 
-- **Migration 0073:** cột `meta_sessions.sign_in_method` (NULL cho phiên cũ). Có `.down.sql`.
+- **Gộp migration nền 0000-0073 thành 0100-0103 (ADR-131):** bốn file theo chủ đề (tài khoản và quyền, xác thực, audit và công việc nền, metadata và nội dung), mỗi file có `.down.sql`,
+  tạo đúng schema mà 0000-0073 từng tạo (đối chiếu bằng `pg_dump` trên DB dựng bằng hai bộ: schema, dữ liệu role dựng sẵn và số hàng giống hệt). `db-migrate` và `<service> migrate up`
+  **từ chối** DB còn sổ cũ với `ErrLegacyHistory`; chạy **một lần** `db-migrate adopt` (hoặc `<service> migrate adopt`) sau khi backup: nó kiểm sổ đúng là 0000-0070 (v1.0.0) hoặc 0000-0073
+  với đúng checksum đã phát hành, chạy phần 0071-0073 nếu từ v1.0.0, rồi thay sổ bằng 0100-0103 mà không chạy lại schema. DB mới không cần gì. DB cũ hơn v1.0.0 nâng lên v1.0.0 trước.
+  Mọi platform migration giờ đều có down (`PlatformBaseline` = 0). Đây là ngoại lệ có chủ ý của cam kết "migration đã phát hành không sửa" (xem ADR-131), vì chỉ có v1.0.0 phát hành và có đường nâng cấp.
+- **Migration 0073 (nay nằm trong 0100-0103):** cột `meta_sessions.sign_in_method` (NULL cho phiên cũ). Có `.down.sql`.
 
 ## [1.1.0] - 2026-12-14
 

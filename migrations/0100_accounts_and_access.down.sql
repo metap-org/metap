@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS meta_tenant_credentials, meta_tenant_secrets, meta_tenant_configs, meta_user_preferences, meta_deletion_cancel_tokens, meta_owner_recoveries, meta_password_resets, meta_invitations, meta_api_keys, meta_policies, meta_role_assignments, meta_user_roles, meta_roles, meta_sessions, meta_users CASCADE;

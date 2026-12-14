@@ -382,16 +382,23 @@ func TestADatabaseReconciledAtBootIsAdoptedByBaseline(t *testing.T) {
 	require.NoError(t, requireSchema(ctx, pool, opts, entities))
 }
 
-func TestPlatformMigrationsUpToTheBaselineCannotBeRolledBack(t *testing.T) {
+// Every platform migration has a down script (the old ones that lacked it were squashed away), so the
+// whole platform can be taken back to nothing and built again.
+func TestThePlatformCanBeRolledBackToNothingAndBuiltAgain(t *testing.T) {
 	pool := testkit.NewPostgres(t)
-	_, err := migrate.Rollback(
-		context.Background(),
-		pool,
-		platformFiles(),
-		migrate.PlatformBaseline-1,
-		nil,
-	)
-	require.ErrorContains(t, err, "has no down script")
+	ctx := context.Background()
+	done, err := migrate.Rollback(ctx, pool, platformFiles(), 0, nil)
+	require.NoError(t, err)
+	require.Len(t, done, 4)
+	var users *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('meta_users')::text`).Scan(&users))
+	require.Nil(t, users, "the rollback dropped the platform tables")
+
+	result, err := migrate.RunFS(ctx, pool, platformFiles())
+	require.NoError(t, err)
+	require.Len(t, result.Applied, 4)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('meta_users')::text`).Scan(&users))
+	require.NotNil(t, users)
 }
 
 func platformFiles() fs.FS { return migrations.FS }
