@@ -318,6 +318,8 @@ func mountAuth(r *router.Router, state *State, guard router.Middleware) {
 	guarded.Post("/auth/login/webauthn", wrap(loginWebAuthn))
 	acc.Public.Post("/auth/mfa/setup", wrap(mfaSetup))
 	acc.Public.Post("/auth/mfa/setup/confirm", wrap(mfaSetupConfirm))
+	acc.Public.Post("/auth/mfa/webauthn/setup/options", wrap(webauthnSetupOptions))
+	acc.Public.Post("/auth/mfa/webauthn/setup/confirm", wrap(webauthnSetupConfirm))
 	acc.Public.Post("/auth/logout", wrap(logout))
 	acc.Authenticated.Post("/auth/password", wrap(changePassword))
 	acc.Authenticated.Get("/auth/me", wrap(me))

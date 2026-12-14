@@ -73,6 +73,45 @@ func loginWebAuthn(w http.ResponseWriter, r *http.Request, state *State) {
 	writeGrant(w, state, g)
 }
 
+// webauthnSetupOptions starts registering a key for a person the tenant forces to have a second factor.
+func webauthnSetupOptions(w http.ResponseWriter, r *http.Request, state *State) {
+	if !requireIssuer(w, state) {
+		return
+	}
+	var body webauthnLoginBody
+	if !DecodeJSONBody(w, r, &body) {
+		return
+	}
+	options, err := state.Signin().WebAuthnSetupStart(r.Context(), body.MFAToken)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	httpx.WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]any{"data": map[string]any{"options": json.RawMessage(options)}},
+	)
+}
+
+// webauthnSetupConfirm finishes that registration and the sign-in that was waiting on it.
+func webauthnSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
+	if !requireIssuer(w, state) {
+		return
+	}
+	var body webauthnLoginBody
+	if !DecodeJSONBody(w, r, &body) {
+		return
+	}
+	g, err := state.Signin().
+		WebAuthnSetupConfirm(r.Context(), body.MFAToken, body.Credential, clientOf(r, state))
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	writeGrant(w, state, g)
+}
+
 // mfaSetup starts enrolment for a person the tenant forces to have a second factor.
 func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
 	var body mfaCodeBody

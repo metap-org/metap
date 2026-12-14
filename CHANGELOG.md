@@ -14,6 +14,11 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **Tenant bắt buộc MFA: thiết lập bằng khoá bảo mật (roadmap 130, PR 5):** người chưa có yếu tố thứ hai (`mfaSetupRequired`) có thể đăng ký khoá
+  thay vì TOTP: `POST /auth/mfa/webauthn/setup/options` `{mfaToken}` trả `options` cho `navigator.credentials.create`, `POST
+  /auth/mfa/webauthn/setup/confirm` `{mfaToken, credential}` lưu khoá, hoàn tất đăng nhập và trả mã khôi phục một lần (như đường TOTP). Chỉ nhận
+  challenge loại setup; sai origin hay chữ ký tính vào số lần thử của challenge. Tôn trọng `auth.webauthnEnabled`. Xác nhận lại (xoá workspace,
+  tắt MFA...) của người chỉ có khoá: ô `mfaCode` nhận mã khôi phục (`VerifyMFA` đã nhận từ PR 1).
 - **Đăng nhập bằng khoá bảo mật hoặc passkey (roadmap 130, PR 4):** bước hai của đăng nhập nhận thêm khoá. `POST /auth/login/webauthn/options`
   `{mfaToken}` trả `options` cho `navigator.credentials.get`; `POST /auth/login/webauthn` `{mfaToken, credential}` hoàn tất đăng nhập
   (cùng phiên, cookie và giới hạn như mọi đường khác). Sai chữ ký, sai origin hoặc bộ đếm đi lùi là `webauthn_invalid` và tính vào số lần
