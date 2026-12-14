@@ -21,6 +21,9 @@ type DB interface {
 // PgStore keeps the factor in the shared identity database.
 type PgStore struct{ db DB }
 
+// PgStore is checked against the interface at compile time.
+var _ Repository = (*PgStore)(nil)
+
 func NewPgStore(db DB) *PgStore { return &PgStore{db: db} }
 
 func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {

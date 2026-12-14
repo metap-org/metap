@@ -40,7 +40,7 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if m, _, err = s.store.Add(ctx, identity.NewMember{
+			if m, _, err = s.repo.Add(ctx, identity.NewMember{
 				TenantID:    c.Tenant,
 				Email:       req.Email,
 				DisplayName: req.DisplayName,
@@ -59,7 +59,7 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 		return nil, err
 	}
 	if len(roles) > 0 {
-		if err := s.store.Grant(ctx, c.Tenant, m.ID, roles, invitedBy); err != nil {
+		if err := s.repo.Grant(ctx, c.Tenant, m.ID, roles, invitedBy); err != nil {
 			s.undoMember(ctx, c, m, reasonRolesFailed)
 			return nil, err
 		}
@@ -87,7 +87,7 @@ func (s *Service) undoMember(ctx context.Context, c kernel.Caller, m *identity.M
 					"displayName": {m.DisplayName, nil},
 					"undone":      {nil, why},
 				},
-				s.store.Remove(
+				s.repo.Remove(
 					ctx,
 					c.Tenant,
 					m.ID,
@@ -166,7 +166,7 @@ func (s *Service) invitee(
 	c kernel.Caller,
 	id uuid.UUID,
 ) (*identity.Member, error) {
-	m, err := s.store.Member(ctx, c.Tenant, id)
+	m, err := s.repo.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -191,7 +191,7 @@ func (s *Service) newInvitation(
 	c kernel.Caller,
 	m *identity.Member,
 ) (newLink, error) {
-	token, inv, newAccount, err := s.store.NewInvitation(
+	token, inv, newAccount, err := s.repo.NewInvitation(
 		ctx,
 		c.Tenant,
 		m,

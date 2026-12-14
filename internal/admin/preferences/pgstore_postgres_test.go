@@ -9,5 +9,5 @@ import (
 )
 
 func TestPgStoreMeetsTheContract(t *testing.T) {
-	runStoreContract(t, func(t *testing.T) Store { return NewPgStore(testkit.NewPostgres(t)) })
+	runStoreContract(t, func(t *testing.T) Repository { return NewPgStore(testkit.NewPostgres(t)) })
 }

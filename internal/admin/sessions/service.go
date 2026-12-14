@@ -19,11 +19,25 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
+// Repository is where login sessions live. A person's sessions belong to their identity (one person, many
+// tenants), not to one membership. The service depends on this port, not on a database.
+type Repository interface {
+	// AccountOf is the person behind a membership; identity.ErrNotFound when there is none.
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// List is the identity's live sessions (not revoked, not past expiry), newest activity first.
+	List(ctx context.Context, accountID uuid.UUID, now time.Time) ([]identity.Session, error)
+	// Revoke ends one of the identity's own live sessions; identity.ErrNotFound when it is not
+	// theirs or is already over (a person cannot probe another person's session ids).
+	Revoke(ctx context.Context, accountID, sessionID uuid.UUID, now time.Time) error
+	// RevokeOthers ends every live session of the identity except keep and says how many.
+	RevokeOthers(ctx context.Context, accountID, keep uuid.UUID, now time.Time) (int, error)
+}
+
 // AuditEntityUsers is the audit entity a member's own account changes are recorded under.
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	store Store
+	repo  Repository
 	audit kernel.Auditor
 	// sink, when set, makes a revocation and its audit entry one transaction on the shared database;
 	// nil keeps "change, then record best-effort".
@@ -59,12 +73,12 @@ func (s *Service) change(
 
 // New is the service over store. auditor records the revocations (nil records nothing); now is the
 // clock (nil: time.Now).
-func New(store Store, auditor kernel.Auditor, now func() time.Time) *Service {
+func New(repo Repository, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
 	return &Service{
-		store: store,
+		repo:  repo,
 		audit: auditor,
 		now:   now,
 	}
@@ -76,7 +90,7 @@ func (s *Service) own(ctx context.Context) (kernel.Caller, uuid.UUID, error) {
 	if err != nil {
 		return kernel.Caller{}, uuid.Nil, err
 	}
-	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
+	id, err := s.repo.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
 			return kernel.Caller{}, uuid.Nil, kernel.Err(
@@ -96,7 +110,7 @@ func (s *Service) List(ctx context.Context) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.store.List(ctx, id, s.now())
+	rows, err := s.repo.List(ctx, id, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +130,7 @@ func (s *Service) Revoke(ctx context.Context, rawID string) error {
 		return notFound
 	}
 	return s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
-		if err := s.store.Revoke(ctx, id, sid, s.now()); err != nil {
+		if err := s.repo.Revoke(ctx, id, sid, s.now()); err != nil {
 			if errors.Is(err, identity.ErrNotFound) {
 				return nil, notFound
 			}
@@ -136,7 +150,7 @@ func (s *Service) RevokeOthers(ctx context.Context) (int, error) {
 	var n int
 	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		if n, err = s.store.RevokeOthers(
+		if n, err = s.repo.RevokeOthers(
 			ctx,
 			id,
 			keepSession(c.RC.SessionID),

@@ -35,16 +35,16 @@ type InvitationView struct {
 // LookupInvitation tells the accept page what to ask for: a new password (a brand-new account) or
 // the current one (an existing account), and the policy it must meet.
 func (s *Service) LookupInvitation(ctx context.Context, token string) (*InvitationView, error) {
-	inv, err := s.store.FindInvitation(ctx, strings.TrimSpace(token), s.now())
+	inv, err := s.repo.FindInvitation(ctx, strings.TrimSpace(token), s.now())
 	if err != nil {
 		return nil, InvitationError(err)
 	}
 	inv.TenantID = tenantctx.Or(ctx, inv.TenantID)
-	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
+	setsPassword, err := s.repo.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
 	}
-	minLength, err := s.store.RequiredPasswordLength(ctx, inv.AccountID, inv.TenantID)
+	minLength, err := s.repo.RequiredPasswordLength(ctx, inv.AccountID, inv.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -68,22 +68,22 @@ func (s *Service) AcceptInvitation(
 	c Client,
 ) (*Grant, error) {
 	now := s.now()
-	inv, err := s.store.FindInvitation(ctx, strings.TrimSpace(token), now)
+	inv, err := s.repo.FindInvitation(ctx, strings.TrimSpace(token), now)
 	if err != nil {
 		return nil, InvitationError(err)
 	}
 	inv.TenantID = tenantctx.Or(ctx, inv.TenantID)
-	setsPassword, err := s.store.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
+	setsPassword, err := s.repo.CanSetPasswordOnAccept(ctx, inv.AccountID, inv.MemberID)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case setsPassword:
-		if err := s.store.CheckPassword(ctx, inv.AccountID, password, inv.TenantID); err != nil {
+		if err := s.repo.CheckPassword(ctx, inv.AccountID, password, inv.TenantID); err != nil {
 			return nil, InvitationError(err)
 		}
 	case inv.HasPassword:
-		ident, err := s.store.Authenticate(ctx, inv.Email, password, &inv.TenantID, now)
+		ident, err := s.repo.Authenticate(ctx, inv.Email, password, &inv.TenantID, now)
 		if err != nil {
 			return nil, IdentityError(err)
 		}
@@ -94,7 +94,7 @@ func (s *Service) AcceptInvitation(
 		return nil, InvitationError(identity.ErrInvitationNeedsSignIn)
 	}
 
-	if err := s.store.AcceptInvitation(
+	if err := s.repo.AcceptInvitation(
 		ctx,
 		inv,
 		setsPassword,
@@ -105,7 +105,7 @@ func (s *Service) AcceptInvitation(
 		return nil, InvitationError(err)
 	}
 
-	memberships, err := s.store.Memberships(ctx, inv.AccountID)
+	memberships, err := s.repo.Memberships(ctx, inv.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (s *Service) AcceptInvitation(
 // links per account and hour.
 func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	now := s.now()
-	ident, err := s.store.FindAccountByEmail(ctx, strings.TrimSpace(email))
+	ident, err := s.repo.FindAccountByEmail(ctx, strings.TrimSpace(email))
 	if err != nil {
 		if !errors.Is(err, identity.ErrNotFound) {
 			slog.Error("password reset: looking up identity", standard.LogError, err)
@@ -147,7 +147,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	if ident.Status != identity.StatusActive {
 		return
 	}
-	token, err := s.store.CreatePasswordReset(ctx, ident.ID, now)
+	token, err := s.repo.CreatePasswordReset(ctx, ident.ID, now)
 	if err != nil {
 		slog.Error("password reset: issuing link", standard.LogError, err)
 		return
@@ -168,12 +168,12 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 // ResetPassword sets the new password from a reset link. It signs nobody in (every session of the
 // account is revoked): the person signs in with the new password next.
 func (s *Service) ResetPassword(ctx context.Context, token, password string) error {
-	err := s.store.ResetPassword(
+	err := s.repo.ResetPassword(
 		ctx,
 		strings.TrimSpace(token),
 		password,
 		s.now(),
-		func(person uuid.UUID) error { return s.store.CheckPassword(ctx, person, password, uuid.Nil) },
+		func(person uuid.UUID) error { return s.repo.CheckPassword(ctx, person, password, uuid.Nil) },
 	)
 	if err != nil {
 		return InvitationError(err)
@@ -185,7 +185,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 // it (UC-81). A token works once and only until the deletion would have taken effect.
 func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) error {
 	now := s.now()
-	tenant, err := s.store.ConsumeDeletionCancelToken(ctx, strings.TrimSpace(token), now)
+	tenant, err := s.repo.ConsumeDeletionCancelToken(ctx, strings.TrimSpace(token), now)
 	if errors.Is(err, identity.ErrCancelInvalid) {
 		return serviceErr(http.StatusBadRequest, errcode.ValidationFailed, err.Error(), nil)
 	}
@@ -199,7 +199,7 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 		)
 	}
 	tenant = tenantctx.Or(ctx, tenant)
-	if err := s.store.CancelDeletion(ctx, tenant, now); err != nil {
+	if err := s.repo.CancelDeletion(ctx, tenant, now); err != nil {
 		if !errors.Is(err, tenancy.ErrWrongState) {
 			slog.Error("cancel workspace deletion: lifecycle", standard.LogError, err)
 			return serviceErr(

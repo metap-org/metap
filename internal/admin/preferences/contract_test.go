@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// runStoreContract is what every Store must do, run against the in-memory store (unit tests) and
+// runStoreContract is what every Repository must do, run against the in-memory store (unit tests) and
 // against PgStore (integration tests), so the two cannot drift apart.
-func runStoreContract(t *testing.T, newStore func(t *testing.T) Store) {
+func runStoreContract(t *testing.T, newStore func(t *testing.T) Repository) {
 	ctx := context.Background()
 
 	t.Run("nothing saved reads as the default locale", func(t *testing.T) {
@@ -43,5 +43,5 @@ func runStoreContract(t *testing.T, newStore func(t *testing.T) Store) {
 }
 
 func TestMemStoreMeetsTheContract(t *testing.T) {
-	runStoreContract(t, func(*testing.T) Store { return newMemStore() })
+	runStoreContract(t, func(*testing.T) Repository { return newMemStore() })
 }

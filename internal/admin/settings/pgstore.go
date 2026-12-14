@@ -20,6 +20,9 @@ type PgStore struct {
 	effective EffectiveConfigFunc
 }
 
+// PgStore is checked against the interface at compile time.
+var _ Repository = (*PgStore)(nil)
+
 func NewPgStore(
 	store *config.Store,
 	router *tenancy.Router,

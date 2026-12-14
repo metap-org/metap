@@ -20,15 +20,82 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-type Service struct {
-	store Store
-	deps  kernel.Deps
+// Repository is a tenant's role catalog: the roles, the grants they carry and who holds them. Methods run
+// on the transaction of the unit of work in ctx when there is one, so a change and its audit entry
+// are one transaction. Errors are rolestore's (ErrRoleNotFound, ErrRoleExists), which the service maps.
+// Every read creates the built-in roles on first use.
+type Repository interface {
+	// Catalog is every role matching search with how many policies name each.
+	Catalog(
+		ctx context.Context,
+		tenant uuid.UUID,
+		search string,
+	) ([]rolestore.Role, map[string]int, error)
+	// Get is one role and the policies naming it.
+	Get(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name string,
+	) (rolestore.Role, []rolestore.PolicyRef, error)
+	// ActiveHolders is, per role, how many active members hold it.
+	ActiveHolders(ctx context.Context, tenant uuid.UUID, names []string) (map[string]int, error)
+	// HolderEmails is the addresses of up to limit of the given members.
+	HolderEmails(
+		ctx context.Context,
+		tenant uuid.UUID,
+		ids []uuid.UUID,
+		limit int,
+	) ([]string, error)
+
+	// Create adds a role, copying copyFrom's basic grants when that is not empty; it returns how many
+	// grants it copied.
+	Create(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name, label, description, copyFrom string,
+		by *uuid.UUID,
+	) (rolestore.Role, int, error)
+	// Update changes label and description and returns the role before and after.
+	Update(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name, label, description string,
+	) (before, after rolestore.Role, err error)
+	// Usage is the role with everyone and everything that still uses it.
+	Usage(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name string,
+	) (rolestore.Role, []uuid.UUID, []rolestore.PolicyRef, error)
+	Delete(ctx context.Context, tenant uuid.UUID, name string) error
+
+	// Permissions is the role's basic grants and the policies that go beyond them.
+	Permissions(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name string,
+	) ([]rolestore.RoleGrant, []rolestore.AdvancedPolicy, error)
+	// ReplaceGrants makes grants the role's complete set and returns the role and the set it had.
+	ReplaceGrants(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name string,
+		grants []rolestore.RoleGrant,
+		by *uuid.UUID,
+	) (rolestore.Role, []rolestore.RoleGrant, error)
+	// Role is just the catalog row (the audit history needs its id).
+	Role(ctx context.Context, tenant uuid.UUID, name string) (rolestore.Role, error)
 }
 
-func New(store Store, deps kernel.Deps) *Service {
+type Service struct {
+	repo Repository
+	deps kernel.Deps
+}
+
+func New(repo Repository, deps kernel.Deps) *Service {
 	return &Service{
-		store: store,
-		deps:  deps,
+		repo: repo,
+		deps: deps,
 	}
 }
 
@@ -37,7 +104,7 @@ func (s *Service) List(ctx context.Context, req *ListRolesRequest) (*ListRolesRe
 	if err != nil {
 		return nil, err
 	}
-	rows, policyCounts, err := s.store.Catalog(ctx, c.Tenant, req.Search)
+	rows, policyCounts, err := s.repo.Catalog(ctx, c.Tenant, req.Search)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +112,7 @@ func (s *Service) List(ctx context.Context, req *ListRolesRequest) (*ListRolesRe
 	for i, r := range rows {
 		names[i] = r.Name
 	}
-	users, err := s.store.ActiveHolders(ctx, c.Tenant, names)
+	users, err := s.repo.ActiveHolders(ctx, c.Tenant, names)
 	if err != nil {
 		return nil, err
 	}
@@ -57,11 +124,11 @@ func (s *Service) List(ctx context.Context, req *ListRolesRequest) (*ListRolesRe
 }
 
 func (s *Service) role(ctx context.Context, tenant uuid.UUID, name string) (*Role, error) {
-	r, policies, err := s.store.Get(ctx, tenant, name)
+	r, policies, err := s.repo.Get(ctx, tenant, name)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
-	users, err := s.store.ActiveHolders(ctx, tenant, []string{name})
+	users, err := s.repo.ActiveHolders(ctx, tenant, []string{name})
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +163,7 @@ func (s *Service) Create(ctx context.Context, req *CreateRoleRequest) (*Role, er
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			created, copied, err = s.store.Create(
+			created, copied, err = s.repo.Create(
 				ctx,
 				c.Tenant,
 				name,
@@ -141,7 +208,7 @@ func (s *Service) Update(ctx context.Context, req *UpdateRoleRequest) (*Role, er
 		AuditEntity,
 		audit.ActionUpdate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-			before, after, err := s.store.Update(ctx, c.Tenant, name, label, description)
+			before, after, err := s.repo.Update(ctx, c.Tenant, name, label, description)
 			if err != nil {
 				return uuid.Nil, nil, err
 			}
@@ -172,7 +239,7 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		return nil, err
 	}
 	name := strings.TrimSpace(req.Name)
-	r, holders, policies, err := s.store.Usage(ctx, c.Tenant, name)
+	r, holders, policies, err := s.repo.Usage(ctx, c.Tenant, name)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
@@ -190,7 +257,7 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		}
 		var emails []string
 		if len(sample) > 0 {
-			if emails, err = s.store.HolderEmails(
+			if emails, err = s.repo.HolderEmails(
 				ctx,
 				c.Tenant,
 				sample,
@@ -208,7 +275,7 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		r.ID,
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
-			err := s.store.Delete(ctx, c.Tenant, name)
+			err := s.repo.Delete(ctx, c.Tenant, name)
 			return map[string][2]any{
 				"name":        {name, nil},
 				"label":       {r.Label, nil},
@@ -231,7 +298,7 @@ func (s *Service) ListAudit(
 		return nil, err
 	}
 	name := strings.TrimSpace(req.Name)
-	r, err := s.store.Role(ctx, c.Tenant, name)
+	r, err := s.repo.Role(ctx, c.Tenant, name)
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
@@ -243,7 +310,7 @@ func (s *Service) permissions(
 	tenant uuid.UUID,
 	name string,
 ) (*RolePermissions, error) {
-	grants, advanced, err := s.store.Permissions(ctx, tenant, name)
+	grants, advanced, err := s.repo.Permissions(ctx, tenant, name)
 	if err != nil {
 		return nil, err
 	}
@@ -287,13 +354,13 @@ func (s *Service) SetPermissions(
 		AuditEntity,
 		audit.ActionUpdate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-			role, before, err := s.store.ReplaceGrants(ctx, c.Tenant, name, grants, c.SelfPtr())
+			role, before, err := s.repo.ReplaceGrants(ctx, c.Tenant, name, grants, c.SelfPtr())
 			if err != nil {
 				return uuid.Nil, nil, err
 			}
 			var after []rolestore.RoleGrant
 			var advanced []rolestore.AdvancedPolicy
-			if after, advanced, err = s.store.Permissions(ctx, c.Tenant, name); err != nil {
+			if after, advanced, err = s.repo.Permissions(ctx, c.Tenant, name); err != nil {
 				return uuid.Nil, nil, err
 			}
 			out = permissionsView(name, after, advanced)

@@ -11,13 +11,15 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// memStore is the Store the unit tests use. It also plays the part of the rest of the system that
+// memStore is the Repository the unit tests use. It also plays the part of the rest of the system that
 // makes people and sessions exist (person, signIn), which the contract needs.
 type memStore struct {
 	mu         sync.Mutex
 	identities map[[2]uuid.UUID]uuid.UUID // (tenant, member) -> identity
 	sessions   map[uuid.UUID]*memSession
 }
+
+var _ Repository = (*memStore)(nil)
 
 type memSession struct {
 	identity.Session

@@ -15,6 +15,9 @@ import (
 // PgStore keeps people on the shared database and their roles in the tenant's own.
 type PgStore struct{ deps kernel.Deps }
 
+// PgStore is checked against the interface at compile time.
+var _ Repository = (*PgStore)(nil)
+
 func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
 
 func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }

@@ -37,7 +37,7 @@ func (s *Service) CreateServiceAccount(
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if m, err = s.store.CreateServiceAccount(
+			if m, err = s.repo.CreateServiceAccount(
 				ctx,
 				c.Tenant,
 				req.Name,
@@ -59,7 +59,7 @@ func (s *Service) CreateServiceAccount(
 		return nil, err
 	}
 	if len(roles) > 0 {
-		if err := s.store.Grant(ctx, c.Tenant, m.ID, roles, createdBy); err != nil {
+		if err := s.repo.Grant(ctx, c.Tenant, m.ID, roles, createdBy); err != nil {
 			s.undoMember(ctx, c, m, reasonRolesFailed)
 			return nil, err
 		}
@@ -75,7 +75,7 @@ func (s *Service) ListServiceAccounts(
 	if err != nil {
 		return nil, err
 	}
-	ms, err := s.store.ServiceAccounts(ctx, c.Tenant)
+	ms, err := s.repo.ServiceAccounts(ctx, c.Tenant)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}

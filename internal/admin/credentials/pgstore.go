@@ -15,6 +15,9 @@ import (
 // PgStore keeps credential rows in meta_tenant_credentials.
 type PgStore struct{ deps kernel.Deps }
 
+// PgStore is checked against the interface at compile time.
+var _ Repository = (*PgStore)(nil)
+
 func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
 
 const columns = `id, name, description, kind, source, username, created_at, updated_at`

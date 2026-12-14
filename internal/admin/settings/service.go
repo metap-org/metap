@@ -16,9 +16,32 @@ import (
 	"github.com/metap-org/metap/internal/access"
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/audit"
+	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 )
+
+// TenantEntry is a Tenant-tier key with the value one tenant sees, and whether it set that itself.
+type TenantEntry struct {
+	Def        *config.KeyDef
+	Value      json.RawMessage
+	Overridden bool
+}
+
+// Repository is the tiered configuration as the slice needs it (package config holds the registry, the
+// validation and the snapshots; PgStore adapts it). Errors are *config.Error, which mapErr turns into
+// the platform envelope.
+type Repository interface {
+	// TenantView is every Tenant-tier key with the value the tenant sees.
+	TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntry
+	// TenantValue is the value the tenant sees for a key (nil for a key the registry does not know).
+	TenantValue(ctx context.Context, tenant uuid.UUID, key string) json.RawMessage
+	// SetTenant and ResetTenant write the tenant's own override, on the tenant's database.
+	SetTenant(ctx context.Context, tenant uuid.UUID, key string, value json.RawMessage) error
+	ResetTenant(ctx context.Context, tenant uuid.UUID, key string) error
+	// DefaultFor is what a key reads back once the tenant's override is gone: the declared default.
+	DefaultFor(key string) json.RawMessage
+}
 
 // TenantScoper says which tenant a request acts in (permission.PermissionService does).
 type TenantScoper interface {
@@ -26,15 +49,15 @@ type TenantScoper interface {
 }
 
 type Service struct {
-	store Store
+	repo  Repository
 	scope TenantScoper
 	deps  kernel.Deps
 }
 
 // New is the service over store; deps carry the audit sink and store, and the clock.
-func New(store Store, scope TenantScoper, deps kernel.Deps) *Service {
+func New(repo Repository, scope TenantScoper, deps kernel.Deps) *Service {
 	return &Service{
-		store: store,
+		repo:  repo,
 		scope: scope,
 		deps:  deps,
 	}
@@ -66,7 +89,7 @@ func (s *Service) ListTenant(ctx context.Context) (*TenantConfigList, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &TenantConfigList{Data: tenantItems(s.store.TenantView(ctx, tenant))}, nil
+	return &TenantConfigList{Data: tenantItems(s.repo.TenantView(ctx, tenant))}, nil
 }
 
 func (s *Service) SetTenant(
@@ -83,8 +106,8 @@ func (s *Service) SetTenant(
 		AuditEntityTenant,
 		req.Key,
 		func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
-			before := s.store.TenantValue(ctx, tenant, req.Key)
-			if err := s.store.SetTenant(ctx, tenant, req.Key, req.Value); err != nil {
+			before := s.repo.TenantValue(ctx, tenant, req.Key)
+			if err := s.repo.SetTenant(ctx, tenant, req.Key, req.Value); err != nil {
 				return nil, nil, mapErr(err)
 			}
 			return before, req.Value, nil
@@ -117,11 +140,11 @@ func (s *Service) ResetTenant(
 		AuditEntityTenant,
 		req.Key,
 		func(ctx context.Context) (json.RawMessage, json.RawMessage, error) {
-			before := s.store.TenantValue(ctx, tenant, req.Key)
-			if err := s.store.ResetTenant(ctx, tenant, req.Key); err != nil {
+			before := s.repo.TenantValue(ctx, tenant, req.Key)
+			if err := s.repo.ResetTenant(ctx, tenant, req.Key); err != nil {
 				return nil, nil, mapErr(err)
 			}
-			now = s.store.DefaultFor(req.Key)
+			now = s.repo.DefaultFor(req.Key)
 			return before, now, nil
 		},
 	)

@@ -40,7 +40,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 			nil,
 		)
 	}
-	tenants, err := s.store.TenantsForEmailDomain(ctx, email[at+1:])
+	tenants, err := s.repo.TenantsForEmailDomain(ctx, email[at+1:])
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 		return &SSODiscovery{}, nil
 	}
 	tenants[0] = tenantctx.Or(ctx, tenants[0])
-	kind, err := s.store.ProviderOf(ctx, tenants[0])
+	kind, err := s.repo.ProviderOf(ctx, tenants[0])
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (s *Service) oidcRedirectURI() string {
 }
 
 func (s *Service) oidcSecret(ctx context.Context, cfg *sso.OidcConfig) (string, error) {
-	return s.store.ClientSecret(ctx, cfg.ClientSecretRef)
+	return s.repo.ClientSecret(ctx, cfg.ClientSecretRef)
 }
 
 // SSOStart is where to send the browser to sign in at the tenant's OIDC provider, and the state it
@@ -81,7 +81,7 @@ type SSOStart struct {
 
 // OIDCStart begins an OIDC sign-in: PKCE and nonce, kept in a single-use state row.
 func (s *Service) OIDCStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, error) {
-	cfg, err := s.store.OidcConfigFor(ctx, tenant)
+	cfg, err := s.repo.OidcConfigFor(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s *Service) OIDCStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 	if err != nil {
 		return nil, errSSOUnreachable()
 	}
-	if err := s.store.CreateSSOState(ctx, tenant, csrf, nonce, verifier, s.now()); err != nil {
+	if err := s.repo.CreateSSOState(ctx, tenant, csrf, nonce, verifier, s.now()); err != nil {
 		return nil, err
 	}
 	return &SSOStart{
@@ -150,7 +150,7 @@ func (s *Service) OIDCCallback(
 			nil,
 		)
 	}
-	st, err := s.store.ConsumeSSOState(ctx, req.State, s.now())
+	st, err := s.repo.ConsumeSSOState(ctx, req.State, s.now())
 	if err != nil {
 		return nil, errSSOState()
 	}
@@ -159,7 +159,7 @@ func (s *Service) OIDCCallback(
 	if !req.SameBrowser {
 		return nil, errSSOOtherBrowser()
 	}
-	cfg, err := s.store.OidcConfigFor(ctx, st.Tenant)
+	cfg, err := s.repo.OidcConfigFor(ctx, st.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (s *Service) samlProvider(
 	ctx context.Context,
 	tenant uuid.UUID,
 ) (*sso.SamlConfig, *saml2.SAMLServiceProvider, error) {
-	cfg, err := s.store.SamlConfigFor(ctx, tenant)
+	cfg, err := s.repo.SamlConfigFor(ctx, tenant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -235,7 +235,7 @@ func (s *Service) SAMLStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 		slog.Error("saml: building the sign-in request", "tenant_id", tenant, "error", err)
 		return nil, errSSOUnreachable()
 	}
-	if err := s.store.CreateSSOState(ctx, tenant, relay, requestID, "", s.now()); err != nil {
+	if err := s.repo.CreateSSOState(ctx, tenant, relay, requestID, "", s.now()); err != nil {
 		return nil, err
 	}
 	return &SSOStart{
@@ -257,7 +257,7 @@ func (s *Service) SAMLACS(
 	if err != nil {
 		return nil, err
 	}
-	st, err := s.store.ConsumeSSOState(ctx, relayState, time.Now())
+	st, err := s.repo.ConsumeSSOState(ctx, relayState, time.Now())
 	if err != nil {
 		return nil, serviceErr(
 			http.StatusBadRequest,

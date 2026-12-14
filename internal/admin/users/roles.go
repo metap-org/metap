@@ -58,7 +58,7 @@ func (s *Service) changeRole(ctx context.Context, req *RoleRequest, assign bool)
 		id,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			roles, err := s.store.ChangeRole(ctx, c.Tenant, id, role, assign, c.SelfPtr())
+			roles, err := s.repo.ChangeRole(ctx, c.Tenant, id, role, assign, c.SelfPtr())
 			if err != nil {
 				return nil, err
 			}
@@ -103,7 +103,7 @@ func (s *Service) changeScopedRole(
 		id,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			held, err := s.store.ChangeScopedRole(
+			held, err := s.repo.ChangeScopedRole(
 				ctx,
 				c.Tenant,
 				id,
@@ -153,13 +153,13 @@ func (s *Service) ListScopeMembers(
 	if err := rolestore.ValidateScope(req.ScopeType, req.ScopeId); err != nil {
 		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
 	}
-	members, err := s.store.ScopeMembers(ctx, c.Tenant, req.ScopeType, req.ScopeId)
+	members, err := s.repo.ScopeMembers(ctx, c.Tenant, req.ScopeType, req.ScopeId)
 	if err != nil {
 		return nil, err
 	}
 	resp := &ListScopeMembersResponse{Members: []*ScopeMember{}}
 	for _, m := range members {
-		mem, err := s.store.Member(ctx, c.Tenant, m.UserID)
+		mem, err := s.repo.Member(ctx, c.Tenant, m.UserID)
 		if err != nil {
 			continue // removed since: the assignment is stale and shows no one
 		}

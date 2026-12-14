@@ -183,7 +183,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   `Build` in `secrets/backend`) · `config` · `db` (`Connect`, `db/migrate`) · `web` (the whole HTTP side in one package, with
   `web/middleware`) · `recordclient`, `app`, `bootstrap`, `testkit`. `internal/`: route groups `attachmentroutes`, `cronroutes`,
   `dashboardroutes`, `oauth2routes`; `admin/<slice>` (`users`, `account`, `roles`, `policies`, `owner`, `ssoconfig`, `credentials`,
-  `settings`, `support`, `trail`, `tenants`, `apikeys`, `mfa`, `sessions`, `preferences`, each `types`/`rules`/`store`/`pgstore`/`service`
+  `settings`, `support`, `trail`, `tenants`, `apikeys`, `mfa`, `sessions`, `preferences`, each `types`/`rules`/`pgstore`/`service` (the `Repository` interface sits in `service.go`, beside the service that uses it; `var _ Repository = (*PgStore)(nil)` checks each implementation at compile time)
   over `internal/admin/kernel`; a slice never imports another, `rules.go` imports neither pgx nor `net/http`; template:
   `docs/guides/02-admin-slice-template.md`); `signin`, `scim`, `access` (who an administrative operation lets in), `authctx` (token, API key
   or session to a RequestContext). Never add a function that only calls another with the same arguments; export the one that does the

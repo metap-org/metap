@@ -21,11 +21,35 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
+// Repository is where API keys live; only a hash of a key is ever kept. The service depends on this port,
+// not on a database.
+type Repository interface {
+	// Create issues a key for the member and returns the secret once. identity.ErrNotFound when the
+	// member is not in the tenant.
+	Create(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		name string,
+		expires *time.Time,
+		createdBy *uuid.UUID,
+		now time.Time,
+	) (string, *identity.APIKey, error)
+	// List is the member's keys, newest first, revoked ones included.
+	List(ctx context.Context, tenant, member uuid.UUID) ([]identity.APIKey, error)
+	// KeyMember is the member a key belongs to; identity.ErrNotFound when the key is not the tenant's.
+	KeyMember(ctx context.Context, tenant, key uuid.UUID) (uuid.UUID, error)
+	// Revoke ends a key; ending one already ended is not an error. identity.ErrNotFound when the key
+	// is not the tenant's.
+	Revoke(ctx context.Context, tenant, key uuid.UUID, now time.Time) error
+	// IsSupportSession says whether the member is a vendor's support session.
+	IsSupportSession(ctx context.Context, tenant, member uuid.UUID) (bool, error)
+}
+
 // AuditEntityUsers is the audit entity key changes are recorded under (the member the key acts as).
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	store Store
+	repo  Repository
 	audit kernel.Auditor
 	// sink, when set, makes each change and its audit entry one transaction on the shared database
 	// (the identity data and the audit store live there for every tenant); nil keeps the older
@@ -40,7 +64,7 @@ type Service struct {
 // New is the service over store. auditor records each change (nil records nothing); maxDays is the
 // tenant's lifetime cap (nil: no cap); now is the clock (nil: time.Now).
 func New(
-	store Store,
+	repo Repository,
 	auditor kernel.Auditor,
 	maxDays func(ctx context.Context, tenant uuid.UUID) int,
 	now func() time.Time,
@@ -49,7 +73,7 @@ func New(
 		now = time.Now
 	}
 	return &Service{
-		store:   store,
+		repo:    repo,
 		audit:   auditor,
 		maxDays: maxDays,
 		now:     now,
@@ -88,7 +112,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req *CreateApiKeyRequest,
 ) (*CreateApiKeyResponse, error) {
-	c, err := kernel.Durable(ctx, s.store.IsSupportSession)
+	c, err := kernel.Durable(ctx, s.repo.IsSupportSession)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +140,7 @@ func (s *Service) Create(
 	var key *identity.APIKey
 	err = s.change(ctx, c, member, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		token, key, err = s.store.Create(ctx, c.Tenant, member, req.Name, expires, createdBy, now)
+		token, key, err = s.repo.Create(ctx, c.Tenant, member, req.Name, expires, createdBy, now)
 		if err != nil {
 			if errors.Is(err, identity.ErrNotFound) {
 				return nil, kernel.IdentityErr(err)
@@ -144,7 +168,7 @@ func (s *Service) List(ctx context.Context, userID string) (*ListApiKeysResponse
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.store.List(ctx, c.Tenant, member)
+	keys, err := s.repo.List(ctx, c.Tenant, member)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -165,12 +189,12 @@ func (s *Service) Revoke(ctx context.Context, keyID string) error {
 	if err != nil {
 		return err
 	}
-	member, err := s.store.KeyMember(ctx, c.Tenant, id)
+	member, err := s.repo.KeyMember(ctx, c.Tenant, id)
 	if err != nil {
 		return kernel.IdentityErr(err)
 	}
 	return s.change(ctx, c, member, func(ctx context.Context) (map[string][2]any, error) {
-		if err := s.store.Revoke(ctx, c.Tenant, id, s.now()); err != nil {
+		if err := s.repo.Revoke(ctx, c.Tenant, id, s.now()); err != nil {
 			return nil, kernel.IdentityErr(err)
 		}
 		return map[string][2]any{"apiKeyRevoked": {nil, id.String()}}, nil

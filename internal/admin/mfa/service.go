@@ -23,11 +23,72 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
+// Proof is how a caller shows it is the account owner before a key is added or removed.
+type Proof struct {
+	Password string
+	// Code is a current or recovery code; checked when the account already has a second factor.
+	Code string
+}
+
+// Verifier turns the authenticator's answer into the credential to store, from the ceremony session
+// kept at begin and the keys the account already has.
+type Verifier func(session []byte, existing []webauthn.Credential) (webauthn.Credential, error)
+
+// Repository is where a person's second factor lives. It belongs to the person's identity (one factor for
+// someone in several tenants), not to one membership. Every error is pkg/auth/identity's
+// (ErrNotFound, ErrMFAAlreadyOn, ErrMFAEnrollNotRun, ErrMFANotEnrolled, ErrMFAInvalidCode,
+// ErrMFALocked), which kernel.IdentityErr maps onto the platform envelope.
+//
+// Disable and Regenerate check a code and then act in ONE unit of work, and a wrong code must still
+// be counted (it is what stops guessing): how that is done is the store's business, not the
+// service's.
+type Repository interface {
+	// AccountOf is the person behind a membership; identity.ErrNotFound when there is none.
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// Email is the person's address, the account label an authenticator app shows.
+	Email(ctx context.Context, id uuid.UUID) (string, error)
+	// Status says whether a confirmed factor exists and how many recovery codes are unused (0 when off).
+	Status(ctx context.Context, id uuid.UUID) (on bool, codesLeft int, err error)
+	// Begin starts (or restarts) enrolment and returns the secret and the otpauth URI the app scans.
+	Begin(
+		ctx context.Context,
+		id uuid.UUID,
+		account string,
+		now time.Time,
+	) (secret, uri string, err error)
+	// Confirm checks the first code from the app, turns the factor on and returns the recovery codes.
+	Confirm(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error)
+	// Disable checks a current or recovery code and turns the factor off.
+	Disable(ctx context.Context, id uuid.UUID, code string, now time.Time) error
+	// Regenerate checks a current or recovery code and replaces every recovery code.
+	Regenerate(ctx context.Context, id uuid.UUID, code string, now time.Time) ([]string, error)
+
+	// Keys lists the person's security keys and passkeys.
+	Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error)
+	// SaveRegistration keeps the state of a begun registration, replacing an earlier one.
+	SaveRegistration(ctx context.Context, id uuid.UUID, session []byte, now time.Time) error
+	// AddKey checks proof, takes the begun registration, lets verify judge the answer and stores the
+	// key, in ONE unit of work. A wrong password or code is counted. recovery holds the recovery codes
+	// when this is the account's first second factor, nil otherwise.
+	AddKey(
+		ctx context.Context,
+		id uuid.UUID,
+		proof Proof,
+		name string,
+		verify Verifier,
+		now time.Time,
+	) (key identity.WebAuthnKey, recovery []string, err error)
+	// RenameKey renames one of the person's keys (identity.ErrNotFound when it is not theirs).
+	RenameKey(ctx context.Context, id, key uuid.UUID, name string) error
+	// RemoveKey checks proof and deletes the key (and the recovery codes if no factor is left).
+	RemoveKey(ctx context.Context, id, key uuid.UUID, proof Proof, now time.Time) error
+}
+
 // AuditEntityUsers is the audit entity a member's own account changes are recorded under.
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	store Store
+	repo  Repository
 	audit kernel.Auditor
 	// sink, when set, makes a change and its audit entry one transaction on the shared database; nil
 	// keeps "change, then record best-effort".
@@ -96,12 +157,12 @@ func (s *Service) change(
 
 // New is the service over store. auditor records the changes (nil records nothing); now is the clock
 // (nil: time.Now).
-func New(store Store, auditor kernel.Auditor, now func() time.Time) *Service {
+func New(repo Repository, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
 	return &Service{
-		store: store,
+		repo:  repo,
 		audit: auditor,
 		now:   now,
 	}
@@ -113,7 +174,7 @@ func (s *Service) own(ctx context.Context) (kernel.Caller, uuid.UUID, error) {
 	if err != nil {
 		return kernel.Caller{}, uuid.Nil, err
 	}
-	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
+	id, err := s.repo.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		return kernel.Caller{}, uuid.Nil, kernel.IdentityErr(err)
 	}
@@ -126,11 +187,11 @@ func (s *Service) Status(ctx context.Context) (*MfaStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	on, left, err := s.store.Status(ctx, id)
+	on, left, err := s.repo.Status(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.store.Keys(ctx, id)
+	keys, err := s.repo.Keys(ctx, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -147,11 +208,11 @@ func (s *Service) Begin(ctx context.Context) (*MfaEnrollment, error) {
 	if err != nil {
 		return nil, err
 	}
-	email, err := s.store.Email(ctx, id)
+	email, err := s.repo.Email(ctx, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	secret, uri, err := s.store.Begin(ctx, id, email, s.now())
+	secret, uri, err := s.repo.Begin(ctx, id, email, s.now())
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -171,7 +232,7 @@ func (s *Service) Confirm(ctx context.Context, req *MfaCodeRequest) (*MfaRecover
 	var codes []string
 	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		codes, err = s.store.Confirm(ctx, id, req.Code, s.now())
+		codes, err = s.repo.Confirm(ctx, id, req.Code, s.now())
 		return map[string][2]any{"mfa": {"off", "on"}}, err
 	})
 	if err != nil {
@@ -187,7 +248,7 @@ func (s *Service) Disable(ctx context.Context, req *MfaCodeRequest) error {
 		return err
 	}
 	return s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
-		return map[string][2]any{"mfa": {"on", "off"}}, s.store.Disable(ctx, id, req.Code, s.now())
+		return map[string][2]any{"mfa": {"on", "off"}}, s.repo.Disable(ctx, id, req.Code, s.now())
 	})
 }
 
@@ -205,7 +266,7 @@ func (s *Service) RegenerateRecoveryCodes(
 	var codes []string
 	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		codes, err = s.store.Regenerate(ctx, id, req.Code, s.now())
+		codes, err = s.repo.Regenerate(ctx, id, req.Code, s.now())
 		return map[string][2]any{"recoveryCodes": {"replaced", "regenerated"}}, err
 	})
 	if err != nil {
@@ -280,11 +341,11 @@ var errWebAuthnOff = kernel.Err(
 )
 
 func (s *Service) webauthnUser(ctx context.Context, id uuid.UUID) (webauthn.User, error) {
-	email, err := s.store.Email(ctx, id)
+	email, err := s.repo.Email(ctx, id)
 	if err != nil {
 		return webauthn.User{}, kernel.IdentityErr(err)
 	}
-	keys, err := s.store.Keys(ctx, id)
+	keys, err := s.repo.Keys(ctx, id)
 	if err != nil {
 		return webauthn.User{}, kernel.IdentityErr(err)
 	}
@@ -330,7 +391,7 @@ func (s *Service) BeginWebauthn(ctx context.Context) (*WebauthnRegistrationOptio
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.SaveRegistration(ctx, id, session, s.now()); err != nil {
+	if err := s.repo.SaveRegistration(ctx, id, session, s.now()); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	return &WebauthnRegistrationOptions{Options: options}, nil
@@ -363,7 +424,7 @@ func (s *Service) ConfirmWebauthn(
 	)
 	err = s.change(ctx, c, func(ctx context.Context) (map[string][2]any, error) {
 		var err error
-		key, recovery, err = s.store.AddKey(
+		key, recovery, err = s.repo.AddKey(
 			ctx,
 			id,
 			Proof{Password: req.Password, Code: req.Code},
@@ -409,7 +470,7 @@ func (s *Service) RenameWebauthn(ctx context.Context, rawID string, req *Webauth
 		if err != nil {
 			return nil, err
 		}
-		return map[string][2]any{"securityKey": {old, name}}, s.store.RenameKey(ctx, id, key, name)
+		return map[string][2]any{"securityKey": {old, name}}, s.repo.RenameKey(ctx, id, key, name)
 	})
 }
 
@@ -429,7 +490,7 @@ func (s *Service) RemoveWebauthn(ctx context.Context, rawID string, req *Webauth
 		if err != nil {
 			return nil, err
 		}
-		err = s.store.RemoveKey(
+		err = s.repo.RemoveKey(
 			ctx,
 			id,
 			key,
@@ -442,7 +503,7 @@ func (s *Service) RemoveWebauthn(ctx context.Context, rawID string, req *Webauth
 
 // nameOf is the key's current name, identity.ErrNotFound when the person has no such key.
 func (s *Service) nameOf(ctx context.Context, id, key uuid.UUID) (string, error) {
-	keys, err := s.store.Keys(ctx, id)
+	keys, err := s.repo.Keys(ctx, id)
 	if err != nil {
 		return "", err
 	}

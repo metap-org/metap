@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,17 +21,48 @@ import (
 	"github.com/metap-org/metap/pkg/secrets"
 )
 
+// ErrNotFound: no credential with that id in the tenant. ErrNameTaken: another credential of the
+// tenant already has the name (compared case-insensitively).
+var (
+	ErrNotFound  = errors.New("credential not found")
+	ErrNameTaken = errors.New("credential name taken")
+)
+
+// Row is a credential as stored: everything but its value, which lives in the chosen home.
+type Row struct {
+	ID                   uuid.UUID
+	Name, Description    string
+	Kind, Source         string
+	Username             string
+	CreatedAt, UpdatedAt time.Time
+}
+
+// Repository is the credential rows of a tenant on the shared database. Writes run on the transaction of
+// the unit of work in ctx when there is one (kernel.IdentityDB), so a row and its audit entry are
+// one transaction.
+type Repository interface {
+	Get(ctx context.Context, tenant, id uuid.UUID) (Row, error)
+	// List is the tenant's credentials by name, case-insensitively.
+	List(ctx context.Context, tenant uuid.UUID) ([]Row, error)
+	Insert(ctx context.Context, tenant uuid.UUID, r Row, createdBy *uuid.UUID) error
+	// Update writes name, description, source and username; the kind never changes.
+	Update(ctx context.Context, tenant uuid.UUID, r Row) error
+	Delete(ctx context.Context, tenant, id uuid.UUID) error
+	// Usage maps each credential id to what of the tenant's uses it.
+	Usage(ctx context.Context, tenant uuid.UUID) (map[uuid.UUID][]*CredentialUse, error)
+}
+
 type Service struct {
-	store   Store
+	repo    Repository
 	manager kernel.CredentialManager
 	deps    kernel.Deps
 }
 
 // New is the service over store. manager keeps the values (nil: every call answers 501, the
 // deployment has nowhere to put one).
-func New(store Store, manager kernel.CredentialManager, deps kernel.Deps) *Service {
+func New(repo Repository, manager kernel.CredentialManager, deps kernel.Deps) *Service {
 	return &Service{
-		store:   store,
+		repo:    repo,
 		manager: manager,
 		deps:    deps,
 	}
@@ -48,7 +80,7 @@ func (s *Service) mgr() (kernel.CredentialManager, error) {
 }
 
 func (s *Service) get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
-	r, err := s.store.Get(ctx, tenant, id)
+	r, err := s.repo.Get(ctx, tenant, id)
 	if errors.Is(err, ErrNotFound) {
 		return r, kernel.Err(http.StatusNotFound, errcode.NotFound, "Credential not found.")
 	}
@@ -67,11 +99,11 @@ func (s *Service) view(
 		ExternalKind:      caps.ExternalKind,
 		Credentials:       []*Credential{},
 	}
-	list, err := s.store.List(ctx, tenant)
+	list, err := s.repo.List(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
-	used, err := s.store.Usage(ctx, tenant)
+	used, err := s.repo.Usage(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +188,7 @@ func (s *Service) Create(
 		row.ID,
 		audit.ActionCreate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			err := s.store.Insert(ctx, c.Tenant, row, c.SelfPtr())
+			err := s.repo.Insert(ctx, c.Tenant, row, c.SelfPtr())
 			return map[string][2]any{
 				"name":   {nil, name},
 				"kind":   {nil, req.Kind},
@@ -214,7 +246,7 @@ func (s *Service) Update(
 		id,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			if err := s.store.Update(ctx, c.Tenant, next); err != nil {
+			if err := s.repo.Update(ctx, c.Tenant, next); err != nil {
 				return nil, err
 			}
 			if len(diff) == 0 {
@@ -249,7 +281,7 @@ func (s *Service) Delete(ctx context.Context, req *CredentialIdRequest) (*Creden
 	if err != nil {
 		return nil, err
 	}
-	used, err := s.store.Usage(ctx, c.Tenant)
+	used, err := s.repo.Usage(ctx, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +298,7 @@ func (s *Service) Delete(ctx context.Context, req *CredentialIdRequest) (*Creden
 		id,
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
-			err := s.store.Delete(ctx, c.Tenant, id)
+			err := s.repo.Delete(ctx, c.Tenant, id)
 			return map[string][2]any{"name": {cur.Name, nil}}, err
 		},
 	)

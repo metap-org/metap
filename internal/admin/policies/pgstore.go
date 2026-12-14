@@ -11,6 +11,9 @@ import (
 // PgStore is the policy store behind permission.PermissionService.
 type PgStore struct{ perms *permission.PermissionService }
 
+// PgStore is checked against the interface at compile time.
+var _ Repository = (*PgStore)(nil)
+
 func NewPgStore(perms *permission.PermissionService) *PgStore { return &PgStore{perms: perms} }
 
 func (s *PgStore) List(

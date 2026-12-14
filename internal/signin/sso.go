@@ -107,7 +107,7 @@ func (s *Service) syncSSORoles(
 		return nil
 	}
 	want := mapping.MappedRoles(claimValues)
-	have, err := s.store.RolesOf(ctx, tenant, member.ID)
+	have, err := s.repo.RolesOf(ctx, tenant, member.ID)
 	if err != nil {
 		return err
 	}
@@ -115,18 +115,18 @@ func (s *Service) syncSSORoles(
 	for _, role := range have {
 		held[role] = true
 	}
-	owner, err := s.store.OwnerID(ctx, tenant)
+	owner, err := s.repo.OwnerID(ctx, tenant)
 	if err != nil {
 		return err
 	}
 	for _, role := range managed {
 		switch {
 		case want[role] && !held[role]:
-			if err := s.store.AssignRole(ctx, tenant, member.ID, role); err != nil {
+			if err := s.repo.AssignRole(ctx, tenant, member.ID, role); err != nil {
 				return err
 			}
 		case !want[role] && held[role] && owner != member.ID:
-			if err := s.store.RevokeRole(ctx, tenant, member.ID, role); err != nil {
+			if err := s.repo.RevokeRole(ctx, tenant, member.ID, role); err != nil {
 				return err
 			}
 		}
@@ -142,7 +142,7 @@ func (s *Service) ssoMember(
 	p SSOPolicy,
 	who *sso.VerifiedIdentity,
 ) (*identity.Member, error) {
-	if m, err := s.store.FindExternalMember(
+	if m, err := s.repo.FindExternalMember(
 		ctx,
 		tenant,
 		p.Provider,
@@ -155,16 +155,16 @@ func (s *Service) ssoMember(
 	if !who.EmailVerified {
 		return nil, errSSOEmailUnverified
 	}
-	if ok, err := s.store.DomainVerifiedFor(ctx, tenant, who.Email); err != nil {
+	if ok, err := s.repo.DomainVerifiedFor(ctx, tenant, who.Email); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errSSODomainUnverified
 	}
-	if m, err := s.store.MemberByEmail(ctx, tenant, who.Email); err == nil {
+	if m, err := s.repo.MemberByEmail(ctx, tenant, who.Email); err == nil {
 		if m.AuthProvider == identity.ServiceAccountProvider {
 			return nil, errors.New("not a person")
 		}
-		if err := s.store.LinkExternalSubject(
+		if err := s.repo.LinkExternalSubject(
 			ctx,
 			tenant,
 			m.ID,
@@ -177,7 +177,7 @@ func (s *Service) ssoMember(
 	} else if !errors.Is(err, identity.ErrNotFound) {
 		return nil, err
 	}
-	m, err := s.store.AddExternalMember(
+	m, err := s.repo.AddExternalMember(
 		ctx,
 		tenant,
 		who.Email,
