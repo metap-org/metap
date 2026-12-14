@@ -123,8 +123,8 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 			"Start registering a security key or passkey",
 			tag,
 		),
-		func(ctx context.Context, _ *struct{}) (*mfa.WebauthnRegistrationOptions, error) {
-			return mfaSvc.BeginWebauthn(ctx)
+		func(ctx context.Context, in *optionalBodyIn[mfa.WebauthnRegistrationBegin]) (*mfa.WebauthnRegistrationOptions, error) {
+			return mfaSvc.BeginWebauthn(ctx, in.Body)
 		},
 	)
 	adminOp(

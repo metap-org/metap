@@ -5,19 +5,23 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-### Thay đổi lược đồ
-
-- **Migration 0072 (chuẩn bị passkey, roadmap 131):** cột `meta_webauthn_credentials.passwordless` (mặc định `false`; khoá cũ không đổi) và `meta_webauthn_ceremonies.user_id`
-  cho phép `NULL` (lượt đăng nhập chưa biết người dùng). Có `.down.sql`. Chưa có endpoint passkey nào; thêm vào `identity` (`PasskeyOwner`, `SaveAnonymousCeremony`,
-  `TakeAnonymousCeremony`) và vào `pkg/auth/webauthn` tầng 2 (`BeginPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Credential.UserVerified`).
-
 ### Thêm
+
+- **Đăng ký passkey (roadmap 131, PR 2):** `POST /me/mfa/webauthn/registration` nhận body tùy chọn `{"passkey": true}` (không body vẫn như cũ): khoá phải discoverable và
+  authenticator phải xác minh người dùng, nếu không đăng ký bị từ chối (`webauthn_invalid`). Khoá xong có `passkey: true` ở `GET /me/mfa` và ở câu trả lời của `/registration/confirm`
+  (cột `passwordless`); khoá đăng ký theo cách thường luôn là `false`. Chưa đăng nhập được bằng passkey (PR 3). Thêm trường và body tùy chọn là thay đổi tương thích.
 
 - **Xác nhận lại bằng khoá bảo mật cho thao tác nhạy cảm (roadmap 130, D10 pha 2):** `POST /me/mfa/webauthn/assertion/options` rồi `POST
   /me/mfa/webauthn/assertion {credential}` trả `{token, expiresInSeconds}`; token dùng một lần, 2 phút, bắt đầu bằng `wap_`, và được nhận ở mọi chỗ đang
   đòi mã (`code`/`mfaCode`: tắt hai bước, tạo lại mã khôi phục, thêm hoặc gỡ khoá, xoá workspace) thông qua `identity.VerifyMFA`, nên người chỉ có
   khoá không phải dùng mã khôi phục. Chỉ tài khoản có khoá mới dùng được token; chỉ băm được lưu. Tôn trọng `auth.webauthnEnabled`. Thêm endpoint
   và trường là thay đổi tương thích.
+
+### Thay đổi lược đồ
+
+- **Migration 0072 (chuẩn bị passkey, roadmap 131):** cột `meta_webauthn_credentials.passwordless` (mặc định `false`; khoá cũ không đổi) và `meta_webauthn_ceremonies.user_id`
+  cho phép `NULL` (lượt đăng nhập chưa biết người dùng). Có `.down.sql`. Chưa có endpoint passkey nào; thêm vào `identity` (`PasskeyOwner`, `SaveAnonymousCeremony`,
+  `TakeAnonymousCeremony`) và vào `pkg/auth/webauthn` tầng 2 (`BeginPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Credential.UserVerified`).
 
 ## [1.1.0] - 2026-12-14
 

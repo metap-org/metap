@@ -1798,6 +1798,9 @@
           "name": {
             "type": "string"
           },
+          "passkey": {
+            "type": "boolean"
+          },
           "transports": {
             "items": {
               "type": "string"
@@ -1836,6 +1839,15 @@
               "array",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnRegistrationBegin": {
+        "additionalProperties": false,
+        "properties": {
+          "passkey": {
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -4620,6 +4632,15 @@
     "/me/mfa/webauthn/registration": {
       "post": {
         "operationId": "beginWebauthnRegistration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebauthnRegistrationBegin"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

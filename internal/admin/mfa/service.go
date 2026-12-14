@@ -69,8 +69,14 @@ type MFARepository interface {
 
 	// Keys lists the person's security keys and passkeys.
 	Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error)
-	// SaveRegistration keeps the state of a begun registration, replacing an earlier one.
-	SaveRegistration(ctx context.Context, id uuid.UUID, session []byte, now time.Time) error
+	// SaveRegistration keeps the state of a begun registration (as a passkey or not), replacing an earlier one.
+	SaveRegistration(
+		ctx context.Context,
+		id uuid.UUID,
+		passkey bool,
+		session []byte,
+		now time.Time,
+	) error
 	// AddKey checks proof, takes the begun registration, lets verify judge the answer and stores the
 	// key, in ONE unit of work. A wrong password or code is counted. recovery holds the recovery codes
 	// when this is the account's first second factor, nil otherwise.
@@ -320,6 +326,7 @@ func keyOf(k identity.WebAuthnKey) WebauthnKey {
 		LastUsedAt:     k.LastUsedAt,
 		Transports:     transports,
 		BackupEligible: k.BackupEligible,
+		Passkey:        k.Passwordless,
 	}
 }
 
@@ -389,7 +396,10 @@ func credentialsOf(keys []identity.WebAuthnKey) []webauthn.Credential {
 
 // BeginWebauthn starts registering a key: the options the browser hands to the authenticator. The
 // state is kept for five minutes and used once by ConfirmWebauthn.
-func (s *Service) BeginWebauthn(ctx context.Context) (*WebauthnRegistrationOptions, error) {
+func (s *Service) BeginWebauthn(
+	ctx context.Context,
+	req *WebauthnRegistrationBegin,
+) (*WebauthnRegistrationOptions, error) {
 	c, id, err := s.own(ctx)
 	if err != nil {
 		return nil, err
@@ -401,11 +411,16 @@ func (s *Service) BeginWebauthn(ctx context.Context) (*WebauthnRegistrationOptio
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.ceremony.BeginRegistration(u)
+	passkey := req != nil && req.Passkey
+	begin := s.ceremony.BeginRegistration
+	if passkey {
+		begin = s.ceremony.BeginPasskeyRegistration
+	}
+	options, session, err := begin(u)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.SaveRegistration(ctx, id, session, s.now()); err != nil {
+	if err := s.repo.SaveRegistration(ctx, id, passkey, session, s.now()); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	return &WebauthnRegistrationOptions{Options: options}, nil

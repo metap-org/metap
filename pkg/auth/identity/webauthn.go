@@ -56,6 +56,8 @@ type WebAuthnKey struct {
 const (
 	CeremonyRegister = "register"
 	CeremonyLogin    = "login"
+	// CeremonyPasskey is a registration begun as a passkey (resident key and user verification required).
+	CeremonyPasskey = "passkey"
 	// CeremonyStepUp is an assertion begun by a signed-in person to confirm a sensitive action;
 	// CeremonyProof holds the one-use proof it earns (see NewStepUpProof).
 	CeremonyStepUp = "stepup"
@@ -358,4 +360,49 @@ func PasskeyOwner(
 	}
 	keys, err := WebAuthnKeys(ctx, db, account)
 	return account, keys, err
+}
+
+// SaveRegistrationCeremony keeps the state of a begun registration, as a passkey or as a plain key. A
+// person has at most one registration waiting: beginning again replaces the earlier one whichever kind it was.
+func SaveRegistrationCeremony(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	passkey bool,
+	session []byte,
+	expires, now time.Time,
+) error {
+	if _, err := db.Exec(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE user_id = $1 AND kind IN ($2, $3)`, accountID, CeremonyRegister, CeremonyPasskey); err != nil {
+		return err
+	}
+	kind := CeremonyRegister
+	if passkey {
+		kind = CeremonyPasskey
+	}
+	return SaveCeremony(ctx, db, accountID, kind, session, expires, now)
+}
+
+// TakeRegistrationCeremony returns and deletes the person's waiting registration, and whether it was begun
+// as a passkey. ErrWebAuthnCeremony when there is none or it has expired.
+func TakeRegistrationCeremony(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	now time.Time,
+) (session []byte, passkey bool, err error) {
+	var (
+		kind    string
+		expires time.Time
+	)
+	err = db.QueryRow(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE user_id = $1 AND kind IN ($2, $3) RETURNING session_data, kind, expires_at`,
+		accountID, CeremonyRegister, CeremonyPasskey).Scan(&session, &kind, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !expires.After(now)) {
+		return nil, false, ErrWebAuthnCeremony
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return session, kind == CeremonyPasskey, nil
 }

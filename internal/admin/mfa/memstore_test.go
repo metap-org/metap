@@ -175,7 +175,13 @@ func (m *memStore) Keys(context.Context, uuid.UUID) ([]identity.WebAuthnKey, err
 	return nil, nil
 }
 
-func (m *memStore) SaveRegistration(context.Context, uuid.UUID, []byte, time.Time) error {
+func (m *memStore) SaveRegistration(
+	context.Context,
+	uuid.UUID,
+	bool,
+	[]byte,
+	time.Time,
+) error {
 	return errors.New("memStore has no security keys")
 }
 

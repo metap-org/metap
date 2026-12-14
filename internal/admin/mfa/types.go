@@ -35,6 +35,15 @@ type WebauthnKey struct {
 	LastUsedAt     *time.Time `json:"lastUsedAt"     required:"false"`
 	Transports     []string   `json:"transports"     required:"false"`
 	BackupEligible bool       `json:"backupEligible" required:"false"`
+	// Passkey: it may sign the person in without a password (registered as a passkey, with the person
+	// verified). Other keys are a second factor only.
+	Passkey bool `json:"passkey" required:"false"`
+}
+
+// WebauthnRegistrationBegin is the optional body that starts registering a key. Passkey asks for a
+// discoverable key with user verification, which can sign the person in without a password.
+type WebauthnRegistrationBegin struct {
+	Passkey bool `json:"passkey" required:"false"`
 }
 
 // WebauthnRegistrationOptions is what navigator.credentials.create() takes (its `publicKey`

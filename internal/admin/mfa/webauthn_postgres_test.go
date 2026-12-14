@@ -75,7 +75,7 @@ func (w keyWorld) register(
 	name, password, code string,
 ) (*WebauthnRegistered, error) {
 	t.Helper()
-	began, err := w.svc.BeginWebauthn(w.ctx)
+	began, err := w.svc.BeginWebauthn(w.ctx, nil)
 	require.NoError(t, err)
 	answer, err := key.Register(began.Options)
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func TestARegistrationOnAnotherOriginOrOutOfOrderIsRefused(t *testing.T) {
 
 func TestAnExpiredRegistrationIsRefused(t *testing.T) {
 	w := newKeyWorld(t)
-	began, err := w.svc.BeginWebauthn(w.ctx)
+	began, err := w.svc.BeginWebauthn(w.ctx, nil)
 	require.NoError(t, err)
 	_, err = w.pool.Exec(
 		context.Background(),
@@ -274,7 +274,7 @@ func TestKeysAreAuditedWithoutTheirContent(t *testing.T) {
 func TestWithoutARelyingPartyTheEndpointsAnswerDisabled(t *testing.T) {
 	w := newKeyWorld(t)
 	off := New(NewPgStore(kernel.IdentityDB{Pool: w.pool}), nil, nil)
-	_, err := off.BeginWebauthn(w.ctx)
+	_, err := off.BeginWebauthn(w.ctx, nil)
 	status, code := codeOf(t, err)
 	require.Equal(t, http.StatusNotImplemented, status)
 	require.Equal(t, "webauthn_disabled", code)
@@ -283,7 +283,7 @@ func TestWithoutARelyingPartyTheEndpointsAnswerDisabled(t *testing.T) {
 func TestATenantThatTurnedKeysOffCannotRegisterOne(t *testing.T) {
 	w := newKeyWorld(t)
 	off := w.svc.WithEnabled(func(context.Context, uuid.UUID) bool { return false })
-	_, err := off.BeginWebauthn(w.ctx)
+	_, err := off.BeginWebauthn(w.ctx, nil)
 	status, code := codeOf(t, err)
 	require.Equal(t, http.StatusNotImplemented, status)
 	require.Equal(t, "webauthn_disabled", code)
@@ -380,4 +380,87 @@ func TestAProofIsNotACodeForAnAccountWithoutAKey(t *testing.T) {
 	err = w.svc.Disable(w.ctx, &MfaCodeRequest{Code: identity.StepUpProofPrefix + "forged"})
 	status, _ := codeOf(t, err)
 	require.Equal(t, http.StatusUnauthorized, status)
+}
+
+// registerPasskey runs a registration begun as a passkey.
+func (w keyWorld) registerPasskey(
+	t *testing.T,
+	key *webauthntest.Authenticator,
+	name, code string,
+) (*WebauthnRegistered, error) {
+	t.Helper()
+	began, err := w.svc.BeginWebauthn(w.ctx, &WebauthnRegistrationBegin{Passkey: true})
+	require.NoError(t, err)
+	answer, err := key.Register(began.Options)
+	require.NoError(t, err)
+	return w.svc.ConfirmWebauthn(w.ctx, &WebauthnRegistrationRequest{
+		Name:       name,
+		Password:   testPass,
+		Code:       code,
+		Credential: answer,
+	})
+}
+
+func TestAPasskeyRegistrationMarksTheKeyPasswordless(t *testing.T) {
+	w := newKeyWorld(t)
+	key := webauthntest.New(testRP, testOrigin)
+	key.UserVerified = true
+	got, err := w.registerPasskey(t, key, "Phone", "")
+	require.NoError(t, err)
+	require.True(t, got.Key.Passkey)
+
+	// A plain registration stays a second factor only, even from a key that verifies the person.
+	plain := webauthntest.New(testRP, testOrigin)
+	plain.UserVerified = true
+	second, err := w.register(t, plain, "Laptop", testPass, got.RecoveryCodes[0])
+	require.NoError(t, err)
+	require.False(t, second.Key.Passkey)
+
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.Len(t, st.Webauthn, 2)
+	require.True(t, st.Webauthn[0].Passkey)
+	require.False(t, st.Webauthn[1].Passkey)
+}
+
+func TestAPasskeyRegistrationNeedsThePersonVerified(t *testing.T) {
+	w := newKeyWorld(t)
+	key := webauthntest.New(testRP, testOrigin) // reports no user verification
+	_, err := w.registerPasskey(t, key, "Phone", "")
+	_, code := codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code)
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.Empty(t, st.Webauthn, "nothing was stored")
+}
+
+func TestBeginningAgainReplacesTheEarlierKindOfRegistration(t *testing.T) {
+	w := newKeyWorld(t)
+	plainBegin, err := w.svc.BeginWebauthn(w.ctx, nil)
+	require.NoError(t, err)
+	_, err = w.svc.BeginWebauthn(w.ctx, &WebauthnRegistrationBegin{Passkey: true})
+	require.NoError(t, err)
+	// The plain options' answer no longer matches the waiting (passkey) ceremony.
+	answer, err := webauthntest.New(testRP, testOrigin).Register(plainBegin.Options)
+	require.NoError(t, err)
+	_, err = w.svc.ConfirmWebauthn(w.ctx, &WebauthnRegistrationRequest{
+		Password:   testPass,
+		Credential: answer,
+	})
+	_, code := codeOf(t, err)
+	require.Equal(t, "webauthn_invalid", code)
+	var kinds []string
+	rows, err := w.pool.Query(
+		context.Background(),
+		`SELECT kind FROM meta_webauthn_ceremonies WHERE user_id = $1 AND kind IN ('register', 'passkey')`,
+		w.id,
+	)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		require.NoError(t, rows.Scan(&k))
+		kinds = append(kinds, k)
+	}
+	require.Equal(t, []string{"passkey"}, kinds, "only the latest begin waits")
 }
