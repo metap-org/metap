@@ -20,7 +20,7 @@ type fixture struct {
 }
 
 // runStoreContract is what every MFARepository must do, run against the in-memory store (unit tests) and
-// against PgStore (integration tests), so the two cannot drift apart.
+// against PgMFARepository (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
 	start := time.Now().UTC().Truncate(time.Second)

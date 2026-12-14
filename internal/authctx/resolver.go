@@ -222,7 +222,7 @@ func pgResolver(
 	roles *RolesCache,
 ) *Resolver {
 	return &Resolver{
-		AuthContextRepository: NewPgStore(router),
+		AuthContextRepository: NewPgAuthContextRepository(router),
 		AuthContextEntity:     authContextEntity,
 		Registry:              registry,
 		Attributes:            attrs,

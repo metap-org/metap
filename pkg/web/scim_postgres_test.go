@@ -53,7 +53,7 @@ func TestSCIMProvisionsUsers(t *testing.T) {
 	// The admin's own service calls, as the HTTP layer makes them once it has authenticated the caller.
 	userSvc := admin.NewUserService(idCfg)
 	keys := apikeys.New(
-		apikeys.NewPgStore(idCfg.Shared),
+		apikeys.NewPgAPIKeyRepository(idCfg.Shared),
 		kernel.StoreAuditor{Store: idCfg.Audit},
 		idCfg.APIKeyMaxDays,
 		nil,

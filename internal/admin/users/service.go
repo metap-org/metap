@@ -1,6 +1,6 @@
 // Package users is a tenant's people (roadmap 113-115) as an administrative slice: the members, their
 // roles (tenant-wide and on one scope), invitations, passwords, two-step resets and service accounts.
-// types.go, rules.go (the wire form, the guards' arithmetic), store.go (the port: the shared identity
+// types.go, rules.go (the wire form, the guards' arithmetic), service.go (the repository interface: the shared identity
 // database and the tenant's own role tables) with its Postgres adapter, and this file, which only
 // orchestrates. Anything that creates access outliving the moment (a person, a service account, a
 // role, a password or MFA reset) is refused to a vendor's support session (kernel.Deps.AdminDurable).

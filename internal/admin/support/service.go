@@ -2,7 +2,7 @@
 // vendor access. A tenant admin grants a role for a while (with a reason); a platform admin then
 // starts a session under that grant, which is a service account in the tenant holding exactly the
 // granted role plus a key that ends with the grant. types.go, rules.go (the wire form, the session's
-// end, the error mapping), store.go (the port: grants, the account, the key, the role in the tenant's
+// end, the error mapping), service.go (the repository interface: grants, the account, the key, the role in the tenant's
 // own database) with its Postgres adapter, and this file, which only orchestrates.
 package support
 

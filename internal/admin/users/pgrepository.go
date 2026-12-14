@@ -12,34 +12,42 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-// PgStore keeps people on the shared database and their roles in the tenant's own.
-type PgStore struct{ deps kernel.Deps }
+// PgUserRepository keeps people on the shared database and their roles in the tenant's own.
+type PgUserRepository struct{ deps kernel.Deps }
 
-// PgStore is checked against the interface at compile time.
-var _ UserRepository = (*PgStore)(nil)
+// PgUserRepository is checked against the interface at compile time.
+var _ UserRepository = (*PgUserRepository)(nil)
 
-func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
+func NewPgUserRepository(
+	deps kernel.Deps,
+) *PgUserRepository {
+	return &PgUserRepository{deps: deps}
+}
 
-func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgUserRepository) db() kernel.IdentityDB { return s.deps.DB() }
 
-func (s *PgStore) Members(
+func (s *PgUserRepository) Members(
 	ctx context.Context,
 	t uuid.UUID,
 	q identity.ListQuery,
 ) ([]identity.Member, int, error) {
 	return identity.ListMembers(ctx, s.db(), t, q)
 }
-func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
+func (s *PgUserRepository) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
 	return identity.GetMember(ctx, s.db(), t, id)
 }
-func (s *PgStore) Add(ctx context.Context, in identity.NewMember) (*identity.Member, bool, error) {
+
+func (s *PgUserRepository) Add(
+	ctx context.Context,
+	in identity.NewMember,
+) (*identity.Member, bool, error) {
 	return identity.AddMember(ctx, s.db(), in)
 }
-func (s *PgStore) Rename(ctx context.Context, t, id uuid.UUID, name string) error {
+func (s *PgUserRepository) Rename(ctx context.Context, t, id uuid.UUID, name string) error {
 	return identity.UpdateMember(ctx, s.db(), t, id, name)
 }
 
-func (s *PgStore) SetStatus(
+func (s *PgUserRepository) SetStatus(
 	ctx context.Context,
 	t, id uuid.UUID,
 	status string,
@@ -47,11 +55,11 @@ func (s *PgStore) SetStatus(
 ) error {
 	return identity.SetMemberStatus(ctx, s.db(), t, id, status, now)
 }
-func (s *PgStore) Remove(ctx context.Context, t, id uuid.UUID, now time.Time) error {
+func (s *PgUserRepository) Remove(ctx context.Context, t, id uuid.UUID, now time.Time) error {
 	return identity.RemoveMember(ctx, s.db(), t, id, now)
 }
 
-func (s *PgStore) PendingInvitation(
+func (s *PgUserRepository) PendingInvitation(
 	ctx context.Context,
 	member uuid.UUID,
 	now time.Time,
@@ -59,7 +67,7 @@ func (s *PgStore) PendingInvitation(
 	return identity.PendingInvitation(ctx, s.db(), member, now)
 }
 
-func (s *PgStore) NewInvitation(
+func (s *PgUserRepository) NewInvitation(
 	ctx context.Context,
 	t uuid.UUID,
 	m *identity.Member,
@@ -85,7 +93,7 @@ func (s *PgStore) NewInvitation(
 	return token, inv, newAccount, err
 }
 
-func (s *PgStore) CheckPassword(
+func (s *PgUserRepository) CheckPassword(
 	ctx context.Context,
 	person uuid.UUID,
 	password string,
@@ -110,7 +118,7 @@ func (s *PgStore) CheckPassword(
 	)
 }
 
-func (s *PgStore) SetPassword(
+func (s *PgUserRepository) SetPassword(
 	ctx context.Context,
 	person uuid.UUID,
 	pw string,
@@ -118,11 +126,11 @@ func (s *PgStore) SetPassword(
 ) error {
 	return identity.SetPassword(ctx, s.db(), person, pw, now)
 }
-func (s *PgStore) DisableMFA(ctx context.Context, person uuid.UUID) error {
+func (s *PgUserRepository) DisableMFA(ctx context.Context, person uuid.UUID) error {
 	return identity.DisableMFA(ctx, s.db(), person)
 }
 
-func (s *PgStore) CreateServiceAccount(
+func (s *PgUserRepository) CreateServiceAccount(
 	ctx context.Context,
 	t uuid.UUID,
 	name string,
@@ -130,15 +138,19 @@ func (s *PgStore) CreateServiceAccount(
 ) (*identity.Member, error) {
 	return identity.CreateServiceAccount(ctx, s.db(), t, name, by)
 }
-func (s *PgStore) ServiceAccounts(ctx context.Context, t uuid.UUID) ([]identity.Member, error) {
+
+func (s *PgUserRepository) ServiceAccounts(
+	ctx context.Context,
+	t uuid.UUID,
+) ([]identity.Member, error) {
 	return identity.ListServiceAccounts(ctx, s.db(), t)
 }
 
-func (s *PgStore) KnownRoles(ctx context.Context, t uuid.UUID) ([]string, error) {
+func (s *PgUserRepository) KnownRoles(ctx context.Context, t uuid.UUID) ([]string, error) {
 	return s.deps.KnownRoles(ctx, t)
 }
 
-func (s *PgStore) RolesOf(
+func (s *PgUserRepository) RolesOf(
 	ctx context.Context,
 	t uuid.UUID,
 	members []uuid.UUID,
@@ -154,7 +166,7 @@ func (s *PgStore) RolesOf(
 	return
 }
 
-func (s *PgStore) WithRole(
+func (s *PgUserRepository) WithRole(
 	ctx context.Context,
 	t uuid.UUID,
 	role string,
@@ -167,7 +179,7 @@ func (s *PgStore) WithRole(
 	return
 }
 
-func (s *PgStore) Grant(
+func (s *PgUserRepository) Grant(
 	ctx context.Context,
 	t, member uuid.UUID,
 	roles []string,
@@ -183,7 +195,7 @@ func (s *PgStore) Grant(
 	})
 }
 
-func (s *PgStore) ChangeRole(
+func (s *PgUserRepository) ChangeRole(
 	ctx context.Context,
 	t, member uuid.UUID,
 	role string,
@@ -207,7 +219,7 @@ func (s *PgStore) ChangeRole(
 	return
 }
 
-func (s *PgStore) ChangeScopedRole(
+func (s *PgUserRepository) ChangeScopedRole(
 	ctx context.Context,
 	t uuid.UUID,
 	member uuid.UUID,
@@ -237,13 +249,13 @@ func (s *PgStore) ChangeScopedRole(
 	return
 }
 
-func (s *PgStore) RevokeAll(ctx context.Context, t, member uuid.UUID) error {
+func (s *PgUserRepository) RevokeAll(ctx context.Context, t, member uuid.UUID) error {
 	return s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		return rolestore.RevokeAllRoles(ctx, db, t, member)
 	})
 }
 
-func (s *PgStore) ScopeMembers(
+func (s *PgUserRepository) ScopeMembers(
 	ctx context.Context,
 	t uuid.UUID,
 	scopeType, scopeID string,

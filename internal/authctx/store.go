@@ -41,15 +41,17 @@ type Held struct {
 	Scoped []permission.ScopedRole
 }
 
-// PgStore reads the shared identity database and, through the router, the tenant's own.
-type PgStore struct{ router *tenancy.Router }
+// PgAuthContextRepository reads the shared identity database and, through the router, the tenant's own.
+type PgAuthContextRepository struct{ router *tenancy.Router }
 
-// PgStore is checked against the interface at compile time.
-var _ AuthContextRepository = (*PgStore)(nil)
+// PgAuthContextRepository is checked against the interface at compile time.
+var _ AuthContextRepository = (*PgAuthContextRepository)(nil)
 
-func NewPgStore(router *tenancy.Router) *PgStore { return &PgStore{router: router} }
+func NewPgAuthContextRepository(router *tenancy.Router) *PgAuthContextRepository {
+	return &PgAuthContextRepository{router: router}
+}
 
-func (s *PgStore) CheckSession(
+func (s *PgAuthContextRepository) CheckSession(
 	ctx context.Context,
 	tenant, member uuid.UUID,
 	issuedAt *time.Time,
@@ -57,7 +59,7 @@ func (s *PgStore) CheckSession(
 	return identity.CheckSession(ctx, s.router.SharedPool(), tenant, member, issuedAt)
 }
 
-func (s *PgStore) CheckSessionID(
+func (s *PgAuthContextRepository) CheckSessionID(
 	ctx context.Context,
 	tenant, member, session uuid.UUID,
 	now time.Time,
@@ -65,7 +67,7 @@ func (s *PgStore) CheckSessionID(
 	return identity.CheckSessionID(ctx, s.router.SharedPool(), tenant, member, session, now)
 }
 
-func (s *PgStore) ResolveAPIKey(
+func (s *PgAuthContextRepository) ResolveAPIKey(
 	ctx context.Context,
 	token string,
 	now time.Time,
@@ -76,7 +78,10 @@ func (s *PgStore) ResolveAPIKey(
 // Roles is routed through the router, not a bare pool: a DedicatedDb tenant's user_roles table lives only
 // in that tenant's own database. The scoped roles (roadmap 115 M1) come from the same transaction, so they
 // are exactly as fresh as the roles.
-func (s *PgStore) Roles(ctx context.Context, tenant, member uuid.UUID) (Held, error) {
+func (s *PgAuthContextRepository) Roles(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) (Held, error) {
 	tx, err := s.router.Begin(ctx, tenant)
 	if err != nil {
 		return Held{}, err
@@ -100,7 +105,7 @@ func (s *PgStore) Roles(ctx context.Context, tenant, member uuid.UUID) (Held, er
 	}, nil
 }
 
-func (s *PgStore) ContextAttributes(
+func (s *PgAuthContextRepository) ContextAttributes(
 	ctx context.Context,
 	tenant uuid.UUID,
 	table string,

@@ -31,10 +31,14 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 	ctx := context.Background()
 
 	perms := permission.NewPermissionService(policypg.NewPostgresPolicyStore(h.cfg.Router))
-	polSvc := policies.New(policies.NewPgStore(perms), nil, kernel.Deps{Cfg: kernel.Config{
-		Audit: h.cfg.Audit,
-		Sink:  h.cfg.Sink,
-	}})
+	polSvc := policies.New(
+		policies.NewPgPolicyRepository(perms),
+		nil,
+		kernel.Deps{Cfg: kernel.Config{
+			Audit: h.cfg.Audit,
+			Sink:  h.cfg.Sink,
+		}},
+	)
 
 	trail := func(entity string) []audit.Row {
 		h.drainAudit()
@@ -120,7 +124,11 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 		return store.Effective(snap)
 	}
 	cfgSvc := settings.New(
-		settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)),
+		settings.NewPgSettingRepository(
+			store,
+			h.cfg.Router,
+			settings.EffectiveConfigFunc(effective),
+		),
 		perms,
 		kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit}},
 	)
@@ -160,7 +168,11 @@ func TestConfigChangesAreAtomicWithTheirAuditEntry(t *testing.T) {
 		return store.Effective(snap)
 	}
 	svc := settings.New(
-		settings.NewPgStore(store, h.cfg.Router, settings.EffectiveConfigFunc(effective)),
+		settings.NewPgSettingRepository(
+			store,
+			h.cfg.Router,
+			settings.EffectiveConfigFunc(effective),
+		),
 		perms,
 		kernel.Deps{Cfg: kernel.Config{
 			Audit: h.cfg.Audit,

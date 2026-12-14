@@ -1,7 +1,7 @@
 // Package trail is the tenant admin's view of the audit trail (roadmap 115 M9) as an administrative
 // slice: searching it and verifying its hash chain. The trail itself is written elsewhere (pkg/audit,
 // and every administrative change); this slice only reads. types.go, rules.go (turning filters into
-// a query, paging, the wire form), store.go (the read port, audit.Store satisfies it) and this file.
+// a query, paging, the wire form), the repository interface (the read port, audit.Store satisfies it) and this file.
 package trail
 
 import (

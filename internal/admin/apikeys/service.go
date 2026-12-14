@@ -1,5 +1,5 @@
 // Package apikeys is the issuing, listing and revoking of API keys (roadmap 115 M5) as an
-// administrative slice: types.go, rules.go (what a key's name and lifetime may be, no I/O), store.go
+// administrative slice: types.go, rules.go (what a key's name and lifetime may be, no I/O), the repository interface
 // (the port) with its Postgres adapter, and this file, which only orchestrates. A key authenticates as
 // its member, so creating one is access that outlives the moment: kernel.Durable refuses a vendor's
 // support session. Service accounts (the members keys usually act as) stay with the users service.

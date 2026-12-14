@@ -28,7 +28,7 @@ import (
 // SignInRepository is everything the sign-in service reads and writes: people and their passwords, sessions,
 // second-factor challenges, invitations, resets and signups, and a tenant's single sign-on settings.
 // It is one interface so the service can be tried with an in-memory fake (a test that needs only some
-// of it embeds the interface and implements the rest as it needs); PgStore is the Postgres adapter and
+// of it embeds the interface and implements the rest as it needs); PgSignInRepository is the Postgres adapter and
 // each method is the identity, sso, rolestore or tenancy call of the same name. Errors are theirs, which
 // the service maps onto the envelope (rules.go).
 type SignInRepository interface {
@@ -277,7 +277,7 @@ type Service struct {
 func New(d Deps) *Service {
 	repo := d.SignInRepository
 	if repo == nil {
-		repo = NewPgStore(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
+		repo = NewPgSignInRepository(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
 	}
 	return &Service{
 		d:    d,

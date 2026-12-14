@@ -1,6 +1,6 @@
 // Package account is the signed-in person's own view (roadmap 113): who they are, their display name,
 // the tenants they belong to and the people they can pick in their own tenant. Any signed-in subject
-// may call it; nothing here administers anyone else. types.go, store.go with its Postgres adapter, and
+// may call it; nothing here administers anyone else. types.go, the repository interface with its Postgres adapter, and
 // this file. (Their two-step settings are internal/admin/mfa and their sessions internal/admin/sessions.)
 package account
 

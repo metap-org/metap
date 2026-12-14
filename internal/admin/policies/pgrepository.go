@@ -8,15 +8,17 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// PgStore is the policy store behind permission.PermissionService.
-type PgStore struct{ perms *permission.PermissionService }
+// PgPolicyRepository is the policy store behind permission.PermissionService.
+type PgPolicyRepository struct{ perms *permission.PermissionService }
 
-// PgStore is checked against the interface at compile time.
-var _ PolicyRepository = (*PgStore)(nil)
+// PgPolicyRepository is checked against the interface at compile time.
+var _ PolicyRepository = (*PgPolicyRepository)(nil)
 
-func NewPgStore(perms *permission.PermissionService) *PgStore { return &PgStore{perms: perms} }
+func NewPgPolicyRepository(perms *permission.PermissionService) *PgPolicyRepository {
+	return &PgPolicyRepository{perms: perms}
+}
 
-func (s *PgStore) List(
+func (s *PgPolicyRepository) List(
 	ctx context.Context,
 	tenant uuid.UUID,
 	entity string,
@@ -25,7 +27,7 @@ func (s *PgStore) List(
 	return s.perms.ListPolicies(ctx, tenant, entity, hasEntity)
 }
 
-func (s *PgStore) Create(
+func (s *PgPolicyRepository) Create(
 	ctx context.Context,
 	tenant uuid.UUID,
 	in NewPolicy,
@@ -47,7 +49,7 @@ func (s *PgStore) Create(
 	)
 }
 
-func (s *PgStore) Sync(
+func (s *PgPolicyRepository) Sync(
 	ctx context.Context,
 	tenant uuid.UUID,
 	entity string,
@@ -57,11 +59,11 @@ func (s *PgStore) Sync(
 	return s.perms.SyncBasicPolicies(ctx, tenant, entity, grants, by)
 }
 
-func (s *PgStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
+func (s *PgPolicyRepository) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	return s.perms.DeletePolicy(ctx, tenant, id)
 }
 
-func (s *PgStore) Explain(
+func (s *PgPolicyRepository) Explain(
 	ctx context.Context,
 	rc *permission.RequestContext,
 	target permission.ExplainTarget,

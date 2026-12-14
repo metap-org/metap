@@ -2,7 +2,7 @@
 // as an administrative slice. A platform admin reads and sets the platform-writable keys (fleet-wide,
 // and the default a tenant may override); a tenant admin sets its own Tenant-tier overrides; any
 // member reads the effective values. The tenant is always the caller's own, never a request field.
-// types.go, rules.go (the audit diff, level names, error mapping, the wire items), store.go (the
+// types.go, rules.go (the audit diff, level names, error mapping, the wire items), the repository interface (the
 // port over config.Store) with its adapter, and this file.
 package settings
 
@@ -29,7 +29,7 @@ type TenantEntry struct {
 }
 
 // SettingRepository is the tiered configuration as the slice needs it (package config holds the registry, the
-// validation and the snapshots; PgStore adapts it). Errors are *config.Error, which mapErr turns into
+// validation and the snapshots; PgSettingRepository adapts it). Errors are *config.Error, which mapErr turns into
 // the platform envelope.
 type SettingRepository interface {
 	// TenantView is every Tenant-tier key with the value the tenant sees.

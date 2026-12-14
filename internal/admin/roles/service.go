@@ -1,5 +1,5 @@
 // Package roles is a tenant's role catalog (roadmap 114) and what each role may do (roadmap 114 P3),
-// as an administrative slice: types.go, rules.go (names, grants, the wire form), store.go with its
+// as an administrative slice: types.go, rules.go (names, grants, the wire form), the repository interface with its
 // Postgres adapter, and this file. A saved grant is written straight to the policy table, so a
 // service holding its policies in memory sees it within POLICY_CACHE_TTL_SECONDS, not on the next
 // request. Every call needs the admin role.

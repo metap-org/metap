@@ -2,7 +2,7 @@
 // kind, where) in meta_tenant_credentials, the value in the chosen home (kernel.CredentialManager:
 // the metap database or the deployment's secret manager). Other features link to a credential by id (a
 // cron webhook's `credentialId`); the value is write-only and the audit trail never holds one.
-// types.go, rules.go (what a name, a value and a home may be, the wire form), store.go with its
+// types.go, rules.go (what a name, a value and a home may be, the wire form), the repository interface with its
 // Postgres adapter, and this file.
 package credentials
 

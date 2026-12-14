@@ -1,6 +1,6 @@
 // Package owner is a tenant owner who is more than an admin, and a recovery path the tenant can see
 // coming and cancel (roadmap 115 M8), plus deleting the workspace (UC-81), as an administrative slice:
-// types.go, rules.go, store.go with its Postgres adapter, and this file. Ensure is what every other
+// types.go, rules.go, the repository interface with its Postgres adapter, and this file. Ensure is what every other
 // slice that asks "who owns this tenant" calls: the owner is assigned lazily, to the oldest active
 // admin, the first time anything asks.
 package owner

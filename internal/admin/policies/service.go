@@ -1,7 +1,7 @@
 // Package policies is a tenant's entity policies (who may read, create, update, delete or transition
 // which entity), the permission matrix's save call, explaining a decision, and dropping a member's
 // cached context attributes, as an administrative slice: types.go, rules.go (what a policy request
-// may hold, the wire form, the audit view), store.go with its adapter over PermissionService, and this
+// may hold, the wire form, the audit view), the repository interface with its adapter over PermissionService, and this
 // file. It needs no identity database, so a service that does not issue tokens serves it too. Every
 // call needs the admin role and every change is audited: who may do what is the most
 // security-relevant thing an admin edits.
@@ -19,7 +19,7 @@ import (
 )
 
 // PolicyRepository is a tenant's entity policies. permission.PermissionService is the Postgres-backed
-// implementation (PgStore): it also keeps the service's policy cache in step with every write.
+// implementation (PgPolicyRepository): it also keeps the service's policy cache in step with every write.
 // Writes run on the transaction of the unit of work in ctx when there is one, so a change and its
 // audit entry are one transaction on the tenant's database.
 type PolicyRepository interface {

@@ -14,24 +14,31 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
-// PgStore keeps ownership on the shared database.
-type PgStore struct{ deps kernel.Deps }
+// PgOwnerRepository keeps ownership on the shared database.
+type PgOwnerRepository struct{ deps kernel.Deps }
 
-// PgStore is checked against the interface at compile time.
-var _ OwnerRepository = (*PgStore)(nil)
+// PgOwnerRepository is checked against the interface at compile time.
+var _ OwnerRepository = (*PgOwnerRepository)(nil)
 
-func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
+func NewPgOwnerRepository(
+	deps kernel.Deps,
+) *PgOwnerRepository {
+	return &PgOwnerRepository{deps: deps}
+}
 
-func (s *PgStore) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgOwnerRepository) db() kernel.IdentityDB { return s.deps.DB() }
 
-func (s *PgStore) OwnerID(ctx context.Context, t uuid.UUID) (uuid.UUID, error) {
+func (s *PgOwnerRepository) OwnerID(ctx context.Context, t uuid.UUID) (uuid.UUID, error) {
 	return identity.OwnerID(ctx, s.db(), t)
 }
-func (s *PgStore) SetOwner(ctx context.Context, t, m uuid.UUID) error {
+func (s *PgOwnerRepository) SetOwner(ctx context.Context, t, m uuid.UUID) error {
 	return identity.SetOwner(ctx, s.db(), t, m)
 }
 
-func (s *PgStore) ActiveAdmins(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error) {
+func (s *PgOwnerRepository) ActiveAdmins(
+	ctx context.Context,
+	tenant uuid.UUID,
+) ([]identity.Member, error) {
 	var ids []uuid.UUID
 	if err := s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
@@ -57,33 +64,33 @@ func (s *PgStore) ActiveAdmins(ctx context.Context, tenant uuid.UUID) ([]identit
 	), nil
 }
 
-func (s *PgStore) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
+func (s *PgOwnerRepository) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
 	return identity.GetMember(ctx, s.db(), t, id)
 }
 
-func (s *PgStore) TenantName(ctx context.Context, tenant uuid.UUID) string {
+func (s *PgOwnerRepository) TenantName(ctx context.Context, tenant uuid.UUID) string {
 	return s.lifecycle().Name(ctx, tenant)
 }
 
-func (s *PgStore) PendingRecovery(
+func (s *PgOwnerRepository) PendingRecovery(
 	ctx context.Context,
 	t uuid.UUID,
 ) (*identity.OwnerRecovery, error) {
 	return identity.PendingOwnerRecovery(ctx, s.db(), t)
 }
 
-func (s *PgStore) CancelRecovery(
+func (s *PgOwnerRepository) CancelRecovery(
 	ctx context.Context,
 	t, by uuid.UUID,
 	now time.Time,
 ) (*identity.OwnerRecovery, error) {
 	return identity.CancelOwnerRecovery(ctx, s.db(), t, by, now)
 }
-func (s *PgStore) lifecycle() tenancy.WorkspaceLifecycle {
+func (s *PgOwnerRepository) lifecycle() tenancy.WorkspaceLifecycle {
 	return tenancy.LifecycleOrNone(s.deps.Cfg.Lifecycle)
 }
 
-func (s *PgStore) ScheduleDeletion(
+func (s *PgOwnerRepository) ScheduleDeletion(
 	ctx context.Context,
 	t uuid.UUID,
 	now time.Time,
@@ -91,11 +98,11 @@ func (s *PgStore) ScheduleDeletion(
 ) error {
 	return s.lifecycle().RequestDeletion(ctx, t, now, retention)
 }
-func (s *PgStore) CancelDeletion(ctx context.Context, t uuid.UUID, now time.Time) error {
+func (s *PgOwnerRepository) CancelDeletion(ctx context.Context, t uuid.UUID, now time.Time) error {
 	return s.lifecycle().CancelDeletion(ctx, t, now)
 }
 
-func (s *PgStore) CancelToken(
+func (s *PgOwnerRepository) CancelToken(
 	ctx context.Context,
 	t uuid.UUID,
 	expiresAt time.Time,
@@ -103,11 +110,11 @@ func (s *PgStore) CancelToken(
 	return identity.CreateDeletionCancelToken(ctx, s.db(), t, expiresAt)
 }
 
-func (s *PgStore) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
+func (s *PgOwnerRepository) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
 	return identity.AccountOf(ctx, s.deps.Cfg.Shared, t, m)
 }
 
-func (s *PgStore) VerifyPassword(
+func (s *PgOwnerRepository) VerifyPassword(
 	ctx context.Context,
 	id uuid.UUID,
 	pw string,
@@ -115,13 +122,18 @@ func (s *PgStore) VerifyPassword(
 ) error {
 	return identity.VerifyCurrentPassword(ctx, s.deps.Cfg.Shared, id, pw, now)
 }
-func (s *PgStore) MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
+func (s *PgOwnerRepository) MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
 	return identity.MFAEnabled(ctx, s.deps.Cfg.Shared, id)
 }
 
 // VerifyMFA runs in its own transaction so that a wrong code is still counted (it is committed
 // despite the failure) while any other failure rolls back.
-func (s *PgStore) VerifyMFA(ctx context.Context, id uuid.UUID, code string, now time.Time) error {
+func (s *PgOwnerRepository) VerifyMFA(
+	ctx context.Context,
+	id uuid.UUID,
+	code string,
+	now time.Time,
+) error {
 	tx, err := s.deps.Cfg.Shared.Begin(ctx)
 	if err != nil {
 		return err

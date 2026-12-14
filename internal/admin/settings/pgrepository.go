@@ -13,29 +13,29 @@ import (
 // EffectiveConfigFunc is the cache-first read of a tenant's effective configuration.
 type EffectiveConfigFunc func(ctx context.Context, tenant uuid.UUID) *config.EffectiveConfig
 
-// PgStore adapts config.Store: a tenant's overrides live in its own database.
-type PgStore struct {
+// PgSettingRepository adapts config.Store: a tenant's overrides live in its own database.
+type PgSettingRepository struct {
 	store     *config.Store
 	router    *tenancy.Router
 	effective EffectiveConfigFunc
 }
 
-// PgStore is checked against the interface at compile time.
-var _ SettingRepository = (*PgStore)(nil)
+// PgSettingRepository is checked against the interface at compile time.
+var _ SettingRepository = (*PgSettingRepository)(nil)
 
-func NewPgStore(
+func NewPgSettingRepository(
 	store *config.Store,
 	router *tenancy.Router,
 	effective EffectiveConfigFunc,
-) *PgStore {
-	return &PgStore{
+) *PgSettingRepository {
+	return &PgSettingRepository{
 		store:     store,
 		router:    router,
 		effective: effective,
 	}
 }
 
-func (s *PgStore) TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntry {
+func (s *PgSettingRepository) TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntry {
 	view := s.effective(ctx, tenant).TenantView()
 	out := make([]TenantEntry, len(view))
 	for i, e := range view {
@@ -48,14 +48,18 @@ func (s *PgStore) TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntr
 	return out
 }
 
-func (s *PgStore) TenantValue(ctx context.Context, tenant uuid.UUID, key string) json.RawMessage {
+func (s *PgSettingRepository) TenantValue(
+	ctx context.Context,
+	tenant uuid.UUID,
+	key string,
+) json.RawMessage {
 	if config.Lookup(key) == nil {
 		return nil
 	}
 	return s.effective(ctx, tenant).Get(key)
 }
 
-func (s *PgStore) SetTenant(
+func (s *PgSettingRepository) SetTenant(
 	ctx context.Context,
 	tenant uuid.UUID,
 	key string,
@@ -72,7 +76,7 @@ func (s *PgStore) SetTenant(
 	return tx.Commit(ctx)
 }
 
-func (s *PgStore) ResetTenant(ctx context.Context, tenant uuid.UUID, key string) error {
+func (s *PgSettingRepository) ResetTenant(ctx context.Context, tenant uuid.UUID, key string) error {
 	tx, err := s.router.Begin(ctx, tenant)
 	if err != nil {
 		return err
@@ -86,7 +90,7 @@ func (s *PgStore) ResetTenant(ctx context.Context, tenant uuid.UUID, key string)
 
 // DefaultFor is the declared default: the tenant cache drops its copy only when the change commits, so
 // asking it here would still show the override.
-func (s *PgStore) DefaultFor(key string) json.RawMessage {
+func (s *PgSettingRepository) DefaultFor(key string) json.RawMessage {
 	if config.Lookup(key) == nil {
 		return nil
 	}

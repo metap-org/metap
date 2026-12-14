@@ -13,27 +13,27 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
-// PgStore is the Postgres adapter: everything on the shared identity database except a member's address
+// PgSignInRepository is the Postgres adapter: everything on the shared identity database except a member's address
 // (the tenant's own, through the router) and the OIDC client secret (the secret store).
-type PgStore struct {
+type PgSignInRepository struct {
 	pool      *pgxpool.Pool
 	router    *tenancy.Router
 	policy    identity.PasswordPolicy
 	lifecycle tenancy.WorkspaceLifecycle
 }
 
-// PgStore is checked against the interface at compile time.
-var _ SignInRepository = (*PgStore)(nil)
+// PgSignInRepository is checked against the interface at compile time.
+var _ SignInRepository = (*PgSignInRepository)(nil)
 
-// NewPgStore is the store over the shared database. lifecycle is the tenancy service's side of the
+// NewPgSignInRepository is the store over the shared database. lifecycle is the tenancy service's side of the
 // workspace (cancelling a deletion); nil means none.
-func NewPgStore(
+func NewPgSignInRepository(
 	pool *pgxpool.Pool,
 	router *tenancy.Router,
 	policy identity.PasswordPolicy,
 	lifecycle tenancy.WorkspaceLifecycle,
-) *PgStore {
-	return &PgStore{
+) *PgSignInRepository {
+	return &PgSignInRepository{
 		pool:      pool,
 		router:    router,
 		policy:    policy,
@@ -41,7 +41,7 @@ func NewPgStore(
 	}
 }
 
-func (s *PgStore) Authenticate(
+func (s *PgSignInRepository) Authenticate(
 	ctx context.Context,
 	email, password string,
 	tenant *uuid.UUID,
@@ -49,27 +49,39 @@ func (s *PgStore) Authenticate(
 ) (*identity.Account, error) {
 	return identity.Authenticate(ctx, s.pool, email, password, tenant, now)
 }
-func (s *PgStore) FindAccountByID(ctx context.Context, id uuid.UUID) (*identity.Account, error) {
+
+func (s *PgSignInRepository) FindAccountByID(
+	ctx context.Context,
+	id uuid.UUID,
+) (*identity.Account, error) {
 	return identity.FindAccountByID(ctx, s.pool, id)
 }
-func (s *PgStore) FindAccountByEmail(ctx context.Context, email string) (*identity.Account, error) {
+
+func (s *PgSignInRepository) FindAccountByEmail(
+	ctx context.Context,
+	email string,
+) (*identity.Account, error) {
 	return identity.FindAccountByEmail(ctx, s.pool, email)
 }
 
-func (s *PgStore) Memberships(
+func (s *PgSignInRepository) Memberships(
 	ctx context.Context,
 	person uuid.UUID,
 ) ([]identity.Membership, error) {
 	return identity.Memberships(ctx, s.pool, person)
 }
-func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+
+func (s *PgSignInRepository) AccountOf(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) (uuid.UUID, error) {
 	return identity.AccountOf(ctx, s.pool, tenant, member)
 }
-func (s *PgStore) OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
+func (s *PgSignInRepository) OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
 	return identity.OwnerID(ctx, s.pool, tenant)
 }
 
-func (s *PgStore) UserEmail(ctx context.Context, tenant, member uuid.UUID) string {
+func (s *PgSignInRepository) UserEmail(ctx context.Context, tenant, member uuid.UUID) string {
 	tx, err := s.router.Begin(ctx, tenant)
 	if err != nil {
 		return ""
@@ -82,7 +94,7 @@ func (s *PgStore) UserEmail(ctx context.Context, tenant, member uuid.UUID) strin
 	return user.Email
 }
 
-func (s *PgStore) VerifyCurrentPassword(
+func (s *PgSignInRepository) VerifyCurrentPassword(
 	ctx context.Context,
 	person uuid.UUID,
 	pw string,
@@ -91,7 +103,7 @@ func (s *PgStore) VerifyCurrentPassword(
 	return identity.VerifyCurrentPassword(ctx, s.pool, person, pw, now)
 }
 
-func (s *PgStore) CheckPassword(
+func (s *PgSignInRepository) CheckPassword(
 	ctx context.Context,
 	person uuid.UUID,
 	pw string,
@@ -103,14 +115,14 @@ func (s *PgStore) CheckPassword(
 	return identity.CheckPasswordPolicy(ctx, s.pool, person, pw, s.policy, tenant)
 }
 
-func (s *PgStore) RequiredPasswordLength(
+func (s *PgSignInRepository) RequiredPasswordLength(
 	ctx context.Context,
 	person, tenant uuid.UUID,
 ) (int, error) {
 	return identity.RequiredPasswordLength(ctx, s.pool, person, s.policy, tenant)
 }
 
-func (s *PgStore) SetPassword(
+func (s *PgSignInRepository) SetPassword(
 	ctx context.Context,
 	person uuid.UUID,
 	pw string,
@@ -119,11 +131,11 @@ func (s *PgStore) SetPassword(
 	return identity.SetPassword(ctx, s.pool, person, pw, now)
 }
 
-func (s *PgStore) PurgeSessions(ctx context.Context, now time.Time) error {
+func (s *PgSignInRepository) PurgeSessions(ctx context.Context, now time.Time) error {
 	return identity.PurgeSessions(ctx, s.pool, now)
 }
 
-func (s *PgStore) CreateSession(
+func (s *PgSignInRepository) CreateSession(
 	ctx context.Context,
 	session identity.NewSession,
 	now time.Time,
@@ -131,7 +143,7 @@ func (s *PgStore) CreateSession(
 	return identity.CreateSession(ctx, s.pool, session, now)
 }
 
-func (s *PgStore) RevokeSession(
+func (s *PgSignInRepository) RevokeSession(
 	ctx context.Context,
 	person, session uuid.UUID,
 	now time.Time,
@@ -139,7 +151,7 @@ func (s *PgStore) RevokeSession(
 	return identity.RevokeSession(ctx, s.pool, person, session, now)
 }
 
-func (s *PgStore) ExtendSession(
+func (s *PgSignInRepository) ExtendSession(
 	ctx context.Context,
 	session uuid.UUID,
 	ttl time.Duration,
@@ -148,7 +160,7 @@ func (s *PgStore) ExtendSession(
 	return identity.ExtendSession(ctx, s.pool, session, ttl, now)
 }
 
-func (s *PgStore) RecordSignIn(
+func (s *PgSignInRepository) RecordSignIn(
 	ctx context.Context,
 	person, member, tenant uuid.UUID,
 	now time.Time,
@@ -156,25 +168,25 @@ func (s *PgStore) RecordSignIn(
 	return identity.RecordSignIn(ctx, s.pool, person, member, tenant, now)
 }
 
-func (s *PgStore) MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error) {
+func (s *PgSignInRepository) MFAEnabled(ctx context.Context, person uuid.UUID) (bool, error) {
 	return identity.MFAEnabled(ctx, s.pool, person)
 }
 
-func (s *PgStore) SecondFactors(
+func (s *PgSignInRepository) SecondFactors(
 	ctx context.Context,
 	person uuid.UUID,
 ) (identity.SecondFactors, error) {
 	return identity.SecondFactorsOf(ctx, s.pool, person)
 }
 
-func (s *PgStore) WebAuthnKeys(
+func (s *PgSignInRepository) WebAuthnKeys(
 	ctx context.Context,
 	person uuid.UUID,
 ) ([]identity.WebAuthnKey, error) {
 	return identity.WebAuthnKeys(ctx, s.pool, person)
 }
 
-func (s *PgStore) SaveCeremony(
+func (s *PgSignInRepository) SaveCeremony(
 	ctx context.Context,
 	person uuid.UUID,
 	kind string,
@@ -184,7 +196,7 @@ func (s *PgStore) SaveCeremony(
 	return identity.SaveCeremony(ctx, s.pool, person, kind, session, expires, now)
 }
 
-func (s *PgStore) TakeCeremony(
+func (s *PgSignInRepository) TakeCeremony(
 	ctx context.Context,
 	person uuid.UUID,
 	kind string,
@@ -193,7 +205,7 @@ func (s *PgStore) TakeCeremony(
 	return identity.TakeCeremony(ctx, s.pool, person, kind, now)
 }
 
-func (s *PgStore) UseWebAuthnKey(
+func (s *PgSignInRepository) UseWebAuthnKey(
 	ctx context.Context,
 	person uuid.UUID,
 	credentialID []byte,
@@ -204,11 +216,11 @@ func (s *PgStore) UseWebAuthnKey(
 	return identity.UseWebAuthnKey(ctx, s.pool, person, credentialID, signCount, backupState, now)
 }
 
-func (s *PgStore) PurgeChallenges(ctx context.Context, now time.Time) error {
+func (s *PgSignInRepository) PurgeChallenges(ctx context.Context, now time.Time) error {
 	return identity.PurgeChallenges(ctx, s.pool, now)
 }
 
-func (s *PgStore) CreateChallenge(
+func (s *PgSignInRepository) CreateChallenge(
 	ctx context.Context,
 	person uuid.UUID,
 	tenant *uuid.UUID,
@@ -218,23 +230,23 @@ func (s *PgStore) CreateChallenge(
 	return identity.CreateChallenge(ctx, s.pool, person, tenant, purpose, now)
 }
 
-func (s *PgStore) LookupChallenge(
+func (s *PgSignInRepository) LookupChallenge(
 	ctx context.Context,
 	token, purpose string,
 	now time.Time,
 ) (*identity.Challenge, error) {
 	return identity.LookupChallenge(ctx, s.pool, token, purpose, now)
 }
-func (s *PgStore) FailChallenge(ctx context.Context, token string) error {
+func (s *PgSignInRepository) FailChallenge(ctx context.Context, token string) error {
 	return identity.FailChallenge(ctx, s.pool, token)
 }
-func (s *PgStore) ConsumeChallenge(ctx context.Context, token string) error {
+func (s *PgSignInRepository) ConsumeChallenge(ctx context.Context, token string) error {
 	return identity.ConsumeChallenge(ctx, s.pool, token)
 }
 
 // VerifyMFA runs in its own transaction so a wrong code is counted (committed) although the call fails,
 // while any other failure rolls back.
-func (s *PgStore) VerifyMFA(
+func (s *PgSignInRepository) VerifyMFA(
 	ctx context.Context,
 	person uuid.UUID,
 	code string,
@@ -254,7 +266,7 @@ func (s *PgStore) VerifyMFA(
 	return tx.Commit(ctx)
 }
 
-func (s *PgStore) BeginMFAEnrollment(
+func (s *PgSignInRepository) BeginMFAEnrollment(
 	ctx context.Context,
 	person uuid.UUID,
 	account string,
@@ -263,7 +275,7 @@ func (s *PgStore) BeginMFAEnrollment(
 	return identity.BeginMFAEnrollment(ctx, s.pool, person, account, now)
 }
 
-func (s *PgStore) ConfirmMFAEnrollment(
+func (s *PgSignInRepository) ConfirmMFAEnrollment(
 	ctx context.Context,
 	person uuid.UUID,
 	code string,
@@ -281,14 +293,14 @@ func (s *PgStore) ConfirmMFAEnrollment(
 	return codes, tx.Commit(ctx)
 }
 
-func (s *PgStore) PasskeyOwner(
+func (s *PgSignInRepository) PasskeyOwner(
 	ctx context.Context,
 	credentialID, userHandle []byte,
 ) (uuid.UUID, []identity.WebAuthnKey, error) {
 	return identity.PasskeyOwner(ctx, s.pool, credentialID, userHandle)
 }
 
-func (s *PgStore) SaveAnonymousCeremony(
+func (s *PgSignInRepository) SaveAnonymousCeremony(
 	ctx context.Context,
 	kind string,
 	session []byte,
@@ -297,7 +309,7 @@ func (s *PgStore) SaveAnonymousCeremony(
 	return identity.SaveAnonymousCeremony(ctx, s.pool, kind, session, expires, now)
 }
 
-func (s *PgStore) TakeAnonymousCeremony(
+func (s *PgSignInRepository) TakeAnonymousCeremony(
 	ctx context.Context,
 	id uuid.UUID,
 	kind string,
@@ -306,7 +318,7 @@ func (s *PgStore) TakeAnonymousCeremony(
 	return identity.TakeAnonymousCeremony(ctx, s.pool, id, kind, now)
 }
 
-func (s *PgStore) EnrollWebAuthnKey(
+func (s *PgSignInRepository) EnrollWebAuthnKey(
 	ctx context.Context,
 	person uuid.UUID,
 	key identity.WebAuthnKey,
@@ -327,7 +339,7 @@ func (s *PgStore) EnrollWebAuthnKey(
 	return codes, tx.Commit(ctx)
 }
 
-func (s *PgStore) FindInvitation(
+func (s *PgSignInRepository) FindInvitation(
 	ctx context.Context,
 	token string,
 	now time.Time,
@@ -335,14 +347,14 @@ func (s *PgStore) FindInvitation(
 	return identity.FindInvitation(ctx, s.pool, token, now)
 }
 
-func (s *PgStore) CanSetPasswordOnAccept(
+func (s *PgSignInRepository) CanSetPasswordOnAccept(
 	ctx context.Context,
 	person, member uuid.UUID,
 ) (bool, error) {
 	return identity.CanSetPasswordOnAccept(ctx, s.pool, person, member)
 }
 
-func (s *PgStore) AcceptInvitation(
+func (s *PgSignInRepository) AcceptInvitation(
 	ctx context.Context,
 	inv *identity.Invitation,
 	setPassword bool,
@@ -376,7 +388,7 @@ func (s *PgStore) AcceptInvitation(
 	return tx.Commit(ctx)
 }
 
-func (s *PgStore) CreatePasswordReset(
+func (s *PgSignInRepository) CreatePasswordReset(
 	ctx context.Context,
 	person uuid.UUID,
 	now time.Time,
@@ -384,7 +396,7 @@ func (s *PgStore) CreatePasswordReset(
 	return identity.CreatePasswordReset(ctx, s.pool, person, now)
 }
 
-func (s *PgStore) ResetPassword(
+func (s *PgSignInRepository) ResetPassword(
 	ctx context.Context,
 	token, password string,
 	now time.Time,
@@ -394,37 +406,54 @@ func (s *PgStore) ResetPassword(
 	return err
 }
 
-func (s *PgStore) ConsumeDeletionCancelToken(
+func (s *PgSignInRepository) ConsumeDeletionCancelToken(
 	ctx context.Context,
 	token string,
 	now time.Time,
 ) (uuid.UUID, error) {
 	return identity.ConsumeDeletionCancelToken(ctx, s.pool, token, now)
 }
-func (s *PgStore) CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error {
+
+func (s *PgSignInRepository) CancelDeletion(
+	ctx context.Context,
+	tenant uuid.UUID,
+	now time.Time,
+) error {
 	return s.lifecycle.CancelDeletion(ctx, tenant, now)
 }
 
-func (s *PgStore) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {
+func (s *PgSignInRepository) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {
 	return sso.SSOEnforced(ctx, s.pool, tenant)
 }
-func (s *PgStore) TenantsForEmailDomain(ctx context.Context, domain string) ([]uuid.UUID, error) {
+
+func (s *PgSignInRepository) TenantsForEmailDomain(
+	ctx context.Context,
+	domain string,
+) ([]uuid.UUID, error) {
 	return sso.TenantsForEmailDomain(ctx, s.pool, domain)
 }
-func (s *PgStore) ProviderOf(ctx context.Context, tenant uuid.UUID) (string, error) {
+func (s *PgSignInRepository) ProviderOf(ctx context.Context, tenant uuid.UUID) (string, error) {
 	return sso.ProviderOf(ctx, s.pool, tenant)
 }
-func (s *PgStore) OidcConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, error) {
+
+func (s *PgSignInRepository) OidcConfigFor(
+	ctx context.Context,
+	tenant uuid.UUID,
+) (*sso.OidcConfig, error) {
 	return sso.OidcConfigFor(ctx, s.pool, tenant)
 }
-func (s *PgStore) SamlConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, error) {
+
+func (s *PgSignInRepository) SamlConfigFor(
+	ctx context.Context,
+	tenant uuid.UUID,
+) (*sso.SamlConfig, error) {
 	return sso.SamlConfigFor(ctx, s.pool, tenant)
 }
-func (s *PgStore) ClientSecret(ctx context.Context, ref string) (string, error) {
+func (s *PgSignInRepository) ClientSecret(ctx context.Context, ref string) (string, error) {
 	return s.router.Secrets().GetSecret(ctx, ref)
 }
 
-func (s *PgStore) CreateSSOState(
+func (s *PgSignInRepository) CreateSSOState(
 	ctx context.Context,
 	tenant uuid.UUID,
 	state, nonce, verifier string,
@@ -433,7 +462,7 @@ func (s *PgStore) CreateSSOState(
 	return sso.CreateSSOState(ctx, s.pool, tenant, state, nonce, verifier, now)
 }
 
-func (s *PgStore) ConsumeSSOState(
+func (s *PgSignInRepository) ConsumeSSOState(
 	ctx context.Context,
 	state string,
 	now time.Time,
@@ -441,7 +470,7 @@ func (s *PgStore) ConsumeSSOState(
 	return sso.ConsumeSSOState(ctx, s.pool, state, now)
 }
 
-func (s *PgStore) DomainVerifiedFor(
+func (s *PgSignInRepository) DomainVerifiedFor(
 	ctx context.Context,
 	tenant uuid.UUID,
 	address string,
@@ -449,7 +478,7 @@ func (s *PgStore) DomainVerifiedFor(
 	return sso.DomainVerifiedFor(ctx, s.pool, tenant, address)
 }
 
-func (s *PgStore) FindExternalMember(
+func (s *PgSignInRepository) FindExternalMember(
 	ctx context.Context,
 	tenant uuid.UUID,
 	provider, subject string,
@@ -457,7 +486,7 @@ func (s *PgStore) FindExternalMember(
 	return identity.FindExternalMember(ctx, s.pool, tenant, provider, subject)
 }
 
-func (s *PgStore) MemberByEmail(
+func (s *PgSignInRepository) MemberByEmail(
 	ctx context.Context,
 	tenant uuid.UUID,
 	email string,
@@ -465,7 +494,7 @@ func (s *PgStore) MemberByEmail(
 	return identity.MemberByEmail(ctx, s.pool, tenant, email)
 }
 
-func (s *PgStore) LinkExternalSubject(
+func (s *PgSignInRepository) LinkExternalSubject(
 	ctx context.Context,
 	tenant, member uuid.UUID,
 	provider, subject string,
@@ -473,7 +502,7 @@ func (s *PgStore) LinkExternalSubject(
 	return identity.LinkExternalSubject(ctx, s.pool, tenant, member, provider, subject)
 }
 
-func (s *PgStore) AddExternalMember(
+func (s *PgSignInRepository) AddExternalMember(
 	ctx context.Context,
 	tenant uuid.UUID,
 	email, provider, subject, defaultRole string,
@@ -494,12 +523,26 @@ func (s *PgStore) AddExternalMember(
 	}
 	return m, nil
 }
-func (s *PgStore) RolesOf(ctx context.Context, tenant, member uuid.UUID) ([]string, error) {
+
+func (s *PgSignInRepository) RolesOf(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) ([]string, error) {
 	return rolestore.GetRolesForUser(ctx, s.pool, tenant, member)
 }
-func (s *PgStore) AssignRole(ctx context.Context, tenant, member uuid.UUID, role string) error {
+
+func (s *PgSignInRepository) AssignRole(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+	role string,
+) error {
 	return rolestore.AssignRole(ctx, s.pool, tenant, member, role, nil)
 }
-func (s *PgStore) RevokeRole(ctx context.Context, tenant, member uuid.UUID, role string) error {
+
+func (s *PgSignInRepository) RevokeRole(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+	role string,
+) error {
 	return rolestore.RevokeRole(ctx, s.pool, tenant, member, role)
 }

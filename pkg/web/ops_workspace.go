@@ -34,7 +34,11 @@ type searchAuditIn struct {
 func registerWorkspaceOperations(api huma.API, state *State, cfg admin.IdentityConfig) {
 	deps := kernel.Deps{Cfg: cfg}
 	registerAuditTrailOperations(api, state, trail.New(cfg.Audit))
-	registerSupportAccessOperations(api, state, support.New(support.NewPgStore(deps), deps))
+	registerSupportAccessOperations(
+		api,
+		state,
+		support.New(support.NewPgSupportRepository(deps), deps),
+	)
 	registerOwnerOperations(api, state, admin.NewOwnerService(cfg))
 	registerSsoOperations(api, state, admin.NewSsoService(cfg))
 }

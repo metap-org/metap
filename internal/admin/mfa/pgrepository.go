@@ -12,25 +12,28 @@ import (
 	"github.com/metap-org/metap/pkg/auth/webauthn"
 )
 
-// DB is what PgStore needs: queries, and transactions for the two checks that act on a code.
+// DB is what PgMFARepository needs: queries, and transactions for the two checks that act on a code.
 type DB interface {
 	identity.DBTX
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// PgStore keeps the factor in the shared identity database.
-type PgStore struct{ db DB }
+// PgMFARepository keeps the factor in the shared identity database.
+type PgMFARepository struct{ db DB }
 
-// PgStore is checked against the interface at compile time.
-var _ MFARepository = (*PgStore)(nil)
+// PgMFARepository is checked against the interface at compile time.
+var _ MFARepository = (*PgMFARepository)(nil)
 
-func NewPgStore(db DB) *PgStore { return &PgStore{db: db} }
+func NewPgMFARepository(db DB) *PgMFARepository { return &PgMFARepository{db: db} }
 
-func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {
+func (s *PgMFARepository) AccountOf(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) (uuid.UUID, error) {
 	return identity.AccountOf(ctx, s.db, tenant, member)
 }
 
-func (s *PgStore) Email(ctx context.Context, id uuid.UUID) (string, error) {
+func (s *PgMFARepository) Email(ctx context.Context, id uuid.UUID) (string, error) {
 	ident, err := identity.FindAccountByID(ctx, s.db, id)
 	if err != nil {
 		return "", err
@@ -38,7 +41,7 @@ func (s *PgStore) Email(ctx context.Context, id uuid.UUID) (string, error) {
 	return ident.Email, nil
 }
 
-func (s *PgStore) Status(ctx context.Context, id uuid.UUID) (bool, int, error) {
+func (s *PgMFARepository) Status(ctx context.Context, id uuid.UUID) (bool, int, error) {
 	on, err := identity.MFAEnabled(ctx, s.db, id)
 	if err != nil || !on {
 		return false, 0, err
@@ -47,7 +50,7 @@ func (s *PgStore) Status(ctx context.Context, id uuid.UUID) (bool, int, error) {
 	return true, left, err
 }
 
-func (s *PgStore) Begin(
+func (s *PgMFARepository) Begin(
 	ctx context.Context,
 	id uuid.UUID,
 	account string,
@@ -56,7 +59,7 @@ func (s *PgStore) Begin(
 	return identity.BeginMFAEnrollment(ctx, s.db, id, account, now)
 }
 
-func (s *PgStore) Confirm(
+func (s *PgMFARepository) Confirm(
 	ctx context.Context,
 	id uuid.UUID,
 	code string,
@@ -71,7 +74,12 @@ func (s *PgStore) Confirm(
 	return codes, err
 }
 
-func (s *PgStore) Disable(ctx context.Context, id uuid.UUID, code string, now time.Time) error {
+func (s *PgMFARepository) Disable(
+	ctx context.Context,
+	id uuid.UUID,
+	code string,
+	now time.Time,
+) error {
 	return s.inTx(ctx, func(db identity.DBTX) error {
 		if err := identity.VerifyMFA(ctx, db, id, code, now); err != nil {
 			return err
@@ -80,7 +88,7 @@ func (s *PgStore) Disable(ctx context.Context, id uuid.UUID, code string, now ti
 	})
 }
 
-func (s *PgStore) Regenerate(
+func (s *PgMFARepository) Regenerate(
 	ctx context.Context,
 	id uuid.UUID,
 	code string,
@@ -100,7 +108,7 @@ func (s *PgStore) Regenerate(
 
 // inTx runs fn in one transaction on the shared database. A wrong code is committed with its count:
 // rolling it back would undo the very counter that stops guessing.
-func (s *PgStore) inTx(ctx context.Context, fn func(db identity.DBTX) error) error {
+func (s *PgMFARepository) inTx(ctx context.Context, fn func(db identity.DBTX) error) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -123,11 +131,11 @@ func attemptCounts(err error) bool {
 		errors.Is(err, identity.ErrLocked)
 }
 
-func (s *PgStore) Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error) {
+func (s *PgMFARepository) Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKey, error) {
 	return identity.WebAuthnKeys(ctx, s.db, id)
 }
 
-func (s *PgStore) SaveRegistration(
+func (s *PgMFARepository) SaveRegistration(
 	ctx context.Context,
 	id uuid.UUID,
 	passkey bool,
@@ -165,7 +173,7 @@ func prove(
 	return identity.VerifyMFA(ctx, db, id, proof.Code, now)
 }
 
-func (s *PgStore) AddKey(
+func (s *PgMFARepository) AddKey(
 	ctx context.Context,
 	id uuid.UUID,
 	proof Proof,
@@ -226,11 +234,11 @@ func (s *PgStore) AddKey(
 	return key, recovery, err
 }
 
-func (s *PgStore) RenameKey(ctx context.Context, id, key uuid.UUID, name string) error {
+func (s *PgMFARepository) RenameKey(ctx context.Context, id, key uuid.UUID, name string) error {
 	return identity.RenameWebAuthnKey(ctx, s.db, id, key, name)
 }
 
-func (s *PgStore) RemoveKey(
+func (s *PgMFARepository) RemoveKey(
 	ctx context.Context,
 	id, key uuid.UUID,
 	proof Proof,
@@ -244,7 +252,7 @@ func (s *PgStore) RemoveKey(
 	})
 }
 
-func (s *PgStore) SaveStepUp(
+func (s *PgMFARepository) SaveStepUp(
 	ctx context.Context,
 	id uuid.UUID,
 	session []byte,
@@ -255,7 +263,7 @@ func (s *PgStore) SaveStepUp(
 	)
 }
 
-func (s *PgStore) FinishStepUp(
+func (s *PgMFARepository) FinishStepUp(
 	ctx context.Context,
 	id uuid.UUID,
 	verify AssertionVerifier,

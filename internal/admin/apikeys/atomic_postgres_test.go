@@ -66,7 +66,7 @@ func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrate
 			admin := member.ID
 
 			svc := New(
-				NewPgStore(kernel.IdentityDB{Pool: small}),
+				NewPgAPIKeyRepository(kernel.IdentityDB{Pool: small}),
 				nil,
 				nil,
 				nil,
@@ -102,7 +102,7 @@ func TestTheKeyAndItsAuditEntryCommitAndRollBackTogetherWhateverTheTenantsStrate
 				UserID:   admin.String(),
 			})
 			require.NoError(t, err)
-			store := NewPgStore(kernel.IdentityDB{Pool: small})
+			store := NewPgAPIKeyRepository(kernel.IdentityDB{Pool: small})
 			err = unit.Step(ctx, "doomed", func(ctx context.Context) error {
 				if _, _, err := store.Create(
 					ctx,

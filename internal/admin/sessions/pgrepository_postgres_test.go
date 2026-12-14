@@ -14,12 +14,12 @@ import (
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
-func TestPgStoreMeetsTheContract(t *testing.T) {
+func TestPgRepositoryMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(t *testing.T) fixture {
 		pool := testkit.NewPostgres(t)
 		ctx := context.Background()
 		return fixture{
-			SessionRepository: NewPgStore(pool),
+			SessionRepository: NewPgSessionRepository(pool),
 			person: func(tenant uuid.UUID) uuid.UUID {
 				m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
 					TenantID: tenant,

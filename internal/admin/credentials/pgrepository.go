@@ -12,13 +12,15 @@ import (
 	"github.com/metap-org/metap/pkg/jobs/cron"
 )
 
-// PgStore keeps credential rows in meta_tenant_credentials.
-type PgStore struct{ deps kernel.Deps }
+// PgCredentialRepository keeps credential rows in meta_tenant_credentials.
+type PgCredentialRepository struct{ deps kernel.Deps }
 
-// PgStore is checked against the interface at compile time.
-var _ CredentialRepository = (*PgStore)(nil)
+// PgCredentialRepository is checked against the interface at compile time.
+var _ CredentialRepository = (*PgCredentialRepository)(nil)
 
-func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
+func NewPgCredentialRepository(deps kernel.Deps) *PgCredentialRepository {
+	return &PgCredentialRepository{deps: deps}
+}
 
 const columns = `id, name, description, kind, source, username, created_at, updated_at`
 
@@ -45,7 +47,7 @@ func nameTaken(err error) error {
 	return err
 }
 
-func (s *PgStore) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
+func (s *PgCredentialRepository) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
 	c, err := scan(s.deps.DB().QueryRow(ctx,
 		`SELECT `+columns+` FROM meta_tenant_credentials WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -54,7 +56,7 @@ func (s *PgStore) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
 	return c, err
 }
 
-func (s *PgStore) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
+func (s *PgCredentialRepository) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
 	rows, err := s.deps.DB().Query(ctx,
 		`SELECT `+columns+` FROM meta_tenant_credentials ORDER BY lower(name)`)
 	if err != nil {
@@ -72,26 +74,31 @@ func (s *PgStore) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
 	return list, rows.Err()
 }
 
-func (s *PgStore) Insert(ctx context.Context, tenant uuid.UUID, r Row, createdBy *uuid.UUID) error {
+func (s *PgCredentialRepository) Insert(
+	ctx context.Context,
+	tenant uuid.UUID,
+	r Row,
+	createdBy *uuid.UUID,
+) error {
 	_, err := s.deps.DB().
 		Exec(ctx, `INSERT INTO meta_tenant_credentials (id, name, description, kind, source, username, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, r.ID, r.Name, r.Description, r.Kind, r.Source, r.Username, createdBy)
 	return nameTaken(err)
 }
 
-func (s *PgStore) Update(ctx context.Context, tenant uuid.UUID, r Row) error {
+func (s *PgCredentialRepository) Update(ctx context.Context, tenant uuid.UUID, r Row) error {
 	_, err := s.deps.DB().Exec(ctx, `UPDATE meta_tenant_credentials
 		SET name = $2, description = $3, source = $4, username = $5, updated_at = now() WHERE id = $1`,
 		r.ID, r.Name, r.Description, r.Source, r.Username)
 	return nameTaken(err)
 }
 
-func (s *PgStore) Delete(ctx context.Context, tenant, id uuid.UUID) error {
+func (s *PgCredentialRepository) Delete(ctx context.Context, tenant, id uuid.UUID) error {
 	_, err := s.deps.DB().Exec(ctx, `DELETE FROM meta_tenant_credentials WHERE id = $1`, id)
 	return err
 }
 
-func (s *PgStore) Usage(
+func (s *PgCredentialRepository) Usage(
 	ctx context.Context,
 	tenant uuid.UUID,
 ) (map[uuid.UUID][]*CredentialUse, error) {

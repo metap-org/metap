@@ -9,7 +9,7 @@ import (
 )
 
 // runStoreContract is what every PreferenceRepository must do, run against the in-memory store (unit tests) and
-// against PgStore (integration tests), so the two cannot drift apart.
+// against PgPreferenceRepository (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newStore func(t *testing.T) PreferenceRepository) {
 	ctx := context.Background()
 

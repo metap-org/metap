@@ -54,7 +54,7 @@ func TestAWrongCodeStillCountsAndARightOneIsAuditedWithItsChange(t *testing.T) {
 	})
 	require.NoError(t, err)
 	svc := New(
-		NewPgStore(kernel.IdentityDB{Pool: small}),
+		NewPgMFARepository(kernel.IdentityDB{Pool: small}),
 		nil,
 		nil,
 	).WithSink(action.NewSink(router))
