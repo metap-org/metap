@@ -206,6 +206,7 @@ const (
 	AuthPasswordMinLength          = "auth.passwordMinLength"
 	AuthRequireMFA                 = "auth.requireMfa"
 	AuthWebAuthnEnabled            = "auth.webauthnEnabled"
+	AuthPasskeyLoginEnabled        = "auth.passkeyLoginEnabled"
 	AuthAPIKeyMaxLifetimeDays      = "auth.apiKeyMaxLifetimeDays"
 	AuthMaxConcurrentSessions      = "auth.maxConcurrentSessions"
 	CronWebhookAuthorization       = "cron.webhookAuthorization"
@@ -278,6 +279,15 @@ var Registry = []KeyDef{
 	// still work.
 	{
 		Key:      AuthWebAuthnEnabled,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return json.RawMessage("true") },
+		Validate: boolValue,
+	},
+	// Members of this tenant may sign in with a passkey, without a password (roadmap 131). Off refuses
+	// that sign-in into this tenant; the keys stay and still work as a second factor
+	// (auth.webauthnEnabled off turns both off).
+	{
+		Key:      AuthPasskeyLoginEnabled,
 		Level:    LevelTenant,
 		Default:  func() json.RawMessage { return json.RawMessage("true") },
 		Validate: boolValue,
