@@ -1,6 +1,6 @@
 // Package ssoconfig is a tenant connecting its identity provider over OpenID Connect or SAML (roadmap
 // 115 M7) as an administrative slice: types.go, rules.go (what a configuration may hold, the wire
-// forms), store.go with its Postgres adapter, and this file. The provider is reached only through
+// forms), the repository interface with its Postgres adapter, and this file. The provider is reached only through
 // Provider, so saving a configuration can be tried without a network. Changing a configuration
 // creates durable access, so a support session cannot (kernel.Deps.AdminDurable).
 package ssoconfig

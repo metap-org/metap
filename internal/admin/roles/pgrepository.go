@@ -10,16 +10,20 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-// PgStore keeps roles in the tenant's own database (through the router) and counts holders on the
+// PgRoleRepository keeps roles in the tenant's own database (through the router) and counts holders on the
 // shared identity database.
-type PgStore struct{ deps kernel.Deps }
+type PgRoleRepository struct{ deps kernel.Deps }
 
-// PgStore is checked against the interface at compile time.
-var _ RoleRepository = (*PgStore)(nil)
+// PgRoleRepository is checked against the interface at compile time.
+var _ RoleRepository = (*PgRoleRepository)(nil)
 
-func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
+func NewPgRoleRepository(
+	deps kernel.Deps,
+) *PgRoleRepository {
+	return &PgRoleRepository{deps: deps}
+}
 
-func (s *PgStore) tx(
+func (s *PgRoleRepository) tx(
 	ctx context.Context,
 	tenant uuid.UUID,
 	fn func(db rolestore.DBTX) error,
@@ -32,7 +36,7 @@ func (s *PgStore) tx(
 	})
 }
 
-func (s *PgStore) Catalog(
+func (s *PgRoleRepository) Catalog(
 	ctx context.Context,
 	tenant uuid.UUID,
 	search string,
@@ -48,7 +52,7 @@ func (s *PgStore) Catalog(
 	return
 }
 
-func (s *PgStore) Get(
+func (s *PgRoleRepository) Get(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name string,
@@ -64,7 +68,7 @@ func (s *PgStore) Get(
 	return
 }
 
-func (s *PgStore) Role(
+func (s *PgRoleRepository) Role(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name string,
@@ -77,7 +81,7 @@ func (s *PgStore) Role(
 	return
 }
 
-func (s *PgStore) ActiveHolders(
+func (s *PgRoleRepository) ActiveHolders(
 	ctx context.Context,
 	tenant uuid.UUID,
 	names []string,
@@ -113,7 +117,7 @@ func (s *PgStore) ActiveHolders(
 	return out, nil
 }
 
-func (s *PgStore) HolderEmails(
+func (s *PgRoleRepository) HolderEmails(
 	ctx context.Context,
 	tenant uuid.UUID,
 	ids []uuid.UUID,
@@ -133,7 +137,7 @@ func (s *PgStore) HolderEmails(
 	return out, nil
 }
 
-func (s *PgStore) Create(
+func (s *PgRoleRepository) Create(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name, label, description, copyFrom string,
@@ -171,7 +175,7 @@ func (s *PgStore) Create(
 	return
 }
 
-func (s *PgStore) Update(
+func (s *PgRoleRepository) Update(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name, label, description string,
@@ -187,7 +191,7 @@ func (s *PgStore) Update(
 	return
 }
 
-func (s *PgStore) Usage(
+func (s *PgRoleRepository) Usage(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name string,
@@ -206,13 +210,13 @@ func (s *PgStore) Usage(
 	return
 }
 
-func (s *PgStore) Delete(ctx context.Context, tenant uuid.UUID, name string) error {
+func (s *PgRoleRepository) Delete(ctx context.Context, tenant uuid.UUID, name string) error {
 	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		return rolestore.DeleteRole(ctx, db, tenant, name)
 	})
 }
 
-func (s *PgStore) Permissions(
+func (s *PgRoleRepository) Permissions(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name string,
@@ -231,7 +235,7 @@ func (s *PgStore) Permissions(
 	return
 }
 
-func (s *PgStore) ReplaceGrants(
+func (s *PgRoleRepository) ReplaceGrants(
 	ctx context.Context,
 	tenant uuid.UUID,
 	name string,

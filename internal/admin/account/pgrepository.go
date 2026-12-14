@@ -1,0 +1,54 @@
+package account
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/auth/identity"
+)
+
+// PgAccountRepository reads and writes the shared identity database.
+type PgAccountRepository struct{ deps kernel.Deps }
+
+// PgAccountRepository is checked against the interface at compile time.
+var _ AccountRepository = (*PgAccountRepository)(nil)
+
+func NewPgAccountRepository(deps kernel.Deps) *PgAccountRepository {
+	return &PgAccountRepository{deps: deps}
+}
+
+func (s *PgAccountRepository) db() kernel.IdentityDB { return s.deps.DB() }
+
+func (s *PgAccountRepository) Member(
+	ctx context.Context,
+	t, id uuid.UUID,
+) (*identity.Member, error) {
+	return identity.GetMember(ctx, s.db(), t, id)
+}
+func (s *PgAccountRepository) Rename(ctx context.Context, t, id uuid.UUID, name string) error {
+	return identity.UpdateMember(ctx, s.db(), t, id, name)
+}
+
+func (s *PgAccountRepository) AccountOf(
+	ctx context.Context,
+	t, member uuid.UUID,
+) (uuid.UUID, error) {
+	return identity.AccountOf(ctx, s.db(), t, member)
+}
+
+func (s *PgAccountRepository) Memberships(
+	ctx context.Context,
+	person uuid.UUID,
+) ([]identity.Membership, error) {
+	return identity.Memberships(ctx, s.db(), person)
+}
+
+func (s *PgAccountRepository) Members(
+	ctx context.Context,
+	t uuid.UUID,
+	q identity.ListQuery,
+) ([]identity.Member, int, error) {
+	return identity.ListMembers(ctx, s.db(), t, q)
+}

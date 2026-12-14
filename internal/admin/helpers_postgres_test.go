@@ -58,15 +58,22 @@ type testClient struct {
 func newTestClient(cfg IdentityConfig) *testClient {
 	return &testClient{
 		Admin:   NewUserService(cfg),
-		Roles:   roles.New(roles.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
+		Roles:   roles.New(roles.NewPgRoleRepository(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
 		Account: NewAccountService(cfg),
 		Trail:   trail.New(cfg.Audit),
-		Support: support.New(support.NewPgStore(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
-		Owner:   NewOwnerService(cfg),
-		SSO:     NewSsoService(cfg),
-		Mfa:     mfa.New(mfa.NewPgStore(cfg.Shared), kernel.StoreAuditor{Store: cfg.Audit}, nil),
+		Support: support.New(
+			support.NewPgSupportRepository(kernel.Deps{Cfg: cfg}),
+			kernel.Deps{Cfg: cfg},
+		),
+		Owner: NewOwnerService(cfg),
+		SSO:   NewSsoService(cfg),
+		Mfa: mfa.New(
+			mfa.NewPgMFARepository(cfg.Shared),
+			kernel.StoreAuditor{Store: cfg.Audit},
+			nil,
+		),
 		Keys: apikeys.New(
-			apikeys.NewPgStore(cfg.Shared),
+			apikeys.NewPgAPIKeyRepository(cfg.Shared),
 			kernel.StoreAuditor{Store: cfg.Audit},
 			cfg.APIKeyMaxDays,
 			nil,

@@ -383,7 +383,7 @@ func registerServiceAccountOperations(api huma.API, state *State, s *users.Servi
 		},
 	)
 	cfg := state.Identity
-	keys := apikeys.New(apikeys.NewPgStore(kernel.IdentityDB{Pool: cfg.Shared}), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil).
+	keys := apikeys.New(apikeys.NewPgAPIKeyRepository(kernel.IdentityDB{Pool: cfg.Shared}), kernel.StoreAuditor{Store: cfg.Audit}, cfg.APIKeyMaxDays, nil).
 		WithSink(action.NewSink(state.Router))
 	adminOp(
 		api,

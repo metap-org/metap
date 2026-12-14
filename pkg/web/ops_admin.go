@@ -255,13 +255,13 @@ func registerAdminOperations(api huma.API, state *State) {
 	cfg := *state.Identity
 	registerUserOperations(api, state, admin.NewUserService(cfg))
 	roleDeps := kernel.Deps{Cfg: cfg}
-	registerRoleOperations(api, state, roles.New(roles.NewPgStore(roleDeps), roleDeps))
+	registerRoleOperations(api, state, roles.New(roles.NewPgRoleRepository(roleDeps), roleDeps))
 	registerAccountOperations(api, state, admin.NewAccountService(cfg))
 	registerWorkspaceOperations(api, state, cfg)
 	credDeps := kernel.Deps{Cfg: cfg}
 	registerCredentialOperations(
 		api,
 		state,
-		credentials.New(credentials.NewPgStore(credDeps), cfg.Credentials, credDeps),
+		credentials.New(credentials.NewPgCredentialRepository(credDeps), cfg.Credentials, credDeps),
 	)
 }

@@ -1,5 +1,5 @@
 // Package preferences is the caller's own preferences row, as an administrative slice: types.go
-// (what goes over the wire), rules.go (decisions, no I/O), store.go (the port) and pgstore.go (its
+// (what goes over the wire), rules.go (decisions, no I/O), the repository interface (below) and pgthe repository interface (its
 // Postgres adapter), and this file, which only orchestrates: who is calling, the rule, the store.
 // The route and its access level are declared in internal/httpapi (operationAccess), the one table
 // of who may call what.
@@ -17,7 +17,7 @@ import (
 )
 
 // PreferenceRepository is where a member's preferences live. The service depends on this, not on a database, so
-// its tests run without one; PgStore is the production implementation.
+// its tests run without one; PgPreferenceRepository is the production implementation.
 type PreferenceRepository interface {
 	// Locale is the member's locale; DefaultLocale when none was ever saved.
 	Locale(ctx context.Context, tenant, user uuid.UUID) (string, error)

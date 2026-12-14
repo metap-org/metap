@@ -35,7 +35,11 @@ func registerPolicyOperations(api huma.API, state *State) {
 		Audit: state.Audit,
 		Sink:  action.NewSink(state.Router),
 	}}
-	s := policies.New(policies.NewPgStore(state.Permissions), state.ContextAttributesCache, deps)
+	s := policies.New(
+		policies.NewPgPolicyRepository(state.Permissions),
+		state.ContextAttributesCache,
+		deps,
+	)
 
 	adminOp(
 		api,
@@ -143,7 +147,7 @@ func registerConfigOperations(api huma.API, state *State) {
 		Sink:  action.NewSink(state.Router),
 	}}
 	s := settings.New(
-		settings.NewPgStore(
+		settings.NewPgSettingRepository(
 			state.Config,
 			state.Router,
 			settings.EffectiveConfigFunc(state.EffectiveConfig),
@@ -199,7 +203,7 @@ func registerConfigOperations(api huma.API, state *State) {
 	)
 
 	prefs := preferences.New(
-		preferences.NewPgStore(kernel.IdentityDB{Pool: state.Pool}),
+		preferences.NewPgPreferenceRepository(kernel.IdentityDB{Pool: state.Pool}),
 		state.Permissions,
 	)
 	adminOp(

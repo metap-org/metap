@@ -28,7 +28,7 @@ func ids(rows []identity.Session) map[uuid.UUID]bool {
 }
 
 // runStoreContract is what every SessionRepository must do, run against the in-memory store (unit tests) and
-// against PgStore (integration tests), so the two cannot drift apart.
+// against PgSessionRepository (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)

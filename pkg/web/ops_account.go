@@ -53,7 +53,7 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 			})
 		},
 	)
-	mfaSvc := mfa.New(mfa.NewPgStore(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
+	mfaSvc := mfa.New(mfa.NewPgMFARepository(kernel.IdentityDB{Pool: state.Identity.Shared}), kernel.StoreAuditor{Store: state.Identity.Audit}, nil).
 		WithSink(action.NewSink(state.Router)).
 		WithWebAuthn(state.WebAuthn).
 		WithEnabled(func(ctx context.Context, tenant uuid.UUID) bool {

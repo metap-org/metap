@@ -53,7 +53,7 @@ func newKeyWorld(t *testing.T) keyWorld {
 	})
 	require.NoError(t, err)
 	router := tenancy.NewSingleDatabaseRouter(pool, secrets.EnvStore{})
-	svc := New(NewPgStore(kernel.IdentityDB{Pool: pool}), nil, nil).
+	svc := New(NewPgMFARepository(kernel.IdentityDB{Pool: pool}), nil, nil).
 		WithSink(action.NewSink(router)).
 		WithWebAuthn(ceremonies)
 	ctx := kernel.WithCaller(context.Background(), &permission.RequestContext{
@@ -273,7 +273,7 @@ func TestKeysAreAuditedWithoutTheirContent(t *testing.T) {
 
 func TestWithoutARelyingPartyTheEndpointsAnswerDisabled(t *testing.T) {
 	w := newKeyWorld(t)
-	off := New(NewPgStore(kernel.IdentityDB{Pool: w.pool}), nil, nil)
+	off := New(NewPgMFARepository(kernel.IdentityDB{Pool: w.pool}), nil, nil)
 	_, err := off.BeginWebauthn(w.ctx, nil)
 	status, code := codeOf(t, err)
 	require.Equal(t, http.StatusNotImplemented, status)

@@ -48,7 +48,7 @@ func TestSCIMGroupsAreRoles(t *testing.T) {
 	testkit.SeedRole(t, pool, tenant, owner.ID, "admin")
 	userSvc := admin.NewUserService(idCfg)
 	keys := apikeys.New(
-		apikeys.NewPgStore(idCfg.Shared),
+		apikeys.NewPgAPIKeyRepository(idCfg.Shared),
 		kernel.StoreAuditor{Store: idCfg.Audit},
 		idCfg.APIKeyMaxDays,
 		nil,
