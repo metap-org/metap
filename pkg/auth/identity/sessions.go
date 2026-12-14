@@ -25,7 +25,21 @@ type Session struct {
 	ExpiresAt  time.Time
 	IP         string
 	UserAgent  string
+	// SignInMethod is how the session was opened (the SignIn* constants); "" for sessions that
+	// predate the column.
+	SignInMethod string
 }
+
+// How a session was opened. password_code and password_key are a password followed by a second factor
+// (an app or recovery code, a security key); passkey is a passkey alone.
+const (
+	SignInPassword     = "password"
+	SignInPasswordCode = "password_code"
+	SignInPasswordKey  = "password_key"
+	SignInPasskey      = "passkey"
+	SignInSSO          = "sso"
+	SignInInvitation   = "invitation"
+)
 
 func clip(s string, n int) string {
 	s = strings.TrimSpace(s)
@@ -43,6 +57,8 @@ type NewSession struct {
 	TTL       time.Duration
 	IP        string
 	UserAgent string
+	// Method is how the person signed in (the SignIn* constants).
+	Method string
 	// MaxActive caps the account's live sessions (auth.maxConcurrentSessions): the oldest ones beyond
 	// it are revoked when this one is created. 0 is no cap.
 	MaxActive int
@@ -57,9 +73,11 @@ func CreateSession(
 ) (uuid.UUID, error) {
 	accountID, memberID, ttl, ip, userAgent := s.AccountID, s.MemberID, s.TTL, s.IP, s.UserAgent
 	var id uuid.UUID
-	err := db.QueryRow(ctx, `INSERT INTO meta_sessions (user_id, member_id, created_at, last_seen_at, expires_at, ip, user_agent)
-		VALUES ($1,$2,$3,$3,$4,$5,$6) RETURNING id`,
-		accountID, memberID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)), nullIfEmpty(clip(userAgent, 300))).
+	err := db.QueryRow(ctx, `INSERT INTO meta_sessions
+		(user_id, member_id, created_at, last_seen_at, expires_at, ip, user_agent, sign_in_method)
+		VALUES ($1,$2,$3,$3,$4,$5,$6,$7) RETURNING id`,
+		accountID, memberID, now, now.Add(ttl), nullIfEmpty(clip(ip, 64)),
+		nullIfEmpty(clip(userAgent, 300)), nullIfEmpty(clip(s.Method, 24))).
 		Scan(&id)
 	if err != nil || s.MaxActive <= 0 {
 		return id, err
@@ -137,7 +155,8 @@ func ListSessions(
 	rows, err := db.Query(
 		ctx,
 		`SELECT s.id, s.user_id, s.member_id, '00000000-0000-0000-0000-000000000000'::uuid, '', s.created_at,
-		s.last_seen_at, s.expires_at, coalesce(s.ip, ''), coalesce(s.user_agent, '')
+		s.last_seen_at, s.expires_at, coalesce(s.ip, ''), coalesce(s.user_agent, ''),
+		coalesce(s.sign_in_method, '')
 		FROM meta_sessions s
 		WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
 		ORDER BY s.last_seen_at DESC`,
@@ -162,6 +181,7 @@ func ListSessions(
 			&s.ExpiresAt,
 			&s.IP,
 			&s.UserAgent,
+			&s.SignInMethod,
 		); err != nil {
 			return nil, err
 		}

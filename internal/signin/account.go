@@ -120,7 +120,7 @@ func (s *Service) AcceptInvitation(
 			return nil, err
 		}
 		// SetPassword revoked earlier sessions; this one is minted after, so it survives.
-		return s.Issue(ctx, inv.AccountID, m, c)
+		return s.Issue(ctx, inv.AccountID, m, c, identity.SignInInvitation)
 	}
 	// Joined, but the tenant itself is not active (suspended): nothing to sign in to yet.
 	return nil, serviceErr(

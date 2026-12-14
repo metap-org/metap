@@ -2,11 +2,13 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
@@ -140,7 +142,53 @@ func (s *PgSignInRepository) CreateSession(
 	session identity.NewSession,
 	now time.Time,
 ) (uuid.UUID, error) {
-	return identity.CreateSession(ctx, s.pool, session, now)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	id, err := identity.CreateSession(ctx, tx, session, now)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	// The sign-in and its audit entry are one transaction: a session never exists unrecorded.
+	if err := audit.Enqueue(ctx, tx, signInEntry(session, id, now)); err != nil {
+		return uuid.Nil, err
+	}
+	return id, tx.Commit(ctx)
+}
+
+// AuditEntitySessions is the audit entity a sign-in is recorded under; its parent is the member that
+// signed in, so the member's history includes it.
+const AuditEntitySessions = "meta_sessions"
+
+// signInEntry is the audit entry of one sign-in: which session, how it was opened and from where. The
+// secret of a sign-in (password, code, key) is never in it.
+func signInEntry(session identity.NewSession, id uuid.UUID, now time.Time) audit.Entry {
+	diff := audit.JsonObject{}
+	set := func(field string, v any) {
+		raw, err := json.Marshal(map[string]any{"before": nil, "after": v})
+		if err == nil {
+			diff[field] = raw
+		}
+	}
+	set("signInMethod", session.Method)
+	if session.IP != "" {
+		set("ip", session.IP)
+	}
+	member := session.MemberID
+	entity := "meta_users"
+	return audit.Entry{
+		TenantID:     session.TenantID,
+		Entity:       AuditEntitySessions,
+		RecordID:     id,
+		Action:       audit.ActionCreate,
+		ActorUserID:  &member,
+		Diff:         diff,
+		OccurredAt:   now,
+		ParentEntity: &entity,
+		ParentID:     &member,
+	}
 }
 
 func (s *PgSignInRepository) RevokeSession(

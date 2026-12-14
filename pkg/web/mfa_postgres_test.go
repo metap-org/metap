@@ -112,6 +112,8 @@ func TestLoginWithSecondFactor(t *testing.T) {
 	token := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
 	me := decodeJSON(t, doRequest(t, "GET", base+"/auth/me", token, nil))["data"].(map[string]any)
 	assert.Equal(t, m.ID.String(), me["userId"])
+	method, _ := signedInWith(t, pool, m.AccountID)
+	assert.Equal(t, identity.SignInPasswordCode, method, "a password then a code")
 
 	// The challenge is used up.
 	res = doRequest(
