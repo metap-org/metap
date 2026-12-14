@@ -27,7 +27,12 @@ var (
 	// ErrWebAuthnCeremony: no begun registration or sign-in is waiting (never begun, already used,
 	// or older than the ceremony lifetime).
 	ErrWebAuthnCeremony = errors.New("start the security key setup first")
+	// ErrWebAuthnBusy: too many anonymous sign-ins are waiting; try again shortly.
+	ErrWebAuthnBusy = errors.New("too many sign-ins are waiting, try again shortly")
 )
+
+// MaxAnonymousCeremonies is how many sign-ins that began before anyone was known may wait at once.
+const MaxAnonymousCeremonies = 10000
 
 // WebAuthnKey is one registered security key or passkey as the database keeps it.
 type WebAuthnKey struct {
@@ -40,8 +45,11 @@ type WebAuthnKey struct {
 	AAGUID         []byte
 	BackupEligible bool
 	BackupState    bool
-	CreatedAt      time.Time
-	LastUsedAt     *time.Time
+	// Passwordless: registered through the passkey flow with the person verified, so it may sign
+	// someone in without a password (roadmap 131). Other keys are a second factor only.
+	Passwordless bool
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
 }
 
 // CeremonyKind says what a stored ceremony was begun for.
@@ -61,7 +69,7 @@ const StepUpProofPrefix = "wap_"
 const StepUpProofTTL = 2 * time.Minute
 
 const webauthnKeyColumns = `id, name, credential_id, public_key, sign_count, transports, aaguid,
-	backup_eligible, backup_state, created_at, last_used_at`
+	backup_eligible, backup_state, passwordless, created_at, last_used_at`
 
 func scanWebAuthnKey(row pgx.Row) (WebAuthnKey, error) {
 	var (
@@ -69,7 +77,8 @@ func scanWebAuthnKey(row pgx.Row) (WebAuthnKey, error) {
 		count int64
 	)
 	err := row.Scan(&k.ID, &k.Name, &k.CredentialID, &k.PublicKey, &count, &k.Transports,
-		&k.AAGUID, &k.BackupEligible, &k.BackupState, &k.CreatedAt, &k.LastUsedAt)
+		&k.AAGUID, &k.BackupEligible, &k.BackupState, &k.Passwordless, &k.CreatedAt,
+		&k.LastUsedAt)
 	k.SignCount = uint32(count)
 	return k, err
 }
@@ -124,11 +133,11 @@ func AddWebAuthnKey(
 	}
 	out, err := scanWebAuthnKey(db.QueryRow(ctx, `INSERT INTO meta_webauthn_credentials
 		(user_id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible,
-		 backup_state, name, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		 backup_state, name, created_at, passwordless)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		RETURNING `+webauthnKeyColumns,
 		accountID, k.CredentialID, k.PublicKey, int64(k.SignCount), transports, k.AAGUID,
-		k.BackupEligible, k.BackupState, strings.TrimSpace(k.Name), now))
+		k.BackupEligible, k.BackupState, strings.TrimSpace(k.Name), now, k.Passwordless))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return WebAuthnKey{}, ErrWebAuthnDuplicate
@@ -261,4 +270,92 @@ func consumeStepUpProof(
 		WHERE user_id = $1 AND kind = $2 AND session_data->>'h' = $3 AND expires_at > $4`,
 		accountID, CeremonyProof, proofHash(token), now)
 	return err == nil && tag.RowsAffected() > 0, err
+}
+
+// SaveAnonymousCeremony keeps the state of a sign-in that begun before anyone is known (a passkey
+// sign-in) and returns the id the client hands back. Expired ones are swept on the way;
+// ErrWebAuthnBusy when MaxAnonymousCeremonies are already waiting.
+func SaveAnonymousCeremony(
+	ctx context.Context,
+	db DBTX,
+	kind string,
+	session []byte,
+	expires, now time.Time,
+) (uuid.UUID, error) {
+	if !json.Valid(session) {
+		return uuid.Nil, errors.New("identity: a ceremony session must be JSON")
+	}
+	if _, err := db.Exec(
+		ctx,
+		`DELETE FROM meta_webauthn_ceremonies WHERE expires_at <= $1`,
+		now,
+	); err != nil {
+		return uuid.Nil, err
+	}
+	var waiting int
+	if err := db.QueryRow(
+		ctx,
+		`SELECT count(*) FROM meta_webauthn_ceremonies WHERE user_id IS NULL`,
+	).Scan(&waiting); err != nil {
+		return uuid.Nil, err
+	}
+	if waiting >= MaxAnonymousCeremonies {
+		return uuid.Nil, ErrWebAuthnBusy
+	}
+	var id uuid.UUID
+	err := db.QueryRow(ctx, `INSERT INTO meta_webauthn_ceremonies
+		(user_id, kind, session_data, expires_at, created_at) VALUES (NULL, $1, $2, $3, $4)
+		RETURNING id`, kind, session, expires, now).Scan(&id)
+	return id, err
+}
+
+// TakeAnonymousCeremony returns and deletes the waiting anonymous ceremony id of kind: it can be
+// finished once. ErrWebAuthnCeremony when there is none, it is another kind, or it has expired.
+func TakeAnonymousCeremony(
+	ctx context.Context,
+	db DBTX,
+	id uuid.UUID,
+	kind string,
+	now time.Time,
+) ([]byte, error) {
+	var (
+		session []byte
+		expires time.Time
+	)
+	err := db.QueryRow(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE id = $1 AND kind = $2 AND user_id IS NULL RETURNING session_data, expires_at`, id, kind).
+		Scan(&session, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !expires.After(now)) {
+		return nil, ErrWebAuthnCeremony
+	}
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
+}
+
+// PasskeyOwner finds the passkey a sign-in assertion names: the credential id must be one registered
+// as passwordless and belong to the account the user handle (the account id's bytes) names. A key
+// registered only as a second factor, an unknown id, and a handle that is not the owner's all answer
+// ErrNotFound, so nothing tells them apart.
+func PasskeyOwner(
+	ctx context.Context,
+	db DBTX,
+	credentialID, userHandle []byte,
+) (uuid.UUID, []WebAuthnKey, error) {
+	account, err := uuid.FromBytes(userHandle)
+	if err != nil {
+		return uuid.Nil, nil, ErrNotFound
+	}
+	var ok bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_webauthn_credentials
+		WHERE credential_id = $1 AND user_id = $2 AND passwordless)`, credentialID, account).
+		Scan(&ok); err != nil {
+		return uuid.Nil, nil, err
+	}
+	if !ok {
+		return uuid.Nil, nil, ErrNotFound
+	}
+	keys, err := WebAuthnKeys(ctx, db, account)
+	return account, keys, err
 }
