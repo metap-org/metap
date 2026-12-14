@@ -141,6 +141,14 @@ type Challenges interface {
 		code string,
 		now time.Time,
 	) ([]string, error)
+	// EnrollWebAuthnKey stores a verified key as the person's first second factor and returns the recovery
+	// codes, all or nothing.
+	EnrollWebAuthnKey(
+		ctx context.Context,
+		person uuid.UUID,
+		key identity.WebAuthnKey,
+		now time.Time,
+	) ([]string, error)
 }
 
 // Joining is how a person gets an account or a way back into one: invitations, password resets,

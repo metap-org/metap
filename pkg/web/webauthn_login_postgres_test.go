@@ -181,3 +181,123 @@ func TestLoginWithASecurityKey(t *testing.T) {
 	assert.Equal(t, 501, status)
 	assert.Equal(t, "webauthn_disabled", out["error"].(map[string]any)["code"])
 }
+
+// A tenant that requires a second factor lets a person with none set up a security key to finish
+// signing in; the recovery codes come back once, and the key then answers the next sign-in.
+func TestRequiredSecondFactorCanBeSetUpWithASecurityKey(t *testing.T) {
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	tenant := uuid.New()
+	email := uuid.NewString() + "@example.com"
+	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    email,
+		Password: waPass,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), "DELETE FROM meta_tenant_configs")
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_mfa_challenges WHERE user_id = $1",
+			m.AccountID,
+		)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_webauthn_ceremonies WHERE user_id = $1",
+			m.AccountID,
+		)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_webauthn_credentials WHERE user_id = $1",
+			m.AccountID,
+		)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_mfa_recovery_codes WHERE user_id = $1",
+			m.AccountID,
+		)
+		pool.Exec(
+			context.Background(),
+			"DELETE FROM meta_mfa_guard WHERE user_id = $1",
+			m.AccountID,
+		)
+		pool.Exec(context.Background(), "DELETE FROM meta_users WHERE id = $1", m.AccountID)
+	})
+	ceremonies, err := webauthn.New(webauthn.Config{
+		RPID:          waRP,
+		RPDisplayName: "Test",
+		Origins:       []string{waOrigin},
+	})
+	require.NoError(t, err)
+	state, _ := newTestState(t, pool, httpTestEntity())
+	state.WebAuthn = ceremonies
+	require.NoError(
+		t,
+		state.Config.SetTenant(ctx, pool, tenant, config.AuthRequireMFA, json.RawMessage("true")),
+	)
+	base := startTestServer(t, state, nil)
+	post := func(path string, body map[string]any) (int, map[string]any) {
+		res := doRequest(t, "POST", base+path, "", body)
+		return res.StatusCode, decodeJSON(t, res)
+	}
+	login := func() map[string]any {
+		status, out := post("/auth/login", map[string]any{"email": email, "password": waPass})
+		require.Equal(t, 200, status)
+		return out["data"].(map[string]any)
+	}
+
+	step := login()
+	require.Equal(t, true, step["mfaSetupRequired"])
+	token := step["mfaToken"].(string)
+	key := webauthntest.New(waRP, waOrigin)
+
+	// A sign-in challenge is not a setup one: this route takes only the setup kind.
+	status, out := post("/auth/login/webauthn/options", map[string]any{"mfaToken": token})
+	require.Equal(t, 401, status, "%v", out)
+
+	status, out = post("/auth/mfa/webauthn/setup/options", map[string]any{"mfaToken": token})
+	require.Equal(t, 200, status, "%v", out)
+	raw, err := json.Marshal(out["data"].(map[string]any)["options"])
+	require.NoError(t, err)
+
+	// An answer from another origin is refused and counts against the challenge.
+	evil := webauthntest.New(waRP, "https://evil.example")
+	bad, err := evil.Register(raw)
+	require.NoError(t, err)
+	status, out = post(
+		"/auth/mfa/webauthn/setup/confirm",
+		map[string]any{"mfaToken": token, "credential": json.RawMessage(bad)},
+	)
+	require.Equal(t, 401, status)
+	require.Equal(t, "webauthn_invalid", out["error"].(map[string]any)["code"])
+
+	// Begin again (the first ceremony was used up by the refusal) and answer properly.
+	status, out = post("/auth/mfa/webauthn/setup/options", map[string]any{"mfaToken": token})
+	require.Equal(t, 200, status, "%v", out)
+	raw, err = json.Marshal(out["data"].(map[string]any)["options"])
+	require.NoError(t, err)
+	answer, err := key.Register(raw)
+	require.NoError(t, err)
+	status, out = post(
+		"/auth/mfa/webauthn/setup/confirm",
+		map[string]any{"mfaToken": token, "credential": json.RawMessage(answer)},
+	)
+	require.Equal(t, 200, status, "%v", out)
+	data := out["data"].(map[string]any)
+	assert.NotEmpty(t, data["token"])
+	assert.Len(t, data["recoveryCodes"], 10)
+
+	// The key is now the second factor: the next sign-in asks for it.
+	next := login()
+	require.Equal(t, true, next["mfaRequired"])
+	assert.ElementsMatch(t, []any{"webauthn", "recovery"}, next["mfaMethods"])
+
+	// And a recovery code, which the account owns, answers the second step without an authenticator app.
+	codes := data["recoveryCodes"].([]any)
+	status, out = post(
+		"/auth/login/mfa",
+		map[string]any{"mfaToken": next["mfaToken"], "code": codes[0]},
+	)
+	require.Equal(t, 200, status, "%v", out)
+}

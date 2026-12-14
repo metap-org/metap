@@ -281,6 +281,27 @@ func (s *PgStore) ConfirmMFAEnrollment(
 	return codes, tx.Commit(ctx)
 }
 
+func (s *PgStore) EnrollWebAuthnKey(
+	ctx context.Context,
+	person uuid.UUID,
+	key identity.WebAuthnKey,
+	now time.Time,
+) ([]string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := identity.AddWebAuthnKey(ctx, tx, person, key, now); err != nil {
+		return nil, err
+	}
+	codes, err := identity.EnsureRecoveryCodes(ctx, tx, person)
+	if err != nil {
+		return nil, err
+	}
+	return codes, tx.Commit(ctx)
+}
+
 func (s *PgStore) FindInvitation(
 	ctx context.Context,
 	token string,

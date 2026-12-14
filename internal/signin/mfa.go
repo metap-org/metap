@@ -314,3 +314,108 @@ func (s *Service) MFASetupConfirm(
 	g.RecoveryCodes = codes
 	return g, nil
 }
+
+// WebAuthnSetupStart begins registering a key for a person the tenant forces to have a second factor:
+// the creation options the browser hands to navigator.credentials.create.
+func (s *Service) WebAuthnSetupStart(ctx context.Context, token string) ([]byte, error) {
+	now := s.now()
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
+	if err != nil {
+		return nil, MFAError(err)
+	}
+	m, err := s.membershipFor(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	if !s.webauthnOn(ctx, m.TenantID) {
+		return nil, serviceErr(
+			http.StatusNotImplemented,
+			errcode.WebAuthnDisabled,
+			"Security keys are not available here.",
+			nil,
+		)
+	}
+	u, err := s.webauthnUser(ctx, ch.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	options, session, err := s.d.WebAuthn.BeginRegistration(u)
+	if err != nil {
+		return nil, err
+	}
+	err = s.repo.SaveCeremony(
+		ctx, ch.AccountID, identity.CeremonyRegister, session, now.Add(webauthn.CeremonyTTL), now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return options, nil
+}
+
+// WebAuthnSetupConfirm finishes that registration, turns the key on as the person's second factor and
+// finishes the sign-in that was waiting on it; the recovery codes come back once, in the Grant. A
+// refusal counts against the challenge like a wrong code.
+func (s *Service) WebAuthnSetupConfirm(
+	ctx context.Context,
+	token string,
+	credential []byte,
+	c Client,
+) (*Grant, error) {
+	now := s.now()
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
+	if err != nil {
+		return nil, MFAError(err)
+	}
+	m, err := s.membershipFor(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	if !s.webauthnOn(ctx, m.TenantID) {
+		return nil, webauthnInvalid()
+	}
+	fail := func() (*Grant, error) {
+		_ = s.repo.FailChallenge(ctx, token)
+		return nil, webauthnInvalid()
+	}
+	session, err := s.repo.TakeCeremony(ctx, ch.AccountID, identity.CeremonyRegister, now)
+	if errors.Is(err, identity.ErrWebAuthnCeremony) {
+		return fail()
+	}
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.webauthnUser(ctx, ch.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	cred, err := s.d.WebAuthn.FinishRegistration(u, session, credential)
+	if errors.Is(err, webauthn.ErrVerification) {
+		return fail()
+	}
+	if err != nil {
+		return nil, err
+	}
+	codes, err := s.repo.EnrollWebAuthnKey(ctx, ch.AccountID, identity.WebAuthnKey{
+		Name:           "Security key",
+		CredentialID:   cred.ID,
+		PublicKey:      cred.PublicKey,
+		SignCount:      cred.SignCount,
+		Transports:     cred.Transports,
+		AAGUID:         cred.AAGUID,
+		BackupEligible: cred.BackupEligible,
+		BackupState:    cred.BackupState,
+	}, now)
+	if errors.Is(err, identity.ErrWebAuthnDuplicate) {
+		return fail()
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = s.repo.ConsumeChallenge(ctx, token)
+	g, err := s.Issue(ctx, ch.AccountID, m, c)
+	if err != nil {
+		return nil, err
+	}
+	g.RecoveryCodes = codes
+	return g, nil
+}
