@@ -5,6 +5,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.1.0] - 2026-12-14
+
+Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 và 0072 trước khi
+khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn): `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`; không đặt RP ID và không có
+`PublicAppURL` thì tính năng tắt. Đổi RP ID sau khi đã có khoá làm mọi khoá vô dụng.
+
 ### Thêm
 
 - **Đăng nhập không mật khẩu bằng passkey (roadmap 131, PR 3):** `POST /auth/login/passkey/options` (không cần body, email hay phiên) trả `{ceremonyId, options}` cho
@@ -14,35 +20,13 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
   Thêm endpoint, khoá và mã lỗi là thay đổi tương thích.
 - **Đăng ký passkey (roadmap 131, PR 2):** `POST /me/mfa/webauthn/registration` nhận body tùy chọn `{"passkey": true}` (không body vẫn như cũ): khoá phải discoverable và
   authenticator phải xác minh người dùng, nếu không đăng ký bị từ chối (`webauthn_invalid`). Khoá xong có `passkey: true` ở `GET /me/mfa` và ở câu trả lời của `/registration/confirm`
-  (cột `passwordless`); khoá đăng ký theo cách thường luôn là `false`. Chưa đăng nhập được bằng passkey (PR 3). Thêm trường và body tùy chọn là thay đổi tương thích.
+  (cột `passwordless`); khoá đăng ký theo cách thường luôn là `false`. Thêm trường và body tùy chọn là thay đổi tương thích.
 
 - **Xác nhận lại bằng khoá bảo mật cho thao tác nhạy cảm (roadmap 130, D10 pha 2):** `POST /me/mfa/webauthn/assertion/options` rồi `POST
   /me/mfa/webauthn/assertion {credential}` trả `{token, expiresInSeconds}`; token dùng một lần, 2 phút, bắt đầu bằng `wap_`, và được nhận ở mọi chỗ đang
   đòi mã (`code`/`mfaCode`: tắt hai bước, tạo lại mã khôi phục, thêm hoặc gỡ khoá, xoá workspace) thông qua `identity.VerifyMFA`, nên người chỉ có
   khoá không phải dùng mã khôi phục. Chỉ tài khoản có khoá mới dùng được token; chỉ băm được lưu. Tôn trọng `auth.webauthnEnabled`. Thêm endpoint
   và trường là thay đổi tương thích.
-
-### Thay đổi lược đồ
-
-- **Migration 0072 (chuẩn bị passkey, roadmap 131):** cột `meta_webauthn_credentials.passwordless` (mặc định `false`; khoá cũ không đổi) và `meta_webauthn_ceremonies.user_id`
-  cho phép `NULL` (lượt đăng nhập chưa biết người dùng). Có `.down.sql`. Chưa có endpoint passkey nào; thêm vào `identity` (`PasskeyOwner`, `SaveAnonymousCeremony`,
-  `TakeAnonymousCeremony`) và vào `pkg/auth/webauthn` tầng 2 (`BeginPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Credential.UserVerified`).
-
-## [1.1.0] - 2026-12-14
-
-Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 trước khi
-khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn): `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`; không đặt RP ID và không có
-`PublicAppURL` thì tính năng tắt. Đổi RP ID sau khi đã có khoá làm mọi khoá vô dụng.
-
-### Thay đổi lược đồ
-
-- **Migration 0071 (chuẩn bị WebAuthn, roadmap 130):** bảng `meta_mfa_guard` (đếm mã sai và khoá, chuyển từ hai cột của `meta_mfa_factors`;
-  giá trị cũ được chép), `meta_webauthn_credentials`, `meta_webauthn_ceremonies`. Có `.down.sql`. Chưa có endpoint WebAuthn nào.
-  `identity.MFAEnabled` nay tính cả khoá WebAuthn; thêm `identity.SecondFactorsOf`, `EnsureRecoveryCodes`, `PruneRecoveryCodes`;
-  `DisableMFA` xoá mọi yếu tố thứ hai. Với người dùng TOTP hiện có, hành vi không đổi.
-
-### Thêm
-
 - **Tenant bắt buộc MFA: thiết lập bằng khoá bảo mật (roadmap 130, PR 5):** người chưa có yếu tố thứ hai (`mfaSetupRequired`) có thể đăng ký khoá
   thay vì TOTP: `POST /auth/mfa/webauthn/setup/options` `{mfaToken}` trả `options` cho `navigator.credentials.create`, `POST
   /auth/mfa/webauthn/setup/confirm` `{mfaToken, credential}` lưu khoá, hoàn tất đăng nhập và trả mã khôi phục một lần (như đường TOTP). Chỉ nhận
@@ -72,6 +56,16 @@ khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn):
   khoá admin cuối cùng, bảo vệ chủ workspace và audit giữ nguyên. `displayName` của nhóm (tên vai trò) không đổi được, và phải
   là tên vai trò hợp lệ (chữ thường, số, gạch dưới). Vai trò gắn với một scope không phải nhóm. `ResourceTypes` và `Schemas` giờ có
   thêm `Group`. Đây là thay đổi tương thích (thêm endpoint).
+
+### Thay đổi lược đồ
+
+- **Migration 0072 (chuẩn bị passkey, roadmap 131):** cột `meta_webauthn_credentials.passwordless` (mặc định `false`; khoá cũ không đổi) và `meta_webauthn_ceremonies.user_id`
+  cho phép `NULL` (lượt đăng nhập chưa biết người dùng). Có `.down.sql`. Thêm vào `identity` (`PasskeyOwner`, `SaveAnonymousCeremony`,
+  `TakeAnonymousCeremony`) và vào `pkg/auth/webauthn` tầng 2 (`BeginPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Credential.UserVerified`).
+- **Migration 0071 (chuẩn bị WebAuthn, roadmap 130):** bảng `meta_mfa_guard` (đếm mã sai và khoá, chuyển từ hai cột của `meta_mfa_factors`;
+  giá trị cũ được chép), `meta_webauthn_credentials`, `meta_webauthn_ceremonies`. Có `.down.sql`. Chưa có endpoint WebAuthn nào.
+  `identity.MFAEnabled` nay tính cả khoá WebAuthn; thêm `identity.SecondFactorsOf`, `EnsureRecoveryCodes`, `PruneRecoveryCodes`;
+  `DisableMFA` xoá mọi yếu tố thứ hai. Với người dùng TOTP hiện có, hành vi không đổi.
 
 ## [1.0.0] - 2026-12-11
 
