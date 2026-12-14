@@ -10,6 +10,7 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 trước khi
 khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn): `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`; không đặt RP ID và không có
 `PublicAppURL` thì tính năng tắt. Đổi RP ID sau khi đã có khoá làm mọi khoá vô dụng.
+
 ### Thay đổi lược đồ
 
 - **Migration 0071 (chuẩn bị WebAuthn, roadmap 130):** bảng `meta_mfa_guard` (đếm mã sai và khoá, chuyển từ hai cột của `meta_mfa_factors`;
