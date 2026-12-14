@@ -15,7 +15,7 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// fakeStore is a Store that answers with the rows it was given and remembers what it was asked.
+// fakeStore is a TrailRepository that answers with the rows it was given and remembers what it was asked.
 type fakeStore struct {
 	rows   []audit.Row
 	asked  audit.SearchQuery

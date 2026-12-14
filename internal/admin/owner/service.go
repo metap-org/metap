@@ -8,8 +8,10 @@ package owner
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,21 +21,67 @@ import (
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/tenancy"
-
-	"net/http"
 )
 
+// OwnerRepository is who owns a tenant and what a recovery of that ownership needs: the identity database, the
+// tenant's own role table (the new owner becomes an admin there) and the tenant registry (deleting the
+// workspace). Writes run on the transaction of the unit of work in ctx when there is one
+// (kernel.IdentityDB), so a change and its audit entry are one transaction. Errors are identity's and
+// tenancy's, which the service maps onto the envelope.
+type OwnerRepository interface {
+	OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
+	SetOwner(ctx context.Context, tenant, member uuid.UUID) error
+	// ActiveAdmins is the tenant's active people holding the tenant-wide admin role (service accounts
+	// are not people).
+	ActiveAdmins(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error)
+	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
+	TenantName(ctx context.Context, tenant uuid.UUID) string
+
+	PendingRecovery(ctx context.Context, tenant uuid.UUID) (*identity.OwnerRecovery, error)
+	CancelRecovery(
+		ctx context.Context,
+		tenant, by uuid.UUID,
+		now time.Time,
+	) (*identity.OwnerRecovery, error)
+
+	// ScheduleDeletion suspends the workspace for retention and then deletes it; CancelDeletion undoes it.
+	ScheduleDeletion(
+		ctx context.Context,
+		tenant uuid.UUID,
+		now time.Time,
+		retention time.Duration,
+	) error
+	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
+	// CancelToken is the secret a cancellation link carries, valid until expiresAt.
+	CancelToken(ctx context.Context, tenant uuid.UUID, expiresAt time.Time) (string, error)
+
+	// AccountOf is the person behind a member (one person may be a member of several tenants).
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// VerifyPassword checks the current password; a wrong one counts toward the sign-in lockout.
+	VerifyPassword(ctx context.Context, id uuid.UUID, password string, now time.Time) error
+	MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error)
+	// VerifyMFA checks a second-factor code; a wrong code is counted even though the call fails.
+	VerifyMFA(ctx context.Context, id uuid.UUID, code string, now time.Time) error
+}
+
+// Notifier emails a tenant's admins (mail.Mailer does). Nil sends nothing.
+type Notifier interface {
+	Configured() bool
+	Link(path, token string) string
+	SendWorkspaceDeletionNotice(ctx context.Context, n mail.WorkspaceDeletionNotice) error
+}
+
 type Service struct {
-	store  Store
+	repo   OwnerRepository
 	notify Notifier
 	deps   kernel.Deps
 }
 
 // New is the service over store. notify emails the tenant's admins (nil sends nothing); deps carry the
 // clock, the audit sink and the caller checks.
-func New(store Store, notify Notifier, deps kernel.Deps) *Service {
+func New(repo OwnerRepository, notify Notifier, deps kernel.Deps) *Service {
 	return &Service{
-		store:  store,
+		repo:   repo,
 		notify: notify,
 		deps:   deps,
 	}
@@ -42,7 +90,7 @@ func New(store Store, notify Notifier, deps kernel.Deps) *Service {
 // Ensure returns the tenant's owner, assigning the oldest active admin when none is set yet (tenants
 // that predate owners, and brand-new ones, are covered the first time anything asks). uuid.Nil: no
 // owner and no admin to make one.
-func Ensure(ctx context.Context, s Store, tenant uuid.UUID) (uuid.UUID, error) {
+func Ensure(ctx context.Context, s OwnerRepository, tenant uuid.UUID) (uuid.UUID, error) {
 	owner, err := s.OwnerID(ctx, tenant)
 	if err != nil || owner != uuid.Nil {
 		return owner, err
@@ -59,7 +107,13 @@ func Ensure(ctx context.Context, s Store, tenant uuid.UUID) (uuid.UUID, error) {
 }
 
 // Guard refuses an action on the owner by anyone but the owner.
-func Guard(ctx context.Context, s Store, c kernel.Caller, target uuid.UUID, what string) error {
+func Guard(
+	ctx context.Context,
+	s OwnerRepository,
+	c kernel.Caller,
+	target uuid.UUID,
+	what string,
+) error {
 	owner, err := Ensure(ctx, s, c.Tenant)
 	if err != nil {
 		return err
@@ -75,18 +129,18 @@ func Guard(ctx context.Context, s Store, c kernel.Caller, target uuid.UUID, what
 }
 
 func (s *Service) status(ctx context.Context, tenant uuid.UUID) (*OwnerStatus, error) {
-	owner, err := Ensure(ctx, s.store, tenant)
+	owner, err := Ensure(ctx, s.repo, tenant)
 	if err != nil {
 		return nil, err
 	}
 	out := &OwnerStatus{}
 	if owner != uuid.Nil {
 		out.OwnerMemberId = owner.String()
-		if m, err := s.store.Member(ctx, tenant, owner); err == nil {
+		if m, err := s.repo.Member(ctx, tenant, owner); err == nil {
 			out.OwnerEmail = m.Email
 		}
 	}
-	if r, err := s.store.PendingRecovery(ctx, tenant); err == nil {
+	if r, err := s.repo.PendingRecovery(ctx, tenant); err == nil {
 		out.PendingRecovery = recoveryView(r)
 	} else if !errors.Is(err, identity.ErrNoRecovery) {
 		return nil, err
@@ -110,7 +164,7 @@ func (s *Service) Transfer(
 	if err != nil {
 		return nil, err
 	}
-	owner, err := Ensure(ctx, s.store, c.Tenant)
+	owner, err := Ensure(ctx, s.repo, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +182,7 @@ func (s *Service) Transfer(
 	if target == owner {
 		return s.status(ctx, c.Tenant)
 	}
-	admins, err := s.store.ActiveAdmins(ctx, c.Tenant)
+	admins, err := s.repo.ActiveAdmins(ctx, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +202,7 @@ func (s *Service) Transfer(
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{
 					"owner": {owner.String(), target.String()},
-				}, s.store.SetOwner(
+				}, s.repo.SetOwner(
 					ctx,
 					c.Tenant,
 					target,
@@ -173,7 +227,7 @@ func (s *Service) CancelRecovery(ctx context.Context, _ *kernel.Empty) (*OwnerSt
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			r, err := s.store.CancelRecovery(ctx, c.Tenant, c.Self, s.deps.Now())
+			r, err := s.repo.CancelRecovery(ctx, c.Tenant, c.Self, s.deps.Now())
 			if err != nil {
 				return nil, err
 			}
@@ -200,7 +254,7 @@ func (s *Service) RequestWorkspaceDeletion(
 	if err != nil {
 		return nil, err
 	}
-	owner, err := Ensure(ctx, s.store, c.Tenant)
+	owner, err := Ensure(ctx, s.repo, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +265,7 @@ func (s *Service) RequestWorkspaceDeletion(
 			"Only the workspace owner can delete it.",
 		)
 	}
-	name := s.store.TenantName(ctx, c.Tenant)
+	name := s.repo.TenantName(ctx, c.Tenant)
 	if strings.TrimSpace(req.ConfirmName) != name || name == "" {
 		return nil, kernel.Err(
 			http.StatusBadRequest,
@@ -225,7 +279,7 @@ func (s *Service) RequestWorkspaceDeletion(
 		return nil, err
 	}
 	now := s.deps.Now()
-	if err := s.store.ScheduleDeletion(
+	if err := s.repo.ScheduleDeletion(
 		ctx,
 		c.Tenant,
 		now,
@@ -250,13 +304,13 @@ func (s *Service) RequestWorkspaceDeletion(
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
 			var err error
-			token, err = s.store.CancelToken(ctx, c.Tenant, effective)
+			token, err = s.repo.CancelToken(ctx, c.Tenant, effective)
 			return map[string][2]any{"deletionRequested": {false, true}}, err
 		},
 	)
 	if err != nil {
 		// Without a way to cancel, do not leave the workspace scheduled.
-		_ = s.store.CancelDeletion(ctx, c.Tenant, now)
+		_ = s.repo.CancelDeletion(ctx, c.Tenant, now)
 		return nil, err
 	}
 	link := s.cancelLink(token)
@@ -276,17 +330,17 @@ func (s *Service) RequestWorkspaceDeletion(
 // cannot be undone: the current password (a wrong one counts toward the sign-in lockout), and a
 // second-factor code when the person has one.
 func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode string) error {
-	id, err := s.store.AccountOf(ctx, c.Tenant, c.Self)
+	id, err := s.repo.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		return kernel.IdentityErr(err)
 	}
 	if password == "" {
 		return fieldRequired("password", "Enter your password to confirm.")
 	}
-	if err := s.store.VerifyPassword(ctx, id, password, s.deps.Now()); err != nil {
+	if err := s.repo.VerifyPassword(ctx, id, password, s.deps.Now()); err != nil {
 		return stepUpErr(err)
 	}
-	enabled, err := s.store.MFAEnabled(ctx, id)
+	enabled, err := s.repo.MFAEnabled(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -296,7 +350,7 @@ func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode
 	if mfaCode == "" {
 		return fieldRequired("mfaCode", "Enter your authentication code to confirm.")
 	}
-	return kernelIdentity(s.store.VerifyMFA(ctx, id, mfaCode, s.deps.Now()))
+	return kernelIdentity(s.repo.VerifyMFA(ctx, id, mfaCode, s.deps.Now()))
 }
 
 func kernelIdentity(err error) error {
@@ -324,10 +378,10 @@ func (s *Service) sendDeletionNotices(
 	if s.notify == nil || !s.notify.Configured() {
 		return 0
 	}
-	if m, err := s.store.Member(ctx, c.Tenant, c.Self); err == nil {
+	if m, err := s.repo.Member(ctx, c.Tenant, c.Self); err == nil {
 		notice.RequestedBy = m.Email
 	}
-	admins, err := s.store.ActiveAdmins(ctx, c.Tenant)
+	admins, err := s.repo.ActiveAdmins(ctx, c.Tenant)
 	if err != nil {
 		return 0
 	}

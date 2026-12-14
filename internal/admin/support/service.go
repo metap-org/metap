@@ -19,16 +19,45 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
+// SupportRepository is where support grants live, and everything the slice needs from the rest of the system to
+// start a session: the vendor person, a service account in the tenant holding the granted role, an
+// API key, and the tenant's registry. Every error is pkg/auth/identity's or the tenant registry's,
+// which kernel.TenantErr maps onto the platform envelope.
+//
+// Grants, accounts, keys and sessions live in the shared database; the role lives in the tenant's own
+// (AssignRole, ClearRoles, KnownRoles), which a change on the shared database must not open itself
+// (a second connection while the change holds the first), so the service does that work before or
+// after the change.
+type SupportRepository interface {
+	CreateGrant(
+		ctx context.Context,
+		tenant, by uuid.UUID,
+		reason, role string,
+		hours int,
+		now time.Time,
+	) (*identity.SupportGrant, error)
+	ListGrants(ctx context.Context, tenant uuid.UUID) ([]identity.SupportGrant, error)
+	GetGrant(ctx context.Context, tenant, id uuid.UUID) (*identity.SupportGrant, error)
+	// RevokeGrant ends a grant and removes its session members, returning them.
+	RevokeGrant(ctx context.Context, tenant, id uuid.UUID, now time.Time) ([]uuid.UUID, error)
+	// ExpireSessions removes the members of lapsed sessions and returns them.
+	ExpireSessions(ctx context.Context, tenant uuid.UUID, now time.Time) ([]uuid.UUID, error)
+
+	// In the tenant's own database:
+	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
+	ClearRoles(ctx context.Context, tenant uuid.UUID, members []uuid.UUID) error
+}
+
 type Service struct {
-	store Store
-	deps  kernel.Deps
+	repo SupportRepository
+	deps kernel.Deps
 }
 
 // New is the service over store; deps carry the clock, the audit sink and the caller checks.
-func New(store Store, deps kernel.Deps) *Service {
+func New(repo SupportRepository, deps kernel.Deps) *Service {
 	return &Service{
-		store: store,
-		deps:  deps,
+		repo: repo,
+		deps: deps,
 	}
 }
 
@@ -50,7 +79,7 @@ func (s *Service) Grant(
 		)
 	}
 	role := req.Role
-	known, err := s.store.KnownRoles(ctx, c.Tenant)
+	known, err := s.repo.KnownRoles(ctx, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +101,7 @@ func (s *Service) Grant(
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if g, err = s.store.CreateGrant(
+			if g, err = s.repo.CreateGrant(
 				ctx,
 				c.Tenant,
 				c.Self,
@@ -107,10 +136,10 @@ func (s *Service) List(ctx context.Context) (*ListSupportGrantsResponse, error) 
 		return nil, err
 	}
 	now := s.deps.Now()
-	if removed, err := s.store.ExpireSessions(ctx, c.Tenant, now); err == nil {
+	if removed, err := s.repo.ExpireSessions(ctx, c.Tenant, now); err == nil {
 		s.clearRoles(ctx, c.Tenant, removed)
 	}
-	grants, err := s.store.ListGrants(ctx, c.Tenant)
+	grants, err := s.repo.ListGrants(ctx, c.Tenant)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -141,7 +170,7 @@ func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*Supp
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
 			var err error
-			if members, err = s.store.RevokeGrant(ctx, c.Tenant, id, now); err != nil {
+			if members, err = s.repo.RevokeGrant(ctx, c.Tenant, id, now); err != nil {
 				return nil, mapErr(err)
 			}
 			return map[string][2]any{
@@ -153,9 +182,9 @@ func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*Supp
 	if err != nil {
 		return nil, err
 	}
-	// The roles live in the tenant's own database, outside the change (see Store).
+	// The roles live in the tenant's own database, outside the change (see SupportRepository).
 	s.clearRoles(ctx, c.Tenant, members)
-	g, err := s.store.GetGrant(ctx, c.Tenant, id)
+	g, err := s.repo.GetGrant(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -168,5 +197,5 @@ func (s *Service) clearRoles(ctx context.Context, tenant uuid.UUID, members []uu
 	if len(members) == 0 {
 		return
 	}
-	_ = s.store.ClearRoles(ctx, tenant, members)
+	_ = s.repo.ClearRoles(ctx, tenant, members)
 }

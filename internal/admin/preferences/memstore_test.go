@@ -7,11 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// memStore is the Store the unit tests use.
+// memStore is the PreferenceRepository the unit tests use.
 type memStore struct {
 	mu      sync.Mutex
 	locales map[[2]uuid.UUID]string
 }
+
+var _ PreferenceRepository = (*memStore)(nil)
 
 func newMemStore() *memStore { return &memStore{locales: map[[2]uuid.UUID]string{}} }
 

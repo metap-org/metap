@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,8 +21,66 @@ import (
 	"github.com/metap-org/metap/pkg/secrets"
 )
 
+// SSOConfigRepository is a tenant's single sign-on settings on the shared database: the OIDC and SAML
+// configuration, and the email domains they claim. Writes run on the transaction of the unit of work
+// in ctx when there is one (kernel.IdentityDB), so a save and its audit entry are one transaction.
+type SSOConfigRepository interface {
+	// Oidc/Saml are what is saved with whether it is switched on (nil when nothing is saved);
+	// ActiveOidc/ActiveSaml are nil unless it is on.
+	Oidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, bool, error)
+	Saml(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, bool, error)
+	ActiveOidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, error)
+	ActiveSaml(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, error)
+
+	SaveOidc(
+		ctx context.Context,
+		tenant uuid.UUID,
+		cfg *sso.OidcConfig,
+		enabled bool,
+		domains []string,
+	) error
+	SaveSaml(
+		ctx context.Context,
+		tenant uuid.UUID,
+		cfg *sso.SamlConfig,
+		enabled bool,
+		domains []string,
+	) error
+	DeleteOidc(ctx context.Context, tenant uuid.UUID) error
+	DeleteSaml(ctx context.Context, tenant uuid.UUID) error
+
+	Domains(ctx context.Context, tenant uuid.UUID) ([]sso.SSODomain, error)
+	// DomainPublished looks up the ownership record (network only, so outside any transaction).
+	DomainPublished(ctx context.Context, d sso.SSODomain) bool
+	// MarkDomainVerified records the proof; false when the tenant's settings no longer name the domain.
+	MarkDomainVerified(
+		ctx context.Context,
+		tenant uuid.UUID,
+		domain string,
+		now time.Time,
+	) (bool, error)
+}
+
+// Secrets keeps the OIDC client secret (the deployment's secret store).
+type Secrets interface {
+	GetSecret(ctx context.Context, ref string) (string, error)
+	PutSecret(ctx context.Context, ref, value string) error
+	DeleteSecret(ctx context.Context, ref string) error
+}
+
+// Provider reaches the identity provider: what saving a configuration checks before it is trusted.
+type Provider interface {
+	// CheckOidc is nil when issuer is an OpenID Connect provider that answers.
+	CheckOidc(ctx context.Context, cfg *sso.OidcConfig, secret string) error
+	// FetchSamlMetadata is the provider's SAML metadata at url.
+	FetchSamlMetadata(ctx context.Context, url string) ([]byte, error)
+}
+
+// OwnerOf is who owns the tenant (uuid.Nil: nobody yet). Requiring SSO is the owner's call alone.
+type OwnerOf func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
+
 type Service struct {
-	store     Store
+	repo      SSOConfigRepository
 	secrets   Secrets
 	provider  Provider
 	ownerOf   OwnerOf
@@ -32,7 +91,7 @@ type Service struct {
 // New is the service over store. publicURL is the address the identity provider sends people back to
 // (empty: single sign-on is unavailable on this deployment).
 func New(
-	store Store,
+	repo SSOConfigRepository,
 	secrets Secrets,
 	provider Provider,
 	ownerOf OwnerOf,
@@ -40,7 +99,7 @@ func New(
 	publicURL string,
 ) *Service {
 	return &Service{
-		store:     store,
+		repo:      repo,
 		secrets:   secrets,
 		provider:  provider,
 		ownerOf:   ownerOf,
@@ -52,7 +111,7 @@ func New(
 func (s *Service) redirectURI() string { return callbackURL(s.publicURL) }
 
 func (s *Service) view(ctx context.Context, tenant uuid.UUID) (*SsoConfig, error) {
-	cfg, enabled, err := s.store.Oidc(ctx, tenant)
+	cfg, enabled, err := s.repo.Oidc(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +119,7 @@ func (s *Service) view(ctx context.Context, tenant uuid.UUID) (*SsoConfig, error
 		return oidcView(s.redirectURI(), nil, false, false, nil), nil
 	}
 	_, secretErr := s.secrets.GetSecret(ctx, cfg.ClientSecretRef)
-	domains, err := s.store.Domains(ctx, tenant)
+	domains, err := s.repo.Domains(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +127,11 @@ func (s *Service) view(ctx context.Context, tenant uuid.UUID) (*SsoConfig, error
 }
 
 func (s *Service) samlView(ctx context.Context, tenant uuid.UUID) (*SamlConfig, error) {
-	cfg, enabled, err := s.store.Saml(ctx, tenant)
+	cfg, enabled, err := s.repo.Saml(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
-	domains, err := s.store.Domains(ctx, tenant)
+	domains, err := s.repo.Domains(ctx, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +227,7 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 	if err != nil {
 		return nil, err
 	}
-	if other, err := s.store.ActiveSaml(ctx, c.Tenant); err != nil {
+	if other, err := s.repo.ActiveSaml(ctx, c.Tenant); err != nil {
 		return nil, err
 	} else if other != nil && req.Enabled {
 		return nil, bad(
@@ -208,7 +267,7 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 			"The identity provider could not be reached or is not an OpenID Connect issuer.",
 		)
 	}
-	before, _, _ := s.store.Oidc(ctx, c.Tenant)
+	before, _, _ := s.repo.Oidc(ctx, c.Tenant)
 	if req.ClientSecret != "" {
 		if err := s.secrets.PutSecret(ctx, ref, req.ClientSecret); err != nil {
 			return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
@@ -221,7 +280,7 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			if err := s.store.SaveOidc(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
+			if err := s.repo.SaveOidc(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
 				return nil, err
 			}
 			diff := map[string][2]any{
@@ -257,7 +316,7 @@ func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 		c.Tenant,
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
-			return map[string][2]any{"sso": {"configured", nil}}, s.store.DeleteOidc(ctx, c.Tenant)
+			return map[string][2]any{"sso": {"configured", nil}}, s.repo.DeleteOidc(ctx, c.Tenant)
 		},
 	)
 	if err != nil {
@@ -278,7 +337,7 @@ func (s *Service) VerifyDomain(
 		return nil, err
 	}
 	domain := strings.ToLower(strings.TrimSpace(req.Domain))
-	domains, err := s.store.Domains(ctx, c.Tenant)
+	domains, err := s.repo.Domains(ctx, c.Tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +362,7 @@ func (s *Service) VerifyDomain(
 	// A domain already proved stays proved: nothing changes and nothing is recorded.
 	if found.VerifiedAt == nil {
 		// DNS is asked before the transaction opens; the proof and its audit entry are then one change.
-		if !s.store.DomainPublished(ctx, *found) {
+		if !s.repo.DomainPublished(ctx, *found) {
 			return nil, notYet
 		}
 		err = s.deps.Change(
@@ -313,7 +372,7 @@ func (s *Service) VerifyDomain(
 			c.Tenant,
 			audit.ActionUpdate,
 			func(ctx context.Context) (map[string][2]any, error) {
-				ok, err := s.store.MarkDomainVerified(ctx, c.Tenant, domain, s.deps.Now())
+				ok, err := s.repo.MarkDomainVerified(ctx, c.Tenant, domain, s.deps.Now())
 				switch {
 				case errors.Is(err, sso.ErrDomainClaimed):
 					return nil, kernel.Err(
@@ -356,7 +415,7 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 	if err != nil {
 		return nil, err
 	}
-	if other, err := s.store.ActiveOidc(ctx, c.Tenant); err != nil {
+	if other, err := s.repo.ActiveOidc(ctx, c.Tenant); err != nil {
 		return nil, err
 	} else if other != nil && req.Enabled {
 		return nil, bad(
@@ -364,7 +423,7 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 		)
 	}
 
-	before, _, _ := s.store.Saml(ctx, c.Tenant)
+	before, _, _ := s.repo.Saml(ctx, c.Tenant)
 	format := strings.TrimSpace(req.NameIdFormat)
 	if err := checkNameID(format, req.EmailAttribute); err != nil {
 		return nil, err
@@ -409,7 +468,7 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			if err := s.store.SaveSaml(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
+			if err := s.repo.SaveSaml(ctx, c.Tenant, cfg, req.Enabled, a.domains); err != nil {
 				return nil, err
 			}
 			diff := map[string][2]any{
@@ -445,7 +504,7 @@ func (s *Service) DeleteSaml(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 		c.Tenant,
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
-			return map[string][2]any{"saml": {"configured", nil}}, s.store.DeleteSaml(ctx, c.Tenant)
+			return map[string][2]any{"saml": {"configured", nil}}, s.repo.DeleteSaml(ctx, c.Tenant)
 		},
 	)
 	if err != nil {

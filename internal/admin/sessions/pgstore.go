@@ -12,6 +12,9 @@ import (
 // PgStore keeps sessions in the shared identity database.
 type PgStore struct{ db identity.DBTX }
 
+// PgStore is checked against the interface at compile time.
+var _ SessionRepository = (*PgStore)(nil)
+
 func NewPgStore(db identity.DBTX) *PgStore { return &PgStore{db: db} }
 
 func (s *PgStore) AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error) {

@@ -12,10 +12,10 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
-// Store is what resolving a caller reads: whether the session behind a token still stands, the API key a
+// AuthContextRepository is what resolving a caller reads: whether the session behind a token still stands, the API key a
 // token names, the roles a member holds and the attributes of their membership record. Errors are
 // identity's (ErrDisabled, ErrSessionRevoked, ...), which the HTTP layer maps onto a 401.
-type Store interface {
+type AuthContextRepository interface {
 	// CheckSession fails when the member was disabled or removed, or every session was revoked after
 	// the token was issued (issuedAt nil: only the member is checked).
 	CheckSession(ctx context.Context, tenant, member uuid.UUID, issuedAt *time.Time) error
@@ -43,6 +43,9 @@ type Held struct {
 
 // PgStore reads the shared identity database and, through the router, the tenant's own.
 type PgStore struct{ router *tenancy.Router }
+
+// PgStore is checked against the interface at compile time.
+var _ AuthContextRepository = (*PgStore)(nil)
 
 func NewPgStore(router *tenancy.Router) *PgStore { return &PgStore{router: router} }
 

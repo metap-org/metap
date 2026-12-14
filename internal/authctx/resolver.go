@@ -24,7 +24,7 @@ import (
 // Resolver turns a verified token's claims into a permission.RequestContext: the DB-touching half of
 // authentication that jwks.DecodeAccessToken (the pure JWT-verify half) deliberately cannot do itself.
 type Resolver struct {
-	Store Store
+	AuthContextRepository AuthContextRepository
 	// AuthContextEntity (empty: none) names the entity whose row for a member supplies extra attributes to
 	// policy conditions; Registry resolves it to a table.
 	AuthContextEntity string
@@ -47,11 +47,11 @@ func (r *Resolver) Context(
 	functionID string,
 	issuedAt *time.Time,
 ) (*permission.RequestContext, error) {
-	if err := r.Store.CheckSession(ctx, tenantID, userID, issuedAt); err != nil {
+	if err := r.AuthContextRepository.CheckSession(ctx, tenantID, userID, issuedAt); err != nil {
 		return nil, err
 	}
 	held, err := r.Roles.get(ctx, tenantID, userID, func(ctx context.Context) (callerRoles, error) {
-		h, err := r.Store.Roles(ctx, tenantID, userID)
+		h, err := r.AuthContextRepository.Roles(ctx, tenantID, userID)
 		return callerRoles{
 			roles:  h.Roles,
 			scoped: h.Scoped,
@@ -108,7 +108,12 @@ func (r *Resolver) attributes(
 		tenantID,
 		userID,
 		func(ctx context.Context) (map[string]any, error) {
-			return r.Store.ContextAttributes(ctx, tenantID, entity.TableName, userID)
+			return r.AuthContextRepository.ContextAttributes(
+				ctx,
+				tenantID,
+				entity.TableName,
+				userID,
+			)
 		},
 	)
 	if err != nil {
@@ -168,7 +173,7 @@ func (r *Resolver) APIKey(
 	token string,
 	now time.Time,
 ) (*permission.RequestContext, error) {
-	key, err := r.Store.ResolveAPIKey(ctx, token, now)
+	key, err := r.AuthContextRepository.ResolveAPIKey(ctx, token, now)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +205,7 @@ func (r *Resolver) ApplySession(
 	if err != nil {
 		return identity.ErrSessionRevoked
 	}
-	if err := r.Store.CheckSessionID(ctx, tenant, user, sid, now); err != nil {
+	if err := r.AuthContextRepository.CheckSessionID(ctx, tenant, user, sid, now); err != nil {
 		return err
 	}
 	rc.SessionID = *sessionID
@@ -217,11 +222,11 @@ func pgResolver(
 	roles *RolesCache,
 ) *Resolver {
 	return &Resolver{
-		Store:             NewPgStore(router),
-		AuthContextEntity: authContextEntity,
-		Registry:          registry,
-		Attributes:        attrs,
-		Roles:             roles,
+		AuthContextRepository: NewPgStore(router),
+		AuthContextEntity:     authContextEntity,
+		Registry:              registry,
+		Attributes:            attrs,
+		Roles:                 roles,
 	}
 }
 

@@ -8,15 +8,26 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/metap-org/metap/internal/access"
 	"github.com/metap-org/metap/internal/admin/kernel"
+	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-type Service struct{ store Store }
+// TrailRepository is the read side of the audit trail the service needs; audit.Store (PostgresStore in
+// production) is one. nil means no trail is kept, and the service answers "nothing found" and "the
+// chain is fine".
+type TrailRepository interface {
+	Search(ctx context.Context, tenant uuid.UUID, q audit.SearchQuery) ([]audit.Row, error)
+	VerifyChain(ctx context.Context, tenant uuid.UUID) (audit.ChainReport, error)
+}
+
+type Service struct{ repo TrailRepository }
 
 // New is the service over store (nil: no trail is kept).
-func New(store Store) *Service { return &Service{store: store} }
+func New(repo TrailRepository) *Service { return &Service{repo: repo} }
 
 // Search is one page of the caller's tenant's trail, newest first.
 func (s *Service) Search(
@@ -27,7 +38,7 @@ func (s *Service) Search(
 	if err != nil {
 		return nil, err
 	}
-	if s.store == nil {
+	if s.repo == nil {
 		return &SearchAuditResponse{}, nil
 	}
 	q, bad := SearchFromRequest(req)
@@ -39,7 +50,7 @@ func (s *Service) Search(
 		return nil, kernel.Err(http.StatusBadRequest, code, bad)
 	}
 	q.Limit = pageSize(q.Limit)
-	rows, err := s.store.Search(ctx, c.Tenant, q)
+	rows, err := s.repo.Search(ctx, c.Tenant, q)
 	if err != nil {
 		return nil, err
 	}
@@ -57,10 +68,10 @@ func (s *Service) Verify(ctx context.Context) (*AuditChainReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.store == nil {
+	if s.repo == nil {
 		return &AuditChainReport{Ok: true}, nil
 	}
-	rep, err := s.store.VerifyChain(ctx, c.Tenant)
+	rep, err := s.repo.VerifyChain(ctx, c.Tenant)
 	if err != nil {
 		return nil, err
 	}

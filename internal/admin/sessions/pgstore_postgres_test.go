@@ -19,7 +19,7 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 		pool := testkit.NewPostgres(t)
 		ctx := context.Background()
 		return fixture{
-			Store: NewPgStore(pool),
+			SessionRepository: NewPgStore(pool),
 			person: func(tenant uuid.UUID) uuid.UUID {
 				m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
 					TenantID: tenant,

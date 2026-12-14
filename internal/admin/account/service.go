@@ -8,19 +8,36 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-type Service struct {
-	store Store
-	deps  kernel.Deps
+// AccountRepository is what a signed-in person can see and change about themselves, and who shares their tenant.
+type AccountRepository interface {
+	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
+	Rename(ctx context.Context, tenant, id uuid.UUID, displayName string) error
+	// AccountOf is the person behind a member (identity.ErrNotFound: none).
+	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// Memberships is every tenant the person belongs to.
+	Memberships(ctx context.Context, person uuid.UUID) ([]identity.Membership, error)
+	Members(
+		ctx context.Context,
+		tenant uuid.UUID,
+		q identity.ListQuery,
+	) ([]identity.Member, int, error)
 }
 
-func New(store Store, deps kernel.Deps) *Service {
+type Service struct {
+	repo AccountRepository
+	deps kernel.Deps
+}
+
+func New(repo AccountRepository, deps kernel.Deps) *Service {
 	return &Service{
-		store: store,
-		deps:  deps,
+		repo: repo,
+		deps: deps,
 	}
 }
 
@@ -33,7 +50,7 @@ func (s *Service) me(ctx context.Context, c kernel.Caller) (*Me, error) {
 	if me.Roles == nil {
 		me.Roles = []string{}
 	}
-	m, err := s.store.Member(ctx, c.Tenant, c.Self)
+	m, err := s.repo.Member(ctx, c.Tenant, c.Self)
 	if err == nil {
 		me.Email, me.DisplayName = m.Email, m.DisplayName
 	} else if !errors.Is(err, identity.ErrNotFound) {
@@ -55,7 +72,7 @@ func (s *Service) UpdateProfile(ctx context.Context, req *UpdateProfileRequest) 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.Rename(ctx, c.Tenant, c.Self, req.DisplayName); err != nil {
+	if err := s.repo.Rename(ctx, c.Tenant, c.Self, req.DisplayName); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	return s.me(ctx, c)
@@ -73,7 +90,7 @@ func (s *Service) ListTenantUsers(
 	out := &ListTenantUsersResponse{Users: []*TenantUser{}}
 	want := int(req.Limit)
 	for offset := 0; ; offset += identity.MaxListLimit {
-		page, total, err := s.store.Members(ctx, c.Tenant, identity.ListQuery{
+		page, total, err := s.repo.Members(ctx, c.Tenant, identity.ListQuery{
 			Search: req.Search,
 			Status: identity.StatusActive,
 			Offset: offset,

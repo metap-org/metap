@@ -45,7 +45,7 @@ func (s *Service) Renew(
 		return nil, false
 	}
 	if sid, err := uuid.Parse(rc.SessionID); err == nil {
-		_ = s.store.ExtendSession(ctx, sid, time.Duration(ttl)*time.Second, s.now())
+		_ = s.repo.ExtendSession(ctx, sid, time.Duration(ttl)*time.Second, s.now())
 	}
 	return &Renewal{
 		Token:      token,
@@ -94,5 +94,5 @@ func (s *Service) OwnEmail(ctx context.Context, rc *permission.RequestContext) s
 	if err != nil {
 		return ""
 	}
-	return s.store.UserEmail(ctx, tenantID, userID)
+	return s.repo.UserEmail(ctx, tenantID, userID)
 }

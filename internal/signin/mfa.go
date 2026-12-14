@@ -24,7 +24,7 @@ func (s *Service) mfaGate(
 	m identity.Membership,
 	now time.Time,
 ) (ch *Challenge, setup bool, err error) {
-	factors, err := s.store.SecondFactors(ctx, ident.ID)
+	factors, err := s.repo.SecondFactors(ctx, ident.ID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -37,9 +37,9 @@ func (s *Service) mfaGate(
 	default:
 		return nil, false, nil
 	}
-	_ = s.store.PurgeChallenges(ctx, now)
+	_ = s.repo.PurgeChallenges(ctx, now)
 	tenant := m.TenantID
-	token, err := s.store.CreateChallenge(ctx, ident.ID, &tenant, purpose, now)
+	token, err := s.repo.CreateChallenge(ctx, ident.ID, &tenant, purpose, now)
 	if err != nil {
 		return nil, false, err
 	}
@@ -96,7 +96,7 @@ func webauthnInvalid() error {
 // the browser hands to navigator.credentials.get. The state is kept for five minutes, used once.
 func (s *Service) LoginWebAuthnOptions(ctx context.Context, token string) ([]byte, error) {
 	now := s.now()
-	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
 	if err != nil {
 		return nil, MFAError(err)
 	}
@@ -123,7 +123,7 @@ func (s *Service) LoginWebAuthnOptions(ctx context.Context, token string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	err = s.store.SaveCeremony(
+	err = s.repo.SaveCeremony(
 		ctx, ch.AccountID, identity.CeremonyLogin, session, now.Add(webauthn.CeremonyTTL), now,
 	)
 	if err != nil {
@@ -141,7 +141,7 @@ func (s *Service) LoginWebAuthn(
 	c Client,
 ) (*Grant, error) {
 	now := s.now()
-	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
 	if err != nil {
 		return nil, MFAError(err)
 	}
@@ -153,10 +153,10 @@ func (s *Service) LoginWebAuthn(
 		return nil, webauthnInvalid()
 	}
 	fail := func() (*Grant, error) {
-		_ = s.store.FailChallenge(ctx, token)
+		_ = s.repo.FailChallenge(ctx, token)
 		return nil, webauthnInvalid()
 	}
-	session, err := s.store.TakeCeremony(ctx, ch.AccountID, identity.CeremonyLogin, now)
+	session, err := s.repo.TakeCeremony(ctx, ch.AccountID, identity.CeremonyLogin, now)
 	if errors.Is(err, identity.ErrWebAuthnCeremony) {
 		return fail()
 	}
@@ -176,22 +176,22 @@ func (s *Service) LoginWebAuthn(
 	if err != nil {
 		return nil, err
 	}
-	err = s.store.UseWebAuthnKey(
+	err = s.repo.UseWebAuthnKey(
 		ctx, ch.AccountID, used.ID, used.SignCount, used.BackupState, now,
 	)
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.ConsumeChallenge(ctx, token)
+	_ = s.repo.ConsumeChallenge(ctx, token)
 	return s.Issue(ctx, ch.AccountID, m, c)
 }
 
 func (s *Service) webauthnUser(ctx context.Context, person uuid.UUID) (webauthn.User, error) {
-	ident, err := s.store.FindAccountByID(ctx, person)
+	ident, err := s.repo.FindAccountByID(ctx, person)
 	if err != nil {
 		return webauthn.User{}, err
 	}
-	keys, err := s.store.WebAuthnKeys(ctx, person)
+	keys, err := s.repo.WebAuthnKeys(ctx, person)
 	if err != nil {
 		return webauthn.User{}, err
 	}
@@ -226,7 +226,7 @@ func (s *Service) membershipFor(
 		"This account has no access to that tenant.",
 		nil,
 	)
-	ms, err := s.store.Memberships(ctx, c.AccountID)
+	ms, err := s.repo.Memberships(ctx, c.AccountID)
 	if err != nil {
 		return identity.Membership{}, err
 	}
@@ -244,13 +244,13 @@ func (s *Service) membershipFor(
 // LoginMFA is the second step of a sign-in: the challenge token plus a TOTP or recovery code.
 func (s *Service) LoginMFA(ctx context.Context, token, code string, c Client) (*Grant, error) {
 	now := s.now()
-	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSignIn, now)
 	if err != nil {
 		return nil, MFAError(err)
 	}
-	if err := s.store.VerifyMFA(ctx, ch.AccountID, code, now); err != nil {
+	if err := s.repo.VerifyMFA(ctx, ch.AccountID, code, now); err != nil {
 		if errors.Is(err, identity.ErrMFAInvalidCode) {
-			_ = s.store.FailChallenge(ctx, token)
+			_ = s.repo.FailChallenge(ctx, token)
 		}
 		return nil, MFAError(err)
 	}
@@ -258,7 +258,7 @@ func (s *Service) LoginMFA(ctx context.Context, token, code string, c Client) (*
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.ConsumeChallenge(ctx, token)
+	_ = s.repo.ConsumeChallenge(ctx, token)
 	return s.Issue(ctx, ch.AccountID, m, c)
 }
 
@@ -268,15 +268,15 @@ func (s *Service) MFASetupStart(
 	token string,
 ) (secret, otpauthURI string, err error) {
 	now := s.now()
-	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
 	if err != nil {
 		return "", "", MFAError(err)
 	}
-	ident, err := s.store.FindAccountByID(ctx, ch.AccountID)
+	ident, err := s.repo.FindAccountByID(ctx, ch.AccountID)
 	if err != nil {
 		return "", "", err
 	}
-	secret, otpauthURI, err = s.store.BeginMFAEnrollment(ctx, ch.AccountID, ident.Email, now)
+	secret, otpauthURI, err = s.repo.BeginMFAEnrollment(ctx, ch.AccountID, ident.Email, now)
 	if err != nil {
 		return "", "", MFAError(err)
 	}
@@ -291,14 +291,14 @@ func (s *Service) MFASetupConfirm(
 	c Client,
 ) (*Grant, error) {
 	now := s.now()
-	ch, err := s.store.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
+	ch, err := s.repo.LookupChallenge(ctx, token, identity.ChallengeSetup, now)
 	if err != nil {
 		return nil, MFAError(err)
 	}
-	codes, err := s.store.ConfirmMFAEnrollment(ctx, ch.AccountID, code, now)
+	codes, err := s.repo.ConfirmMFAEnrollment(ctx, ch.AccountID, code, now)
 	if err != nil {
 		if errors.Is(err, identity.ErrMFAInvalidCode) {
-			_ = s.store.FailChallenge(ctx, token)
+			_ = s.repo.FailChallenge(ctx, token)
 		}
 		return nil, MFAError(err)
 	}
@@ -306,7 +306,7 @@ func (s *Service) MFASetupConfirm(
 	if err != nil {
 		return nil, err
 	}
-	_ = s.store.ConsumeChallenge(ctx, token)
+	_ = s.repo.ConsumeChallenge(ctx, token)
 	g, err := s.Issue(ctx, ch.AccountID, m, c)
 	if err != nil {
 		return nil, err

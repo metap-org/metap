@@ -18,17 +18,63 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// PolicyRepository is a tenant's entity policies. permission.PermissionService is the Postgres-backed
+// implementation (PgStore): it also keeps the service's policy cache in step with every write.
+// Writes run on the transaction of the unit of work in ctx when there is one, so a change and its
+// audit entry are one transaction on the tenant's database.
+type PolicyRepository interface {
+	List(
+		ctx context.Context,
+		tenant uuid.UUID,
+		entity string,
+		hasEntity bool,
+	) ([]permission.PolicyRow, error)
+	Create(ctx context.Context, tenant uuid.UUID, in NewPolicy) (permission.PolicyRow, error)
+	// Sync replaces every basic-shaped policy of the entity with exactly grants.
+	Sync(
+		ctx context.Context,
+		tenant uuid.UUID,
+		entity string,
+		grants []permission.RoleActionGrant,
+		by *uuid.UUID,
+	) ([]permission.PolicyRow, error)
+	Delete(ctx context.Context, tenant, id uuid.UUID) error
+	// Explain says which policies decide an action on an entity for the caller.
+	Explain(
+		ctx context.Context,
+		rc *permission.RequestContext,
+		_ permission.ExplainTarget,
+	) (permission.PolicyExplanation, error)
+}
+
+// NewPolicy is one policy to create.
+type NewPolicy struct {
+	Entity, Action string
+	Roles          []string
+	HasRoles       bool
+	Condition      *permission.PolicyCondition
+	By             *uuid.UUID
+	Field          string
+	Subject        permission.PolicySubject
+	Effect         permission.PolicyEffect
+}
+
+// ContextInvalidator drops what is cached about a member's context attributes.
+type ContextInvalidator interface {
+	Invalidate(tenantID, userID uuid.UUID)
+}
+
 type Service struct {
-	store Store
+	repo  PolicyRepository
 	cache ContextInvalidator
 	deps  kernel.Deps
 }
 
 // New is the service over store. cache (may be nil) is what InvalidateContext drops from; deps carry the
 // audit store and, when set, the sink that makes a change and its entry one transaction.
-func New(store Store, cache ContextInvalidator, deps kernel.Deps) *Service {
+func New(repo PolicyRepository, cache ContextInvalidator, deps kernel.Deps) *Service {
 	return &Service{
-		store: store,
+		repo:  repo,
 		cache: cache,
 		deps:  deps,
 	}
@@ -39,7 +85,7 @@ func (s *Service) List(ctx context.Context, req *ListPoliciesRequest) (*PolicyLi
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.store.List(ctx, c.Tenant, req.Entity, req.Entity != "")
+	rows, err := s.repo.List(ctx, c.Tenant, req.Entity, req.Entity != "")
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +109,7 @@ func (s *Service) Create(ctx context.Context, req *CreatePolicyRequest) (*Policy
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
+			if row, err = s.repo.Create(ctx, c.Tenant, in); err != nil {
 				return uuid.Nil, nil, err
 			}
 			return row.ID, fieldsOf(row, false), nil
@@ -107,7 +153,7 @@ func (s *Service) Seed(ctx context.Context, req *SeedDefaultPoliciesRequest) (*P
 			audit.ActionCreate,
 			func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 				var err error
-				if row, err = s.store.Create(ctx, c.Tenant, in); err != nil {
+				if row, err = s.repo.Create(ctx, c.Tenant, in); err != nil {
 					return uuid.Nil, nil, err
 				}
 				return row.ID, fieldsOf(row, false), nil
@@ -135,7 +181,7 @@ func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*Poli
 	}
 	// What the matrix held before, for the audit entry: read ahead of the replace.
 	var before []string
-	if old, err := s.store.List(ctx, c.Tenant, req.Entity, true); err == nil {
+	if old, err := s.repo.List(ctx, c.Tenant, req.Entity, true); err == nil {
 		before = basicGrants(old)
 	}
 	var rows []permission.PolicyRow
@@ -146,7 +192,7 @@ func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*Poli
 		audit.ActionUpdate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if rows, err = s.store.Sync(
+			if rows, err = s.repo.Sync(
 				ctx,
 				c.Tenant,
 				req.Entity,
@@ -179,7 +225,7 @@ func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Emp
 	}
 	// The policy as it was, for the audit entry: it is gone once deleted.
 	var gone *permission.PolicyRow
-	if all, err := s.store.List(ctx, c.Tenant, "", false); err == nil {
+	if all, err := s.repo.List(ctx, c.Tenant, "", false); err == nil {
 		for i := range all {
 			if all[i].ID == id {
 				gone = &all[i]
@@ -193,7 +239,7 @@ func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Emp
 		AuditEntity,
 		audit.ActionDelete,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-			if err := s.store.Delete(ctx, c.Tenant, id); err != nil {
+			if err := s.repo.Delete(ctx, c.Tenant, id); err != nil {
 				return uuid.Nil, nil, err
 			}
 			if gone == nil {
@@ -221,7 +267,7 @@ func (s *Service) Explain(
 	if req.Field != nil {
 		field = *req.Field
 	}
-	explanation, err := s.store.Explain(ctx, c.RC, permission.ExplainTarget{
+	explanation, err := s.repo.Explain(ctx, c.RC, permission.ExplainTarget{
 		Entity:    req.Entity,
 		Action:    req.Action,
 		Field:     field,

@@ -16,19 +16,27 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
+// PreferenceRepository is where a member's preferences live. The service depends on this, not on a database, so
+// its tests run without one; PgStore is the production implementation.
+type PreferenceRepository interface {
+	// Locale is the member's locale; DefaultLocale when none was ever saved.
+	Locale(ctx context.Context, tenant, user uuid.UUID) (string, error)
+	SetLocale(ctx context.Context, tenant, user uuid.UUID, locale string) error
+}
+
 // TenantScoper says which tenant a request acts in (permission.PermissionService does).
 type TenantScoper interface {
 	ScopedTenant(rc *permission.RequestContext) (uuid.UUID, error)
 }
 
 type Service struct {
-	store Store
+	repo  PreferenceRepository
 	scope TenantScoper
 }
 
-func New(store Store, scope TenantScoper) *Service {
+func New(repo PreferenceRepository, scope TenantScoper) *Service {
 	return &Service{
-		store: store,
+		repo:  repo,
 		scope: scope,
 	}
 }
@@ -52,7 +60,7 @@ func (s *Service) Get(ctx context.Context) (*PreferencesResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	locale, err := s.store.Locale(ctx, tenant, user)
+	locale, err := s.repo.Locale(ctx, tenant, user)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +75,7 @@ func (s *Service) Update(ctx context.Context, req *Preferences) (*PreferencesRes
 	if why := localeProblem(req.Locale); why != "" {
 		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, why)
 	}
-	if err := s.store.SetLocale(ctx, tenant, user, req.Locale); err != nil {
+	if err := s.repo.SetLocale(ctx, tenant, user, req.Locale); err != nil {
 		return nil, err
 	}
 	return &PreferencesResult{Data: &Preferences{Locale: req.Locale}}, nil

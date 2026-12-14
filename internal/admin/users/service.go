@@ -9,20 +9,119 @@ package users
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
+
+// UserRepository is a tenant's people: the members and their passwords on the shared identity database, and the
+// roles they hold in the tenant's own. Writes run on the transaction of the unit of work in ctx when
+// there is one (kernel.IdentityDB, Router), so a change and its audit entry are one transaction. Errors
+// are identity's and rolestore's, which the service maps onto the envelope.
+type UserRepository interface {
+	// --- members (shared database)
+	Members(
+		ctx context.Context,
+		tenant uuid.UUID,
+		q identity.ListQuery,
+	) ([]identity.Member, int, error)
+	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
+	// Add makes the member (and the person, when the address is new); created says whether it did.
+	Add(ctx context.Context, in identity.NewMember) (m *identity.Member, created bool, err error)
+	Rename(ctx context.Context, tenant, id uuid.UUID, displayName string) error
+	SetStatus(ctx context.Context, tenant, id uuid.UUID, status string, now time.Time) error
+	Remove(ctx context.Context, tenant, id uuid.UUID, now time.Time) error
+	// PendingInvitation is the member's invitation that has not been used or expired (nil: none).
+	PendingInvitation(
+		ctx context.Context,
+		member uuid.UUID,
+		now time.Time,
+	) (*identity.Invitation, error)
+	// NewInvitation makes a fresh invitation for an invited member and says whether the person has to
+	// choose a password when accepting.
+	NewInvitation(
+		ctx context.Context,
+		tenant uuid.UUID,
+		m *identity.Member,
+		by *uuid.UUID,
+		now time.Time,
+	) (token string, inv *identity.Invitation, newAccount bool, err error)
+	// CheckPassword is nil when password passes the deployment's policy; tenant (may be uuid.Nil) adds
+	// that tenant's own policy.
+	CheckPassword(ctx context.Context, person uuid.UUID, password string, tenant uuid.UUID) error
+	SetPassword(ctx context.Context, person uuid.UUID, password string, now time.Time) error
+	DisableMFA(ctx context.Context, person uuid.UUID) error
+	CreateServiceAccount(
+		ctx context.Context,
+		tenant uuid.UUID,
+		name string,
+		by *uuid.UUID,
+	) (*identity.Member, error)
+	ServiceAccounts(ctx context.Context, tenant uuid.UUID) ([]identity.Member, error)
+
+	// --- roles (the tenant's own database)
+	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
+	RolesOf(
+		ctx context.Context,
+		tenant uuid.UUID,
+		members []uuid.UUID,
+	) (map[uuid.UUID][]string, map[uuid.UUID][]permission.ScopedRole, error)
+	// WithRole is who holds the role tenant-wide.
+	WithRole(ctx context.Context, tenant uuid.UUID, role string) ([]uuid.UUID, error)
+	// Grant gives the member each role tenant-wide.
+	Grant(ctx context.Context, tenant, member uuid.UUID, roles []string, by *uuid.UUID) error
+	// ChangeRole gives (assign) or takes away a tenant-wide role and returns what the member then holds.
+	ChangeRole(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		role string,
+		assign bool,
+		by *uuid.UUID,
+	) ([]string, error)
+	// ChangeScopedRole is ChangeRole for a role held only on one scope; it returns what the member then
+	// holds on scopes.
+	ChangeScopedRole(
+		ctx context.Context,
+		tenant uuid.UUID,
+		member uuid.UUID,
+		_ permission.ScopedRole,
+		assign bool,
+		by *uuid.UUID,
+	) ([]permission.ScopedRole, error)
+	RevokeAll(ctx context.Context, tenant, member uuid.UUID) error
+	ScopeMembers(
+		ctx context.Context,
+		tenant uuid.UUID,
+		scopeType, scopeID string,
+	) ([]rolestore.ScopeMember, error)
+}
+
+// Owners is the tenant's owner, who other admins may not touch (roadmap 115 M8).
+type Owners interface {
+	// Ensure is the tenant's owner (uuid.Nil: none yet), assigning one the first time anything asks.
+	Ensure(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
+	// Guard refuses an action on the owner by anyone but the owner.
+	Guard(ctx context.Context, c kernel.Caller, target uuid.UUID, what string) error
+}
+
+// Notifier emails an invitation (mail.Mailer does; nil sends nothing and the answer carries the link).
+type Notifier interface {
+	Link(path, token string) string
+	SendInvitation(ctx context.Context, inv mail.Invitation) error
+}
 
 // reasonRolesFailed is why a member just added is taken out again.
 const reasonRolesFailed = "the roles could not be assigned"
 
 type Service struct {
-	store  Store
+	repo   UserRepository
 	owners Owners
 	notify Notifier
 	deps   kernel.Deps
@@ -31,9 +130,9 @@ type Service struct {
 // New is the service over store. owners says who the tenant's owner is; notify emails invitations (nil
 // sends nothing, and the answer carries the link instead); deps carry the clock, the audit sink and the
 // caller checks.
-func New(store Store, owners Owners, notify Notifier, deps kernel.Deps) *Service {
+func New(repo UserRepository, owners Owners, notify Notifier, deps kernel.Deps) *Service {
 	return &Service{
-		store:  store,
+		repo:   repo,
 		owners: owners,
 		notify: notify,
 		deps:   deps,
@@ -50,7 +149,7 @@ func (s *Service) users(
 	for i, m := range ms {
 		ids[i] = m.ID
 	}
-	roles, scoped, err := s.store.RolesOf(ctx, tenant, ids)
+	roles, scoped, err := s.repo.RolesOf(ctx, tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +161,7 @@ func (s *Service) users(
 	for i, m := range ms {
 		var inv *identity.Invitation
 		if m.Status == identity.StatusInvited {
-			if p, err := s.store.PendingInvitation(ctx, m.ID, s.deps.Now()); err == nil {
+			if p, err := s.repo.PendingInvitation(ctx, m.ID, s.deps.Now()); err == nil {
 				inv = p
 			}
 		}
@@ -72,7 +171,7 @@ func (s *Service) users(
 }
 
 func (s *Service) user(ctx context.Context, tenant, id uuid.UUID) (*User, error) {
-	m, err := s.store.Member(ctx, tenant, id)
+	m, err := s.repo.Member(ctx, tenant, id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,11 +203,11 @@ func (s *Service) List(ctx context.Context, req *ListUsersRequest) (*ListUsersRe
 		Limit:  int(req.Limit),
 	}
 	if role := strings.TrimSpace(req.Role); role != "" {
-		if q.IDs, err = s.store.WithRole(ctx, c.Tenant, role); err != nil {
+		if q.IDs, err = s.repo.WithRole(ctx, c.Tenant, role); err != nil {
 			return nil, err
 		}
 	}
-	ms, total, err := s.store.Members(ctx, c.Tenant, q)
+	ms, total, err := s.repo.Members(ctx, c.Tenant, q)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +235,7 @@ func (s *Service) Get(ctx context.Context, req *UserIdRequest) (*User, error) {
 
 // checkRoles is nil when every role is in the tenant's catalog.
 func (s *Service) checkRoles(ctx context.Context, tenant uuid.UUID, roles []string) error {
-	known, err := s.store.KnownRoles(ctx, tenant)
+	known, err := s.repo.KnownRoles(ctx, tenant)
 	if err != nil {
 		return err
 	}
@@ -156,7 +255,7 @@ func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUs
 	}
 	if req.Password != "" {
 		// The password only applies to a new account, which belongs to this tenant alone.
-		if err := s.store.CheckPassword(ctx, uuid.Nil, req.Password, c.Tenant); err != nil {
+		if err := s.repo.CheckPassword(ctx, uuid.Nil, req.Password, c.Tenant); err != nil {
 			return nil, kernel.IdentityErr(err)
 		}
 	}
@@ -172,7 +271,7 @@ func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUs
 		audit.ActionCreate,
 		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
 			var err error
-			if m, created, err = s.store.Add(ctx, identity.NewMember{
+			if m, created, err = s.repo.Add(ctx, identity.NewMember{
 				TenantID:    c.Tenant,
 				Email:       req.Email,
 				Password:    req.Password,
@@ -195,7 +294,7 @@ func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUs
 		return nil, err
 	}
 	if len(roles) > 0 {
-		if err := s.store.Grant(ctx, c.Tenant, m.ID, roles, invitedBy); err != nil {
+		if err := s.repo.Grant(ctx, c.Tenant, m.ID, roles, invitedBy); err != nil {
 			// Undo the membership so a retry is not refused as "already a member".
 			s.undoMember(ctx, c, m, reasonRolesFailed)
 			return nil, err
@@ -220,7 +319,7 @@ func (s *Service) Update(ctx context.Context, req *UpdateUserRequest) (*User, er
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.store.Member(ctx, c.Tenant, id)
+	before, err := s.repo.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -231,10 +330,10 @@ func (s *Service) Update(ctx context.Context, req *UpdateUserRequest) (*User, er
 		id,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			if err := s.store.Rename(ctx, c.Tenant, id, req.DisplayName); err != nil {
+			if err := s.repo.Rename(ctx, c.Tenant, id, req.DisplayName); err != nil {
 				return nil, err
 			}
-			after, err := s.store.Member(ctx, c.Tenant, id)
+			after, err := s.repo.Member(ctx, c.Tenant, id)
 			if err != nil {
 				return nil, err
 			}
@@ -253,7 +352,7 @@ func (s *Service) Update(ctx context.Context, req *UpdateUserRequest) (*User, er
 // wouldOrphanAdmins reports whether taking admin away from id (disable, remove, revoke) would leave
 // the tenant with no active admin.
 func (s *Service) wouldOrphanAdmins(ctx context.Context, tenant, id uuid.UUID) (bool, error) {
-	admins, err := s.store.WithRole(ctx, tenant, permission.RoleAdmin)
+	admins, err := s.repo.WithRole(ctx, tenant, permission.RoleAdmin)
 	if err != nil {
 		return false, err
 	}
@@ -261,7 +360,7 @@ func (s *Service) wouldOrphanAdmins(ctx context.Context, tenant, id uuid.UUID) (
 	if !wasAdmin {
 		return false, nil
 	}
-	_, active, err := s.store.Members(ctx, tenant, identity.ListQuery{
+	_, active, err := s.repo.Members(ctx, tenant, identity.ListQuery{
 		IDs:    others,
 		Status: identity.StatusActive,
 		Limit:  1,
@@ -299,7 +398,7 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.store.Member(ctx, c.Tenant, id)
+	before, err := s.repo.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -318,7 +417,7 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 			func(ctx context.Context) (map[string][2]any, error) {
 				return map[string][2]any{
 						"status": {before.Status, next},
-					}, s.store.SetStatus(
+					}, s.repo.SetStatus(
 						ctx,
 						c.Tenant,
 						id,
@@ -366,14 +465,14 @@ func (s *Service) Remove(ctx context.Context, req *UserIdRequest) (*kernel.Empty
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{"email": {before.Email, nil}, "roles": {before.Roles, nil}},
-				s.store.Remove(ctx, c.Tenant, id, s.deps.Now())
+				s.repo.Remove(ctx, c.Tenant, id, s.deps.Now())
 		},
 	)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	// The roles live in the tenant's own database, outside the change.
-	if err := s.store.RevokeAll(ctx, c.Tenant, id); err != nil {
+	if err := s.repo.RevokeAll(ctx, c.Tenant, id); err != nil {
 		return nil, err
 	}
 	return &kernel.Empty{}, nil
@@ -394,11 +493,11 @@ func (s *Service) ResetPassword(
 	if err := s.owners.Guard(ctx, c, id, "reset the password of"); err != nil {
 		return nil, err
 	}
-	m, err := s.store.Member(ctx, c.Tenant, id)
+	m, err := s.repo.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	if err := s.store.CheckPassword(ctx, m.AccountID, req.Password, uuid.Nil); err != nil {
+	if err := s.repo.CheckPassword(ctx, m.AccountID, req.Password, uuid.Nil); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
 	err = s.deps.Change(
@@ -410,7 +509,7 @@ func (s *Service) ResetPassword(
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{
 					"password": {nil, "reset"},
-				}, s.store.SetPassword(
+				}, s.repo.SetPassword(
 					ctx,
 					m.AccountID,
 					req.Password,
@@ -438,7 +537,7 @@ func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Emp
 	if err := s.owners.Guard(ctx, c, id, "reset the MFA of"); err != nil {
 		return nil, err
 	}
-	m, err := s.store.Member(ctx, c.Tenant, id)
+	m, err := s.repo.Member(ctx, c.Tenant, id)
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
@@ -451,7 +550,7 @@ func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Emp
 		id,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			return map[string][2]any{"mfa": {"on", "reset"}}, s.store.DisableMFA(ctx, m.AccountID)
+			return map[string][2]any{"mfa": {"on", "reset"}}, s.repo.DisableMFA(ctx, m.AccountID)
 		},
 	)
 	if err != nil {
