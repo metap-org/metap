@@ -19,9 +19,9 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// Repository is where login sessions live. A person's sessions belong to their identity (one person, many
+// SessionRepository is where login sessions live. A person's sessions belong to their identity (one person, many
 // tenants), not to one membership. The service depends on this port, not on a database.
-type Repository interface {
+type SessionRepository interface {
 	// AccountOf is the person behind a membership; identity.ErrNotFound when there is none.
 	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	// List is the identity's live sessions (not revoked, not past expiry), newest activity first.
@@ -37,7 +37,7 @@ type Repository interface {
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	repo  Repository
+	repo  SessionRepository
 	audit kernel.Auditor
 	// sink, when set, makes a revocation and its audit entry one transaction on the shared database;
 	// nil keeps "change, then record best-effort".
@@ -73,7 +73,7 @@ func (s *Service) change(
 
 // New is the service over store. auditor records the revocations (nil records nothing); now is the
 // clock (nil: time.Now).
-func New(repo Repository, auditor kernel.Auditor, now func() time.Time) *Service {
+func New(repo SessionRepository, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}

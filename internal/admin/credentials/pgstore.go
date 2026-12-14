@@ -16,7 +16,7 @@ import (
 type PgStore struct{ deps kernel.Deps }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ CredentialRepository = (*PgStore)(nil)
 
 func NewPgStore(deps kernel.Deps) *PgStore { return &PgStore{deps: deps} }
 

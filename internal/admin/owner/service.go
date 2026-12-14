@@ -23,12 +23,12 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
-// Repository is who owns a tenant and what a recovery of that ownership needs: the identity database, the
+// OwnerRepository is who owns a tenant and what a recovery of that ownership needs: the identity database, the
 // tenant's own role table (the new owner becomes an admin there) and the tenant registry (deleting the
 // workspace). Writes run on the transaction of the unit of work in ctx when there is one
 // (kernel.IdentityDB), so a change and its audit entry are one transaction. Errors are identity's and
 // tenancy's, which the service maps onto the envelope.
-type Repository interface {
+type OwnerRepository interface {
 	OwnerID(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
 	SetOwner(ctx context.Context, tenant, member uuid.UUID) error
 	// ActiveAdmins is the tenant's active people holding the tenant-wide admin role (service accounts
@@ -72,14 +72,14 @@ type Notifier interface {
 }
 
 type Service struct {
-	repo   Repository
+	repo   OwnerRepository
 	notify Notifier
 	deps   kernel.Deps
 }
 
 // New is the service over store. notify emails the tenant's admins (nil sends nothing); deps carry the
 // clock, the audit sink and the caller checks.
-func New(repo Repository, notify Notifier, deps kernel.Deps) *Service {
+func New(repo OwnerRepository, notify Notifier, deps kernel.Deps) *Service {
 	return &Service{
 		repo:   repo,
 		notify: notify,
@@ -90,7 +90,7 @@ func New(repo Repository, notify Notifier, deps kernel.Deps) *Service {
 // Ensure returns the tenant's owner, assigning the oldest active admin when none is set yet (tenants
 // that predate owners, and brand-new ones, are covered the first time anything asks). uuid.Nil: no
 // owner and no admin to make one.
-func Ensure(ctx context.Context, s Repository, tenant uuid.UUID) (uuid.UUID, error) {
+func Ensure(ctx context.Context, s OwnerRepository, tenant uuid.UUID) (uuid.UUID, error) {
 	owner, err := s.OwnerID(ctx, tenant)
 	if err != nil || owner != uuid.Nil {
 		return owner, err
@@ -109,7 +109,7 @@ func Ensure(ctx context.Context, s Repository, tenant uuid.UUID) (uuid.UUID, err
 // Guard refuses an action on the owner by anyone but the owner.
 func Guard(
 	ctx context.Context,
-	s Repository,
+	s OwnerRepository,
 	c kernel.Caller,
 	target uuid.UUID,
 	what string,

@@ -22,7 +22,7 @@ type DB interface {
 type PgStore struct{ db DB }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ MFARepository = (*PgStore)(nil)
 
 func NewPgStore(db DB) *PgStore { return &PgStore{db: db} }
 

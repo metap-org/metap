@@ -17,7 +17,7 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// fakeStore is an in-memory Repository.
+// fakeStore is an in-memory SupportRepository.
 type fakeStore struct {
 	roles    map[uuid.UUID][]string // tenant -> catalog
 	grants   []*identity.SupportGrant

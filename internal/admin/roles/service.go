@@ -20,11 +20,11 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-// Repository is a tenant's role catalog: the roles, the grants they carry and who holds them. Methods run
+// RoleRepository is a tenant's role catalog: the roles, the grants they carry and who holds them. Methods run
 // on the transaction of the unit of work in ctx when there is one, so a change and its audit entry
 // are one transaction. Errors are rolestore's (ErrRoleNotFound, ErrRoleExists), which the service maps.
 // Every read creates the built-in roles on first use.
-type Repository interface {
+type RoleRepository interface {
 	// Catalog is every role matching search with how many policies name each.
 	Catalog(
 		ctx context.Context,
@@ -88,11 +88,11 @@ type Repository interface {
 }
 
 type Service struct {
-	repo Repository
+	repo RoleRepository
 	deps kernel.Deps
 }
 
-func New(repo Repository, deps kernel.Deps) *Service {
+func New(repo RoleRepository, deps kernel.Deps) *Service {
 	return &Service{
 		repo: repo,
 		deps: deps,

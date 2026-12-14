@@ -19,7 +19,7 @@ import (
 // small interface it takes in New, satisfied here.
 
 // ownersOf is the owner slice as the others see it (users.Owners).
-type ownersOf struct{ store owner.Repository }
+type ownersOf struct{ store owner.OwnerRepository }
 
 func (o ownersOf) Ensure(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
 	return owner.Ensure(ctx, o.store, tenant)

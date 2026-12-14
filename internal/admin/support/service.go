@@ -19,7 +19,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// Repository is where support grants live, and everything the slice needs from the rest of the system to
+// SupportRepository is where support grants live, and everything the slice needs from the rest of the system to
 // start a session: the vendor person, a service account in the tenant holding the granted role, an
 // API key, and the tenant's registry. Every error is pkg/auth/identity's or the tenant registry's,
 // which kernel.TenantErr maps onto the platform envelope.
@@ -28,7 +28,7 @@ import (
 // (AssignRole, ClearRoles, KnownRoles), which a change on the shared database must not open itself
 // (a second connection while the change holds the first), so the service does that work before or
 // after the change.
-type Repository interface {
+type SupportRepository interface {
 	CreateGrant(
 		ctx context.Context,
 		tenant, by uuid.UUID,
@@ -49,12 +49,12 @@ type Repository interface {
 }
 
 type Service struct {
-	repo Repository
+	repo SupportRepository
 	deps kernel.Deps
 }
 
 // New is the service over store; deps carry the clock, the audit sink and the caller checks.
-func New(repo Repository, deps kernel.Deps) *Service {
+func New(repo SupportRepository, deps kernel.Deps) *Service {
 	return &Service{
 		repo: repo,
 		deps: deps,
@@ -182,7 +182,7 @@ func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*Supp
 	if err != nil {
 		return nil, err
 	}
-	// The roles live in the tenant's own database, outside the change (see Repository).
+	// The roles live in the tenant's own database, outside the change (see SupportRepository).
 	s.clearRoles(ctx, c.Tenant, members)
 	g, err := s.repo.GetGrant(ctx, c.Tenant, id)
 	if err != nil {

@@ -11,13 +11,13 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// fixture is a Repository plus a way to make members exist.
+// fixture is a APIKeyRepository plus a way to make members exist.
 type fixture struct {
-	Repository
+	APIKeyRepository
 	member func(tenant uuid.UUID) uuid.UUID
 }
 
-// runStoreContract is what every Repository must do, run against the in-memory store (unit tests) and
+// runStoreContract is what every APIKeyRepository must do, run against the in-memory store (unit tests) and
 // against PgStore (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
@@ -111,8 +111,8 @@ func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
 		return fixture{
-			Repository: m,
-			member:     m.member,
+			APIKeyRepository: m,
+			member:           m.member,
 		}
 	})
 }

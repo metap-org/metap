@@ -25,13 +25,13 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
-// Repository is everything the sign-in service reads and writes: people and their passwords, sessions,
+// SignInRepository is everything the sign-in service reads and writes: people and their passwords, sessions,
 // second-factor challenges, invitations, resets and signups, and a tenant's single sign-on settings.
 // It is one interface so the service can be tried with an in-memory fake (a test that needs only some
 // of it embeds the interface and implements the rest as it needs); PgStore is the Postgres adapter and
 // each method is the identity, sso, rolestore or tenancy call of the same name. Errors are theirs, which
 // the service maps onto the envelope (rules.go).
-type Repository interface {
+type SignInRepository interface {
 	People
 	Sessions
 	Challenges
@@ -217,10 +217,10 @@ var ErrNotTokenIssuer = errors.New("this service does not issue tokens; log in a
 
 // Deps is what the service needs from the process that hosts it.
 type Deps struct {
-	// Pool is the shared identity database; Repository, when set, replaces what is built on it (a test
+	// Pool is the shared identity database; SignInRepository, when set, replaces what is built on it (a test
 	// with no database).
-	Pool       *pgxpool.Pool
-	Repository Repository
+	Pool             *pgxpool.Pool
+	SignInRepository SignInRepository
 	// Effective is the cache-first read of a tenant's effective configuration.
 	Effective func(ctx context.Context, tenant uuid.UUID) *config.EffectiveConfig
 	// MintSession signs a session token (ErrNotTokenIssuer when this service cannot).
@@ -244,12 +244,12 @@ type Deps struct {
 
 type Service struct {
 	d    Deps
-	repo Repository
+	repo SignInRepository
 }
 
-// New is the sign-in service. Its store is d.Repository, else the Postgres one over d.Pool and d.Router.
+// New is the sign-in service. Its store is d.SignInRepository, else the Postgres one over d.Pool and d.Router.
 func New(d Deps) *Service {
-	repo := d.Repository
+	repo := d.SignInRepository
 	if repo == nil {
 		repo = NewPgStore(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
 	}

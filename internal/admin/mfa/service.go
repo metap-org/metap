@@ -34,7 +34,7 @@ type Proof struct {
 // kept at begin and the keys the account already has.
 type Verifier func(session []byte, existing []webauthn.Credential) (webauthn.Credential, error)
 
-// Repository is where a person's second factor lives. It belongs to the person's identity (one factor for
+// MFARepository is where a person's second factor lives. It belongs to the person's identity (one factor for
 // someone in several tenants), not to one membership. Every error is pkg/auth/identity's
 // (ErrNotFound, ErrMFAAlreadyOn, ErrMFAEnrollNotRun, ErrMFANotEnrolled, ErrMFAInvalidCode,
 // ErrMFALocked), which kernel.IdentityErr maps onto the platform envelope.
@@ -42,7 +42,7 @@ type Verifier func(session []byte, existing []webauthn.Credential) (webauthn.Cre
 // Disable and Regenerate check a code and then act in ONE unit of work, and a wrong code must still
 // be counted (it is what stops guessing): how that is done is the store's business, not the
 // service's.
-type Repository interface {
+type MFARepository interface {
 	// AccountOf is the person behind a membership; identity.ErrNotFound when there is none.
 	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
 	// Email is the person's address, the account label an authenticator app shows.
@@ -88,7 +88,7 @@ type Repository interface {
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	repo  Repository
+	repo  MFARepository
 	audit kernel.Auditor
 	// sink, when set, makes a change and its audit entry one transaction on the shared database; nil
 	// keeps "change, then record best-effort".
@@ -157,7 +157,7 @@ func (s *Service) change(
 
 // New is the service over store. auditor records the changes (nil records nothing); now is the clock
 // (nil: time.Now).
-func New(repo Repository, auditor kernel.Auditor, now func() time.Time) *Service {
+func New(repo MFARepository, auditor kernel.Auditor, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}

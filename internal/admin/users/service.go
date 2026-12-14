@@ -21,11 +21,11 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-// Repository is a tenant's people: the members and their passwords on the shared identity database, and the
+// UserRepository is a tenant's people: the members and their passwords on the shared identity database, and the
 // roles they hold in the tenant's own. Writes run on the transaction of the unit of work in ctx when
 // there is one (kernel.IdentityDB, Router), so a change and its audit entry are one transaction. Errors
 // are identity's and rolestore's, which the service maps onto the envelope.
-type Repository interface {
+type UserRepository interface {
 	// --- members (shared database)
 	Members(
 		ctx context.Context,
@@ -121,7 +121,7 @@ type Notifier interface {
 const reasonRolesFailed = "the roles could not be assigned"
 
 type Service struct {
-	repo   Repository
+	repo   UserRepository
 	owners Owners
 	notify Notifier
 	deps   kernel.Deps
@@ -130,7 +130,7 @@ type Service struct {
 // New is the service over store. owners says who the tenant's owner is; notify emails invitations (nil
 // sends nothing, and the answer carries the link instead); deps carry the clock, the audit sink and the
 // caller checks.
-func New(repo Repository, owners Owners, notify Notifier, deps kernel.Deps) *Service {
+func New(repo UserRepository, owners Owners, notify Notifier, deps kernel.Deps) *Service {
 	return &Service{
 		repo:   repo,
 		owners: owners,

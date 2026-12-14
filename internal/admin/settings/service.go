@@ -28,10 +28,10 @@ type TenantEntry struct {
 	Overridden bool
 }
 
-// Repository is the tiered configuration as the slice needs it (package config holds the registry, the
+// SettingRepository is the tiered configuration as the slice needs it (package config holds the registry, the
 // validation and the snapshots; PgStore adapts it). Errors are *config.Error, which mapErr turns into
 // the platform envelope.
-type Repository interface {
+type SettingRepository interface {
 	// TenantView is every Tenant-tier key with the value the tenant sees.
 	TenantView(ctx context.Context, tenant uuid.UUID) []TenantEntry
 	// TenantValue is the value the tenant sees for a key (nil for a key the registry does not know).
@@ -49,13 +49,13 @@ type TenantScoper interface {
 }
 
 type Service struct {
-	repo  Repository
+	repo  SettingRepository
 	scope TenantScoper
 	deps  kernel.Deps
 }
 
 // New is the service over store; deps carry the audit sink and store, and the clock.
-func New(repo Repository, scope TenantScoper, deps kernel.Deps) *Service {
+func New(repo SettingRepository, scope TenantScoper, deps kernel.Deps) *Service {
 	return &Service{
 		repo:  repo,
 		scope: scope,

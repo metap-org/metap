@@ -21,9 +21,9 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// Repository is where API keys live; only a hash of a key is ever kept. The service depends on this port,
+// APIKeyRepository is where API keys live; only a hash of a key is ever kept. The service depends on this port,
 // not on a database.
-type Repository interface {
+type APIKeyRepository interface {
 	// Create issues a key for the member and returns the secret once. identity.ErrNotFound when the
 	// member is not in the tenant.
 	Create(
@@ -49,7 +49,7 @@ type Repository interface {
 const AuditEntityUsers = "meta_users"
 
 type Service struct {
-	repo  Repository
+	repo  APIKeyRepository
 	audit kernel.Auditor
 	// sink, when set, makes each change and its audit entry one transaction on the shared database
 	// (the identity data and the audit store live there for every tenant); nil keeps the older
@@ -64,7 +64,7 @@ type Service struct {
 // New is the service over store. auditor records each change (nil records nothing); maxDays is the
 // tenant's lifetime cap (nil: no cap); now is the clock (nil: time.Now).
 func New(
-	repo Repository,
+	repo APIKeyRepository,
 	auditor kernel.Auditor,
 	maxDays func(ctx context.Context, tenant uuid.UUID) int,
 	now func() time.Time,

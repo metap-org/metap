@@ -21,10 +21,10 @@ import (
 	"github.com/metap-org/metap/pkg/secrets"
 )
 
-// Repository is a tenant's single sign-on settings on the shared database: the OIDC and SAML
+// SSOConfigRepository is a tenant's single sign-on settings on the shared database: the OIDC and SAML
 // configuration, and the email domains they claim. Writes run on the transaction of the unit of work
 // in ctx when there is one (kernel.IdentityDB), so a save and its audit entry are one transaction.
-type Repository interface {
+type SSOConfigRepository interface {
 	// Oidc/Saml are what is saved with whether it is switched on (nil when nothing is saved);
 	// ActiveOidc/ActiveSaml are nil unless it is on.
 	Oidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, bool, error)
@@ -80,7 +80,7 @@ type Provider interface {
 type OwnerOf func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error)
 
 type Service struct {
-	repo      Repository
+	repo      SSOConfigRepository
 	secrets   Secrets
 	provider  Provider
 	ownerOf   OwnerOf
@@ -91,7 +91,7 @@ type Service struct {
 // New is the service over store. publicURL is the address the identity provider sends people back to
 // (empty: single sign-on is unavailable on this deployment).
 func New(
-	repo Repository,
+	repo SSOConfigRepository,
 	secrets Secrets,
 	provider Provider,
 	ownerOf OwnerOf,

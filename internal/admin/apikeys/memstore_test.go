@@ -12,7 +12,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// memStore is the Repository the unit tests use. It also plays the part of the rest of the system that
+// memStore is the APIKeyRepository the unit tests use. It also plays the part of the rest of the system that
 // makes members exist (member), which the contract needs.
 type memStore struct {
 	mu      sync.Mutex
@@ -21,7 +21,7 @@ type memStore struct {
 	keys    []*identity.APIKey
 }
 
-var _ Repository = (*memStore)(nil)
+var _ APIKeyRepository = (*memStore)(nil)
 
 func newMemStore() *memStore {
 	return &memStore{

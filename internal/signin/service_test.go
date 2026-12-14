@@ -18,10 +18,10 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// fakeStore is an in-memory Repository. It embeds the interface, so a method a test does not exercise panics
+// fakeStore is an in-memory SignInRepository. It embeds the interface, so a method a test does not exercise panics
 // instead of silently answering.
 type fakeStore struct {
-	Repository
+	SignInRepository
 
 	person      *identity.Account
 	password    string
@@ -304,8 +304,8 @@ func newWorld() *world {
 	}
 	cfg := config.Unloaded(nil)
 	w.svc = New(Deps{
-		Repository: w.store,
-		Effective:  func(context.Context, uuid.UUID) *config.EffectiveConfig { return cfg.Effective(nil) },
+		SignInRepository: w.store,
+		Effective:        func(context.Context, uuid.UUID) *config.EffectiveConfig { return cfg.Effective(nil) },
 		MintSession: func(tenant, member uuid.UUID, ttl uint64, sid string) (string, error) {
 			if w.notIssuer {
 				return "", ErrNotTokenIssuer

@@ -16,9 +16,9 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// Repository is where a member's preferences live. The service depends on this, not on a database, so
+// PreferenceRepository is where a member's preferences live. The service depends on this, not on a database, so
 // its tests run without one; PgStore is the production implementation.
-type Repository interface {
+type PreferenceRepository interface {
 	// Locale is the member's locale; DefaultLocale when none was ever saved.
 	Locale(ctx context.Context, tenant, user uuid.UUID) (string, error)
 	SetLocale(ctx context.Context, tenant, user uuid.UUID, locale string) error
@@ -30,11 +30,11 @@ type TenantScoper interface {
 }
 
 type Service struct {
-	repo  Repository
+	repo  PreferenceRepository
 	scope TenantScoper
 }
 
-func New(repo Repository, scope TenantScoper) *Service {
+func New(repo PreferenceRepository, scope TenantScoper) *Service {
 	return &Service{
 		repo:  repo,
 		scope: scope,

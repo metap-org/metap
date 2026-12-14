@@ -39,7 +39,7 @@ func (a *auditSpy) VerifyChain(context.Context, uuid.UUID) (audit.ChainReport, e
 	return audit.ChainReport{OK: true}, nil
 }
 
-// fakeStore is an in-memory Repository: per-tenant overrides over the real registry's keys.
+// fakeStore is an in-memory SettingRepository: per-tenant overrides over the real registry's keys.
 type fakeStore struct {
 	tenant   map[[2]string]json.RawMessage // (tenant, key)
 	failWith error

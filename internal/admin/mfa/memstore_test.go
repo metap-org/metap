@@ -14,7 +14,7 @@ import (
 // goodCode is the one code the in-memory factor accepts (the real one is time based).
 const goodCode = "424242"
 
-// memStore is the Repository the unit tests use: a factor that accepts goodCode, with the same states and
+// memStore is the MFARepository the unit tests use: a factor that accepts goodCode, with the same states and
 // errors as the real one, and that counts wrong codes the same way (identity.MaxMFAFailures).
 type memStore struct {
 	mu         sync.Mutex
@@ -22,7 +22,7 @@ type memStore struct {
 	factors    map[uuid.UUID]*memFactor
 }
 
-var _ Repository = (*memStore)(nil)
+var _ MFARepository = (*memStore)(nil)
 
 type memFactor struct {
 	pending, on bool

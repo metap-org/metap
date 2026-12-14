@@ -14,8 +14,8 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// Repository is what a signed-in person can see and change about themselves, and who shares their tenant.
-type Repository interface {
+// AccountRepository is what a signed-in person can see and change about themselves, and who shares their tenant.
+type AccountRepository interface {
 	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
 	Rename(ctx context.Context, tenant, id uuid.UUID, displayName string) error
 	// AccountOf is the person behind a member (identity.ErrNotFound: none).
@@ -30,11 +30,11 @@ type Repository interface {
 }
 
 type Service struct {
-	repo Repository
+	repo AccountRepository
 	deps kernel.Deps
 }
 
-func New(repo Repository, deps kernel.Deps) *Service {
+func New(repo AccountRepository, deps kernel.Deps) *Service {
 	return &Service{
 		repo: repo,
 		deps: deps,

@@ -12,7 +12,7 @@ import (
 type PgStore struct{ perms *permission.PermissionService }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ PolicyRepository = (*PgStore)(nil)
 
 func NewPgStore(perms *permission.PermissionService) *PgStore { return &PgStore{perms: perms} }
 

@@ -23,7 +23,7 @@ type PgStore struct {
 }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ SignInRepository = (*PgStore)(nil)
 
 // NewPgStore is the store over the shared database. lifecycle is the tenancy service's side of the
 // workspace (cancelling a deletion); nil means none.

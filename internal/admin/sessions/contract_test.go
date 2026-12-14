@@ -11,10 +11,10 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// fixture is a Repository plus what the contract needs from the rest of the system: people who exist and
+// fixture is a SessionRepository plus what the contract needs from the rest of the system: people who exist and
 // sessions that were signed in.
 type fixture struct {
-	Repository
+	SessionRepository
 	person func(tenant uuid.UUID) (member uuid.UUID)
 	signIn func(tenant, member uuid.UUID, ttl time.Duration, now time.Time) uuid.UUID
 }
@@ -27,7 +27,7 @@ func ids(rows []identity.Session) map[uuid.UUID]bool {
 	return out
 }
 
-// runStoreContract is what every Repository must do, run against the in-memory store (unit tests) and
+// runStoreContract is what every SessionRepository must do, run against the in-memory store (unit tests) and
 // against PgStore (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
@@ -127,9 +127,9 @@ func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
 		return fixture{
-			Repository: m,
-			person:     m.person,
-			signIn:     m.signIn,
+			SessionRepository: m,
+			person:            m.person,
+			signIn:            m.signIn,
 		}
 	})
 }

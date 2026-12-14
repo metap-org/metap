@@ -21,7 +21,7 @@ type PgStore struct {
 }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ SettingRepository = (*PgStore)(nil)
 
 func NewPgStore(
 	store *config.Store,

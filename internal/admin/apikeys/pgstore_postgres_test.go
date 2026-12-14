@@ -17,7 +17,7 @@ func TestPgStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(t *testing.T) fixture {
 		pool := testkit.NewPostgres(t)
 		return fixture{
-			Repository: NewPgStore(pool),
+			APIKeyRepository: NewPgStore(pool),
 			member: func(tenant uuid.UUID) uuid.UUID {
 				m, _, err := identity.AddMember(context.Background(), pool, identity.NewMember{
 					TenantID: tenant,

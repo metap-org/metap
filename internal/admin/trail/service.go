@@ -16,18 +16,18 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// Repository is the read side of the audit trail the service needs; audit.Store (PostgresStore in
+// TrailRepository is the read side of the audit trail the service needs; audit.Store (PostgresStore in
 // production) is one. nil means no trail is kept, and the service answers "nothing found" and "the
 // chain is fine".
-type Repository interface {
+type TrailRepository interface {
 	Search(ctx context.Context, tenant uuid.UUID, q audit.SearchQuery) ([]audit.Row, error)
 	VerifyChain(ctx context.Context, tenant uuid.UUID) (audit.ChainReport, error)
 }
 
-type Service struct{ repo Repository }
+type Service struct{ repo TrailRepository }
 
 // New is the service over store (nil: no trail is kept).
-func New(repo Repository) *Service { return &Service{repo: repo} }
+func New(repo TrailRepository) *Service { return &Service{repo: repo} }
 
 // Search is one page of the caller's tenant's trail, newest first.
 func (s *Service) Search(

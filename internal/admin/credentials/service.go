@@ -37,10 +37,10 @@ type Row struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
-// Repository is the credential rows of a tenant on the shared database. Writes run on the transaction of
+// CredentialRepository is the credential rows of a tenant on the shared database. Writes run on the transaction of
 // the unit of work in ctx when there is one (kernel.IdentityDB), so a row and its audit entry are
 // one transaction.
-type Repository interface {
+type CredentialRepository interface {
 	Get(ctx context.Context, tenant, id uuid.UUID) (Row, error)
 	// List is the tenant's credentials by name, case-insensitively.
 	List(ctx context.Context, tenant uuid.UUID) ([]Row, error)
@@ -53,14 +53,14 @@ type Repository interface {
 }
 
 type Service struct {
-	repo    Repository
+	repo    CredentialRepository
 	manager kernel.CredentialManager
 	deps    kernel.Deps
 }
 
 // New is the service over store. manager keeps the values (nil: every call answers 501, the
 // deployment has nowhere to put one).
-func New(repo Repository, manager kernel.CredentialManager, deps kernel.Deps) *Service {
+func New(repo CredentialRepository, manager kernel.CredentialManager, deps kernel.Deps) *Service {
 	return &Service{
 		repo:    repo,
 		manager: manager,

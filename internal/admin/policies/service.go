@@ -18,11 +18,11 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 )
 
-// Repository is a tenant's entity policies. permission.PermissionService is the Postgres-backed
+// PolicyRepository is a tenant's entity policies. permission.PermissionService is the Postgres-backed
 // implementation (PgStore): it also keeps the service's policy cache in step with every write.
 // Writes run on the transaction of the unit of work in ctx when there is one, so a change and its
 // audit entry are one transaction on the tenant's database.
-type Repository interface {
+type PolicyRepository interface {
 	List(
 		ctx context.Context,
 		tenant uuid.UUID,
@@ -65,14 +65,14 @@ type ContextInvalidator interface {
 }
 
 type Service struct {
-	repo  Repository
+	repo  PolicyRepository
 	cache ContextInvalidator
 	deps  kernel.Deps
 }
 
 // New is the service over store. cache (may be nil) is what InvalidateContext drops from; deps carry the
 // audit store and, when set, the sink that makes a change and its entry one transaction.
-func New(repo Repository, cache ContextInvalidator, deps kernel.Deps) *Service {
+func New(repo PolicyRepository, cache ContextInvalidator, deps kernel.Deps) *Service {
 	return &Service{
 		repo:  repo,
 		cache: cache,

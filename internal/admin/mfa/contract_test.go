@@ -11,15 +11,15 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 )
 
-// fixture is a Repository plus what the contract needs from the rest of the system: people who exist, and
+// fixture is a MFARepository plus what the contract needs from the rest of the system: people who exist, and
 // the code an authenticator app would show for a secret at a moment.
 type fixture struct {
-	Repository
+	MFARepository
 	person func(tenant uuid.UUID) (member uuid.UUID)
 	code   func(secret string, at time.Time) string
 }
 
-// runStoreContract is what every Repository must do, run against the in-memory store (unit tests) and
+// runStoreContract is what every MFARepository must do, run against the in-memory store (unit tests) and
 // against PgStore (integration tests), so the two cannot drift apart.
 func runStoreContract(t *testing.T, newFixture func(t *testing.T) fixture) {
 	ctx := context.Background()
@@ -159,9 +159,9 @@ func TestMemStoreMeetsTheContract(t *testing.T) {
 	runStoreContract(t, func(*testing.T) fixture {
 		m := newMemStore()
 		return fixture{
-			Repository: m,
-			person:     m.person,
-			code:       func(string, time.Time) string { return goodCode },
+			MFARepository: m,
+			person:        m.person,
+			code:          func(string, time.Time) string { return goodCode },
 		}
 	})
 }

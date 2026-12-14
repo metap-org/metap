@@ -66,7 +66,7 @@ func TestContextCarriesTheRolesAndChecksTheSessionFirst(t *testing.T) {
 		Roles:  []string{"viewer"},
 		Scoped: []permission.ScopedRole{{Role: "analyst", ScopeType: "zone", ScopeID: "z1"}},
 	}}
-	r := &Resolver{Repository: st}
+	r := &Resolver{AuthContextRepository: st}
 	tenant, user := uuid.New(), uuid.New()
 	iat := time.Now()
 	rc, err := r.Context(context.Background(), tenant, user, "fn", &iat)
@@ -84,7 +84,7 @@ func TestContextCarriesTheRolesAndChecksTheSessionFirst(t *testing.T) {
 func TestARevokedOrDisabledMemberGetsNoContextAndNoRoleRead(t *testing.T) {
 	for _, bad := range []error{identity.ErrSessionRevoked, identity.ErrDisabled} {
 		st := &fakeStore{sessionErr: bad}
-		_, err := (&Resolver{Repository: st}).Context(
+		_, err := (&Resolver{AuthContextRepository: st}).Context(
 			context.Background(),
 			uuid.New(),
 			uuid.New(),
@@ -98,7 +98,7 @@ func TestARevokedOrDisabledMemberGetsNoContextAndNoRoleRead(t *testing.T) {
 
 func TestRolesFailureIsAnError(t *testing.T) {
 	st := &fakeStore{rolesErr: errors.New("db down")}
-	_, err := (&Resolver{Repository: st}).Context(
+	_, err := (&Resolver{AuthContextRepository: st}).Context(
 		context.Background(),
 		uuid.New(),
 		uuid.New(),
@@ -111,8 +111,8 @@ func TestRolesFailureIsAnError(t *testing.T) {
 func TestRolesAreReusedFromTheCacheButTheSessionIsNeverCached(t *testing.T) {
 	st := &fakeStore{held: Held{Roles: []string{"admin"}}}
 	r := &Resolver{
-		Repository: st,
-		Roles:      NewRolesCache(time.Minute),
+		AuthContextRepository: st,
+		Roles:                 NewRolesCache(time.Minute),
 	}
 	tenant, user := uuid.New(), uuid.New()
 	for range 3 {
@@ -131,8 +131,8 @@ func TestRolesAreReusedFromTheCacheButTheSessionIsNeverCached(t *testing.T) {
 func TestEditingOneContextDoesNotChangeTheNext(t *testing.T) {
 	st := &fakeStore{held: Held{Roles: []string{"viewer"}}}
 	r := &Resolver{
-		Repository: st,
-		Roles:      NewRolesCache(time.Minute),
+		AuthContextRepository: st,
+		Roles:                 NewRolesCache(time.Minute),
 	}
 	tenant, user := uuid.New(), uuid.New()
 	first, _ := r.Context(context.Background(), tenant, user, "", nil)
@@ -144,8 +144,8 @@ func TestEditingOneContextDoesNotChangeTheNext(t *testing.T) {
 func TestContextAttributesAreOffWithoutAnEntity(t *testing.T) {
 	st := &fakeStore{attrs: map[string]any{"orgId": "o1"}}
 	rc, err := (&Resolver{
-		Repository: st,
-		Attributes: NewContextAttributesCache(time.Minute),
+		AuthContextRepository: st,
+		Attributes:            NewContextAttributesCache(time.Minute),
 	}).Context(context.Background(), uuid.New(), uuid.New(), "", nil)
 	require.NoError(t, err)
 	assert.Nil(t, rc.ContextAttributes)
@@ -174,7 +174,11 @@ func TestAnAPIKeyCountsAsASessionIssuedWhenItWasCreated(t *testing.T) {
 		},
 		held: Held{Roles: []string{"admin"}},
 	}
-	rc, err := (&Resolver{Repository: st}).APIKey(context.Background(), "mk_x", time.Now())
+	rc, err := (&Resolver{AuthContextRepository: st}).APIKey(
+		context.Background(),
+		"mk_x",
+		time.Now(),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, member.String(), rc.UserID)
 	require.Len(t, st.sessionChecks, 1)
@@ -186,13 +190,17 @@ func TestAnAPIKeyCountsAsASessionIssuedWhenItWasCreated(t *testing.T) {
 	)
 
 	st.keyErr = identity.ErrInvalidCredentials
-	_, err = (&Resolver{Repository: st}).APIKey(context.Background(), "mk_bad", time.Now())
+	_, err = (&Resolver{AuthContextRepository: st}).APIKey(
+		context.Background(),
+		"mk_bad",
+		time.Now(),
+	)
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
 }
 
 func TestApplySession(t *testing.T) {
 	st := &fakeStore{}
-	r := &Resolver{Repository: st}
+	r := &Resolver{AuthContextRepository: st}
 	ctx := context.Background()
 	rc := &permission.RequestContext{
 		TenantID: uuid.NewString(),

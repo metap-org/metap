@@ -12,7 +12,7 @@ import (
 type PgStore struct{ db identity.DBTX }
 
 // PgStore is checked against the interface at compile time.
-var _ Repository = (*PgStore)(nil)
+var _ PreferenceRepository = (*PgStore)(nil)
 
 func NewPgStore(db identity.DBTX) *PgStore { return &PgStore{db: db} }
 
