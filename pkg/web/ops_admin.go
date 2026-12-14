@@ -31,6 +31,9 @@ type namePath struct {
 
 type bodyIn[B any] struct{ Body B }
 
+// optionalBodyIn is an operation whose body may be left out (a nil pointer then).
+type optionalBodyIn[B any] struct{ Body *B }
+
 type idBodyIn[B any] struct {
 	ID   string `path:"id"`
 	Body B

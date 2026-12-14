@@ -130,11 +130,12 @@ func (s *PgStore) Keys(ctx context.Context, id uuid.UUID) ([]identity.WebAuthnKe
 func (s *PgStore) SaveRegistration(
 	ctx context.Context,
 	id uuid.UUID,
+	passkey bool,
 	session []byte,
 	now time.Time,
 ) error {
-	return identity.SaveCeremony(
-		ctx, s.db, id, identity.CeremonyRegister, session, now.Add(webauthn.CeremonyTTL), now,
+	return identity.SaveRegistrationCeremony(
+		ctx, s.db, id, passkey, session, now.Add(webauthn.CeremonyTTL), now,
 	)
 }
 
@@ -180,7 +181,7 @@ func (s *PgStore) AddKey(
 		if err := prove(ctx, db, id, proof, now); err != nil {
 			return err
 		}
-		session, err := identity.TakeCeremony(ctx, db, id, identity.CeremonyRegister, now)
+		session, passkey, err := identity.TakeRegistrationCeremony(ctx, db, id, now)
 		if err != nil {
 			return err
 		}
@@ -213,6 +214,8 @@ func (s *PgStore) AddKey(
 			AAGUID:         c.AAGUID,
 			BackupEligible: c.BackupEligible,
 			BackupState:    c.BackupState,
+			// A passkey is one only if the authenticator also verified the person.
+			Passwordless: passkey && c.UserVerified,
 		}, now)
 		if err != nil {
 			return err
