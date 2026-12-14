@@ -5,6 +5,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thay đổi lược đồ
+
+- **Migration 0072 (chuẩn bị passkey, roadmap 131):** cột `meta_webauthn_credentials.passwordless` (mặc định `false`; khoá cũ không đổi) và `meta_webauthn_ceremonies.user_id`
+  cho phép `NULL` (lượt đăng nhập chưa biết người dùng). Có `.down.sql`. Chưa có endpoint passkey nào; thêm vào `identity` (`PasskeyOwner`, `SaveAnonymousCeremony`,
+  `TakeAnonymousCeremony`) và vào `pkg/auth/webauthn` tầng 2 (`BeginPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Credential.UserVerified`).
+
 ### Thêm
 
 - **Xác nhận lại bằng khoá bảo mật cho thao tác nhạy cảm (roadmap 130, D10 pha 2):** `POST /me/mfa/webauthn/assertion/options` rồi `POST

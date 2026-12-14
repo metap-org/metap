@@ -33,6 +33,9 @@ type Authenticator struct {
 	BackupEligible bool
 	BackupState    bool
 	UserVerified   bool
+	// UserHandle is returned with an assertion (what a passkey stores: the account id's bytes); empty
+	// sends none, as a non-discoverable key does.
+	UserHandle []byte
 	// ChallengeOverride answers a different challenge than the one in the options.
 	ChallengeOverride string
 	// CorruptSignature flips a bit of the assertion's signature.
@@ -199,14 +202,18 @@ func (a *Authenticator) Assert(optionsJSON []byte) ([]byte, error) {
 	if a.CorruptSignature {
 		sig[len(sig)-1] ^= 0x01
 	}
+	response := map[string]any{
+		"clientDataJSON":    b64.EncodeToString(clientData),
+		"authenticatorData": b64.EncodeToString(authData),
+		"signature":         b64.EncodeToString(sig),
+	}
+	if len(a.UserHandle) > 0 {
+		response["userHandle"] = b64.EncodeToString(a.UserHandle)
+	}
 	return json.Marshal(map[string]any{
-		"id":    b64.EncodeToString(a.CredentialID),
-		"rawId": b64.EncodeToString(a.CredentialID),
-		"type":  "public-key",
-		"response": map[string]any{
-			"clientDataJSON":    b64.EncodeToString(clientData),
-			"authenticatorData": b64.EncodeToString(authData),
-			"signature":         b64.EncodeToString(sig),
-		},
+		"id":       b64.EncodeToString(a.CredentialID),
+		"rawId":    b64.EncodeToString(a.CredentialID),
+		"type":     "public-key",
+		"response": response,
 	})
 }

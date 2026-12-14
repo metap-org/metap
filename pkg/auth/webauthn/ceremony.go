@@ -45,7 +45,15 @@ type Credential struct {
 	// BackupEligible is fixed at registration; BackupState (the key is synced to a cloud) can change.
 	BackupEligible bool
 	BackupState    bool
+	// UserVerified is whether the authenticator checked the person (a PIN or a biometric) in the
+	// ceremony this credential came from.
+	UserVerified bool
 }
+
+// UserFinder says whose credential an assertion is, from the credential id and the user handle the
+// authenticator returned (the account id's bytes, see User.ID). ErrUnknownCredential when it is no
+// one's, or the handle does not match the credential's owner.
+type UserFinder func(credentialID, userHandle []byte) (User, error)
 
 // Ceremony is what the rest of metap asks of WebAuthn. Options and responses are the WebAuthn JSON forms
 // a browser takes from and gives to navigator.credentials; a session is opaque bytes the caller stores
@@ -62,6 +70,16 @@ type Ceremony interface {
 	// FinishLogin checks the assertion and returns the credential as it must now be stored: the signature
 	// counter and the backup state advanced. ErrCloned when the counter did not move forward.
 	FinishLogin(u User, session, response []byte) (Credential, error)
+	// BeginPasskeyRegistration is BeginRegistration for a passkey: the key must be discoverable
+	// (resident) and the authenticator must verify the person.
+	BeginPasskeyRegistration(u User) (options, session []byte, err error)
+	// BeginPasskeyLogin returns request options for a sign-in that does not know the person yet (no
+	// allowed credentials, user verification required) and the session to keep.
+	BeginPasskeyLogin() (options, session []byte, err error)
+	// FinishPasskeyLogin checks the assertion, asking find whose credential it is. The person must
+	// have been verified by the authenticator. It returns that user and the credential as it must now
+	// be stored; ErrCloned when the counter did not move forward.
+	FinishPasskeyLogin(find UserFinder, session, response []byte) (User, Credential, error)
 }
 
 // Ceremonies is the Ceremony over go-webauthn/webauthn.
@@ -149,6 +167,7 @@ func fromLib(c *wa.Credential) Credential {
 		AAGUID:         c.Authenticator.AAGUID,
 		BackupEligible: c.Flags.BackupEligible,
 		BackupState:    c.Flags.BackupState,
+		UserVerified:   c.Flags.UserVerified,
 	}
 }
 
@@ -170,6 +189,80 @@ func (c *Ceremonies) BeginRegistration(u User) (options, session []byte, err err
 		return nil, nil, fmt.Errorf("webauthn: begin registration: %w", err)
 	}
 	return marshal(creation, data)
+}
+
+func (c *Ceremonies) BeginPasskeyRegistration(u User) (options, session []byte, err error) {
+	creation, data, err := c.w.BeginRegistration(
+		libUser{u},
+		wa.WithExclusions(descriptors(u.Credentials)),
+		wa.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
+		wa.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
+			RequireResidentKey: protocol.ResidentKeyRequired(),
+			ResidentKey:        protocol.ResidentKeyRequirementRequired,
+			UserVerification:   protocol.VerificationRequired,
+		}),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("webauthn: begin passkey registration: %w", err)
+	}
+	return marshal(creation, data)
+}
+
+func (c *Ceremonies) BeginPasskeyLogin() (options, session []byte, err error) {
+	assertion, data, err := c.w.BeginDiscoverableLogin(
+		wa.WithUserVerification(protocol.VerificationRequired),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("webauthn: begin passkey login: %w", err)
+	}
+	return marshal(assertion, data)
+}
+
+func (c *Ceremonies) FinishPasskeyLogin(
+	find UserFinder,
+	session, response []byte,
+) (User, Credential, error) {
+	var data wa.SessionData
+	if err := json.Unmarshal(session, &data); err != nil {
+		return User{}, Credential{}, fmt.Errorf("%w: session: %v", ErrVerification, err)
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
+	if err != nil {
+		return User{}, Credential{}, fmt.Errorf("%w: %v", ErrVerification, err)
+	}
+	var (
+		found    User
+		findErr  error
+		handlerd bool
+	)
+	handler := func(rawID, userHandle []byte) (wa.User, error) {
+		handlerd = true
+		found, findErr = find(rawID, userHandle)
+		if findErr != nil {
+			return nil, findErr
+		}
+		return libUser{found}, nil
+	}
+	_, cred, err := c.w.ValidatePasskeyLogin(handler, data, parsed)
+	if handlerd && findErr != nil {
+		if errors.Is(findErr, ErrUnknownCredential) {
+			return User{}, Credential{}, ErrUnknownCredential
+		}
+		return User{}, Credential{}, findErr
+	}
+	if err != nil {
+		return User{}, Credential{}, fmt.Errorf("%w: %v", ErrVerification, err)
+	}
+	if cred.Authenticator.CloneWarning {
+		return User{}, Credential{}, ErrCloned
+	}
+	out := fromLib(cred)
+	// The session demanded it and the library checks it; the flag in the answer is checked here too, so
+	// a change to either does not quietly let a person through unverified.
+	if !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
+		return User{}, Credential{}, fmt.Errorf("%w: the person was not verified", ErrVerification)
+	}
+	return found, out, nil
 }
 
 func (c *Ceremonies) FinishRegistration(u User, session, response []byte) (Credential, error) {
