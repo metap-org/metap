@@ -1258,6 +1258,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "signInMethod": {
+            "description": "How the session was opened",
+            "type": "string"
+          },
           "tenantId": {
             "format": "uuid",
             "type": "string"

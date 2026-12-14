@@ -127,6 +127,8 @@ func TestLoginWithASecurityKey(t *testing.T) {
 	)
 	require.Equal(t, 200, status, "%v", out)
 	assert.NotEmpty(t, out["data"].(map[string]any)["token"])
+	method, _ := signedInWith(t, pool, m.AccountID)
+	assert.Equal(t, identity.SignInPasswordKey, method, "a password then a key")
 	status, out = post(
 		"/auth/login/webauthn",
 		map[string]any{"mfaToken": token, "credential": json.RawMessage(answerJSON)},

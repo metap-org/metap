@@ -5,6 +5,17 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thêm
+
+- **Phương thức đăng nhập ở phiên và audit (roadmap 131, D10):** mỗi phiên ghi cách nó được mở: `password`, `password_code` (mật khẩu rồi mã ứng dụng hoặc mã khôi phục),
+  `password_key` (mật khẩu rồi khoá bảo mật), `passkey`, `sso`, `invitation`. `GET /me/sessions` thêm trường `signInMethod` (rỗng với phiên cũ), và mỗi lần đăng nhập ghi một
+  audit entry `meta_sessions` (tạo, trong **cùng giao dịch** với hàng phiên, cha là thành viên nên lịch sử của họ có nó) mang `signInMethod` và `ip`, không bao giờ có mật khẩu, mã hay khoá.
+  Thêm trường và entry là thay đổi tương thích; mỗi đăng nhập thêm một hàng vào chuỗi audit.
+
+### Thay đổi lược đồ
+
+- **Migration 0073:** cột `meta_sessions.sign_in_method` (NULL cho phiên cũ). Có `.down.sql`.
+
 ## [1.1.0] - 2026-12-14
 
 Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 và 0072 trước khi

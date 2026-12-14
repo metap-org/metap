@@ -319,6 +319,7 @@ func (s *Service) Issue(
 	accountID uuid.UUID,
 	m identity.Membership,
 	c Client,
+	method string,
 ) (*Grant, error) {
 	now := s.now()
 	_ = s.repo.PurgeSessions(ctx, now)
@@ -331,6 +332,7 @@ func (s *Service) Issue(
 		TTL:       time.Duration(ttl) * time.Second,
 		IP:        c.IP,
 		UserAgent: c.UserAgent,
+		Method:    method,
 		MaxActive: int(cfg.GetU64(config.AuthMaxConcurrentSessions)),
 	}, now)
 	if err != nil {
@@ -455,7 +457,7 @@ func (s *Service) proceed(
 		}
 		return &Outcome{MFARequired: ch}, nil
 	}
-	g, err := s.Issue(ctx, ident.ID, m, c)
+	g, err := s.Issue(ctx, ident.ID, m, c, identity.SignInPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +560,7 @@ func (s *Service) ChangePassword(
 	return s.Issue(ctx, accountID, identity.Membership{
 		MemberID: userID,
 		TenantID: tenantID,
-	}, c)
+	}, c, identity.SignInPassword)
 }
 
 // EndSession revokes the caller's session on the server, so a copied token stops working. Best

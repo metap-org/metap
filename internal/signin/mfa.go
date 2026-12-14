@@ -183,7 +183,7 @@ func (s *Service) LoginWebAuthn(
 		return nil, err
 	}
 	_ = s.repo.ConsumeChallenge(ctx, token)
-	return s.Issue(ctx, ch.AccountID, m, c)
+	return s.Issue(ctx, ch.AccountID, m, c, identity.SignInPasswordKey)
 }
 
 func (s *Service) webauthnUser(ctx context.Context, person uuid.UUID) (webauthn.User, error) {
@@ -259,7 +259,7 @@ func (s *Service) LoginMFA(ctx context.Context, token, code string, c Client) (*
 		return nil, err
 	}
 	_ = s.repo.ConsumeChallenge(ctx, token)
-	return s.Issue(ctx, ch.AccountID, m, c)
+	return s.Issue(ctx, ch.AccountID, m, c, identity.SignInPasswordCode)
 }
 
 // MFASetupStart begins enrolment for a person the tenant forces to have a second factor.
@@ -307,7 +307,7 @@ func (s *Service) MFASetupConfirm(
 		return nil, err
 	}
 	_ = s.repo.ConsumeChallenge(ctx, token)
-	g, err := s.Issue(ctx, ch.AccountID, m, c)
+	g, err := s.Issue(ctx, ch.AccountID, m, c, identity.SignInPasswordCode)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +412,7 @@ func (s *Service) WebAuthnSetupConfirm(
 		return nil, err
 	}
 	_ = s.repo.ConsumeChallenge(ctx, token)
-	g, err := s.Issue(ctx, ch.AccountID, m, c)
+	g, err := s.Issue(ctx, ch.AccountID, m, c, identity.SignInPasswordKey)
 	if err != nil {
 		return nil, err
 	}

@@ -150,5 +150,5 @@ func (s *Service) passkeyIssue(
 			nil,
 		)
 	}
-	return s.Issue(ctx, account, m, c)
+	return s.Issue(ctx, account, m, c, identity.SignInPasskey)
 }

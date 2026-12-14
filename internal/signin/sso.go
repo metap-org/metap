@@ -89,7 +89,7 @@ func (s *Service) FinishSSO(
 	return s.Issue(ctx, member.AccountID, identity.Membership{
 		MemberID: member.ID,
 		TenantID: tenant,
-	}, c)
+	}, c, identity.SignInSSO)
 }
 
 // syncSSORoles brings the roles the provider's claim decides (the mapping's values) in line with
