@@ -281,6 +281,31 @@ func (s *PgStore) ConfirmMFAEnrollment(
 	return codes, tx.Commit(ctx)
 }
 
+func (s *PgStore) PasskeyOwner(
+	ctx context.Context,
+	credentialID, userHandle []byte,
+) (uuid.UUID, []identity.WebAuthnKey, error) {
+	return identity.PasskeyOwner(ctx, s.pool, credentialID, userHandle)
+}
+
+func (s *PgStore) SaveAnonymousCeremony(
+	ctx context.Context,
+	kind string,
+	session []byte,
+	expires, now time.Time,
+) (uuid.UUID, error) {
+	return identity.SaveAnonymousCeremony(ctx, s.pool, kind, session, expires, now)
+}
+
+func (s *PgStore) TakeAnonymousCeremony(
+	ctx context.Context,
+	id uuid.UUID,
+	kind string,
+	now time.Time,
+) ([]byte, error) {
+	return identity.TakeAnonymousCeremony(ctx, s.pool, id, kind, now)
+}
+
 func (s *PgStore) EnrollWebAuthnKey(
 	ctx context.Context,
 	person uuid.UUID,

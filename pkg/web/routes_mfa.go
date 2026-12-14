@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"github.com/google/uuid"
 	"net/http"
 
 	"github.com/metap-org/metap/pkg/kit/httpx"
@@ -147,4 +148,50 @@ func mfaSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 	writeGrant(w, state, g)
+}
+
+type passkeyLoginBody struct {
+	CeremonyID uuid.UUID       `json:"ceremonyId"`
+	Credential json.RawMessage `json:"credential"`
+	TenantID   *uuid.UUID      `json:"tenantId"`
+}
+
+// passkeyOptions starts a passkey sign-in: no body, no email, no session.
+func passkeyOptions(w http.ResponseWriter, r *http.Request, state *State) {
+	if !requireIssuer(w, state) {
+		return
+	}
+	id, options, err := state.Signin().PasskeyOptions(r.Context())
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		"ceremonyId": id,
+		"options":    json.RawMessage(options),
+	}})
+}
+
+// passkeyLogin finishes it: a session, or the tenants to choose from (with a token to post back).
+func passkeyLogin(w http.ResponseWriter, r *http.Request, state *State) {
+	if !requireIssuer(w, state) {
+		return
+	}
+	var body passkeyLoginBody
+	if !DecodeJSONBody(w, r, &body) {
+		return
+	}
+	// A front proxy that resolved the tenant from the host passes it as X-Tenant-ID; the body wins.
+	if body.TenantID == nil {
+		if id, err := uuid.Parse(r.Header.Get("X-Tenant-ID")); err == nil {
+			body.TenantID = &id
+		}
+	}
+	out, err := state.Signin().
+		PasskeyLogin(r.Context(), body.CeremonyID, body.Credential, body.TenantID, clientOf(r, state))
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	writeOutcome(w, state, out)
 }

@@ -350,8 +350,10 @@ func PasskeyOwner(
 		return uuid.Nil, nil, ErrNotFound
 	}
 	var ok bool
-	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_webauthn_credentials
-		WHERE credential_id = $1 AND user_id = $2 AND passwordless)`, credentialID, account).
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_webauthn_credentials c
+		JOIN meta_users u ON u.id = c.user_id
+		WHERE c.credential_id = $1 AND c.user_id = $2 AND c.passwordless
+			AND u.deleted_at IS NULL AND u.status <> $3)`, credentialID, account, StatusDisabled).
 		Scan(&ok); err != nil {
 		return uuid.Nil, nil, err
 	}

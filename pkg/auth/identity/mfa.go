@@ -35,14 +35,16 @@ var (
 
 // MFA tunables.
 const (
-	totpPeriod       = 30
-	totpDigits       = 6
-	totpSkewSteps    = 1 // accept one step either side of now (clock drift)
-	recoveryCodes    = 10
-	ChallengeTTL     = 5 * time.Minute
-	MaxChallengeTry  = 5
-	ChallengeSignIn  = "signin"
-	ChallengeSetup   = "setup"
+	totpPeriod      = 30
+	totpDigits      = 6
+	totpSkewSteps   = 1 // accept one step either side of now (clock drift)
+	recoveryCodes   = 10
+	ChallengeTTL    = 5 * time.Minute
+	MaxChallengeTry = 5
+	ChallengeSignIn = "signin"
+	ChallengeSetup  = "setup"
+	// ChallengeTenant is the proof of a passkey sign-in that still has to choose a tenant.
+	ChallengeTenant  = "tenant"
 	totpIssuerPrefix = "Metap"
 )
 

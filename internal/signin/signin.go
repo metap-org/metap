@@ -141,6 +141,24 @@ type Challenges interface {
 		code string,
 		now time.Time,
 	) ([]string, error)
+	// PasskeyOwner is the account a passkey assertion names and its keys (identity.ErrNotFound when the
+	// credential is not a passwordless key of that account).
+	PasskeyOwner(
+		ctx context.Context,
+		credentialID, userHandle []byte,
+	) (uuid.UUID, []identity.WebAuthnKey, error)
+	SaveAnonymousCeremony(
+		ctx context.Context,
+		kind string,
+		session []byte,
+		expires, now time.Time,
+	) (uuid.UUID, error)
+	TakeAnonymousCeremony(
+		ctx context.Context,
+		id uuid.UUID,
+		kind string,
+		now time.Time,
+	) ([]byte, error)
 	// EnrollWebAuthnKey stores a verified key as the person's first second factor and returns the recovery
 	// codes, all or nothing.
 	EnrollWebAuthnKey(
@@ -380,28 +398,42 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outco
 	if err != nil {
 		return nil, err
 	}
-	m, ok := identity.PickMembership(memberships, req.TenantID, ident.LastTenantID)
-	m.TenantID = tenantctx.Or(ctx, m.TenantID)
-	if !ok {
-		switch {
-		case len(memberships) == 0:
-			return nil, serviceErr(
-				http.StatusForbidden,
-				errcode.NoTenantAccess,
-				"This account has no access to any active tenant.",
-				nil,
-			)
-		case req.TenantID != nil:
-			return nil, serviceErr(
-				http.StatusForbidden,
-				errcode.NoTenantAccess,
-				"This account has no access to that tenant.",
-				nil,
-			)
-		}
-		return &Outcome{SelectTenant: memberships}, nil
+	m, outcome, err := s.choose(ctx, memberships, req.TenantID, ident.LastTenantID)
+	if err != nil || outcome != nil {
+		return outcome, err
 	}
 	return s.proceed(ctx, ident, m, c, now)
+}
+
+// choose picks the membership a sign-in lands in: m when one fits, otherwise the Outcome that asks the
+// person to choose (SelectTenant) or the error saying there is nothing to choose.
+func (s *Service) choose(
+	ctx context.Context,
+	memberships []identity.Membership,
+	tenant, last *uuid.UUID,
+) (identity.Membership, *Outcome, error) {
+	m, ok := identity.PickMembership(memberships, tenant, last)
+	m.TenantID = tenantctx.Or(ctx, m.TenantID)
+	if ok {
+		return m, nil, nil
+	}
+	switch {
+	case len(memberships) == 0:
+		return m, nil, serviceErr(
+			http.StatusForbidden,
+			errcode.NoTenantAccess,
+			"This account has no access to any active tenant.",
+			nil,
+		)
+	case tenant != nil:
+		return m, nil, serviceErr(
+			http.StatusForbidden,
+			errcode.NoTenantAccess,
+			"This account has no access to that tenant.",
+			nil,
+		)
+	}
+	return m, &Outcome{SelectTenant: memberships}, nil
 }
 
 // proceed is what follows "the password was right": SSO enforcement, the second factor, the session.

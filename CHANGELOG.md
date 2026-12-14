@@ -7,6 +7,11 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **Đăng nhập không mật khẩu bằng passkey (roadmap 131, PR 3):** `POST /auth/login/passkey/options` (không cần body, email hay phiên) trả `{ceremonyId, options}` cho
+  `navigator.credentials.get`; `POST /auth/login/passkey {ceremonyId, credential, tenantId?}` trả phiên như `/auth/login`. Chỉ khoá đăng ký là passkey (cột `passwordless`) và đã xác minh
+  người dùng được nhận; mọi từ chối là một mã `webauthn_invalid`. Một passkey là cả hai yếu tố nên tenant bắt buộc MFA không hỏi bước hai; tenant SSO enforced chặn như mật khẩu
+  (owner là ngoại lệ). Khoá tenant mới `auth.passkeyLoginEnabled` (mặc định `true`); mã lỗi mới `passkey_disabled` (403) và `service_busy` (503, quá 10 000 lượt đang chờ).
+  Thêm endpoint, khoá và mã lỗi là thay đổi tương thích.
 - **Đăng ký passkey (roadmap 131, PR 2):** `POST /me/mfa/webauthn/registration` nhận body tùy chọn `{"passkey": true}` (không body vẫn như cũ): khoá phải discoverable và
   authenticator phải xác minh người dùng, nếu không đăng ký bị từ chối (`webauthn_invalid`). Khoá xong có `passkey: true` ở `GET /me/mfa` và ở câu trả lời của `/registration/confirm`
   (cột `passwordless`); khoá đăng ký theo cách thường luôn là `false`. Chưa đăng nhập được bằng passkey (PR 3). Thêm trường và body tùy chọn là thay đổi tương thích.
