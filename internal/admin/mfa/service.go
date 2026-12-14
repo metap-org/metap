@@ -23,6 +23,10 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
+// AssertionVerifier turns the authenticator's assertion into the credential as it must now be stored,
+// from the ceremony session kept at begin and the keys the person has.
+type AssertionVerifier func(session []byte, keys []webauthn.Credential) (webauthn.Credential, error)
+
 // Proof is how a caller shows it is the account owner before a key is added or removed.
 type Proof struct {
 	Password string
@@ -78,6 +82,16 @@ type MFARepository interface {
 		verify Verifier,
 		now time.Time,
 	) (key identity.WebAuthnKey, recovery []string, err error)
+	// SaveStepUp keeps the state of a begun assertion that confirms a sensitive action.
+	SaveStepUp(ctx context.Context, id uuid.UUID, session []byte, now time.Time) error
+	// FinishStepUp takes the begun assertion, lets verify judge the answer against the person's keys,
+	// records the key's use and issues the one-use proof, in ONE unit of work.
+	FinishStepUp(
+		ctx context.Context,
+		id uuid.UUID,
+		verify AssertionVerifier,
+		now time.Time,
+	) (string, error)
 	// RenameKey renames one of the person's keys (identity.ErrNotFound when it is not theirs).
 	RenameKey(ctx context.Context, id, key uuid.UUID, name string) error
 	// RemoveKey checks proof and deletes the key (and the recovery codes if no factor is left).
@@ -513,4 +527,66 @@ func (s *Service) nameOf(ctx context.Context, id, key uuid.UUID) (string, error)
 		}
 	}
 	return "", identity.ErrNotFound
+}
+
+// StepUpOptions starts confirming a sensitive action with a security key: the request options the
+// browser hands to navigator.credentials.get. The state is kept for five minutes, used once.
+func (s *Service) StepUpOptions(ctx context.Context) (*WebauthnRegistrationOptions, error) {
+	c, id, err := s.own(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.available(ctx, c) {
+		return nil, errWebAuthnOff
+	}
+	u, err := s.webauthnUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	options, session, err := s.ceremony.BeginLogin(u)
+	if errors.Is(err, webauthn.ErrNoCredentials) {
+		return nil, mapErr(webauthn.ErrVerification)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.SaveStepUp(ctx, id, session, s.now()); err != nil {
+		return nil, kernel.IdentityErr(err)
+	}
+	return &WebauthnRegistrationOptions{Options: options}, nil
+}
+
+// StepUp finishes it: the assertion earns a one-use token that stands for a code in the next request
+// that asks for one (disabling two-step sign-in, new recovery codes, adding or removing a key, deleting
+// the workspace). It is valid for identity.StepUpProofTTL.
+func (s *Service) StepUp(ctx context.Context, req *WebauthnAssertion) (*WebauthnStepUp, error) {
+	c, id, err := s.own(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.available(ctx, c) {
+		return nil, errWebAuthnOff
+	}
+	u, err := s.webauthnUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.repo.FinishStepUp(
+		ctx,
+		id,
+		func(session []byte, _ []webauthn.Credential) (webauthn.Credential, error) {
+			return s.ceremony.FinishLogin(u, session, req.Credential)
+		},
+		s.now(),
+	)
+	if errors.Is(err, webauthn.ErrUnknownCredential) || errors.Is(err, webauthn.ErrCloned) {
+		return nil, mapErr(webauthn.ErrVerification)
+	}
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &WebauthnStepUp{
+		Token:            token,
+		ExpiresInSeconds: int32(identity.StepUpProofTTL.Seconds()),
+	}, nil
 }

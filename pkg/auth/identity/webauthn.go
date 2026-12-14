@@ -2,6 +2,10 @@ package identity
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -44,7 +48,17 @@ type WebAuthnKey struct {
 const (
 	CeremonyRegister = "register"
 	CeremonyLogin    = "login"
+	// CeremonyStepUp is an assertion begun by a signed-in person to confirm a sensitive action;
+	// CeremonyProof holds the one-use proof it earns (see NewStepUpProof).
+	CeremonyStepUp = "stepup"
+	CeremonyProof  = "proof"
 )
+
+// StepUpProofPrefix starts every step-up proof token, so VerifyMFA can tell one from a code.
+const StepUpProofPrefix = "wap_"
+
+// StepUpProofTTL is how long a proof earned by a security key assertion can be used.
+const StepUpProofTTL = 2 * time.Minute
 
 const webauthnKeyColumns = `id, name, credential_id, public_key, sign_count, transports, aaguid,
 	backup_eligible, backup_state, created_at, last_used_at`
@@ -206,4 +220,45 @@ func UseWebAuthnKey(
 		SET sign_count = $3, backup_state = $4, last_used_at = $5
 		WHERE user_id = $1 AND credential_id = $2`,
 		accountID, credentialID, int64(signCount), backupState, now))
+}
+
+// NewStepUpProof issues the one-use token a signed-in person earns by answering a security key assertion.
+// They give it wherever a second-factor code is asked (VerifyMFA accepts it), within StepUpProofTTL. Only
+// its hash is stored, and a person has at most one proof waiting.
+func NewStepUpProof(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	now time.Time,
+) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	token := StepUpProofPrefix + base64.RawURLEncoding.EncodeToString(b)
+	session, err := json.Marshal(map[string]string{"h": proofHash(token)})
+	if err != nil {
+		return "", err
+	}
+	err = SaveCeremony(ctx, db, accountID, CeremonyProof, session, now.Add(StepUpProofTTL), now)
+	return token, err
+}
+
+func proofHash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// consumeStepUpProof uses the account's proof up when token is it.
+func consumeStepUpProof(
+	ctx context.Context,
+	db DBTX,
+	accountID uuid.UUID,
+	token string,
+	now time.Time,
+) (bool, error) {
+	tag, err := db.Exec(ctx, `DELETE FROM meta_webauthn_ceremonies
+		WHERE user_id = $1 AND kind = $2 AND session_data->>'h' = $3 AND expires_at > $4`,
+		accountID, CeremonyProof, proofHash(token), now)
+	return err == nil && tag.RowsAffected() > 0, err
 }

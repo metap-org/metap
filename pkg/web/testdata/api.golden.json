@@ -1768,6 +1768,13 @@
         },
         "type": "object"
       },
+      "WebauthnAssertion": {
+        "additionalProperties": false,
+        "properties": {
+          "credential": {}
+        },
+        "type": "object"
+      },
       "WebauthnKey": {
         "additionalProperties": false,
         "properties": {
@@ -1860,6 +1867,19 @@
         "additionalProperties": false,
         "properties": {
           "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WebauthnStepUp": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresInSeconds": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "token": {
             "type": "string"
           }
         },
@@ -4520,6 +4540,78 @@
           }
         },
         "summary": "Replace the caller's recovery codes",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/me/mfa/webauthn/assertion": {
+      "post": {
+        "operationId": "finishWebauthnStepUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebauthnAssertion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebauthnStepUp"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Finish confirming with a security key: a one-use token for the next sensitive request",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/me/mfa/webauthn/assertion/options": {
+      "post": {
+        "operationId": "beginWebauthnStepUp",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebauthnRegistrationOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start confirming a sensitive action with a security key",
         "tags": [
           "Account"
         ]

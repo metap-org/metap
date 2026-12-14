@@ -302,7 +302,8 @@ func MFAAttemptCounts(err error) bool {
 	return errors.Is(err, ErrMFAInvalidCode) || errors.Is(err, ErrMFALocked)
 }
 
-// VerifyMFA accepts a current TOTP code or an unused recovery code (which it then burns). A TOTP
+// VerifyMFA accepts a current TOTP code, an unused recovery code (which it then burns) or, for an
+// account with a security key, a step-up proof earned by a key assertion (NewStepUpProof; used once). A TOTP
 // code is single use: the step it matched is recorded and anything at or before it is refused.
 // Wrong codes are counted and lock the account's second factors (see MaxMFAFailures), whichever kind
 // was tried; commit the transaction when MFAAttemptCounts(err) so the count is kept. An account with a
@@ -338,6 +339,13 @@ func VerifyMFA(
 			return err
 		}
 		ok = matched
+	}
+	if !ok && f.WebAuthn > 0 && strings.HasPrefix(code, StepUpProofPrefix) {
+		used, err := consumeStepUpProof(ctx, db, accountID, code, now)
+		if err != nil {
+			return err
+		}
+		ok = used
 	}
 	if !ok {
 		tag, err := db.Exec(ctx, `UPDATE meta_mfa_recovery_codes SET used_at = $3
