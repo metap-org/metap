@@ -288,9 +288,11 @@ func (s *PgMFARepository) FinishStepUp(
 		if err != nil {
 			return err
 		}
-		if err := identity.UseWebAuthnKey(
-			ctx, db, id, used.ID, used.SignCount, used.BackupState, now,
-		); err != nil {
+		err = identity.UseWebAuthnKey(ctx, db, id, used.ID, used.SignCount, used.BackupState, now)
+		if errors.Is(err, identity.ErrStaleSignCount) {
+			return webauthn.ErrCloned
+		}
+		if err != nil {
 			return err
 		}
 		token, err = identity.NewStepUpProof(ctx, db, id, now)

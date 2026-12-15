@@ -45,14 +45,6 @@ func (s *Service) PasskeyOptions(ctx context.Context) (uuid.UUID, []byte, error)
 	id, err := s.repo.SaveAnonymousCeremony(
 		ctx, identity.CeremonyLogin, session, now.Add(webauthn.CeremonyTTL), now,
 	)
-	if errors.Is(err, identity.ErrWebAuthnBusy) {
-		return uuid.Nil, nil, serviceErr(
-			http.StatusServiceUnavailable,
-			errcode.ServiceBusy,
-			err.Error(),
-			nil,
-		)
-	}
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
@@ -107,6 +99,10 @@ func (s *Service) PasskeyLogin(
 		return nil, webauthnInvalid()
 	}
 	err = s.repo.UseWebAuthnKey(ctx, account, used.ID, used.SignCount, used.BackupState, now)
+	if errors.Is(err, identity.ErrStaleSignCount) {
+		logCloned(user.ID)
+		return nil, webauthnInvalid()
+	}
 	if err != nil {
 		return nil, err
 	}
