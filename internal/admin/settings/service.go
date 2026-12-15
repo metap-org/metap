@@ -49,17 +49,17 @@ type TenantScoper interface {
 }
 
 type Service struct {
-	repo  SettingRepository
-	scope TenantScoper
-	deps  kernel.Deps
+	repo    SettingRepository
+	scope   TenantScoper
+	journal kernel.Journal
 }
 
 // New is the service over store; deps carry the audit sink and store, and the clock.
-func New(repo SettingRepository, scope TenantScoper, deps kernel.Deps) *Service {
+func New(repo SettingRepository, scope TenantScoper, journal kernel.Journal) *Service {
 	return &Service{
-		repo:  repo,
-		scope: scope,
-		deps:  deps,
+		repo:    repo,
+		scope:   scope,
+		journal: journal,
 	}
 }
 
@@ -75,7 +75,7 @@ func (s *Service) change(ctx context.Context, c kernel.Caller, entity, key strin
 		return diff(key, before, after), nil
 	}
 	id := kernel.NamedID("config", key)
-	return s.deps.ChangeInTenant(ctx, c, entity, id, audit.ActionUpdate, body)
+	return s.journal.ChangeInTenant(ctx, c, entity, id, audit.ActionUpdate, body)
 }
 
 // ListTenant is open to any member: every key shapes what the app looks like or how long a session

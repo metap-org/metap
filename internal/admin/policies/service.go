@@ -65,23 +65,30 @@ type ContextInvalidator interface {
 }
 
 type Service struct {
-	repo  PolicyRepository
-	cache ContextInvalidator
-	deps  kernel.Deps
+	repo    PolicyRepository
+	cache   ContextInvalidator
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
 // New is the service over store. cache (may be nil) is what InvalidateContext drops from; deps carry the
 // audit store and, when set, the sink that makes a change and its entry one transaction.
-func New(repo PolicyRepository, cache ContextInvalidator, deps kernel.Deps) *Service {
+func New(
+	repo PolicyRepository,
+	cache ContextInvalidator,
+	gate kernel.Gate,
+	journal kernel.Journal,
+) *Service {
 	return &Service{
-		repo:  repo,
-		cache: cache,
-		deps:  deps,
+		repo:    repo,
+		cache:   cache,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
 func (s *Service) List(ctx context.Context, req *ListPoliciesRequest) (*PolicyList, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +100,7 @@ func (s *Service) List(ctx context.Context, req *ListPoliciesRequest) (*PolicyLi
 }
 
 func (s *Service) Create(ctx context.Context, req *CreatePolicyRequest) (*PolicyOne, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +109,7 @@ func (s *Service) Create(ctx context.Context, req *CreatePolicyRequest) (*Policy
 		return nil, err
 	}
 	var row permission.PolicyRow
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -125,7 +132,7 @@ func (s *Service) Create(ctx context.Context, req *CreatePolicyRequest) (*Policy
 // entity: the ergonomic counterpart to Create now that PermissionService denies by default when an
 // entity/action has no policy at all.
 func (s *Service) Seed(ctx context.Context, req *SeedDefaultPoliciesRequest) (*PolicyList, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +153,7 @@ func (s *Service) Seed(ctx context.Context, req *SeedDefaultPoliciesRequest) (*P
 			Effect:   permission.EffectAllow,
 		}
 		var row permission.PolicyRow
-		err := s.deps.ChangeInTenantNew(
+		err := s.journal.ChangeInTenantNew(
 			ctx,
 			c,
 			AuditEntity,
@@ -171,7 +178,7 @@ func (s *Service) Seed(ctx context.Context, req *SeedDefaultPoliciesRequest) (*P
 // entity with exactly the grants, atomically. It never touches an advanced policy (condition, field,
 // record subject, deny).
 func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*PolicyList, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +192,7 @@ func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*Poli
 		before = basicGrants(old)
 	}
 	var rows []permission.PolicyRow
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -215,7 +222,7 @@ func (s *Service) SyncMatrix(ctx context.Context, req *SyncMatrixRequest) (*Poli
 }
 
 func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +240,7 @@ func (s *Service) Delete(ctx context.Context, req *PolicyIDRequest) (*kernel.Emp
 			}
 		}
 	}
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -259,7 +266,7 @@ func (s *Service) Explain(
 	ctx context.Context,
 	req *ExplainPolicyRequest,
 ) (*ExplainResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +297,7 @@ func (s *Service) InvalidateContext(
 	ctx context.Context,
 	req *UserIDRequest,
 ) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}

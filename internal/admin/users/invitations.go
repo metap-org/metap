@@ -21,7 +21,7 @@ import (
 // Invite adds someone as an invited member and emails them a link; accepting it (REST
 // /auth/invitations/accept, which sets the session cookie) activates them.
 func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUserResponse, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 	var m *identity.Member
 	// The membership and its entry are one change. The roles (the tenant's own database) and the link
 	// come after it; if either fails the member is undone, and the trail says so.
-	err = s.deps.ChangeNew(
+	err = s.journal.ChangeNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -75,7 +75,7 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 // undoMember removes a member this request just added, in the trail too (the entry of its creation
 // stays, as it was written when the membership was). A failed undo is logged: nothing else can act on it.
 func (s *Service) undoMember(ctx context.Context, c kernel.Caller, m *identity.Member, why string) {
-	err := s.deps.Change(
+	err := s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -91,7 +91,7 @@ func (s *Service) undoMember(ctx context.Context, c kernel.Caller, m *identity.M
 					ctx,
 					c.Tenant,
 					m.ID,
-					s.deps.Now(),
+					s.journal.Now(),
 				)
 		},
 	)
@@ -110,7 +110,7 @@ func (s *Service) ResendInvitation(
 	ctx context.Context,
 	req *UserIdRequest,
 ) (*InviteUserResponse, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *Service) ResendInvitation(
 	}
 	var link newLink
 	// The new link (which replaces the old one) and its entry are one change; the email follows it.
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -196,7 +196,7 @@ func (s *Service) newInvitation(
 		c.Tenant,
 		m,
 		c.SelfPtr(),
-		s.deps.Now(),
+		s.journal.Now(),
 	)
 	return newLink{
 		token:      token,
@@ -221,7 +221,7 @@ func (s *Service) sendInvitation(
 		sendErr = s.notify.SendInvitation(ctx, mail.Invitation{
 			To:          m.Email,
 			TenantName:  inv.TenantName,
-			InviterName: s.deps.DisplayNameOf(ctx, c),
+			InviterName: s.repo.InviterName(ctx, c),
 			Link:        link,
 			ExpiresAt:   inv.ExpiresAt,
 			NewAccount:  newAccount,

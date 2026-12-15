@@ -155,10 +155,7 @@ func newWorld() *world {
 		cache:  &dropped{},
 		tenant: uuid.New(),
 	}
-	w.svc = New(w.store, w.cache, kernel.Deps{
-		Config: kernel.Config{Audit: w.audit},
-		Clock:  time.Now,
-	})
+	w.svc = New(w.store, w.cache, kernel.Gate{}, kernel.Journal{Audit: w.audit, Clock: time.Now})
 	return w
 }
 

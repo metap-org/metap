@@ -15,18 +15,27 @@ import (
 )
 
 // PgOwnerRepository keeps ownership on the shared database.
-type PgOwnerRepository struct{ deps kernel.Deps }
+type PgOwnerRepository struct {
+	dbs          kernel.Databases
+	lifecycleSvc tenancy.WorkspaceLifecycle
+}
 
 // PgOwnerRepository is checked against the interface at compile time.
 var _ OwnerRepository = (*PgOwnerRepository)(nil)
 
+// NewPgOwnerRepository is the store over the shared database; lifecycle is the tenancy service's side of
+// the workspace (nil: none, see tenancy.NoLifecycle).
 func NewPgOwnerRepository(
-	deps kernel.Deps,
+	dbs kernel.Databases,
+	lifecycle tenancy.WorkspaceLifecycle,
 ) *PgOwnerRepository {
-	return &PgOwnerRepository{deps: deps}
+	return &PgOwnerRepository{
+		dbs:          dbs,
+		lifecycleSvc: lifecycle,
+	}
 }
 
-func (s *PgOwnerRepository) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgOwnerRepository) db() kernel.IdentityDB { return s.dbs.DB() }
 
 func (s *PgOwnerRepository) OwnerID(ctx context.Context, t uuid.UUID) (uuid.UUID, error) {
 	return identity.OwnerID(ctx, s.db(), t)
@@ -40,7 +49,7 @@ func (s *PgOwnerRepository) ActiveAdmins(
 	tenant uuid.UUID,
 ) ([]identity.Member, error) {
 	var ids []uuid.UUID
-	if err := s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	if err := s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		ids, err = rolestore.UsersWithRole(ctx, db, tenant, permission.RoleAdmin)
 		return err
@@ -87,7 +96,7 @@ func (s *PgOwnerRepository) CancelRecovery(
 	return identity.CancelOwnerRecovery(ctx, s.db(), t, by, now)
 }
 func (s *PgOwnerRepository) lifecycle() tenancy.WorkspaceLifecycle {
-	return tenancy.LifecycleOrNone(s.deps.Config.Lifecycle)
+	return tenancy.LifecycleOrNone(s.lifecycleSvc)
 }
 
 func (s *PgOwnerRepository) ScheduleDeletion(
@@ -111,7 +120,7 @@ func (s *PgOwnerRepository) CancelToken(
 }
 
 func (s *PgOwnerRepository) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
-	return identity.AccountOf(ctx, s.deps.Config.Shared, t, m)
+	return identity.AccountOf(ctx, s.dbs.Shared, t, m)
 }
 
 func (s *PgOwnerRepository) VerifyPassword(
@@ -120,10 +129,10 @@ func (s *PgOwnerRepository) VerifyPassword(
 	pw string,
 	now time.Time,
 ) error {
-	return identity.VerifyCurrentPassword(ctx, s.deps.Config.Shared, id, pw, now)
+	return identity.VerifyCurrentPassword(ctx, s.dbs.Shared, id, pw, now)
 }
 func (s *PgOwnerRepository) MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	return identity.MFAEnabled(ctx, s.deps.Config.Shared, id)
+	return identity.MFAEnabled(ctx, s.dbs.Shared, id)
 }
 
 // VerifyMFA runs in its own transaction so that a wrong code is still counted (it is committed
@@ -134,7 +143,7 @@ func (s *PgOwnerRepository) VerifyMFA(
 	code string,
 	now time.Time,
 ) error {
-	tx, err := s.deps.Config.Shared.Begin(ctx)
+	tx, err := s.dbs.Shared.Begin(ctx)
 	if err != nil {
 		return err
 	}

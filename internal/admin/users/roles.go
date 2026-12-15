@@ -18,9 +18,9 @@ import (
 )
 
 func (s *Service) changeRole(ctx context.Context, req *RoleRequest, assign bool) (*User, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err == nil && assign {
-		c, err = s.deps.AdminDurable(ctx)
+		c, err = s.gate.AdminDurable(ctx)
 	}
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func (s *Service) changeRole(ctx context.Context, req *RoleRequest, assign bool)
 		}
 	}
 	// The role and its entry are one change on the tenant's own database, where user_roles live.
-	err = s.deps.ChangeInTenant(
+	err = s.journal.ChangeInTenant(
 		ctx,
 		c,
 		AuditEntity,
@@ -96,7 +96,7 @@ func (s *Service) changeScopedRole(
 			return nil, err
 		}
 	}
-	err := s.deps.ChangeInTenant(
+	err := s.journal.ChangeInTenant(
 		ctx,
 		c,
 		AuditEntity,
@@ -146,7 +146,7 @@ func (s *Service) ListScopeMembers(
 	ctx context.Context,
 	req *ScopeRequest,
 ) (*ListScopeMembersResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}

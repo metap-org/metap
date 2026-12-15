@@ -10,16 +10,16 @@ import (
 )
 
 // PgAccountRepository reads and writes the shared identity database.
-type PgAccountRepository struct{ deps kernel.Deps }
+type PgAccountRepository struct{ dbs kernel.Databases }
 
 // PgAccountRepository is checked against the interface at compile time.
 var _ AccountRepository = (*PgAccountRepository)(nil)
 
-func NewPgAccountRepository(deps kernel.Deps) *PgAccountRepository {
-	return &PgAccountRepository{deps: deps}
+func NewPgAccountRepository(dbs kernel.Databases) *PgAccountRepository {
+	return &PgAccountRepository{dbs: dbs}
 }
 
-func (s *PgAccountRepository) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgAccountRepository) db() kernel.IdentityDB { return s.dbs.DB() }
 
 func (s *PgAccountRepository) Member(
 	ctx context.Context,

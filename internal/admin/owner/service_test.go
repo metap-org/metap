@@ -182,12 +182,11 @@ func newWorld() *world {
 		time.Hour,
 	)
 	w.store.admins = []uuid.UUID{w.alice.ID, w.bob.ID}
-	deps := kernel.Deps{
-		Config:    kernel.Config{Audit: w.audit},
-		Clock:     time.Now,
+	gate := kernel.Gate{
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
 	}
-	w.svc = New(w.store, nil, deps)
+	journal := kernel.Journal{Audit: w.audit, Clock: time.Now}
+	w.svc = New(w.store, nil, gate, journal)
 	return w
 }
 

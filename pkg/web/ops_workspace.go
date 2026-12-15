@@ -9,7 +9,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/metap-org/metap/internal/admin"
-	"github.com/metap-org/metap/internal/admin/kernel"
 	adminowner "github.com/metap-org/metap/internal/admin/owner"
 	"github.com/metap-org/metap/internal/admin/ssoconfig"
 	"github.com/metap-org/metap/internal/admin/support"
@@ -32,12 +31,15 @@ type searchAuditIn struct {
 // registerWorkspaceOperations: the tenant's own security surface (audit search, support access,
 // ownership, SSO) — roadmap 115 M8-M11.
 func registerWorkspaceOperations(api huma.API, state *State, cfg admin.IdentityConfig) {
-	deps := kernel.Deps{Config: cfg}
 	registerAuditTrailOperations(api, state, trail.New(cfg.Audit))
 	registerSupportAccessOperations(
 		api,
 		state,
-		support.New(support.NewPgSupportRepository(deps), deps),
+		support.New(
+			support.NewPgSupportRepository(cfg.Databases()),
+			cfg.Gate(),
+			cfg.Journal(),
+		),
 	)
 	registerOwnerOperations(api, state, admin.NewOwnerService(cfg))
 	registerSsoOperations(api, state, admin.NewSsoService(cfg))

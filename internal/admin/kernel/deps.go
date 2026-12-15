@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -82,36 +81,55 @@ type Config struct {
 	TXTLookup sso.TXTLookup
 }
 
-// Deps is a service's view of the Config: the clock, who is calling, and the one way to make a
-// change and record it.
-type Deps struct {
-	Config Config
-	Clock  func() time.Time
-	// IsSupport says whether a member is a vendor's support session; nil asks the shared database.
-	// A unit test with no database sets it.
+// Gate is the caller checks of the deployment this Config describes.
+func (c Config) Gate() Gate { return Gate{Shared: c.Shared} }
+
+// Databases is the databases this Config describes.
+func (c Config) Databases() Databases {
+	return Databases{
+		Shared: c.Shared,
+		Router: c.Router,
+	}
+}
+
+// Journal is where this Config records administrative changes.
+func (c Config) Journal() Journal {
+	return Journal{
+		Sink:  c.Sink,
+		Audit: c.Audit,
+	}
+}
+
+// Gate is who may call an administrative operation: the caller must hold the admin role (Admin), and an
+// operation that creates lasting access also refuses a vendor's support session (AdminDurable). A slice
+// that only needs the signed-in caller uses Authenticated or At directly.
+type Gate struct {
+	// Shared is the identity database, asked whether a member is a support session.
+	Shared *pgxpool.Pool
+	// IsSupport says whether a member is a vendor's support session; nil asks Shared. A unit test with
+	// no database sets it.
 	IsSupport SupportCheck
 }
 
-// Now is the clock (Clock, else time.Now).
-func (d Deps) Now() time.Time {
-	if d.Clock != nil {
-		return d.Clock()
-	}
-	return time.Now()
+// Databases is what a slice's repository reads and writes: the shared identity database and, per
+// tenant, that tenant's own (through the router).
+type Databases struct {
+	Shared *pgxpool.Pool
+	Router *tenancy.Router
 }
 
 // Admin is the caller, who must hold the admin role (and the admin OAuth2 scope).
-func (d Deps) Admin(ctx context.Context) (Caller, error) { return At(ctx, access.Admin) }
+func (g Gate) Admin(ctx context.Context) (Caller, error) { return At(ctx, access.Admin) }
 
 // AdminDurable is Admin for an action that creates access outliving the moment: a person, a service
 // account, a key, a role, a password or MFA reset, a sign-in provider. A support session (vendor
 // access, time-boxed by a grant) is refused, so revoking or lapsing the grant really ends it.
-func (d Deps) AdminDurable(ctx context.Context) (Caller, error) {
-	if d.IsSupport != nil {
-		return Durable(ctx, d.IsSupport)
+func (g Gate) AdminDurable(ctx context.Context) (Caller, error) {
+	if g.IsSupport != nil {
+		return Durable(ctx, g.IsSupport)
 	}
 	return Durable(ctx, func(ctx context.Context, tenant, member uuid.UUID) (bool, error) {
-		return identity.IsSupportSessionMember(ctx, d.Config.Shared, tenant, member)
+		return identity.IsSupportSessionMember(ctx, g.Shared, tenant, member)
 	})
 }
 
@@ -142,12 +160,12 @@ func SupportSessionRefusal(
 }
 
 // WithTenantTx runs fn in a transaction on tenant's own database (where user_roles live).
-func (d Deps) WithTenantTx(
+func (d Databases) WithTenantTx(
 	ctx context.Context,
 	tenant uuid.UUID,
 	fn func(db rolestore.DBTX) error,
 ) error {
-	tx, err := d.Config.Router.Begin(ctx, tenant)
+	tx, err := d.Router.Begin(ctx, tenant)
 	if err != nil {
 		return err
 	}
@@ -160,7 +178,7 @@ func (d Deps) WithTenantTx(
 
 // KnownRoles is what a member may be given: the tenant's role catalog (roadmap 114), whose built-in
 // rows are created on first use. A name outside it is a typo, not a role.
-func (d Deps) KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error) {
+func (d Databases) KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error) {
 	var roles []string
 	err := d.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		if err := rolestore.EnsureBuiltinRoles(ctx, db, tenant); err != nil {
@@ -175,7 +193,7 @@ func (d Deps) KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error
 
 // CheckRoles is nil when every role is in the tenant's catalog, else the 400 that names the first
 // that is not.
-func (d Deps) CheckRoles(ctx context.Context, tenant uuid.UUID, roles []string) error {
+func (d Databases) CheckRoles(ctx context.Context, tenant uuid.UUID, roles []string) error {
 	known, err := d.KnownRoles(ctx, tenant)
 	if err != nil {
 		return err
@@ -212,11 +230,11 @@ func TenantErr(err error) error {
 
 // DisplayNameOf is how the caller signs an invitation: their display name, else their email ("" for a
 // subject that is not a person).
-func (d Deps) DisplayNameOf(ctx context.Context, c Caller) string {
+func (d Databases) DisplayNameOf(ctx context.Context, c Caller) string {
 	if c.Self == uuid.Nil {
 		return ""
 	}
-	m, err := identity.GetMember(ctx, d.Config.Shared, c.Tenant, c.Self)
+	m, err := identity.GetMember(ctx, d.Shared, c.Tenant, c.Self)
 	if err != nil {
 		return ""
 	}
@@ -229,85 +247,7 @@ func (d Deps) DisplayNameOf(ctx context.Context, c Caller) string {
 // DB is the shared identity database as the statements of pkg/auth/identity take it: each runs on the
 // transaction of the unit of work in its context when there is one on the shared database, else on
 // the pool, so it can sit inside a change without asking the pool for a second connection.
-func (d Deps) DB() IdentityDB { return IdentityDB{Pool: d.Config.Shared} }
-
-// Auditor is the older best-effort record, the no-Sink path of Change.
-func (d Deps) Auditor() Auditor { return deps{d} }
-
-type deps struct{ d Deps }
-
-func (a deps) Record(
-	ctx context.Context,
-	c Caller,
-	entity string,
-	id uuid.UUID,
-	act audit.AuditAction,
-	diff map[string][2]any,
-) {
-	WriteAudit(ctx, a.d.Config.Audit, AuditedChange{
-		Tenant: c.Tenant,
-		Actor:  c.Self,
-		Entity: entity,
-		ID:     id,
-		Verb:   act,
-		Diff:   diff,
-	}, a.d.Now())
-}
-
-// Change runs one administrative change and records it as one transaction when a Sink is configured.
-// Nothing inside fn may open the tenant's own database: it would take a second connection while the
-// change holds the first, so work on user_roles goes before or after.
-func (d Deps) Change(
-	ctx context.Context,
-	c Caller,
-	entity string,
-	id uuid.UUID,
-	act audit.AuditAction,
-	fn func(ctx context.Context) (map[string][2]any, error),
-) error {
-	return Change(ctx, Journal{
-		Sink:     d.Config.Sink,
-		Fallback: d.Auditor(),
-		Now:      d.Clock,
-	}, c, entity, id, act, fn)
-}
-
-// ChangeNew is Change for a change that creates the thing it audits: fn returns its id.
-func (d Deps) ChangeNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
-	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
-	return ChangeNew(ctx, Journal{
-		Sink:     d.Config.Sink,
-		Fallback: d.Auditor(),
-		Now:      d.Clock,
-	}, c, entity, act, fn)
-}
-
-// ChangeInTenant is Change for work on the tenant's own database (its roles, its policies): the work
-// and the entry are one transaction there, and what opens a transaction through the router joins it.
-func (d Deps) ChangeInTenant(
-	ctx context.Context,
-	c Caller,
-	entity string,
-	id uuid.UUID,
-	act audit.AuditAction,
-	fn func(ctx context.Context) (map[string][2]any, error),
-) error {
-	return ChangeInTenant(ctx, Journal{
-		Sink:     d.Config.Sink,
-		Fallback: d.Auditor(),
-		Now:      d.Clock,
-	}, c, entity, id, act, fn)
-}
-
-// ChangeInTenantNew is ChangeInTenant for a change that creates the thing it audits.
-func (d Deps) ChangeInTenantNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
-	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
-	return ChangeInTenantNew(ctx, Journal{
-		Sink:     d.Config.Sink,
-		Fallback: d.Auditor(),
-		Now:      d.Clock,
-	}, c, entity, act, fn)
-}
+func (d Databases) DB() IdentityDB { return IdentityDB{Pool: d.Shared} }
 
 // JSONOr is raw when it holds valid JSON, else fallback ("null", "{}").
 func JSONOr(raw []byte, fallback string) json.RawMessage {
@@ -315,60 +255,4 @@ func JSONOr(raw []byte, fallback string) json.RawMessage {
 		return json.RawMessage(fallback)
 	}
 	return json.RawMessage(raw)
-}
-
-// ListAudit pages the audit trail of one record of entity in the caller's tenant, newest first.
-func (d Deps) ListAudit(
-	ctx context.Context,
-	c Caller,
-	entity string,
-	id uuid.UUID,
-	cursor string,
-	limit32 int32,
-) (*ListUserAuditResponse, error) {
-	if d.Config.Audit == nil {
-		return &ListUserAuditResponse{}, nil
-	}
-	limit := int(limit32)
-	if limit <= 0 || limit > audit.MaxPageSize {
-		limit = 50
-	}
-	q := audit.Query{
-		Entity:   entity,
-		RecordID: id,
-		Limit:    limit,
-	}
-	if cursor != "" {
-		cur, ok := audit.DecodeCursor(cursor)
-		if !ok {
-			return nil, Err(http.StatusBadRequest, errcode.InvalidCursor, "Invalid cursor.")
-		}
-		q.After = &cur
-	}
-	rows, err := d.Config.Audit.Query(ctx, c.Tenant, q)
-	if err != nil {
-		return nil, err
-	}
-	resp := &ListUserAuditResponse{}
-	if len(rows) > limit {
-		rows = rows[:limit]
-		last := rows[len(rows)-1]
-		resp.NextCursor = audit.EncodeCursor(audit.Cursor{
-			OccurredAt: last.OccurredAt,
-			ID:         last.ID,
-		})
-	}
-	for _, r := range rows {
-		ev := &AuditEvent{
-			Id:         r.ID.String(),
-			Action:     r.Action,
-			OccurredAt: FormatTime(&r.OccurredAt),
-			Diff:       JSONOr(r.Diff, "{}"),
-		}
-		if r.ActorUserID != nil {
-			ev.ActorUserId = r.ActorUserID.String()
-		}
-		resp.Events = append(resp.Events, ev)
-	}
-	return resp, nil
 }

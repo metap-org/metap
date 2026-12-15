@@ -29,6 +29,10 @@ type fakeStore struct {
 	deleted        []string
 }
 
+func (f *fakeStore) KnownRoles(context.Context, uuid.UUID) ([]string, error) {
+	return []string{"admin", "viewer"}, nil
+}
+
 var _ SSOConfigRepository = (*fakeStore)(nil)
 
 func (f *fakeStore) Oidc(context.Context, uuid.UUID) (*sso.OidcConfig, bool, error) {
@@ -185,17 +189,17 @@ func newWorld(publicURL string) *world {
 		tenant:   uuid.New(),
 		owner:    uuid.New(),
 	}
-	deps := kernel.Deps{
-		Config:    kernel.Config{Audit: w.audit},
-		Clock:     time.Now,
+	gate := kernel.Gate{
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
 	}
+	journal := kernel.Journal{Audit: w.audit, Clock: time.Now}
 	w.svc = New(
 		w.store,
 		w.vault,
 		w.provider,
 		func(context.Context, uuid.UUID) (uuid.UUID, error) { return w.owner, nil },
-		deps,
+		gate,
+		journal,
 		publicURL,
 	)
 	return w

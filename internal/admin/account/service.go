@@ -31,13 +31,11 @@ type AccountRepository interface {
 
 type Service struct {
 	repo AccountRepository
-	deps kernel.Deps
 }
 
-func New(repo AccountRepository, deps kernel.Deps) *Service {
+func New(repo AccountRepository) *Service {
 	return &Service{
 		repo: repo,
-		deps: deps,
 	}
 }
 

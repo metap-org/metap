@@ -12,15 +12,15 @@ import (
 
 // PgRoleRepository keeps roles in the tenant's own database (through the router) and counts holders on the
 // shared identity database.
-type PgRoleRepository struct{ deps kernel.Deps }
+type PgRoleRepository struct{ dbs kernel.Databases }
 
 // PgRoleRepository is checked against the interface at compile time.
 var _ RoleRepository = (*PgRoleRepository)(nil)
 
 func NewPgRoleRepository(
-	deps kernel.Deps,
+	dbs kernel.Databases,
 ) *PgRoleRepository {
-	return &PgRoleRepository{deps: deps}
+	return &PgRoleRepository{dbs: dbs}
 }
 
 func (s *PgRoleRepository) tx(
@@ -28,7 +28,7 @@ func (s *PgRoleRepository) tx(
 	tenant uuid.UUID,
 	fn func(db rolestore.DBTX) error,
 ) error {
-	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	return s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		if err := rolestore.EnsureBuiltinRoles(ctx, db, tenant); err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func (s *PgRoleRepository) Role(
 	tenant uuid.UUID,
 	name string,
 ) (r rolestore.Role, err error) {
-	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		r, err = rolestore.GetRoleByName(ctx, db, tenant, name)
 		return err
@@ -87,7 +87,7 @@ func (s *PgRoleRepository) ActiveHolders(
 	names []string,
 ) (map[string]int, error) {
 	holders := map[string][]uuid.UUID{}
-	if err := s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	if err := s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		for _, r := range names {
 			ids, err := rolestore.UsersWithRole(ctx, db, tenant, r)
 			if err != nil {
@@ -104,7 +104,7 @@ func (s *PgRoleRepository) ActiveHolders(
 		if len(holders[r]) == 0 {
 			continue
 		}
-		_, n, err := identity.ListMembers(ctx, s.deps.Config.Shared, tenant, identity.ListQuery{
+		_, n, err := identity.ListMembers(ctx, s.dbs.Shared, tenant, identity.ListQuery{
 			IDs:    holders[r],
 			Status: identity.StatusActive,
 			Limit:  1,
@@ -123,7 +123,7 @@ func (s *PgRoleRepository) HolderEmails(
 	ids []uuid.UUID,
 	limit int,
 ) ([]string, error) {
-	ms, _, err := identity.ListMembers(ctx, s.deps.Config.Shared, tenant, identity.ListQuery{
+	ms, _, err := identity.ListMembers(ctx, s.dbs.Shared, tenant, identity.ListQuery{
 		IDs:   ids,
 		Limit: limit,
 	})
@@ -143,7 +143,7 @@ func (s *PgRoleRepository) Create(
 	name, label, description, copyFrom string,
 	by *uuid.UUID,
 ) (created rolestore.Role, copiedN int, err error) {
-	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var copied []rolestore.RoleGrant
 		if copyFrom != "" {
 			if _, err := rolestore.GetRoleByName(ctx, db, tenant, copyFrom); err != nil {
@@ -211,7 +211,7 @@ func (s *PgRoleRepository) Usage(
 }
 
 func (s *PgRoleRepository) Delete(ctx context.Context, tenant uuid.UUID, name string) error {
-	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	return s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		return rolestore.DeleteRole(ctx, db, tenant, name)
 	})
 }
@@ -242,7 +242,7 @@ func (s *PgRoleRepository) ReplaceGrants(
 	grants []rolestore.RoleGrant,
 	by *uuid.UUID,
 ) (role rolestore.Role, before []rolestore.RoleGrant, err error) {
-	err = s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		var err error
 		if role, err = rolestore.GetRoleByName(ctx, db, tenant, name); err != nil {
 			return err

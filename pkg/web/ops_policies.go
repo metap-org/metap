@@ -31,14 +31,14 @@ type userIDPath struct {
 // identity database (PermissionService only), so a verify-only service serves them too.
 func registerPolicyOperations(api huma.API, state *State) {
 	const tag = "Policies"
-	deps := kernel.Deps{Config: kernel.Config{
-		Audit: state.Audit,
-		Sink:  action.NewSink(state.Router),
-	}}
 	s := policies.New(
 		policies.NewPgPolicyRepository(state.Permissions),
 		state.ContextAttributesCache,
-		deps,
+		kernel.Gate{},
+		kernel.Journal{
+			Sink:  action.NewSink(state.Router),
+			Audit: state.Audit,
+		},
 	)
 
 	adminOp(
@@ -142,10 +142,6 @@ type configKeyBodyIn struct {
 // caller's own preferences. None needs the identity database.
 func registerConfigOperations(api huma.API, state *State) {
 	const tag = "Configuration"
-	cfgDeps := kernel.Deps{Config: kernel.Config{
-		Audit: state.Audit,
-		Sink:  action.NewSink(state.Router),
-	}}
 	s := settings.New(
 		settings.NewPgSettingRepository(
 			state.Config,
@@ -153,7 +149,10 @@ func registerConfigOperations(api huma.API, state *State) {
 			settings.EffectiveConfigFunc(state.EffectiveConfig),
 		),
 		state.Permissions,
-		cfgDeps,
+		kernel.Journal{
+			Sink:  action.NewSink(state.Router),
+			Audit: state.Audit,
+		},
 	)
 
 	adminOp(

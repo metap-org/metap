@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -93,7 +92,7 @@ func newWorld() *world {
 		DisplayName: "Me",
 		Status:      identity.StatusActive,
 	}
-	w.svc = New(w.store, kernel.Deps{Clock: time.Now})
+	w.svc = New(w.store)
 	return w
 }
 

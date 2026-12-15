@@ -3,7 +3,7 @@
 // types.go, rules.go (the wire form, the guards' arithmetic), service.go (the repository interface: the shared identity
 // database and the tenant's own role tables) with its Postgres adapter, and this file, which only
 // orchestrates. Anything that creates access outliving the moment (a person, a service account, a
-// role, a password or MFA reset) is refused to a vendor's support session (kernel.Deps.AdminDurable).
+// role, a password or MFA reset) is refused to a vendor's support session (kernel.Gate.AdminDurable).
 package users
 
 import (
@@ -68,6 +68,9 @@ type UserRepository interface {
 
 	// --- roles (the tenant's own database)
 	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
+	// InviterName is how the caller signs an invitation: their display name, else their email ("" for
+	// a subject that is not a person).
+	InviterName(ctx context.Context, c kernel.Caller) string
 	RolesOf(
 		ctx context.Context,
 		tenant uuid.UUID,
@@ -121,21 +124,29 @@ type Notifier interface {
 const reasonRolesFailed = "the roles could not be assigned"
 
 type Service struct {
-	repo   UserRepository
-	owners Owners
-	notify Notifier
-	deps   kernel.Deps
+	repo    UserRepository
+	owners  Owners
+	notify  Notifier
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
 // New is the service over store. owners says who the tenant's owner is; notify emails invitations (nil
 // sends nothing, and the answer carries the link instead); deps carry the clock, the audit sink and the
 // caller checks.
-func New(repo UserRepository, owners Owners, notify Notifier, deps kernel.Deps) *Service {
+func New(
+	repo UserRepository,
+	owners Owners,
+	notify Notifier,
+	gate kernel.Gate,
+	journal kernel.Journal,
+) *Service {
 	return &Service{
-		repo:   repo,
-		owners: owners,
-		notify: notify,
-		deps:   deps,
+		repo:    repo,
+		owners:  owners,
+		notify:  notify,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
@@ -161,7 +172,7 @@ func (s *Service) users(
 	for i, m := range ms {
 		var inv *identity.Invitation
 		if m.Status == identity.StatusInvited {
-			if p, err := s.repo.PendingInvitation(ctx, m.ID, s.deps.Now()); err == nil {
+			if p, err := s.repo.PendingInvitation(ctx, m.ID, s.journal.Now()); err == nil {
 				inv = p
 			}
 		}
@@ -192,7 +203,7 @@ func (s *Service) userOr(ctx context.Context, tenant, id uuid.UUID) (*User, erro
 }
 
 func (s *Service) List(ctx context.Context, req *ListUsersRequest) (*ListUsersResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +233,7 @@ func (s *Service) List(ctx context.Context, req *ListUsersRequest) (*ListUsersRe
 }
 
 func (s *Service) Get(ctx context.Context, req *UserIdRequest) (*User, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +256,7 @@ func (s *Service) checkRoles(ctx context.Context, tenant uuid.UUID, roles []stri
 // Create adds a member with a password (or, for a person who already has an account, just a
 // membership). A new person with no password could never sign in, which is what Invite is for.
 func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUserResponse, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +275,7 @@ func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUs
 	var created bool
 	// The membership and its entry are one change. A new person with no password could never sign in, so
 	// that case refuses the whole change instead of undoing it.
-	err = s.deps.ChangeNew(
+	err = s.journal.ChangeNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -311,7 +322,7 @@ func (s *Service) Create(ctx context.Context, req *CreateUserRequest) (*CreateUs
 }
 
 func (s *Service) Update(ctx context.Context, req *UpdateUserRequest) (*User, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +334,7 @@ func (s *Service) Update(ctx context.Context, req *UpdateUserRequest) (*User, er
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -390,7 +401,7 @@ func (s *Service) guardTakingAway(
 }
 
 func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string) (*User, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +419,7 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 		}
 	}
 	if before.Status != next {
-		err := s.deps.Change(
+		err := s.journal.Change(
 			ctx,
 			c,
 			AuditEntity,
@@ -422,7 +433,7 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 						c.Tenant,
 						id,
 						next,
-						s.deps.Now(),
+						s.journal.Now(),
 					)
 			},
 		)
@@ -442,7 +453,7 @@ func (s *Service) Enable(ctx context.Context, req *UserIdRequest) (*User, error)
 }
 
 func (s *Service) Remove(ctx context.Context, req *UserIdRequest) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +468,7 @@ func (s *Service) Remove(ctx context.Context, req *UserIdRequest) (*kernel.Empty
 	if err := s.guardTakingAway(ctx, c, id, "remove"); err != nil {
 		return nil, err
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -465,7 +476,7 @@ func (s *Service) Remove(ctx context.Context, req *UserIdRequest) (*kernel.Empty
 		audit.ActionDelete,
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{"email": {before.Email, nil}, "roles": {before.Roles, nil}},
-				s.repo.Remove(ctx, c.Tenant, id, s.deps.Now())
+				s.repo.Remove(ctx, c.Tenant, id, s.journal.Now())
 		},
 	)
 	if err != nil {
@@ -482,7 +493,7 @@ func (s *Service) ResetPassword(
 	ctx context.Context,
 	req *ResetPasswordRequest,
 ) (*kernel.Empty, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +511,7 @@ func (s *Service) ResetPassword(
 	if err := s.repo.CheckPassword(ctx, m.AccountID, req.Password, uuid.Nil); err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -513,7 +524,7 @@ func (s *Service) ResetPassword(
 					ctx,
 					m.AccountID,
 					req.Password,
-					s.deps.Now(),
+					s.journal.Now(),
 				)
 		},
 	)
@@ -526,7 +537,7 @@ func (s *Service) ResetPassword(
 // ResetMfa turns off someone else's two-step sign-in. A person's own settings are internal/admin/mfa;
 // this needs the owner guard of user administration.
 func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Empty, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -543,7 +554,7 @@ func (s *Service) ResetMfa(ctx context.Context, req *UserIdRequest) (*kernel.Emp
 	}
 	// Taking away someone's second factor is the change an audit trail exists for: the entry and the
 	// reset are one transaction, never a reset whose entry was lost.
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -563,7 +574,7 @@ func (s *Service) ListAudit(
 	ctx context.Context,
 	req *ListUserAuditRequest,
 ) (*kernel.ListUserAuditResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -571,5 +582,5 @@ func (s *Service) ListAudit(
 	if err != nil {
 		return nil, err
 	}
-	return s.deps.ListAudit(ctx, c, AuditEntity, id, req.Cursor, req.Limit)
+	return s.journal.ListAudit(ctx, c, AuditEntity, id, req.Cursor, req.Limit)
 }

@@ -176,6 +176,7 @@ func (f *fakeStore) ServiceAccounts(context.Context, uuid.UUID) ([]identity.Memb
 	}
 	return out, nil
 }
+func (f *fakeStore) InviterName(context.Context, kernel.Caller) string       { return "" }
 func (f *fakeStore) KnownRoles(context.Context, uuid.UUID) ([]string, error) { return f.known, nil }
 
 func (f *fakeStore) RolesOf(
@@ -347,12 +348,11 @@ func newWorld() *world {
 		"viewer@acme.io",
 		"viewer",
 	)
-	deps := kernel.Deps{
-		Config:    kernel.Config{Audit: w.audit},
-		Clock:     time.Now,
+	gate := kernel.Gate{
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return w.support, nil },
 	}
-	w.svc = New(w.store, fakeOwners{owner: w.owner.ID}, nil, deps)
+	journal := kernel.Journal{Audit: w.audit, Clock: time.Now}
+	w.svc = New(w.store, fakeOwners{owner: w.owner.ID}, nil, gate, journal)
 	return w
 }
 

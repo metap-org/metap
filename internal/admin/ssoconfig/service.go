@@ -2,7 +2,7 @@
 // 115 M7) as an administrative slice: types.go, rules.go (what a configuration may hold, the wire
 // forms), the repository interface with its Postgres adapter, and this file. The provider is reached only through
 // Provider, so saving a configuration can be tried without a network. Changing a configuration
-// creates durable access, so a support session cannot (kernel.Deps.AdminDurable).
+// creates durable access, so a support session cannot (kernel.Gate.AdminDurable).
 package ssoconfig
 
 import (
@@ -25,6 +25,8 @@ import (
 // configuration, and the email domains they claim. Writes run on the transaction of the unit of work
 // in ctx when there is one (kernel.IdentityDB), so a save and its audit entry are one transaction.
 type SSOConfigRepository interface {
+	// KnownRoles is the tenant's role catalog: what a default role or a role mapping may name.
+	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
 	// Oidc/Saml are what is saved with whether it is switched on (nil when nothing is saved);
 	// ActiveOidc/ActiveSaml are nil unless it is on.
 	Oidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, bool, error)
@@ -84,7 +86,8 @@ type Service struct {
 	secrets   Secrets
 	provider  Provider
 	ownerOf   OwnerOf
-	deps      kernel.Deps
+	gate      kernel.Gate
+	journal   kernel.Journal
 	publicURL string
 }
 
@@ -95,7 +98,7 @@ func New(
 	secrets Secrets,
 	provider Provider,
 	ownerOf OwnerOf,
-	deps kernel.Deps,
+	gate kernel.Gate, journal kernel.Journal,
 	publicURL string,
 ) *Service {
 	return &Service{
@@ -103,7 +106,8 @@ func New(
 		secrets:   secrets,
 		provider:  provider,
 		ownerOf:   ownerOf,
-		deps:      deps,
+		gate:      gate,
+		journal:   journal,
 		publicURL: publicURL,
 	}
 }
@@ -139,7 +143,7 @@ func (s *Service) samlView(ctx context.Context, tenant uuid.UUID) (*SamlConfig, 
 }
 
 func (s *Service) GetOidc(ctx context.Context, _ *kernel.Empty) (*SsoConfig, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +151,7 @@ func (s *Service) GetOidc(ctx context.Context, _ *kernel.Empty) (*SsoConfig, err
 }
 
 func (s *Service) GetSaml(ctx context.Context, _ *kernel.Empty) (*SamlConfig, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -173,14 +177,18 @@ func (s *Service) checkAccess(
 	if err != nil {
 		return nil, err
 	}
-	if a.defaultRole != "" {
-		if err := s.deps.CheckRoles(ctx, c.Tenant, []string{a.defaultRole}); err != nil {
+	if a.defaultRole != "" || len(a.roleMap) > 0 {
+		known, err := s.repo.KnownRoles(ctx, c.Tenant)
+		if err != nil {
+			return nil, err
+		}
+		if a.defaultRole != "" && kernel.UnknownRoles(known, []string{a.defaultRole}) != nil {
 			return nil, bad("`defaultRole` must be a role of this tenant.")
 		}
-	}
-	for _, mapped := range a.roleMap {
-		if err := s.deps.CheckRoles(ctx, c.Tenant, []string{mapped}); err != nil {
-			return nil, bad("`roleMap` names a role this tenant does not have: " + mapped + ".")
+		for _, mapped := range a.roleMap {
+			if kernel.UnknownRoles(known, []string{mapped}) != nil {
+				return nil, bad("`roleMap` names a role this tenant does not have: " + mapped + ".")
+			}
 		}
 	}
 	if in.Enforced {
@@ -200,7 +208,7 @@ func (s *Service) checkAccess(
 }
 
 func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoConfig, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +281,7 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 			return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
 		}
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -304,12 +312,12 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 }
 
 func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// Removing an enforced configuration is how the owner (or an admin) restores password sign-in.
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -332,7 +340,7 @@ func (s *Service) VerifyDomain(
 	ctx context.Context,
 	req *VerifySsoDomainRequest,
 ) (*SsoConfig, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -365,14 +373,14 @@ func (s *Service) VerifyDomain(
 		if !s.repo.DomainPublished(ctx, *found) {
 			return nil, notYet
 		}
-		err = s.deps.Change(
+		err = s.journal.Change(
 			ctx,
 			c,
 			AuditEntity,
 			c.Tenant,
 			audit.ActionUpdate,
 			func(ctx context.Context) (map[string][2]any, error) {
-				ok, err := s.repo.MarkDomainVerified(ctx, c.Tenant, domain, s.deps.Now())
+				ok, err := s.repo.MarkDomainVerified(ctx, c.Tenant, domain, s.journal.Now())
 				switch {
 				case errors.Is(err, sso.ErrDomainClaimed):
 					return nil, kernel.Err(
@@ -396,7 +404,7 @@ func (s *Service) VerifyDomain(
 }
 
 func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*SamlConfig, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -461,7 +469,7 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 	default:
 		return nil, bad("Give the identity provider's metadata, as a URL or as XML.")
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -492,12 +500,12 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 }
 
 func (s *Service) DeleteSaml(ctx context.Context, _ *kernel.Empty) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// Removing an enforced configuration is how the owner (or an admin) restores password sign-in.
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
