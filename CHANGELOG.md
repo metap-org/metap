@@ -5,6 +5,8 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+- Chính sách khoá theo tenant, kiểm khi đăng ký khoá (khoá đã có không bị gỡ): `auth.webauthnAllowSyncedKeys` (mặc định `true`; `false` chỉ nhận khoá gắn một thiết bị, từ chối khoá đồng bộ đám mây) và `auth.webauthnAllowedAaguids` (danh sách UUID mẫu authenticator, rỗng = nhận mọi mẫu). Từ chối trả 403 `webauthn_key_not_allowed`.
+
 ## [1.1.0] - 2026-12-14
 
 Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 và 0072 trước khi

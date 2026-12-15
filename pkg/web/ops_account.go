@@ -58,6 +58,13 @@ func registerAccountOperations(api huma.API, state *State, s *account.Service) {
 		WithWebAuthn(state.WebAuthn).
 		WithEnabled(func(ctx context.Context, tenant uuid.UUID) bool {
 			return state.EffectiveConfig(ctx, tenant).GetBool(config.AuthWebAuthnEnabled)
+		}).
+		WithKeyPolicy(func(ctx context.Context, tenant uuid.UUID) mfa.KeyPolicy {
+			cfg := state.EffectiveConfig(ctx, tenant)
+			return mfa.KeyPolicy{
+				AllowSynced: cfg.GetBool(config.AuthWebAuthnAllowSyncedKeys),
+				AAGUIDs:     cfg.GetStrings(config.AuthWebAuthnAllowedAAGUIDs),
+			}
 		})
 	adminOp(
 		api,

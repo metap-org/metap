@@ -40,21 +40,22 @@ const (
 	ReadOnly                   = "read_only"         // 405: the entity's store is read-only, so this write is refused
 
 	// Sign-in and user administration (roadmap 113).
-	CaptchaFailed     = "captcha_failed"      // 400: the proof-of-humanity token was missing or wrong
-	DomainNotVerified = "domain_not_verified" // 409: the DNS record that proves a domain is owned was not found yet
-	SignupDisabled    = "signup_disabled"     // 403: self-service signup is switched off
-	SignupInvalid     = "signup_invalid"      // 400: unknown, expired or used signup link
-	MFAInvalidCode    = "mfa_invalid_code"    // 401: wrong, replayed or used-up second-factor code
-	MFAChallenge      = "mfa_challenge"       // 401: the second-step token expired or ran out of tries
-	MFAAlreadyOn      = "mfa_already_on"      // 409
-	MFANotEnrolled    = "mfa_not_enrolled"    // 409
-	WebAuthnInvalid   = "webauthn_invalid"    // 400: the authenticator's answer did not verify, or no setup was begun
-	WebAuthnLimit     = "webauthn_limit"      // 409: the account has the most security keys it may
-	PasskeyDisabled   = "passkey_disabled"    // 403: this tenant does not let people sign in with a passkey
-	ServiceBusy       = "service_busy"        // 503: too many of this kind of request are waiting; retry shortly
-	WebAuthnDisabled  = "webauthn_disabled"   // 501: this deployment has no WebAuthn relying party configured
-	AccountLocked     = "account_locked"      // 429: too many failed sign-ins, retry later
-	AccountDisabled   = "account_disabled"    // 403: the identity or this membership is disabled
+	CaptchaFailed         = "captcha_failed"           // 400: the proof-of-humanity token was missing or wrong
+	DomainNotVerified     = "domain_not_verified"      // 409: the DNS record that proves a domain is owned was not found yet
+	SignupDisabled        = "signup_disabled"          // 403: self-service signup is switched off
+	SignupInvalid         = "signup_invalid"           // 400: unknown, expired or used signup link
+	MFAInvalidCode        = "mfa_invalid_code"         // 401: wrong, replayed or used-up second-factor code
+	MFAChallenge          = "mfa_challenge"            // 401: the second-step token expired or ran out of tries
+	MFAAlreadyOn          = "mfa_already_on"           // 409
+	MFANotEnrolled        = "mfa_not_enrolled"         // 409
+	WebAuthnInvalid       = "webauthn_invalid"         // 400: the authenticator's answer did not verify, or no setup was begun
+	WebAuthnLimit         = "webauthn_limit"           // 409: the account has the most security keys it may
+	WebAuthnKeyNotAllowed = "webauthn_key_not_allowed" // 403: this tenant does not accept that kind of key
+	PasskeyDisabled       = "passkey_disabled"         // 403: this tenant does not let people sign in with a passkey
+	ServiceBusy           = "service_busy"             // 503: too many of this kind of request are waiting; retry shortly
+	WebAuthnDisabled      = "webauthn_disabled"        // 501: this deployment has no WebAuthn relying party configured
+	AccountLocked         = "account_locked"           // 429: too many failed sign-ins, retry later
+	AccountDisabled       = "account_disabled"         // 403: the identity or this membership is disabled
 	// AuthContextUnavailable (503): the AUTH_CONTEXT_ENTITY attributes could not be read, so the
 	// request cannot be judged. AuthContextAmbiguous (403): more than one record of that entity names
 	// the caller.

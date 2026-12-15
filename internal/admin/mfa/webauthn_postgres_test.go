@@ -486,3 +486,26 @@ func TestStatusTellsAnAuthenticatorAppFromAKeyAlone(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, st.TOTP)
 }
+
+func TestTheTenantKeyPolicyRefusesSyncedAndUnlistedKeys(t *testing.T) {
+	w := newKeyWorld(t)
+	policy := KeyPolicy{}
+	w.svc.WithKeyPolicy(func(context.Context, uuid.UUID) KeyPolicy { return policy })
+
+	synced := webauthntest.New(testRP, testOrigin)
+	synced.BackupEligible = true
+	_, err := w.register(t, synced, "Phone", testPass, "")
+	status, code := codeOf(t, err)
+	require.Equal(t, 403, status)
+	require.Equal(t, "webauthn_key_not_allowed", code, "AllowSynced is off: a synced key is refused")
+
+	policy = KeyPolicy{AllowSynced: false, AAGUIDs: []string{uuid.NewString()}}
+	_, err = w.register(t, webauthntest.New(testRP, testOrigin), "Other model", testPass, "")
+	status, code = codeOf(t, err)
+	require.Equal(t, 403, status)
+	require.Equal(t, "webauthn_key_not_allowed", code, "a model outside the list is refused")
+
+	policy = KeyPolicy{AllowSynced: false, AAGUIDs: []string{uuid.Nil.String()}}
+	_, err = w.register(t, webauthntest.New(testRP, testOrigin), "Listed", testPass, "")
+	require.NoError(t, err, "a device-bound key of a listed model is accepted")
+}
