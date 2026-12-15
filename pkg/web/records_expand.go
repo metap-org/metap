@@ -27,10 +27,9 @@ type expandField struct {
 // parseExpand reads ?expand=a,b. Each name must be a field of the entity that points at a record
 // (a reference field, or a field marked RefersTo) of an entity this service serves; anything else
 // is a 400 naming it. nil: no expand asked.
-func parseExpand(
+func (h recordRoutes) parseExpand(
 	w http.ResponseWriter,
 	r *http.Request,
-	state *State,
 	rc *permission.RequestContext,
 	entity string,
 	values url.Values,
@@ -49,7 +48,7 @@ func parseExpand(
 		Error(w, action.BadRequest("`expand` needs a tenant."))
 		return nil, false
 	}
-	reg, err := state.MetadataFor(r.Context(), tenant)
+	reg, err := h.metadata(r.Context(), tenant)
 	if err != nil {
 		Error(w, err)
 		return nil, false

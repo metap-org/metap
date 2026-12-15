@@ -4,6 +4,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/query"
 )
@@ -100,18 +102,17 @@ func parseListInput(w http.ResponseWriter, values map[string][]string) (query.Li
 // listRecordsByID is GET /api/{entity}?ids=a,b,c: the records with those ids that exist and the
 // caller may read, in one call (what an `expand` across services batches into). Unknown, deleted
 // or denied ids are simply absent.
-func listRecordsByID(
+func (h recordRoutes) listRecordsByID(
 	w http.ResponseWriter,
 	r *http.Request,
-	state *State,
 	rc *permission.RequestContext,
 	entity, raw string,
 ) {
-	fields, ok := parseFields(w, r, state, rc, entity, r.URL.Query())
+	fields, ok := h.parseFields(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
-	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	expand, ok := h.parseExpand(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
@@ -136,7 +137,7 @@ func listRecordsByID(
 		}
 		ids = append(ids, id)
 	}
-	results, err := state.RecordBackend().GetMany(r.Context(), entity, ids, rc)
+	results, err := h.records().GetMany(r.Context(), entity, ids, rc)
 	if err != nil {
 		Error(w, err)
 		return
@@ -145,7 +146,7 @@ func listRecordsByID(
 	for _, res := range results {
 		records = append(records, res.Record)
 	}
-	if err := expandRecords(r.Context(), state.RecordBackend(), rc, records, expand); err != nil {
+	if err := expandRecords(r.Context(), h.records(), rc, records, expand); err != nil {
 		Error(w, err)
 		return
 	}
@@ -164,18 +165,18 @@ func firstValue(values map[string][]string, key string) string {
 	return ""
 }
 
-func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) listRecords(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	if raw := r.URL.Query().Get("ids"); raw != "" {
-		listRecordsByID(w, r, state, rc, entity, raw)
+		h.listRecordsByID(w, r, rc, entity, raw)
 		return
 	}
-	fields, ok := parseFields(w, r, state, rc, entity, r.URL.Query())
+	fields, ok := h.parseFields(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
-	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	expand, ok := h.parseExpand(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
@@ -184,12 +185,12 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().List(r.Context(), entity, input, rc)
+	result, err := h.records().List(r.Context(), entity, input, rc)
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	backend := state.RecordBackend()
+	backend := h.records()
 	if err := expandRecords(r.Context(), backend, rc, result.Data, expand); err != nil {
 		Error(w, err)
 		return
@@ -210,7 +211,7 @@ func listRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	)
 }
 
-func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) getRecord(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -219,21 +220,21 @@ func getRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	fields, ok := parseFields(w, r, state, rc, entity, r.URL.Query())
+	fields, ok := h.parseFields(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
-	expand, ok := parseExpand(w, r, state, rc, entity, r.URL.Query())
+	expand, ok := h.parseExpand(w, r, rc, entity, r.URL.Query())
 	if !ok {
 		return
 	}
-	result, err := state.RecordBackend().Get(r.Context(), entity, id, rc)
+	result, err := h.records().Get(r.Context(), entity, id, rc)
 	if err != nil {
 		Error(w, err)
 		return
 	}
 	one := []action.Record{result.Record}
-	if err := expandRecords(r.Context(), state.RecordBackend(), rc, one, expand); err != nil {
+	if err := expandRecords(r.Context(), h.records(), rc, one, expand); err != nil {
 		Error(w, err)
 		return
 	}
@@ -260,7 +261,7 @@ type recordBody struct {
 	Reason *string       `json:"reason,omitempty"`
 }
 
-func createRecord(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) createRecord(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	var body recordBody
@@ -268,7 +269,7 @@ func createRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().Create(r.Context(), entity, body.Data, rc, body.Reason)
+	result, err := h.records().Create(r.Context(), entity, body.Data, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
 		return
@@ -282,7 +283,7 @@ type updateBody struct {
 	Reason  *string       `json:"reason,omitempty"`
 }
 
-func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) updateRecord(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -295,7 +296,7 @@ func updateRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().
+	result, err := h.records().
 		Update(r.Context(), entity, id, body.Version, body.Data, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
@@ -309,7 +310,7 @@ type deleteBody struct {
 	Reason  *string `json:"reason,omitempty"`
 }
 
-func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) deleteRecord(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -322,7 +323,7 @@ func deleteRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().
+	result, err := h.records().
 		Delete(r.Context(), entity, id, body.Version, rc, body.Reason)
 	if err != nil {
 		Error(w, err)
@@ -337,7 +338,7 @@ type transitionBody struct {
 	Reason  *string       `json:"reason,omitempty"`
 }
 
-func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) transitionRecord(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -351,7 +352,7 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().
+	result, err := h.records().
 		Transition(r.Context(), entity, id, action.Move{
 			Action:          verb,
 			ExpectedVersion: body.Version,
@@ -366,7 +367,7 @@ func transitionRecord(w http.ResponseWriter, r *http.Request, state *State) {
 // aggregateRecords: POST /api/{entity}/aggregate's body is query.AggregateSpec directly — the
 // same raw wire shape every other transport would parse too. A POST rather than query params
 // because the metric/filter set is a structured object, not a flat string map.
-func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
+func (h recordRoutes) aggregateRecords(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
 	entity := r.PathValue("entity")
 	var spec query.AggregateSpec
@@ -393,7 +394,7 @@ func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
 		return
 	}
 
-	result, err := state.RecordBackend().Aggregate(r.Context(), entity, spec, rc)
+	result, err := h.records().Aggregate(r.Context(), entity, spec, rc)
 	if err != nil {
 		Error(w, err)
 		return
@@ -401,11 +402,23 @@ func aggregateRecords(w http.ResponseWriter, r *http.Request, state *State) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
+// recordRoutes are the REST record routes, /api/{entity}. records is read per request (the backend
+// the service chose, wrapper included); metadata is the tenant's entity registry.
+type recordRoutes struct {
+	records  func() action.Backend
+	metadata func(ctx context.Context, tenant uuid.UUID) (*metadata.MetadataRegistry, error)
+}
+
+func newRecordRoutes(state *State) recordRoutes {
+	return recordRoutes{
+		records:  state.RecordBackend,
+		metadata: state.MetadataFor,
+	}
+}
+
 func mountRecords(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
-	wrap := func(h func(http.ResponseWriter, *http.Request, *State)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) { h(w, r, state) }
-	}
+	h := newRecordRoutes(state)
 	// Each route is gated on the entity-level policy for its verb before its handler runs.
 	read, create := gateEntity(
 		state,
@@ -421,14 +434,17 @@ func mountRecords(r *router.Router, state *State) {
 		state,
 		permission.ActionDelete,
 	)
-	acc.Authenticated.Handle("GET /api/{entity}", read(wrap(listRecords)))
-	acc.Authenticated.Handle("POST /api/{entity}", create(wrap(createRecord)))
-	acc.Authenticated.Handle("POST /api/{entity}/aggregate", read(wrap(aggregateRecords)))
-	acc.Authenticated.Handle("GET /api/{entity}/{id}", read(wrap(getRecord)))
-	acc.Authenticated.Handle("PATCH /api/{entity}/{id}", update(wrap(updateRecord)))
-	acc.Authenticated.Handle("DELETE /api/{entity}/{id}", del(wrap(deleteRecord)))
+	acc.Authenticated.Handle("GET /api/{entity}", read(http.HandlerFunc(h.listRecords)))
+	acc.Authenticated.Handle("POST /api/{entity}", create(http.HandlerFunc(h.createRecord)))
+	acc.Authenticated.Handle(
+		"POST /api/{entity}/aggregate",
+		read(http.HandlerFunc(h.aggregateRecords)),
+	)
+	acc.Authenticated.Handle("GET /api/{entity}/{id}", read(http.HandlerFunc(h.getRecord)))
+	acc.Authenticated.Handle("PATCH /api/{entity}/{id}", update(http.HandlerFunc(h.updateRecord)))
+	acc.Authenticated.Handle("DELETE /api/{entity}/{id}", del(http.HandlerFunc(h.deleteRecord)))
 	acc.Authenticated.Handle(
 		"POST /api/{entity}/{id}/transitions/{action}",
-		gateTransition(state)(wrap(transitionRecord)),
+		gateTransition(state)(http.HandlerFunc(h.transitionRecord)),
 	)
 }

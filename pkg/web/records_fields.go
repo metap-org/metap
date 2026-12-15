@@ -20,10 +20,9 @@ const maxFieldsPerRequest = 200
 // parseFields reads `fields` from the query. A nil set (no `fields` given) means every readable
 // field. A name that is not a field of the entity is a 400 naming it; an entity this service does
 // not know is left to the backend, which answers 404 itself.
-func parseFields(
+func (h recordRoutes) parseFields(
 	w http.ResponseWriter,
 	r *http.Request,
-	state *State,
 	rc *permission.RequestContext,
 	entity string,
 	values url.Values,
@@ -37,7 +36,7 @@ func parseFields(
 		Error(w, action.BadRequest("`fields` lists too many fields."))
 		return nil, false
 	}
-	known, haveEntity := fieldNamesOf(r, state, rc, entity)
+	known, haveEntity := h.fieldNamesOf(r, rc, entity)
 	set := make(map[string]bool, len(names))
 	var unknown []string
 	for _, n := range names {
@@ -63,9 +62,8 @@ func parseFields(
 }
 
 // fieldNamesOf is the field names of the entity, false when this service does not know it.
-func fieldNamesOf(
+func (h recordRoutes) fieldNamesOf(
 	r *http.Request,
-	state *State,
 	rc *permission.RequestContext,
 	entity string,
 ) (map[string]bool, bool) {
@@ -73,7 +71,7 @@ func fieldNamesOf(
 	if err != nil {
 		return nil, false
 	}
-	reg, err := state.MetadataFor(r.Context(), tenant)
+	reg, err := h.metadata(r.Context(), tenant)
 	if err != nil || reg == nil {
 		return nil, false
 	}

@@ -98,37 +98,39 @@ func RecordRoutes(authed *Router, state *State, entity string) {
 	read.Get(base, ListRecords(state, entity))
 	read.Get(base+"/{id}", GetRecord(state, entity))
 	read.Post(base+"/aggregate", AggregateRecords(state, entity))
-	authed.Group(CanCreate(state, entity)).Post(base, entityHandler(state, entity, createRecord))
+	authed.Group(CanCreate(state, entity)).
+		Post(base, entityHandler(state, entity, recordRoutes.createRecord))
 	authed.Group(CanUpdate(state, entity)).
-		Patch(base+"/{id}", entityHandler(state, entity, updateRecord))
+		Patch(base+"/{id}", entityHandler(state, entity, recordRoutes.updateRecord))
 	authed.Group(CanDelete(state, entity)).
-		Delete(base+"/{id}", entityHandler(state, entity, deleteRecord))
+		Delete(base+"/{id}", entityHandler(state, entity, recordRoutes.deleteRecord))
 	authed.Group(CanTransition(state, entity)).
-		Post(base+"/{id}/transitions/{action}", entityHandler(state, entity, transitionRecord))
+		Post(base+"/{id}/transitions/{action}", entityHandler(state, entity, recordRoutes.transitionRecord))
 }
 
 // ListRecords, GetRecord and AggregateRecords are the generic read handlers of entity: filters, sort,
 // paging, field permissions and the response shape stay metap's.
 func ListRecords(state *State, entity string) http.HandlerFunc {
-	return entityHandler(state, entity, listRecords)
+	return entityHandler(state, entity, recordRoutes.listRecords)
 }
 
 func GetRecord(state *State, entity string) http.HandlerFunc {
-	return entityHandler(state, entity, getRecord)
+	return entityHandler(state, entity, recordRoutes.getRecord)
 }
 
 func AggregateRecords(state *State, entity string) http.HandlerFunc {
-	return entityHandler(state, entity, aggregateRecords)
+	return entityHandler(state, entity, recordRoutes.aggregateRecords)
 }
 
 func entityHandler(
 	state *State,
 	entity string,
-	h func(http.ResponseWriter, *http.Request, *State),
+	h func(recordRoutes, http.ResponseWriter, *http.Request),
 ) http.HandlerFunc {
+	routes := newRecordRoutes(state)
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue("entity", entity)
-		h(w, r, state)
+		h(routes, w, r)
 	}
 }
 

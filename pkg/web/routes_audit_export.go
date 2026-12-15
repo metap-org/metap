@@ -7,6 +7,7 @@ package web
 import (
 	"encoding/csv"
 	"encoding/json"
+	"github.com/metap-org/metap/pkg/permission"
 	"net/http"
 	"strconv"
 	"time"
@@ -33,61 +34,63 @@ var auditExportCSVHeader = []string{
 	"hash",
 }
 
-func exportAudit(w http.ResponseWriter, r *http.Request, state *State) {
-	rc := RC(r)
-	if state.Audit == nil {
-		Error(
-			w,
-			action.NewError(
-				http.StatusServiceUnavailable,
-				"audit_unavailable",
-				"The audit trail is not configured.",
-			),
-		)
-		return
-	}
-	tenant, err := state.Permissions.ScopedTenant(rc)
-	if err != nil {
-		Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
-		return
-	}
-	values := r.URL.Query()
-	req := &trail.SearchAuditRequest{
-		ActorUserId: values.Get("actor"),
-		Entity:      values.Get("entity"),
-		RecordId:    values.Get("record"),
-		From:        values.Get("from"),
-		To:          values.Get("to"),
-	}
-	req.Actions = commaList(values.Get("actions"))
-	q, bad := trail.SearchFromRequest(req)
-	if bad != "" {
-		Error(w, action.BadRequest(bad))
-		return
-	}
-	format := values.Get("format")
-	if format == "" {
-		format = "csv"
-	}
-	if format != "csv" && format != "json" {
-		Error(w, action.BadRequest("`format` must be csv or json."))
-		return
-	}
+func exportAudit(store audit.Store, perms *permission.PermissionService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rc := RC(r)
+		if store == nil {
+			Error(
+				w,
+				action.NewError(
+					http.StatusServiceUnavailable,
+					"audit_unavailable",
+					"The audit trail is not configured.",
+				),
+			)
+			return
+		}
+		tenant, err := perms.ScopedTenant(rc)
+		if err != nil {
+			Error(w, action.NewError(http.StatusUnauthorized, errcode.Unauthorized, ""))
+			return
+		}
+		values := r.URL.Query()
+		req := &trail.SearchAuditRequest{
+			ActorUserId: values.Get("actor"),
+			Entity:      values.Get("entity"),
+			RecordId:    values.Get("record"),
+			From:        values.Get("from"),
+			To:          values.Get("to"),
+		}
+		req.Actions = commaList(values.Get("actions"))
+		q, bad := trail.SearchFromRequest(req)
+		if bad != "" {
+			Error(w, action.BadRequest(bad))
+			return
+		}
+		format := values.Get("format")
+		if format == "" {
+			format = "csv"
+		}
+		if format != "csv" && format != "json" {
+			Error(w, action.BadRequest("`format` must be csv or json."))
+			return
+		}
 
-	name := "audit-" + time.Now().UTC().Format("20060102T150405Z") + "." + format
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	export := jsonExport
-	if format == "csv" {
-		export = csvExport
-	}
-	emit, finish := export(w)
+		name := "audit-" + time.Now().UTC().Format("20060102T150405Z") + "." + format
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		export := jsonExport
+		if format == "csv" {
+			export = csvExport
+		}
+		emit, finish := export(w)
 
-	q.Limit = audit.MaxPageSize
-	search := func(q audit.SearchQuery) ([]audit.Row, error) {
-		return state.Audit.Search(r.Context(), tenant, q)
-	}
-	if everyPage(search, q, emit) {
-		finish()
+		q.Limit = audit.MaxPageSize
+		search := func(q audit.SearchQuery) ([]audit.Row, error) {
+			return store.Search(r.Context(), tenant, q)
+		}
+		if everyPage(search, q, emit) {
+			finish()
+		}
 	}
 }
 
@@ -95,7 +98,7 @@ func mountAuditExport(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
 	acc.Admin.Get(
 		"/admin/audit/export",
-		func(w http.ResponseWriter, r *http.Request) { exportAudit(w, r, state) },
+		exportAudit(state.Audit, state.Permissions),
 	)
 }
 
