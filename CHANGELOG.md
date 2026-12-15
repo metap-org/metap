@@ -5,16 +5,20 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-- Chính sách khoá theo tenant, kiểm khi đăng ký khoá (khoá đã có không bị gỡ): `auth.webauthnAllowSyncedKeys` (mặc định `true`; `false` chỉ nhận khoá gắn một thiết bị, từ chối khoá đồng bộ đám mây) và `auth.webauthnAllowedAaguids` (danh sách UUID mẫu authenticator, rỗng = nhận mọi mẫu). Từ chối trả 403 `webauthn_key_not_allowed`.
+## [1.1.0] - 2026-12-15
 
-## [1.1.0] - 2026-12-14
-
-Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. Mọi thứ cộng thêm, tương thích với 1.0.x; **chạy migration 0071 và 0072 trước khi
-khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn): `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`; không đặt RP ID và không có
+Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. API cộng thêm, tương thích với 1.0.x. **Trước khi khởi động bản mới:**
+DB đã chạy v1.0.0 chạy **một lần** `db-migrate adopt` sau khi backup (nó thêm phần 0071-0073 và chuyển sổ sang 0100-0103, xem "Thay đổi lược đồ"); DB mới chạy `db-migrate` như thường. Cấu hình mới (tùy chọn): `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`; không đặt RP ID và không có
 `PublicAppURL` thì tính năng tắt. Đổi RP ID sau khi đã có khoá làm mọi khoá vô dụng.
 
 ### Thêm
 
+- **Chính sách khoá theo tenant:** kiểm khi đăng ký khoá (khoá đã có không bị gỡ). `auth.webauthnAllowSyncedKeys` (mặc định `true`; `false` chỉ nhận khoá gắn một
+  thiết bị, từ chối khoá đồng bộ đám mây) và `auth.webauthnAllowedAaguids` (danh sách UUID mẫu authenticator, rỗng = nhận mọi mẫu). Từ chối trả 403 `webauthn_key_not_allowed`.
+  Thêm `config.EffectiveConfig.GetStrings`.
+- **Bộ đếm chữ ký được kiểm trong câu `UPDATE`:** hai lần đăng nhập song song cùng một bộ đếm không thể cùng qua (`identity.ErrStaleSignCount`; khoá không giữ bộ đếm, luôn
+  báo 0, vẫn được nhận). Bộ đếm đi lùi hay đứng yên được trả như mọi assertion sai (`webauthn_invalid`) và **ghi log cảnh báo** kèm id tài khoản ở cả ba đường (passkey,
+  bước hai, xác nhận lại), để người vận hành thấy khoá có thể đã bị sao chép.
 - **`GET /me/mfa` thêm `totp`:** có ứng dụng xác thực hay không, tách khỏi `enabled` (đúng cả khi người dùng chỉ có khoá bảo mật), để giao diện biết có nên đề nghị bật ứng dụng. Thêm trường là thay đổi tương thích.
 - **Phương thức đăng nhập ở phiên và audit (roadmap 131, D10):** mỗi phiên ghi cách nó được mở: `password`, `password_code` (mật khẩu rồi mã ứng dụng hoặc mã khôi phục),
   `password_key` (mật khẩu rồi khoá bảo mật), `passkey`, `sso`, `invitation`. `GET /me/sessions` thêm trường `signInMethod` (rỗng với phiên cũ), và mỗi lần đăng nhập ghi một
@@ -23,7 +27,7 @@ khởi động bản mới** (có `.down.sql`). Cấu hình mới (tùy chọn):
 - **Đăng nhập không mật khẩu bằng passkey (roadmap 131, PR 3):** `POST /auth/login/passkey/options` (không cần body, email hay phiên) trả `{ceremonyId, options}` cho
   `navigator.credentials.get`; `POST /auth/login/passkey {ceremonyId, credential, tenantId?}` trả phiên như `/auth/login`. Chỉ khoá đăng ký là passkey (cột `passwordless`) và đã xác minh
   người dùng được nhận; mọi từ chối là một mã `webauthn_invalid`. Một passkey là cả hai yếu tố nên tenant bắt buộc MFA không hỏi bước hai; tenant SSO enforced chặn như mật khẩu
-  (owner là ngoại lệ). Khoá tenant mới `auth.passkeyLoginEnabled` (mặc định `true`); mã lỗi mới `passkey_disabled` (403) và `service_busy` (503, quá 10 000 lượt đang chờ).
+  (owner là ngoại lệ). Khoá tenant mới `auth.passkeyLoginEnabled` (mặc định `true`); mã lỗi mới `passkey_disabled` (403). Có tối đa 10 000 lượt bắt đầu đang chờ; vượt trần thì lượt cũ nhất bị bỏ thay vì từ chối lượt mới, nên một đợt gọi dồn chỉ làm chậm người dùng chứ không khoá passkey của mọi người.
   Thêm endpoint, khoá và mã lỗi là thay đổi tương thích.
 - **Đăng ký passkey (roadmap 131, PR 2):** `POST /me/mfa/webauthn/registration` nhận body tùy chọn `{"passkey": true}` (không body vẫn như cũ): khoá phải discoverable và
   authenticator phải xác minh người dùng, nếu không đăng ký bị từ chối (`webauthn_invalid`). Khoá xong có `passkey: true` ở `GET /me/mfa` và ở câu trả lời của `/registration/confirm`

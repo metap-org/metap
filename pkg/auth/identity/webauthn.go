@@ -27,11 +27,13 @@ var (
 	// ErrWebAuthnCeremony: no begun registration or sign-in is waiting (never begun, already used,
 	// or older than the ceremony lifetime).
 	ErrWebAuthnCeremony = errors.New("start the security key setup first")
-	// ErrWebAuthnBusy: too many anonymous sign-ins are waiting; try again shortly.
-	ErrWebAuthnBusy = errors.New("too many sign-ins are waiting, try again shortly")
+	// ErrStaleSignCount: the key's signature counter did not move past the stored one (a copied key, or
+	// two sign-ins with the same key racing); the sign-in is refused like a cloned key.
+	ErrStaleSignCount = errors.New("the key's signature counter did not advance")
 )
 
-// MaxAnonymousCeremonies is how many sign-ins that began before anyone was known may wait at once.
+// MaxAnonymousCeremonies is how many sign-ins that began before anyone was known may wait at once;
+// beginning one more drops the oldest, so a flood of begun sign-ins delays people, never locks them out.
 const MaxAnonymousCeremonies = 10000
 
 // WebAuthnKey is one registered security key or passkey as the database keeps it.
@@ -217,7 +219,10 @@ func TakeCeremony(
 }
 
 // UseWebAuthnKey records a successful sign-in with a key: the signature counter and backup state the
-// authenticator reported, and when it was used. ErrNotFound when the credential is not the account's.
+// authenticator reported, and when it was used. The counter must move forward unless the authenticator
+// keeps none (it reports 0): checked here in the UPDATE, so two sign-ins racing with the same counter
+// cannot both pass. ErrStaleSignCount when it did not; ErrNotFound when the credential is not the
+// account's.
 func UseWebAuthnKey(
 	ctx context.Context,
 	db DBTX,
@@ -227,10 +232,22 @@ func UseWebAuthnKey(
 	backupState bool,
 	now time.Time,
 ) error {
-	return expectOne(db.Exec(ctx, `UPDATE meta_webauthn_credentials
+	tag, err := db.Exec(ctx, `UPDATE meta_webauthn_credentials
 		SET sign_count = $3, backup_state = $4, last_used_at = $5
-		WHERE user_id = $1 AND credential_id = $2`,
-		accountID, credentialID, int64(signCount), backupState, now))
+		WHERE user_id = $1 AND credential_id = $2 AND ($3 = 0 OR sign_count < $3)`,
+		accountID, credentialID, int64(signCount), backupState, now)
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	var exists bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_webauthn_credentials
+		WHERE user_id = $1 AND credential_id = $2)`, accountID, credentialID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return ErrStaleSignCount
+	}
+	return ErrNotFound
 }
 
 // NewStepUpProof issues the one-use token a signed-in person earns by answering a security key assertion.
@@ -275,8 +292,9 @@ func consumeStepUpProof(
 }
 
 // SaveAnonymousCeremony keeps the state of a sign-in that begun before anyone is known (a passkey
-// sign-in) and returns the id the client hands back. Expired ones are swept on the way;
-// ErrWebAuthnBusy when MaxAnonymousCeremonies are already waiting.
+// sign-in) and returns the id the client hands back. Expired ones are swept on the way, and when
+// MaxAnonymousCeremonies are already waiting the oldest go: refusing new ones instead would let anyone who
+// can begin sign-ins fast enough shut passkey sign-in for everybody.
 func SaveAnonymousCeremony(
 	ctx context.Context,
 	db DBTX,
@@ -301,8 +319,12 @@ func SaveAnonymousCeremony(
 	).Scan(&waiting); err != nil {
 		return uuid.Nil, err
 	}
-	if waiting >= MaxAnonymousCeremonies {
-		return uuid.Nil, ErrWebAuthnBusy
+	if over := waiting - MaxAnonymousCeremonies + 1; over > 0 {
+		if _, err := db.Exec(ctx, `DELETE FROM meta_webauthn_ceremonies WHERE id IN (
+			SELECT id FROM meta_webauthn_ceremonies WHERE user_id IS NULL
+			ORDER BY created_at, id LIMIT $1)`, over); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	var id uuid.UUID
 	err := db.QueryRow(ctx, `INSERT INTO meta_webauthn_ceremonies

@@ -182,6 +182,10 @@ func (s *Service) LoginWebAuthn(
 	err = s.repo.UseWebAuthnKey(
 		ctx, ch.AccountID, used.ID, used.SignCount, used.BackupState, now,
 	)
+	if errors.Is(err, identity.ErrStaleSignCount) {
+		logCloned(ch.AccountID[:])
+		return fail()
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -88,7 +88,7 @@ func TestAnAnonymousCeremonyIsUsedOnceAndOnlyOfItsKind(t *testing.T) {
 	assert.ErrorIs(t, err, identity.ErrWebAuthnCeremony, "expired")
 }
 
-func TestAnonymousCeremoniesAreCappedAndTheExpiredAreSwept(t *testing.T) {
+func TestAFullAnonymousCeremonyTableDropsTheOldestAndTheExpiredAreSwept(t *testing.T) {
 	pool, account := account(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -101,10 +101,21 @@ func TestAnonymousCeremoniesAreCappedAndTheExpiredAreSwept(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = identity.SaveAnonymousCeremony(
+	var oldest uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM meta_webauthn_ceremonies
+		WHERE user_id IS NULL ORDER BY created_at, id LIMIT 1`).Scan(&oldest))
+	newest, err := identity.SaveAnonymousCeremony(
 		ctx, pool, identity.CeremonyLogin, []byte(`{}`), now.Add(time.Minute), now,
 	)
-	assert.ErrorIs(t, err, identity.ErrWebAuthnBusy)
+	require.NoError(t, err, "a full table drops the oldest rather than refusing")
+	var waiting int
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT count(*) FROM meta_webauthn_ceremonies WHERE user_id IS NULL`).Scan(&waiting))
+	assert.Equal(t, identity.MaxAnonymousCeremonies, waiting)
+	_, err = identity.TakeAnonymousCeremony(ctx, pool, oldest, identity.CeremonyLogin, now)
+	assert.ErrorIs(t, err, identity.ErrWebAuthnCeremony, "the oldest went")
+	_, err = identity.TakeAnonymousCeremony(ctx, pool, newest, identity.CeremonyLogin, now)
+	require.NoError(t, err, "the new one is kept")
 
 	// A person's own ceremony is not counted against the anonymous ones.
 	require.NoError(t, identity.SaveCeremony(
@@ -126,4 +137,31 @@ func TestAnonymousCeremoniesAreCappedAndTheExpiredAreSwept(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx,
 		`SELECT count(*) FROM meta_webauthn_ceremonies WHERE user_id IS NULL`).Scan(&left))
 	assert.Equal(t, 1, left)
+}
+
+func TestTheSignatureCounterMustMoveForwardUnlessTheKeyKeepsNone(t *testing.T) {
+	pool, account := account(t)
+	ctx := context.Background()
+	now := time.Now()
+	k := storeKey(t, ctx, pool, account, false)
+	use := func(count uint32) error {
+		return identity.UseWebAuthnKey(ctx, pool, account, k.CredentialID, count, false, now)
+	}
+
+	require.NoError(t, use(0), "a key that keeps no counter reports 0, always accepted")
+	require.NoError(t, use(5))
+	assert.ErrorIs(
+		t,
+		use(5),
+		identity.ErrStaleSignCount,
+		"the same counter twice: a race or a copy",
+	)
+	assert.ErrorIs(t, use(3), identity.ErrStaleSignCount, "a counter that went back")
+	require.NoError(t, use(6))
+	assert.ErrorIs(
+		t,
+		identity.UseWebAuthnKey(ctx, pool, uuid.New(), k.CredentialID, 7, false, now),
+		identity.ErrNotFound,
+		"another account's key",
+	)
 }

@@ -52,7 +52,6 @@ const (
 	WebAuthnLimit         = "webauthn_limit"           // 409: the account has the most security keys it may
 	WebAuthnKeyNotAllowed = "webauthn_key_not_allowed" // 403: this tenant does not accept that kind of key
 	PasskeyDisabled       = "passkey_disabled"         // 403: this tenant does not let people sign in with a passkey
-	ServiceBusy           = "service_busy"             // 503: too many of this kind of request are waiting; retry shortly
 	WebAuthnDisabled      = "webauthn_disabled"        // 501: this deployment has no WebAuthn relying party configured
 	AccountLocked         = "account_locked"           // 429: too many failed sign-ins, retry later
 	AccountDisabled       = "account_disabled"         // 403: the identity or this membership is disabled
