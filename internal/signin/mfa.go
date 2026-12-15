@@ -168,9 +168,12 @@ func (s *Service) LoginWebAuthn(
 		return nil, err
 	}
 	used, err := s.d.WebAuthn.FinishLogin(u, session, credential)
+	if errors.Is(err, webauthn.ErrCloned) {
+		logCloned(ch.AccountID[:])
+		return fail()
+	}
 	if errors.Is(err, webauthn.ErrVerification) ||
-		errors.Is(err, webauthn.ErrUnknownCredential) ||
-		errors.Is(err, webauthn.ErrCloned) {
+		errors.Is(err, webauthn.ErrUnknownCredential) {
 		return fail()
 	}
 	if err != nil {
