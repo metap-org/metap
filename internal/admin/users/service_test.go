@@ -32,6 +32,8 @@ type fakeStore struct {
 	removed   []uuid.UUID
 }
 
+var _ UserRepository = (*fakeStore)(nil)
+
 func newStore() *fakeStore {
 	return &fakeStore{
 		members:   map[uuid.UUID]*identity.Member{},
@@ -266,6 +268,8 @@ func (f *fakeStore) ScopeMembers(
 
 type fakeOwners struct{ owner uuid.UUID }
 
+var _ Owners = (*fakeOwners)(nil)
+
 func (o fakeOwners) Ensure(context.Context, uuid.UUID) (uuid.UUID, error) { return o.owner, nil }
 func (o fakeOwners) Guard(_ context.Context, c kernel.Caller, target uuid.UUID, what string) error {
 	if target == o.owner && c.Self != o.owner {
@@ -282,6 +286,8 @@ type spy struct {
 	mu      sync.Mutex
 	entries []audit.Entry
 }
+
+var _ audit.Store = (*spy)(nil)
 
 func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.mu.Lock()

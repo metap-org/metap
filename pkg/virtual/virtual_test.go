@@ -37,6 +37,8 @@ type fakePerms struct {
 	allowed bool
 }
 
+var _ virtual.ScopeResolver = (*fakePerms)(nil)
+
 func (f fakePerms) ScopeFor(
 	context.Context,
 	*permission.RequestContext,

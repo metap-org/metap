@@ -47,6 +47,8 @@ func TestRecoveryCodeShapeAndHashNormalisation(t *testing.T) {
 
 type fakeSealer struct{ prefix string }
 
+var _ SecretSealer = (*fakeSealer)(nil)
+
 func (f fakeSealer) Seal(ref string, p []byte) (string, error) {
 	return "v1:" + f.prefix + ":" + ref + ":" + string(p), nil
 }

@@ -45,6 +45,8 @@ type fakeStore struct {
 	failWith error
 }
 
+var _ SettingRepository = (*fakeStore)(nil)
+
 func newFake() *fakeStore {
 	return &fakeStore{tenant: map[[2]string]json.RawMessage{}}
 }

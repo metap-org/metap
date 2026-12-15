@@ -22,6 +22,8 @@ type memStore struct {
 	data map[string]string
 }
 
+var _ secrets.Store = (*memStore)(nil)
+
 func newMemStore() *memStore { return &memStore{data: map[string]string{}} }
 
 func (m *memStore) DbCredentials(context.Context, string) (*secrets.DbCreds, error) {

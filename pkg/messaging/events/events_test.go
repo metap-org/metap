@@ -67,6 +67,8 @@ func TestValidateTopic(t *testing.T) {
 
 type recordingTx struct{ args []any }
 
+var _ Tx = (*recordingTx)(nil)
+
 func (r *recordingTx) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
 	r.args = args
 	return pgconn.CommandTag{}, nil

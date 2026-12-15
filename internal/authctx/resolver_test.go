@@ -29,6 +29,8 @@ type fakeStore struct {
 	attrReads     int
 }
 
+var _ AuthContextRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) CheckSession(_ context.Context, _, _ uuid.UUID, issuedAt *time.Time) error {
 	f.sessionChecks = append(f.sessionChecks, issuedAt)
 	return f.sessionErr
