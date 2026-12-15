@@ -55,16 +55,23 @@ type CredentialRepository interface {
 type Service struct {
 	repo    CredentialRepository
 	manager kernel.CredentialManager
-	deps    kernel.Deps
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
 // New is the service over store. manager keeps the values (nil: every call answers 501, the
 // deployment has nowhere to put one).
-func New(repo CredentialRepository, manager kernel.CredentialManager, deps kernel.Deps) *Service {
+func New(
+	repo CredentialRepository,
+	manager kernel.CredentialManager,
+	gate kernel.Gate,
+	journal kernel.Journal,
+) *Service {
 	return &Service{
 		repo:    repo,
 		manager: manager,
-		deps:    deps,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
@@ -114,7 +121,7 @@ func (s *Service) view(
 }
 
 func (s *Service) List(ctx context.Context, _ *kernel.Empty) (*CredentialsView, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +136,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req *CreateCredentialRequest,
 ) (*CredentialsView, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +188,7 @@ func (s *Service) Create(
 	if err := m.Put(ctx, ref, req.Source, stored); err != nil {
 		return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -210,7 +217,7 @@ func (s *Service) Update(
 	ctx context.Context,
 	req *UpdateCredentialRequest,
 ) (*CredentialsView, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +246,7 @@ func (s *Service) Update(
 		return nil, err
 	}
 	next, diff := change.next, change.diff
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -265,7 +272,7 @@ func (s *Service) Update(
 }
 
 func (s *Service) Delete(ctx context.Context, req *CredentialIdRequest) (*CredentialsView, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +298,7 @@ func (s *Service) Delete(ctx context.Context, req *CredentialIdRequest) (*Creden
 	if err := m.Remove(ctx, secrets.TenantCredentialRef(c.Tenant, id)); err != nil {
 		return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,

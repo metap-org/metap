@@ -34,56 +34,58 @@ func (o ownersOf) Guard(ctx context.Context, c kernel.Caller, target uuid.UUID, 
 func OwnerLookup(
 	cfg IdentityConfig,
 ) func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
-	return ownersOf{owner.NewPgOwnerRepository(kernel.Deps{Config: cfg})}.Ensure
+	return ownersOf{owner.NewPgOwnerRepository(cfg.Databases(), cfg.Lifecycle)}.Ensure
 }
 
 // NewUserService is user administration: members, roles, invitations, passwords, service accounts.
 func NewUserService(cfg IdentityConfig) *users.Service {
-	deps := kernel.Deps{Config: cfg}
 	var notify users.Notifier
 	if cfg.Mailer != nil {
 		notify = cfg.Mailer
 	}
 	return users.New(
-		users.NewPgUserRepository(deps),
-		ownersOf{owner.NewPgOwnerRepository(deps)},
+		users.NewPgUserRepository(cfg.Databases(), cfg.PasswordPolicy),
+		ownersOf{owner.NewPgOwnerRepository(cfg.Databases(), cfg.Lifecycle)},
 		notify,
-		deps,
+		cfg.Gate(),
+		cfg.Journal(),
 	)
 }
 
 // NewRoleService is the tenant's role catalog (what SCIM calls groups).
 func NewRoleService(cfg IdentityConfig) *roles.Service {
-	deps := kernel.Deps{Config: cfg}
-	return roles.New(roles.NewPgRoleRepository(deps), deps)
+	return roles.New(roles.NewPgRoleRepository(cfg.Databases()), cfg.Gate(), cfg.Journal())
 }
 
 // NewAccountService is the signed-in person's own view.
 func NewAccountService(cfg IdentityConfig) *account.Service {
-	deps := kernel.Deps{Config: cfg}
-	return account.New(account.NewPgAccountRepository(deps), deps)
+	return account.New(account.NewPgAccountRepository(cfg.Databases()))
 }
 
 // NewSsoService is the single sign-on slice.
 func NewSsoService(cfg IdentityConfig) *ssoconfig.Service {
-	deps := kernel.Deps{Config: cfg}
 	var lookup sso.TXTLookup = cfg.TXTLookup
 	return ssoconfig.New(
-		ssoconfig.NewPgSSOConfigRepository(deps, lookup),
+		ssoconfig.NewPgSSOConfigRepository(cfg.Databases(), lookup),
 		cfg.Router.Secrets(),
 		ssoconfig.NetProvider{Client: cfg.HTTPClient},
 		OwnerLookup(cfg),
-		deps,
+		cfg.Gate(),
+		cfg.Journal(),
 		cfg.PublicURL,
 	)
 }
 
 // NewOwnerService is tenant ownership, recovery and workspace deletion.
 func NewOwnerService(cfg IdentityConfig) *owner.Service {
-	deps := kernel.Deps{Config: cfg}
 	var notify owner.Notifier
 	if cfg.Mailer != nil {
 		notify = cfg.Mailer
 	}
-	return owner.New(owner.NewPgOwnerRepository(deps), notify, deps)
+	return owner.New(
+		owner.NewPgOwnerRepository(cfg.Databases(), cfg.Lifecycle),
+		notify,
+		cfg.Gate(),
+		cfg.Journal(),
+	)
 }

@@ -13,13 +13,13 @@ import (
 )
 
 // PgCredentialRepository keeps credential rows in meta_tenant_credentials.
-type PgCredentialRepository struct{ deps kernel.Deps }
+type PgCredentialRepository struct{ dbs kernel.Databases }
 
 // PgCredentialRepository is checked against the interface at compile time.
 var _ CredentialRepository = (*PgCredentialRepository)(nil)
 
-func NewPgCredentialRepository(deps kernel.Deps) *PgCredentialRepository {
-	return &PgCredentialRepository{deps: deps}
+func NewPgCredentialRepository(dbs kernel.Databases) *PgCredentialRepository {
+	return &PgCredentialRepository{dbs: dbs}
 }
 
 const columns = `id, name, description, kind, source, username, created_at, updated_at`
@@ -48,7 +48,7 @@ func nameTaken(err error) error {
 }
 
 func (s *PgCredentialRepository) Get(ctx context.Context, tenant, id uuid.UUID) (Row, error) {
-	c, err := scan(s.deps.DB().QueryRow(ctx,
+	c, err := scan(s.dbs.DB().QueryRow(ctx,
 		`SELECT `+columns+` FROM meta_tenant_credentials WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -57,7 +57,7 @@ func (s *PgCredentialRepository) Get(ctx context.Context, tenant, id uuid.UUID) 
 }
 
 func (s *PgCredentialRepository) List(ctx context.Context, tenant uuid.UUID) ([]Row, error) {
-	rows, err := s.deps.DB().Query(ctx,
+	rows, err := s.dbs.DB().Query(ctx,
 		`SELECT `+columns+` FROM meta_tenant_credentials ORDER BY lower(name)`)
 	if err != nil {
 		return nil, err
@@ -80,21 +80,21 @@ func (s *PgCredentialRepository) Insert(
 	r Row,
 	createdBy *uuid.UUID,
 ) error {
-	_, err := s.deps.DB().
+	_, err := s.dbs.DB().
 		Exec(ctx, `INSERT INTO meta_tenant_credentials (id, name, description, kind, source, username, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, r.ID, r.Name, r.Description, r.Kind, r.Source, r.Username, createdBy)
 	return nameTaken(err)
 }
 
 func (s *PgCredentialRepository) Update(ctx context.Context, tenant uuid.UUID, r Row) error {
-	_, err := s.deps.DB().Exec(ctx, `UPDATE meta_tenant_credentials
+	_, err := s.dbs.DB().Exec(ctx, `UPDATE meta_tenant_credentials
 		SET name = $2, description = $3, source = $4, username = $5, updated_at = now() WHERE id = $1`,
 		r.ID, r.Name, r.Description, r.Source, r.Username)
 	return nameTaken(err)
 }
 
 func (s *PgCredentialRepository) Delete(ctx context.Context, tenant, id uuid.UUID) error {
-	_, err := s.deps.DB().Exec(ctx, `DELETE FROM meta_tenant_credentials WHERE id = $1`, id)
+	_, err := s.dbs.DB().Exec(ctx, `DELETE FROM meta_tenant_credentials WHERE id = $1`, id)
 	return err
 }
 
@@ -102,7 +102,7 @@ func (s *PgCredentialRepository) Usage(
 	ctx context.Context,
 	tenant uuid.UUID,
 ) (map[uuid.UUID][]*CredentialUse, error) {
-	jobs, err := cron.ListJobs(ctx, s.deps.Config.Shared, tenant)
+	jobs, err := cron.ListJobs(ctx, s.dbs.Shared, tenant)
 	if err != nil {
 		return nil, err
 	}

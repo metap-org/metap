@@ -72,18 +72,20 @@ type Notifier interface {
 }
 
 type Service struct {
-	repo   OwnerRepository
-	notify Notifier
-	deps   kernel.Deps
+	repo    OwnerRepository
+	notify  Notifier
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
 // New is the service over store. notify emails the tenant's admins (nil sends nothing); deps carry the
 // clock, the audit sink and the caller checks.
-func New(repo OwnerRepository, notify Notifier, deps kernel.Deps) *Service {
+func New(repo OwnerRepository, notify Notifier, gate kernel.Gate, journal kernel.Journal) *Service {
 	return &Service{
-		repo:   repo,
-		notify: notify,
-		deps:   deps,
+		repo:    repo,
+		notify:  notify,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
@@ -149,7 +151,7 @@ func (s *Service) status(ctx context.Context, tenant uuid.UUID) (*OwnerStatus, e
 }
 
 func (s *Service) GetStatus(ctx context.Context, _ *kernel.Empty) (*OwnerStatus, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +162,7 @@ func (s *Service) Transfer(
 	ctx context.Context,
 	req *TransferOwnershipRequest,
 ) (*OwnerStatus, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +195,7 @@ func (s *Service) Transfer(
 			"The new owner must be an active admin of this tenant.",
 		)
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -216,18 +218,18 @@ func (s *Service) Transfer(
 }
 
 func (s *Service) CancelRecovery(ctx context.Context, _ *kernel.Empty) (*OwnerStatus, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			r, err := s.repo.CancelRecovery(ctx, c.Tenant, c.Self, s.deps.Now())
+			r, err := s.repo.CancelRecovery(ctx, c.Tenant, c.Self, s.journal.Now())
 			if err != nil {
 				return nil, err
 			}
@@ -250,7 +252,7 @@ func (s *Service) RequestWorkspaceDeletion(
 	ctx context.Context,
 	req *RequestWorkspaceDeletionRequest,
 ) (*WorkspaceDeletion, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +280,7 @@ func (s *Service) RequestWorkspaceDeletion(
 	if err := s.stepUp(ctx, c, req.Password, req.MfaCode); err != nil {
 		return nil, err
 	}
-	now := s.deps.Now()
+	now := s.journal.Now()
 	if err := s.repo.ScheduleDeletion(
 		ctx,
 		c.Tenant,
@@ -296,7 +298,7 @@ func (s *Service) RequestWorkspaceDeletion(
 	}
 	effective := now.Add(tenancy.DefaultDeletionRetention)
 	var token string
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,
@@ -337,7 +339,7 @@ func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode
 	if password == "" {
 		return fieldRequired("password", "Enter your password to confirm.")
 	}
-	if err := s.repo.VerifyPassword(ctx, id, password, s.deps.Now()); err != nil {
+	if err := s.repo.VerifyPassword(ctx, id, password, s.journal.Now()); err != nil {
 		return stepUpErr(err)
 	}
 	enabled, err := s.repo.MFAEnabled(ctx, id)
@@ -350,7 +352,7 @@ func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode
 	if mfaCode == "" {
 		return fieldRequired("mfaCode", "Enter your authentication code to confirm.")
 	}
-	return kernelIdentity(s.repo.VerifyMFA(ctx, id, mfaCode, s.deps.Now()))
+	return kernelIdentity(s.repo.VerifyMFA(ctx, id, mfaCode, s.journal.Now()))
 }
 
 func kernelIdentity(err error) error {

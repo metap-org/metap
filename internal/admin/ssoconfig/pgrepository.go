@@ -14,7 +14,7 @@ import (
 
 // PgSSOConfigRepository keeps the settings in tenant_auth_configs and sso_domains.
 type PgSSOConfigRepository struct {
-	deps   kernel.Deps
+	dbs    kernel.Databases
 	lookup sso.TXTLookup
 }
 
@@ -23,17 +23,24 @@ var _ SSOConfigRepository = (*PgSSOConfigRepository)(nil)
 
 // NewPgSSOConfigRepository is the store over the shared database. lookup resolves the TXT record that proves a
 // domain (nil: the system resolver).
-func NewPgSSOConfigRepository(deps kernel.Deps, lookup sso.TXTLookup) *PgSSOConfigRepository {
+func NewPgSSOConfigRepository(dbs kernel.Databases, lookup sso.TXTLookup) *PgSSOConfigRepository {
 	if lookup == nil {
 		lookup = net.DefaultResolver.LookupTXT
 	}
 	return &PgSSOConfigRepository{
-		deps:   deps,
+		dbs:    dbs,
 		lookup: lookup,
 	}
 }
 
-func (s *PgSSOConfigRepository) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgSSOConfigRepository) KnownRoles(
+	ctx context.Context,
+	tenant uuid.UUID,
+) ([]string, error) {
+	return s.dbs.KnownRoles(ctx, tenant)
+}
+
+func (s *PgSSOConfigRepository) db() kernel.IdentityDB { return s.dbs.DB() }
 
 func (s *PgSSOConfigRepository) Oidc(
 	ctx context.Context,

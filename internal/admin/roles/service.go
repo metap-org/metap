@@ -88,19 +88,21 @@ type RoleRepository interface {
 }
 
 type Service struct {
-	repo RoleRepository
-	deps kernel.Deps
+	repo    RoleRepository
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
-func New(repo RoleRepository, deps kernel.Deps) *Service {
+func New(repo RoleRepository, gate kernel.Gate, journal kernel.Journal) *Service {
 	return &Service{
-		repo: repo,
-		deps: deps,
+		repo:    repo,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
 func (s *Service) List(ctx context.Context, req *ListRolesRequest) (*ListRolesResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +138,7 @@ func (s *Service) role(ctx context.Context, tenant uuid.UUID, name string) (*Rol
 }
 
 func (s *Service) Get(ctx context.Context, req *RoleNameRequest) (*Role, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +146,7 @@ func (s *Service) Get(ctx context.Context, req *RoleNameRequest) (*Role, error) 
 }
 
 func (s *Service) Create(ctx context.Context, req *CreateRoleRequest) (*Role, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +158,7 @@ func (s *Service) Create(ctx context.Context, req *CreateRoleRequest) (*Role, er
 	copyFrom := strings.TrimSpace(req.CopyFrom)
 	var created rolestore.Role
 	var copied int
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -196,13 +198,13 @@ func (s *Service) Create(ctx context.Context, req *CreateRoleRequest) (*Role, er
 }
 
 func (s *Service) Update(ctx context.Context, req *UpdateRoleRequest) (*Role, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	name := strings.TrimSpace(req.Name)
 	label, description := strings.TrimSpace(req.Label), strings.TrimSpace(req.Description)
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -234,7 +236,7 @@ func (s *Service) Update(ctx context.Context, req *UpdateRoleRequest) (*Role, er
 // Delete refuses while the role is in use: decided in roadmap 114 over cascading, so removing a role
 // never silently takes access away from anyone. The error lists what blocks it.
 func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Empty, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +270,7 @@ func (s *Service) Delete(ctx context.Context, req *RoleNameRequest) (*kernel.Emp
 		}
 		return nil, inUseError(name, len(holders), emails, policies)
 	}
-	err = s.deps.ChangeInTenant(
+	err = s.journal.ChangeInTenant(
 		ctx,
 		c,
 		AuditEntity,
@@ -293,7 +295,7 @@ func (s *Service) ListAudit(
 	ctx context.Context,
 	req *ListRoleAuditRequest,
 ) (*kernel.ListUserAuditResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +304,7 @@ func (s *Service) ListAudit(
 	if err != nil {
 		return nil, storeErr(err, name)
 	}
-	return s.deps.ListAudit(ctx, c, AuditEntity, r.ID, req.Cursor, req.Limit)
+	return s.journal.ListAudit(ctx, c, AuditEntity, r.ID, req.Cursor, req.Limit)
 }
 
 func (s *Service) permissions(
@@ -321,7 +323,7 @@ func (s *Service) GetPermissions(
 	ctx context.Context,
 	req *RoleNameRequest,
 ) (*RolePermissions, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +340,7 @@ func (s *Service) SetPermissions(
 	ctx context.Context,
 	req *SetRolePermissionsRequest,
 ) (*RolePermissions, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +350,7 @@ func (s *Service) SetPermissions(
 		return nil, err
 	}
 	var out *RolePermissions
-	err = s.deps.ChangeInTenantNew(
+	err = s.journal.ChangeInTenantNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -390,7 +392,7 @@ func (s *Service) ListResources(
 	ctx context.Context,
 	_ *kernel.Empty,
 ) (*ListPermissionResourcesResponse, error) {
-	if _, err := s.deps.Admin(ctx); err != nil {
+	if _, err := s.gate.Admin(ctx); err != nil {
 		return nil, err
 	}
 	out := &ListPermissionResourcesResponse{Resources: []*PermissionResource{}}

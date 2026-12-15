@@ -12,7 +12,6 @@ import (
 	"github.com/metap-org/metap/internal/admin"
 	"github.com/metap-org/metap/internal/admin/credentials"
 	"github.com/metap-org/metap/internal/admin/kernel"
-	"github.com/metap-org/metap/internal/admin/roles"
 )
 
 // User, role, tenant and access administration plus the caller's own account (roadmap 113-115),
@@ -254,14 +253,17 @@ func registerAdminOperations(api huma.API, state *State) {
 	}
 	cfg := *state.Identity
 	registerUserOperations(api, state, admin.NewUserService(cfg))
-	roleDeps := kernel.Deps{Config: cfg}
-	registerRoleOperations(api, state, roles.New(roles.NewPgRoleRepository(roleDeps), roleDeps))
+	registerRoleOperations(api, state, admin.NewRoleService(cfg))
 	registerAccountOperations(api, state, admin.NewAccountService(cfg))
 	registerWorkspaceOperations(api, state, cfg)
-	credDeps := kernel.Deps{Config: cfg}
 	registerCredentialOperations(
 		api,
 		state,
-		credentials.New(credentials.NewPgCredentialRepository(credDeps), cfg.Credentials, credDeps),
+		credentials.New(
+			credentials.NewPgCredentialRepository(cfg.Databases()),
+			cfg.Credentials,
+			cfg.Gate(),
+			cfg.Journal(),
+		),
 	)
 }

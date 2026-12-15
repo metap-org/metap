@@ -13,18 +13,31 @@ import (
 )
 
 // PgUserRepository keeps people on the shared database and their roles in the tenant's own.
-type PgUserRepository struct{ deps kernel.Deps }
+type PgUserRepository struct {
+	dbs    kernel.Databases
+	policy identity.PasswordPolicy
+}
 
 // PgUserRepository is checked against the interface at compile time.
 var _ UserRepository = (*PgUserRepository)(nil)
 
+// NewPgUserRepository is the store over the shared database; policy is each tenant's minimum password
+// length (nil: the platform minimum).
 func NewPgUserRepository(
-	deps kernel.Deps,
+	dbs kernel.Databases,
+	policy identity.PasswordPolicy,
 ) *PgUserRepository {
-	return &PgUserRepository{deps: deps}
+	return &PgUserRepository{
+		dbs:    dbs,
+		policy: policy,
+	}
 }
 
-func (s *PgUserRepository) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgUserRepository) InviterName(ctx context.Context, c kernel.Caller) string {
+	return s.dbs.DisplayNameOf(ctx, c)
+}
+
+func (s *PgUserRepository) db() kernel.IdentityDB { return s.dbs.DB() }
 
 func (s *PgUserRepository) Members(
 	ctx context.Context,
@@ -105,7 +118,7 @@ func (s *PgUserRepository) CheckPassword(
 			s.db(),
 			person,
 			password,
-			s.deps.Config.PasswordPolicy,
+			s.policy,
 		)
 	}
 	return identity.CheckPasswordPolicy(
@@ -113,7 +126,7 @@ func (s *PgUserRepository) CheckPassword(
 		s.db(),
 		person,
 		password,
-		s.deps.Config.PasswordPolicy,
+		s.policy,
 		tenant,
 	)
 }
@@ -147,7 +160,7 @@ func (s *PgUserRepository) ServiceAccounts(
 }
 
 func (s *PgUserRepository) KnownRoles(ctx context.Context, t uuid.UUID) ([]string, error) {
-	return s.deps.KnownRoles(ctx, t)
+	return s.dbs.KnownRoles(ctx, t)
 }
 
 func (s *PgUserRepository) RolesOf(
@@ -155,7 +168,7 @@ func (s *PgUserRepository) RolesOf(
 	t uuid.UUID,
 	members []uuid.UUID,
 ) (roles map[uuid.UUID][]string, scoped map[uuid.UUID][]permission.ScopedRole, err error) {
-	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if roles, err = rolestore.RolesForUsers(ctx, db, t, members); err != nil {
 			return err
@@ -171,7 +184,7 @@ func (s *PgUserRepository) WithRole(
 	t uuid.UUID,
 	role string,
 ) (ids []uuid.UUID, err error) {
-	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		ids, err = rolestore.UsersWithRole(ctx, db, t, role)
 		return err
@@ -185,7 +198,7 @@ func (s *PgUserRepository) Grant(
 	roles []string,
 	by *uuid.UUID,
 ) error {
-	return s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	return s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		for _, r := range roles {
 			if err := rolestore.AssignRole(ctx, db, t, member, r, by); err != nil {
 				return err
@@ -202,7 +215,7 @@ func (s *PgUserRepository) ChangeRole(
 	assign bool,
 	by *uuid.UUID,
 ) (roles []string, err error) {
-	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if assign {
 			err = rolestore.AssignRole(ctx, db, t, member, role, by)
@@ -228,7 +241,7 @@ func (s *PgUserRepository) ChangeScopedRole(
 	by *uuid.UUID,
 ) (now []permission.ScopedRole, err error) {
 	role, scopeType, scopeID := grant.Role, grant.ScopeType, grant.ScopeID
-	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		if assign {
 			err = rolestore.AssignScopedRole(ctx, db, t, member, permission.ScopedRole{
@@ -250,7 +263,7 @@ func (s *PgUserRepository) ChangeScopedRole(
 }
 
 func (s *PgUserRepository) RevokeAll(ctx context.Context, t, member uuid.UUID) error {
-	return s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	return s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		return rolestore.RevokeAllRoles(ctx, db, t, member)
 	})
 }
@@ -260,7 +273,7 @@ func (s *PgUserRepository) ScopeMembers(
 	t uuid.UUID,
 	scopeType, scopeID string,
 ) (out []rolestore.ScopeMember, err error) {
-	err = s.deps.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
 		var err error
 		out, err = rolestore.MembersOfScope(ctx, db, t, scopeType, scopeID)
 		return err

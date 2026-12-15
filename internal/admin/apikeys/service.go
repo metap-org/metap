@@ -92,13 +92,12 @@ func (s *Service) change(
 	member uuid.UUID,
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
-	return kernel.Change(
+	return kernel.Journal{
+		Sink:     s.sink,
+		Fallback: s.audit,
+		Clock:    s.now,
+	}.Change(
 		ctx,
-		kernel.Journal{
-			Sink:     s.sink,
-			Fallback: s.audit,
-			Now:      s.now,
-		},
 		c,
 		AuditEntityUsers,
 		member,

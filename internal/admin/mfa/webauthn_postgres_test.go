@@ -497,7 +497,12 @@ func TestTheTenantKeyPolicyRefusesSyncedAndUnlistedKeys(t *testing.T) {
 	_, err := w.register(t, synced, "Phone", testPass, "")
 	status, code := codeOf(t, err)
 	require.Equal(t, 403, status)
-	require.Equal(t, "webauthn_key_not_allowed", code, "AllowSynced is off: a synced key is refused")
+	require.Equal(
+		t,
+		"webauthn_key_not_allowed",
+		code,
+		"AllowSynced is off: a synced key is refused",
+	)
 
 	policy = KeyPolicy{AllowSynced: false, AAGUIDs: []string{uuid.NewString()}}
 	_, err = w.register(t, webauthntest.New(testRP, testOrigin), "Other model", testPass, "")

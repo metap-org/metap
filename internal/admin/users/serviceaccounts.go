@@ -18,7 +18,7 @@ func (s *Service) CreateServiceAccount(
 	ctx context.Context,
 	req *CreateServiceAccountRequest,
 ) (*User, error) {
-	c, err := s.deps.AdminDurable(ctx)
+	c, err := s.gate.AdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func (s *Service) CreateServiceAccount(
 	var m *identity.Member
 	// The account and its entry are one change; the roles live in the tenant's own database, so they
 	// are granted after it and the account is undone, in the trail too, if that fails.
-	err = s.deps.ChangeNew(
+	err = s.journal.ChangeNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -71,7 +71,7 @@ func (s *Service) ListServiceAccounts(
 	ctx context.Context,
 	_ *kernel.Empty,
 ) (*ListUsersResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}

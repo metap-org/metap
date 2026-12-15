@@ -156,10 +156,7 @@ func newWorld() *world {
 			homes:  map[string]string{},
 		},
 	}
-	w.svc = New(w.store, w.vault, kernel.Deps{
-		Config: kernel.Config{Audit: w.audit},
-		Clock:  time.Now,
-	})
+	w.svc = New(w.store, w.vault, kernel.Gate{}, kernel.Journal{Audit: w.audit, Clock: time.Now})
 	return w
 }
 
@@ -193,7 +190,7 @@ func TestNeedsAdminAndAManager(t *testing.T) {
 	w := newWorld()
 	_, err := w.svc.List(w.as("viewer"), &kernel.Empty{})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	none := New(w.store, nil, kernel.Deps{Config: kernel.Config{Audit: w.audit}})
+	none := New(w.store, nil, kernel.Gate{}, kernel.Journal{Audit: w.audit})
 	_, err = none.List(w.as("admin"), &kernel.Empty{})
 	assert.Equal(t, http.StatusNotImplemented, statusOf(err))
 }

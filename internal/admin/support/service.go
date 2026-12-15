@@ -49,15 +49,17 @@ type SupportRepository interface {
 }
 
 type Service struct {
-	repo SupportRepository
-	deps kernel.Deps
+	repo    SupportRepository
+	gate    kernel.Gate
+	journal kernel.Journal
 }
 
 // New is the service over store; deps carry the clock, the audit sink and the caller checks.
-func New(repo SupportRepository, deps kernel.Deps) *Service {
+func New(repo SupportRepository, gate kernel.Gate, journal kernel.Journal) *Service {
 	return &Service{
-		repo: repo,
-		deps: deps,
+		repo:    repo,
+		gate:    gate,
+		journal: journal,
 	}
 }
 
@@ -67,7 +69,7 @@ func (s *Service) Grant(
 	ctx context.Context,
 	req *GrantSupportAccessRequest,
 ) (*SupportGrant, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -90,11 +92,11 @@ func (s *Service) Grant(
 			"`role` must be a role of this tenant.",
 		)
 	}
-	now := s.deps.Now()
+	now := s.journal.Now()
 	// The grant's id is made by the insert, and the audit entry names it, so both are made in the
 	// change; the entry's record id is filled in once the grant exists.
 	var g *identity.SupportGrant
-	err = s.deps.ChangeNew(
+	err = s.journal.ChangeNew(
 		ctx,
 		c,
 		AuditEntity,
@@ -131,11 +133,11 @@ func (s *Service) Grant(
 // List is the tenant's grants and the sessions under them. Lapsed sessions are swept first, so none
 // leaves a stale "Support" member behind.
 func (s *Service) List(ctx context.Context) (*ListSupportGrantsResponse, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	now := s.deps.Now()
+	now := s.journal.Now()
 	if removed, err := s.repo.ExpireSessions(ctx, c.Tenant, now); err == nil {
 		s.clearRoles(ctx, c.Tenant, removed)
 	}
@@ -152,7 +154,7 @@ func (s *Service) List(ctx context.Context) (*ListSupportGrantsResponse, error) 
 
 // Revoke ends a grant at once: its keys stop working and its session members are removed.
 func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*SupportGrant, error) {
-	c, err := s.deps.Admin(ctx)
+	c, err := s.gate.Admin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +162,9 @@ func (s *Service) Revoke(ctx context.Context, req *SupportGrantIdRequest) (*Supp
 	if err != nil {
 		return nil, err
 	}
-	now := s.deps.Now()
+	now := s.journal.Now()
 	var members []uuid.UUID
-	err = s.deps.Change(
+	err = s.journal.Change(
 		ctx,
 		c,
 		AuditEntity,

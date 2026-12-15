@@ -59,14 +59,16 @@ func newTestClient(cfg IdentityConfig) *testClient {
 	return &testClient{
 		Admin: NewUserService(cfg),
 		Roles: roles.New(
-			roles.NewPgRoleRepository(kernel.Deps{Config: cfg}),
-			kernel.Deps{Config: cfg},
+			roles.NewPgRoleRepository(cfg.Databases()),
+			cfg.Gate(),
+			cfg.Journal(),
 		),
 		Account: NewAccountService(cfg),
 		Trail:   trail.New(cfg.Audit),
 		Support: support.New(
-			support.NewPgSupportRepository(kernel.Deps{Config: cfg}),
-			kernel.Deps{Config: cfg},
+			support.NewPgSupportRepository(cfg.Databases()),
+			cfg.Gate(),
+			cfg.Journal(),
 		),
 		Owner: NewOwnerService(cfg),
 		SSO:   NewSsoService(cfg),

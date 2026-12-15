@@ -112,7 +112,7 @@ func newWorld() *world {
 		audit:  &auditSpy{},
 		tenant: uuid.New(),
 	}
-	w.svc = New(w.store, fixedScope{w.tenant}, kernel.Deps{Config: kernel.Config{Audit: w.audit}})
+	w.svc = New(w.store, fixedScope{w.tenant}, kernel.Journal{Audit: w.audit})
 	return w
 }
 

@@ -12,18 +12,16 @@ import (
 )
 
 // PgSupportRepository keeps grants in the shared identity database and roles in each tenant's own.
-type PgSupportRepository struct {
-	deps kernel.Deps
-}
+type PgSupportRepository struct{ dbs kernel.Databases }
 
 // PgSupportRepository is checked against the interface at compile time.
 var _ SupportRepository = (*PgSupportRepository)(nil)
 
-func NewPgSupportRepository(deps kernel.Deps) *PgSupportRepository {
-	return &PgSupportRepository{deps: deps}
+func NewPgSupportRepository(dbs kernel.Databases) *PgSupportRepository {
+	return &PgSupportRepository{dbs: dbs}
 }
 
-func (s *PgSupportRepository) db() kernel.IdentityDB { return s.deps.DB() }
+func (s *PgSupportRepository) db() kernel.IdentityDB { return s.dbs.DB() }
 
 func (s *PgSupportRepository) CreateGrant(
 	ctx context.Context,
@@ -72,7 +70,7 @@ func (s *PgSupportRepository) ExpireSessions(
 }
 
 func (s *PgSupportRepository) KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error) {
-	return s.deps.KnownRoles(ctx, tenant)
+	return s.dbs.KnownRoles(ctx, tenant)
 }
 
 func (s *PgSupportRepository) ClearRoles(
@@ -80,7 +78,7 @@ func (s *PgSupportRepository) ClearRoles(
 	tenant uuid.UUID,
 	members []uuid.UUID,
 ) error {
-	return s.deps.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
+	return s.dbs.WithTenantTx(ctx, tenant, func(db rolestore.DBTX) error {
 		for _, m := range members {
 			if err := rolestore.RevokeAllRoles(ctx, db, tenant, m); err != nil {
 				return err
