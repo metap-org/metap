@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/mail"
+	netmail "net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
@@ -114,7 +115,7 @@ Nhận lời mời / Accept the invitation:
 Link hết hạn lúc / The link expires at %[5]s.
 Nếu bạn không chờ thư này, cứ bỏ qua. / If you weren't expecting this, ignore it.
 `, inviter, tenant, inv.Link, next, inv.ExpiresAt.UTC().Format(mailTime))
-	return m.deliver(ctx, inv.To, "Lời mời tham gia "+tenant+" / Invitation to "+tenant, body)
+	return m.Send(ctx, inv.To, "Lời mời tham gia "+tenant+" / Invitation to "+tenant, body)
 }
 
 // PasswordReset is what a reset email says.
@@ -135,7 +136,7 @@ Link dùng được một lần, hết hạn lúc / Single use, expires at %s.
 Đặt xong, mọi phiên đăng nhập đang mở sẽ bị đăng xuất. / Every open session is signed out afterwards.
 Nếu không phải bạn yêu cầu, cứ bỏ qua thư này: mật khẩu không đổi. / If it wasn't you, ignore this email: your password stays the same.
 `, r.Link, r.ExpiresAt.UTC().Format(mailTime))
-	return m.deliver(ctx, r.To, "Đặt lại mật khẩu / Reset your password", body)
+	return m.Send(ctx, r.To, "Đặt lại mật khẩu / Reset your password", body)
 }
 
 // SignupVerification is what the signup confirmation email says.
@@ -162,7 +163,7 @@ Nếu không phải bạn, cứ bỏ qua thư này: sẽ không có gì được
 		v.Link,
 		v.ExpiresAt.UTC().Format(mailTime),
 	)
-	return m.deliver(ctx, v.To, "Xác nhận đăng ký / Confirm your signup", body)
+	return m.Send(ctx, v.To, "Xác nhận đăng ký / Confirm your signup", body)
 }
 
 // OwnerRecoveryNotice tells a tenant's admins that the vendor asked to hand the tenant's
@@ -202,7 +203,7 @@ Việc này chỉ hoàn tất sau %[5]s. Nếu bạn không đồng ý, hủy y�
 It completes only after %[5]s. If you do not agree, cancel it in the admin area before then.
 `, tenant, n.NewOwner, n.RequestedBy, n.Reason, n.EffectiveAt.UTC().Format(mailTime))
 	}
-	return m.deliver(ctx, n.To, subject, body)
+	return m.Send(ctx, n.To, subject, body)
 }
 
 // WorkspaceDeletionNotice tells a workspace's admins that the owner asked to delete it, when it
@@ -230,12 +231,23 @@ Nếu đây là nhầm lẫn, huỷ việc xoá bằng liên kết này / If thi
 		n.EffectiveAt.UTC().Format(mailTime),
 		n.CancelLink,
 	)
-	return m.deliver(ctx, n.To, subject, body)
+	return m.Send(ctx, n.To, subject, body)
 }
 
-func (m *Mailer) deliver(ctx context.Context, to, subject, body string) error {
+// ErrBadRecipient: the address is not one plain email address (a name with it, a list, or a line
+// break that would add a header are all refused).
+var ErrBadRecipient = errors.New("mail: the recipient is not a single email address")
+
+// Send delivers one plain-text message to one address, for a product's own notices (an alert, a
+// report). The account emails above go through it too. to is checked to be one bare address, so a
+// caller passing an address a user typed cannot add a header or a second recipient; the subject is
+// encoded, the body sent as UTF-8 text.
+func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 	if !m.Configured() {
 		return ErrNotConfigured
+	}
+	if addr, err := netmail.ParseAddress(to); err != nil || addr.Name != "" || addr.Address != to {
+		return ErrBadRecipient
 	}
 	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
 	defer cancel()
