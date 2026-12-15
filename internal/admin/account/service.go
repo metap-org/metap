@@ -60,7 +60,7 @@ func (s *Service) me(ctx context.Context, c kernel.Caller) (*Me, error) {
 }
 
 func (s *Service) Get(ctx context.Context, _ *kernel.Empty) (*Me, error) {
-	c, err := s.deps.Caller(ctx)
+	c, err := kernel.Authenticated(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (s *Service) Get(ctx context.Context, _ *kernel.Empty) (*Me, error) {
 }
 
 func (s *Service) UpdateProfile(ctx context.Context, req *UpdateProfileRequest) (*Me, error) {
-	c, err := s.deps.Caller(ctx)
+	c, err := kernel.Authenticated(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Service) ListTenantUsers(
 	ctx context.Context,
 	req *ListTenantUsersRequest,
 ) (*ListTenantUsersResponse, error) {
-	c, err := s.deps.Caller(ctx)
+	c, err := kernel.Authenticated(ctx)
 	if err != nil {
 		return nil, err
 	}

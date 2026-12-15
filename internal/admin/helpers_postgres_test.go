@@ -57,13 +57,16 @@ type testClient struct {
 
 func newTestClient(cfg IdentityConfig) *testClient {
 	return &testClient{
-		Admin:   NewUserService(cfg),
-		Roles:   roles.New(roles.NewPgRoleRepository(kernel.Deps{Cfg: cfg}), kernel.Deps{Cfg: cfg}),
+		Admin: NewUserService(cfg),
+		Roles: roles.New(
+			roles.NewPgRoleRepository(kernel.Deps{Config: cfg}),
+			kernel.Deps{Config: cfg},
+		),
 		Account: NewAccountService(cfg),
 		Trail:   trail.New(cfg.Audit),
 		Support: support.New(
-			support.NewPgSupportRepository(kernel.Deps{Cfg: cfg}),
-			kernel.Deps{Cfg: cfg},
+			support.NewPgSupportRepository(kernel.Deps{Config: cfg}),
+			kernel.Deps{Config: cfg},
 		),
 		Owner: NewOwnerService(cfg),
 		SSO:   NewSsoService(cfg),

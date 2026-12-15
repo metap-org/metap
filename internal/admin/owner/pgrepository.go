@@ -87,7 +87,7 @@ func (s *PgOwnerRepository) CancelRecovery(
 	return identity.CancelOwnerRecovery(ctx, s.db(), t, by, now)
 }
 func (s *PgOwnerRepository) lifecycle() tenancy.WorkspaceLifecycle {
-	return tenancy.LifecycleOrNone(s.deps.Cfg.Lifecycle)
+	return tenancy.LifecycleOrNone(s.deps.Config.Lifecycle)
 }
 
 func (s *PgOwnerRepository) ScheduleDeletion(
@@ -111,7 +111,7 @@ func (s *PgOwnerRepository) CancelToken(
 }
 
 func (s *PgOwnerRepository) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid.UUID, error) {
-	return identity.AccountOf(ctx, s.deps.Cfg.Shared, t, m)
+	return identity.AccountOf(ctx, s.deps.Config.Shared, t, m)
 }
 
 func (s *PgOwnerRepository) VerifyPassword(
@@ -120,10 +120,10 @@ func (s *PgOwnerRepository) VerifyPassword(
 	pw string,
 	now time.Time,
 ) error {
-	return identity.VerifyCurrentPassword(ctx, s.deps.Cfg.Shared, id, pw, now)
+	return identity.VerifyCurrentPassword(ctx, s.deps.Config.Shared, id, pw, now)
 }
 func (s *PgOwnerRepository) MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	return identity.MFAEnabled(ctx, s.deps.Cfg.Shared, id)
+	return identity.MFAEnabled(ctx, s.deps.Config.Shared, id)
 }
 
 // VerifyMFA runs in its own transaction so that a wrong code is still counted (it is committed
@@ -134,7 +134,7 @@ func (s *PgOwnerRepository) VerifyMFA(
 	code string,
 	now time.Time,
 ) error {
-	tx, err := s.deps.Cfg.Shared.Begin(ctx)
+	tx, err := s.deps.Config.Shared.Begin(ctx)
 	if err != nil {
 		return err
 	}

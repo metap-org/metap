@@ -34,12 +34,12 @@ func (o ownersOf) Guard(ctx context.Context, c kernel.Caller, target uuid.UUID, 
 func OwnerLookup(
 	cfg IdentityConfig,
 ) func(ctx context.Context, tenant uuid.UUID) (uuid.UUID, error) {
-	return ownersOf{owner.NewPgOwnerRepository(kernel.Deps{Cfg: cfg})}.Ensure
+	return ownersOf{owner.NewPgOwnerRepository(kernel.Deps{Config: cfg})}.Ensure
 }
 
 // NewUserService is user administration: members, roles, invitations, passwords, service accounts.
 func NewUserService(cfg IdentityConfig) *users.Service {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	var notify users.Notifier
 	if cfg.Mailer != nil {
 		notify = cfg.Mailer
@@ -54,19 +54,19 @@ func NewUserService(cfg IdentityConfig) *users.Service {
 
 // NewRoleService is the tenant's role catalog (what SCIM calls groups).
 func NewRoleService(cfg IdentityConfig) *roles.Service {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	return roles.New(roles.NewPgRoleRepository(deps), deps)
 }
 
 // NewAccountService is the signed-in person's own view.
 func NewAccountService(cfg IdentityConfig) *account.Service {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	return account.New(account.NewPgAccountRepository(deps), deps)
 }
 
 // NewSsoService is the single sign-on slice.
 func NewSsoService(cfg IdentityConfig) *ssoconfig.Service {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	var lookup sso.TXTLookup = cfg.TXTLookup
 	return ssoconfig.New(
 		ssoconfig.NewPgSSOConfigRepository(deps, lookup),
@@ -80,7 +80,7 @@ func NewSsoService(cfg IdentityConfig) *ssoconfig.Service {
 
 // NewOwnerService is tenant ownership, recovery and workspace deletion.
 func NewOwnerService(cfg IdentityConfig) *owner.Service {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	var notify owner.Notifier
 	if cfg.Mailer != nil {
 		notify = cfg.Mailer

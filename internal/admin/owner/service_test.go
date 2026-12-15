@@ -183,8 +183,8 @@ func newWorld() *world {
 	)
 	w.store.admins = []uuid.UUID{w.alice.ID, w.bob.ID}
 	deps := kernel.Deps{
-		Cfg:       kernel.Config{Audit: w.audit},
-		NowFor:    time.Now,
+		Config:    kernel.Config{Audit: w.audit},
+		Clock:     time.Now,
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
 	}
 	w.svc = New(w.store, nil, deps)

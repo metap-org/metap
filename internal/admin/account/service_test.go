@@ -93,7 +93,7 @@ func newWorld() *world {
 		DisplayName: "Me",
 		Status:      identity.StatusActive,
 	}
-	w.svc = New(w.store, kernel.Deps{NowFor: time.Now})
+	w.svc = New(w.store, kernel.Deps{Clock: time.Now})
 	return w
 }
 
