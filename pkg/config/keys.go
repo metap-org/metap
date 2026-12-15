@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/google/uuid"
+
 	"github.com/metap-org/metap/pkg/kit/ascii"
 )
 
@@ -63,6 +65,23 @@ func boolValue(v json.RawMessage) error {
 	var b bool
 	if err := json.Unmarshal(v, &b); err != nil {
 		return fmt.Errorf("must be true or false")
+	}
+	return nil
+}
+
+// uuidListValue accepts a JSON array of at most 100 UUID strings.
+func uuidListValue(v json.RawMessage) error {
+	var list []string
+	if err := json.Unmarshal(v, &list); err != nil {
+		return fmt.Errorf("must be a list of UUIDs")
+	}
+	if len(list) > 100 {
+		return fmt.Errorf("at most 100 entries")
+	}
+	for _, s := range list {
+		if _, err := uuid.Parse(s); err != nil {
+			return fmt.Errorf("%q is not a UUID", s)
+		}
 	}
 	return nil
 }
@@ -207,6 +226,8 @@ const (
 	AuthRequireMFA                 = "auth.requireMfa"
 	AuthWebAuthnEnabled            = "auth.webauthnEnabled"
 	AuthPasskeyLoginEnabled        = "auth.passkeyLoginEnabled"
+	AuthWebAuthnAllowSyncedKeys    = "auth.webauthnAllowSyncedKeys"
+	AuthWebAuthnAllowedAAGUIDs     = "auth.webauthnAllowedAaguids"
 	AuthAPIKeyMaxLifetimeDays      = "auth.apiKeyMaxLifetimeDays"
 	AuthMaxConcurrentSessions      = "auth.maxConcurrentSessions"
 	CronWebhookAuthorization       = "cron.webhookAuthorization"
@@ -291,6 +312,23 @@ var Registry = []KeyDef{
 		Level:    LevelTenant,
 		Default:  func() json.RawMessage { return json.RawMessage("true") },
 		Validate: boolValue,
+	},
+	// Whether a member may register a key that is synced to a cloud account (a passkey in a phone or a
+	// password manager). Off allows only device-bound keys, which cannot be copied off the device. It
+	// is checked when a key is registered; keys already registered are not removed.
+	{
+		Key:      AuthWebAuthnAllowSyncedKeys,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return json.RawMessage("true") },
+		Validate: boolValue,
+	},
+	// The authenticator models (AAGUIDs, as UUIDs) a member may register. Empty allows any. Checked when
+	// a key is registered, like auth.webauthnAllowSyncedKeys.
+	{
+		Key:      AuthWebAuthnAllowedAAGUIDs,
+		Level:    LevelTenant,
+		Default:  func() json.RawMessage { return json.RawMessage("[]") },
+		Validate: uuidListValue,
 	},
 	// The longest an API key of this tenant may live (roadmap 115 M11). 0 = no tenant cap (the
 	// platform's own 3650-day limit still applies); with a cap set, a key must carry an expiry and

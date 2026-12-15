@@ -153,6 +153,9 @@ func (e *EffectiveConfig) GetU64(key string) uint64 {
 	return uint64(defN)
 }
 
+// GetStrings is the list-of-strings value of key; anything else reads as empty.
+func (e *EffectiveConfig) GetStrings(key string) []string { return stringsOf(e.Get(key)) }
+
 func (e *EffectiveConfig) GetBool(key string) bool { return boolOf(e.Get(key), key) }
 
 // TenantView is every Tenant key with its effective value, plus whether this tenant set it.

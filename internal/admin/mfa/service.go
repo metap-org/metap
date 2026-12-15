@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -123,6 +124,45 @@ type Service struct {
 	ceremony webauthn.Ceremony
 	// enabled says whether the tenant lets its members register keys (auth.webauthnEnabled); nil: yes.
 	enabled func(ctx context.Context, tenant uuid.UUID) bool
+	// keyPolicy says which keys the tenant accepts at registration; nil: any.
+	keyPolicy func(ctx context.Context, tenant uuid.UUID) KeyPolicy
+}
+
+// KeyPolicy is what a tenant accepts of a key at registration.
+type KeyPolicy struct {
+	// AllowSynced is whether a key synced to a cloud account (backup eligible) is accepted.
+	AllowSynced bool
+	// AAGUIDs are the accepted authenticator models, as UUID strings; empty accepts any.
+	AAGUIDs []string
+}
+
+// refuses is the 403 for a credential the policy does not accept, nil when it accepts it.
+func (p KeyPolicy) refuses(c webauthn.Credential) error {
+	if !p.AllowSynced && c.BackupEligible {
+		return kernel.Err(
+			http.StatusForbidden,
+			errcode.WebAuthnKeyNotAllowed,
+			"This workspace accepts only keys that stay on one device.",
+		)
+	}
+	if len(p.AAGUIDs) == 0 {
+		return nil
+	}
+	model, err := uuid.FromBytes(c.AAGUID)
+	if err == nil && slices.Contains(p.AAGUIDs, model.String()) {
+		return nil
+	}
+	return kernel.Err(
+		http.StatusForbidden,
+		errcode.WebAuthnKeyNotAllowed,
+		"This workspace does not accept that kind of key.",
+	)
+}
+
+// WithKeyPolicy lets a tenant restrict which keys may be registered and returns s; nil accepts any.
+func (s *Service) WithKeyPolicy(f func(ctx context.Context, tenant uuid.UUID) KeyPolicy) *Service {
+	s.keyPolicy = f
+	return s
 }
 
 // WithEnabled lets a tenant turn registering keys off and returns s.
@@ -469,7 +509,11 @@ func (s *Service) ConfirmWebauthn(
 			Proof{Password: req.Password, Code: req.Code},
 			name,
 			func(session []byte, _ []webauthn.Credential) (webauthn.Credential, error) {
-				return s.ceremony.FinishRegistration(u, session, req.Credential)
+				cred, err := s.ceremony.FinishRegistration(u, session, req.Credential)
+				if err != nil || s.keyPolicy == nil {
+					return cred, err
+				}
+				return cred, s.keyPolicy(ctx, c.Tenant).refuses(cred)
 			},
 			s.now(),
 		)
