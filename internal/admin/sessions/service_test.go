@@ -23,6 +23,8 @@ type spyAudit struct {
 	entries []spyEntry
 }
 
+var _ kernel.Auditor = (*spyAudit)(nil)
+
 type spyEntry struct {
 	caller kernel.Caller
 	entity string

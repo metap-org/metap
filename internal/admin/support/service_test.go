@@ -29,6 +29,8 @@ type fakeStore struct {
 	unreach  map[uuid.UUID]bool
 }
 
+var _ SupportRepository = (*fakeStore)(nil)
+
 func newFake() *fakeStore {
 	return &fakeStore{
 		roles:    map[uuid.UUID][]string{},

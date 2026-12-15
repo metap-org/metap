@@ -16,6 +16,8 @@ import (
 
 type fakePolicies struct{ rows []permission.PolicyRow }
 
+var _ PolicyAdmin = (*fakePolicies)(nil)
+
 func (f *fakePolicies) ListPolicies(
 	_ context.Context,
 	_ uuid.UUID,
@@ -55,6 +57,8 @@ func (f *fakePolicies) CreatePolicy(
 type fakeIdentity struct {
 	users map[string][]string // email -> roles
 }
+
+var _ Identity = (*fakeIdentity)(nil)
 
 func (f *fakeIdentity) FindUserByEmail(
 	_ context.Context,

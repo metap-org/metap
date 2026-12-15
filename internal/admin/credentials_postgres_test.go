@@ -28,6 +28,8 @@ type fakeCredentials struct {
 	value  map[string]string
 }
 
+var _ kernel.CredentialManager = (*fakeCredentials)(nil)
+
 func newFakeCredentials(caps CredentialCapabilities) *fakeCredentials {
 	return &fakeCredentials{
 		caps:   caps,

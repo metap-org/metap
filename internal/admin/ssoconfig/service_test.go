@@ -29,6 +29,8 @@ type fakeStore struct {
 	deleted        []string
 }
 
+var _ SSOConfigRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) Oidc(context.Context, uuid.UUID) (*sso.OidcConfig, bool, error) {
 	return f.oidc, f.oidcOn, nil
 }
@@ -140,6 +142,8 @@ type spy struct {
 	mu      sync.Mutex
 	entries []audit.Entry
 }
+
+var _ audit.Store = (*spy)(nil)
 
 func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.mu.Lock()

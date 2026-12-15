@@ -23,6 +23,8 @@ type fakeStore struct {
 	report audit.ChainReport
 }
 
+var _ TrailRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) Search(
 	_ context.Context,
 	tenant uuid.UUID,

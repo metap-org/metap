@@ -34,6 +34,8 @@ type fakeStore struct {
 	schedErr error
 }
 
+var _ OwnerRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) OwnerID(context.Context, uuid.UUID) (uuid.UUID, error) { return f.owner, nil }
 
 func (f *fakeStore) SetOwner(
@@ -118,6 +120,8 @@ type spy struct {
 	mu      sync.Mutex
 	entries []audit.Entry
 }
+
+var _ audit.Store = (*spy)(nil)
 
 func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.mu.Lock()

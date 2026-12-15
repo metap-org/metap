@@ -27,6 +27,8 @@ type fakeStore struct {
 	policies map[string][]rolestore.PolicyRef
 }
 
+var _ RoleRepository = (*fakeStore)(nil)
+
 func newFake() *fakeStore {
 	f := &fakeStore{
 		roles:    map[string]*rolestore.Role{},

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/internal/admin"
+	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/testkit"
@@ -133,6 +134,8 @@ func TestAdminOperationsOverREST(t *testing.T) {
 }
 
 type memCredentials struct{ source, value map[string]string }
+
+var _ kernel.CredentialManager = (*memCredentials)(nil)
 
 func (m *memCredentials) Capabilities() admin.CredentialCapabilities {
 	return admin.CredentialCapabilities{

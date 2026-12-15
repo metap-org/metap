@@ -25,6 +25,8 @@ type fakeStore struct {
 	used map[uuid.UUID][]*CredentialUse
 }
 
+var _ CredentialRepository = (*fakeStore)(nil)
+
 func newStore() *fakeStore {
 	return &fakeStore{
 		rows: map[uuid.UUID]Row{},
@@ -107,6 +109,8 @@ type spy struct {
 	mu      sync.Mutex
 	entries []audit.Entry
 }
+
+var _ audit.Store = (*spy)(nil)
 
 func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.mu.Lock()

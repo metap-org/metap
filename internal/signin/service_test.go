@@ -49,6 +49,8 @@ type fakeStore struct {
 	setsPass   bool
 }
 
+var _ SignInRepository = (*fakeStore)(nil)
+
 type createdSession struct {
 	member, tenant uuid.UUID
 	ip, ua         string

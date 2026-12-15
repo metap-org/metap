@@ -20,6 +20,8 @@ import (
 
 type fakeStore struct{ rows []permission.PolicyRow }
 
+var _ PolicyRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) List(
 	_ context.Context,
 	tenant uuid.UUID,
@@ -110,6 +112,8 @@ type spy struct {
 	mu      sync.Mutex
 	entries []audit.Entry
 }
+
+var _ audit.Store = (*spy)(nil)
 
 func (a *spy) Record(_ context.Context, _ uuid.UUID, e audit.Entry) error {
 	a.mu.Lock()

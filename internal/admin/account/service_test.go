@@ -23,6 +23,8 @@ type fakeStore struct {
 	noIdent bool
 }
 
+var _ AccountRepository = (*fakeStore)(nil)
+
 func (f *fakeStore) Member(_ context.Context, _, id uuid.UUID) (*identity.Member, error) {
 	if m, ok := f.members[id]; ok {
 		return m, nil

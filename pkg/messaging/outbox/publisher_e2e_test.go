@@ -29,6 +29,8 @@ type fakeBus struct {
 	failTopic string   // if set, Publish fails for exactly this topic
 }
 
+var _ eventbus.EventBus = (*fakeBus)(nil)
+
 func (b *fakeBus) Publish(ctx context.Context, topic string, payload json.RawMessage) error {
 	if topic == b.failTopic {
 		return errors.New("simulated publish failure")

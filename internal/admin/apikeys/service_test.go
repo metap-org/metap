@@ -21,6 +21,8 @@ type spyAudit struct {
 	entries []spyEntry
 }
 
+var _ kernel.Auditor = (*spyAudit)(nil)
+
 type spyEntry struct {
 	entity string
 	id     uuid.UUID
