@@ -348,8 +348,8 @@ func newWorld() *world {
 		"viewer",
 	)
 	deps := kernel.Deps{
-		Cfg:       kernel.Config{Audit: w.audit},
-		NowFor:    time.Now,
+		Config:    kernel.Config{Audit: w.audit},
+		Clock:     time.Now,
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return w.support, nil },
 	}
 	w.svc = New(w.store, fakeOwners{owner: w.owner.ID}, nil, deps)

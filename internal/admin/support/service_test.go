@@ -184,8 +184,8 @@ func newWorld() *world {
 	w.store.roles[w.tenant] = []string{"admin", "viewer", "support-readonly"}
 	// No Sink: a change is made and then recorded, through the audit store (kernel.Change).
 	w.svc = New(w.store, kernel.Deps{
-		Cfg:    kernel.Config{Audit: w.audit},
-		NowFor: func() time.Time { return w.now },
+		Config: kernel.Config{Audit: w.audit},
+		Clock:  func() time.Time { return w.now },
 	})
 	return w
 }

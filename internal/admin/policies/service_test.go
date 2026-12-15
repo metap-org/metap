@@ -156,8 +156,8 @@ func newWorld() *world {
 		tenant: uuid.New(),
 	}
 	w.svc = New(w.store, w.cache, kernel.Deps{
-		Cfg:    kernel.Config{Audit: w.audit},
-		NowFor: time.Now,
+		Config: kernel.Config{Audit: w.audit},
+		Clock:  time.Now,
 	})
 	return w
 }

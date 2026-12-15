@@ -104,7 +104,7 @@ func (s *PgRoleRepository) ActiveHolders(
 		if len(holders[r]) == 0 {
 			continue
 		}
-		_, n, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{
+		_, n, err := identity.ListMembers(ctx, s.deps.Config.Shared, tenant, identity.ListQuery{
 			IDs:    holders[r],
 			Status: identity.StatusActive,
 			Limit:  1,
@@ -123,7 +123,7 @@ func (s *PgRoleRepository) HolderEmails(
 	ids []uuid.UUID,
 	limit int,
 ) ([]string, error) {
-	ms, _, err := identity.ListMembers(ctx, s.deps.Cfg.Shared, tenant, identity.ListQuery{
+	ms, _, err := identity.ListMembers(ctx, s.deps.Config.Shared, tenant, identity.ListQuery{
 		IDs:   ids,
 		Limit: limit,
 	})

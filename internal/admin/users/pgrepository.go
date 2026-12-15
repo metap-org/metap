@@ -105,7 +105,7 @@ func (s *PgUserRepository) CheckPassword(
 			s.db(),
 			person,
 			password,
-			s.deps.Cfg.PasswordPolicy,
+			s.deps.Config.PasswordPolicy,
 		)
 	}
 	return identity.CheckPasswordPolicy(
@@ -113,7 +113,7 @@ func (s *PgUserRepository) CheckPassword(
 		s.db(),
 		person,
 		password,
-		s.deps.Cfg.PasswordPolicy,
+		s.deps.Config.PasswordPolicy,
 		tenant,
 	)
 }

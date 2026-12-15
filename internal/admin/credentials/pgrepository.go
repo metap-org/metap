@@ -102,7 +102,7 @@ func (s *PgCredentialRepository) Usage(
 	ctx context.Context,
 	tenant uuid.UUID,
 ) (map[uuid.UUID][]*CredentialUse, error) {
-	jobs, err := cron.ListJobs(ctx, s.deps.Cfg.Shared, tenant)
+	jobs, err := cron.ListJobs(ctx, s.deps.Config.Shared, tenant)
 	if err != nil {
 		return nil, err
 	}

@@ -32,7 +32,7 @@ type searchAuditIn struct {
 // registerWorkspaceOperations: the tenant's own security surface (audit search, support access,
 // ownership, SSO) — roadmap 115 M8-M11.
 func registerWorkspaceOperations(api huma.API, state *State, cfg admin.IdentityConfig) {
-	deps := kernel.Deps{Cfg: cfg}
+	deps := kernel.Deps{Config: cfg}
 	registerAuditTrailOperations(api, state, trail.New(cfg.Audit))
 	registerSupportAccessOperations(
 		api,

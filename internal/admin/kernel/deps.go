@@ -85,29 +85,23 @@ type Config struct {
 // Deps is a service's view of the Config: the clock, who is calling, and the one way to make a
 // change and record it.
 type Deps struct {
-	Cfg    Config
-	NowFor func() time.Time
+	Config Config
+	Clock  func() time.Time
 	// IsSupport says whether a member is a vendor's support session; nil asks the shared database.
 	// A unit test with no database sets it.
 	IsSupport SupportCheck
 }
 
-// Now is the clock (NowFor, else time.Now).
+// Now is the clock (Clock, else time.Now).
 func (d Deps) Now() time.Time {
-	if d.NowFor != nil {
-		return d.NowFor()
+	if d.Clock != nil {
+		return d.Clock()
 	}
 	return time.Now()
 }
 
-// Caller is the authenticated caller in ctx.
-func (d Deps) Caller(ctx context.Context) (Caller, error) { return Authenticated(ctx) }
-
 // Admin is the caller, who must hold the admin role (and the admin OAuth2 scope).
 func (d Deps) Admin(ctx context.Context) (Caller, error) { return At(ctx, access.Admin) }
-
-// At is the caller, who must pass level.
-func (d Deps) At(ctx context.Context, level access.Level) (Caller, error) { return At(ctx, level) }
 
 // AdminDurable is Admin for an action that creates access outliving the moment: a person, a service
 // account, a key, a role, a password or MFA reset, a sign-in provider. A support session (vendor
@@ -117,7 +111,7 @@ func (d Deps) AdminDurable(ctx context.Context) (Caller, error) {
 		return Durable(ctx, d.IsSupport)
 	}
 	return Durable(ctx, func(ctx context.Context, tenant, member uuid.UUID) (bool, error) {
-		return identity.IsSupportSessionMember(ctx, d.Cfg.Shared, tenant, member)
+		return identity.IsSupportSessionMember(ctx, d.Config.Shared, tenant, member)
 	})
 }
 
@@ -153,7 +147,7 @@ func (d Deps) WithTenantTx(
 	tenant uuid.UUID,
 	fn func(db rolestore.DBTX) error,
 ) error {
-	tx, err := d.Cfg.Router.Begin(ctx, tenant)
+	tx, err := d.Config.Router.Begin(ctx, tenant)
 	if err != nil {
 		return err
 	}
@@ -222,7 +216,7 @@ func (d Deps) DisplayNameOf(ctx context.Context, c Caller) string {
 	if c.Self == uuid.Nil {
 		return ""
 	}
-	m, err := identity.GetMember(ctx, d.Cfg.Shared, c.Tenant, c.Self)
+	m, err := identity.GetMember(ctx, d.Config.Shared, c.Tenant, c.Self)
 	if err != nil {
 		return ""
 	}
@@ -235,7 +229,7 @@ func (d Deps) DisplayNameOf(ctx context.Context, c Caller) string {
 // DB is the shared identity database as the statements of pkg/auth/identity take it: each runs on the
 // transaction of the unit of work in its context when there is one on the shared database, else on
 // the pool, so it can sit inside a change without asking the pool for a second connection.
-func (d Deps) DB() IdentityDB { return IdentityDB{Pool: d.Cfg.Shared} }
+func (d Deps) DB() IdentityDB { return IdentityDB{Pool: d.Config.Shared} }
 
 // Auditor is the older best-effort record, the no-Sink path of Change.
 func (d Deps) Auditor() Auditor { return deps{d} }
@@ -250,7 +244,7 @@ func (a deps) Record(
 	act audit.AuditAction,
 	diff map[string][2]any,
 ) {
-	WriteAudit(ctx, a.d.Cfg.Audit, AuditedChange{
+	WriteAudit(ctx, a.d.Config.Audit, AuditedChange{
 		Tenant: c.Tenant,
 		Actor:  c.Self,
 		Entity: entity,
@@ -272,9 +266,9 @@ func (d Deps) Change(
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
 	return Change(ctx, Journal{
-		Sink:     d.Cfg.Sink,
+		Sink:     d.Config.Sink,
 		Fallback: d.Auditor(),
-		Now:      d.NowFor,
+		Now:      d.Clock,
 	}, c, entity, id, act, fn)
 }
 
@@ -282,9 +276,9 @@ func (d Deps) Change(
 func (d Deps) ChangeNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
 	return ChangeNew(ctx, Journal{
-		Sink:     d.Cfg.Sink,
+		Sink:     d.Config.Sink,
 		Fallback: d.Auditor(),
-		Now:      d.NowFor,
+		Now:      d.Clock,
 	}, c, entity, act, fn)
 }
 
@@ -299,9 +293,9 @@ func (d Deps) ChangeInTenant(
 	fn func(ctx context.Context) (map[string][2]any, error),
 ) error {
 	return ChangeInTenant(ctx, Journal{
-		Sink:     d.Cfg.Sink,
+		Sink:     d.Config.Sink,
 		Fallback: d.Auditor(),
-		Now:      d.NowFor,
+		Now:      d.Clock,
 	}, c, entity, id, act, fn)
 }
 
@@ -309,9 +303,9 @@ func (d Deps) ChangeInTenant(
 func (d Deps) ChangeInTenantNew(ctx context.Context, c Caller, entity string, act audit.AuditAction,
 	fn func(ctx context.Context) (uuid.UUID, map[string][2]any, error)) error {
 	return ChangeInTenantNew(ctx, Journal{
-		Sink:     d.Cfg.Sink,
+		Sink:     d.Config.Sink,
 		Fallback: d.Auditor(),
-		Now:      d.NowFor,
+		Now:      d.Clock,
 	}, c, entity, act, fn)
 }
 
@@ -332,7 +326,7 @@ func (d Deps) ListAudit(
 	cursor string,
 	limit32 int32,
 ) (*ListUserAuditResponse, error) {
-	if d.Cfg.Audit == nil {
+	if d.Config.Audit == nil {
 		return &ListUserAuditResponse{}, nil
 	}
 	limit := int(limit32)
@@ -351,7 +345,7 @@ func (d Deps) ListAudit(
 		}
 		q.After = &cur
 	}
-	rows, err := d.Cfg.Audit.Query(ctx, c.Tenant, q)
+	rows, err := d.Config.Audit.Query(ctx, c.Tenant, q)
 	if err != nil {
 		return nil, err
 	}

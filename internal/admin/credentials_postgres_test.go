@@ -83,9 +83,9 @@ func TestCredentialsAdmin(t *testing.T) {
 	})
 	h.cfg.Credentials = fake
 	svc := credentials.New(
-		credentials.NewPgCredentialRepository(kernel.Deps{Cfg: h.cfg}),
+		credentials.NewPgCredentialRepository(kernel.Deps{Config: h.cfg}),
 		h.cfg.Credentials,
-		kernel.Deps{Cfg: h.cfg},
+		kernel.Deps{Config: h.cfg},
 	)
 
 	view, err := svc.List(asAdmin, &Empty{})
@@ -260,7 +260,7 @@ func TestCredentialsUnavailableWithoutStore(t *testing.T) {
 	tenant := uuid.New()
 	admin := h.member(tenant, "admin@acme.io", "admin")
 	h.cfg.Credentials = nil
-	_, err := credentials.New(credentials.NewPgCredentialRepository(kernel.Deps{Cfg: h.cfg}), h.cfg.Credentials, kernel.Deps{Cfg: h.cfg}).
+	_, err := credentials.New(credentials.NewPgCredentialRepository(kernel.Deps{Config: h.cfg}), h.cfg.Credentials, kernel.Deps{Config: h.cfg}).
 		List(h.as(tenant, admin.ID), &Empty{})
 	assert.Equal(t, http.StatusNotImplemented, statusOf(err))
 }
@@ -279,9 +279,9 @@ func TestCredentialsUserPass(t *testing.T) {
 	})
 	h.cfg.Credentials = fake
 	svc := credentials.New(
-		credentials.NewPgCredentialRepository(kernel.Deps{Cfg: h.cfg}),
+		credentials.NewPgCredentialRepository(kernel.Deps{Config: h.cfg}),
 		h.cfg.Credentials,
-		kernel.Deps{Cfg: h.cfg},
+		kernel.Deps{Config: h.cfg},
 	)
 
 	view, err := svc.Create(asAdmin, &credentials.CreateCredentialRequest{

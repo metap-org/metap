@@ -34,7 +34,7 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 	polSvc := policies.New(
 		policies.NewPgPolicyRepository(perms),
 		nil,
-		kernel.Deps{Cfg: kernel.Config{
+		kernel.Deps{Config: kernel.Config{
 			Audit: h.cfg.Audit,
 			Sink:  h.cfg.Sink,
 		}},
@@ -130,7 +130,7 @@ func TestPolicyAndConfigChangesAreAudited(t *testing.T) {
 			settings.EffectiveConfigFunc(effective),
 		),
 		perms,
-		kernel.Deps{Cfg: kernel.Config{Audit: h.cfg.Audit}},
+		kernel.Deps{Config: kernel.Config{Audit: h.cfg.Audit}},
 	)
 	const key = "auth.passwordMinLength"
 	_, err = cfgSvc.SetTenant(asAdmin, &settings.SetConfigRequest{
@@ -174,7 +174,7 @@ func TestConfigChangesAreAtomicWithTheirAuditEntry(t *testing.T) {
 			settings.EffectiveConfigFunc(effective),
 		),
 		perms,
-		kernel.Deps{Cfg: kernel.Config{
+		kernel.Deps{Config: kernel.Config{
 			Audit: h.cfg.Audit,
 			Sink:  h.cfg.Sink,
 		}},

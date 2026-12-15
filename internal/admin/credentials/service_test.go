@@ -157,8 +157,8 @@ func newWorld() *world {
 		},
 	}
 	w.svc = New(w.store, w.vault, kernel.Deps{
-		Cfg:    kernel.Config{Audit: w.audit},
-		NowFor: time.Now,
+		Config: kernel.Config{Audit: w.audit},
+		Clock:  time.Now,
 	})
 	return w
 }
@@ -193,7 +193,7 @@ func TestNeedsAdminAndAManager(t *testing.T) {
 	w := newWorld()
 	_, err := w.svc.List(w.as("viewer"), &kernel.Empty{})
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
-	none := New(w.store, nil, kernel.Deps{Cfg: kernel.Config{Audit: w.audit}})
+	none := New(w.store, nil, kernel.Deps{Config: kernel.Config{Audit: w.audit}})
 	_, err = none.List(w.as("admin"), &kernel.Empty{})
 	assert.Equal(t, http.StatusNotImplemented, statusOf(err))
 }

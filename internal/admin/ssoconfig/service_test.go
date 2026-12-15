@@ -186,8 +186,8 @@ func newWorld(publicURL string) *world {
 		owner:    uuid.New(),
 	}
 	deps := kernel.Deps{
-		Cfg:       kernel.Config{Audit: w.audit},
-		NowFor:    time.Now,
+		Config:    kernel.Config{Audit: w.audit},
+		Clock:     time.Now,
 		IsSupport: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil },
 	}
 	w.svc = New(
