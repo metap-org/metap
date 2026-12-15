@@ -5,6 +5,12 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+### Thêm
+
+- **`mail.Mailer.Send(ctx, to, subject, body)`:** gửi một email văn bản tới một địa chỉ, cho thông báo riêng của sản phẩm (ví dụ cảnh báo). `to` phải là
+  một địa chỉ trần: kèm tên, nhiều địa chỉ hay ký tự xuống dòng (chèn header) bị từ chối với `mail.ErrBadRecipient`. Các email tài khoản đi qua cùng hàm nên
+  cũng được kiểm như vậy.
+
 ## [1.1.0] - 2026-12-15
 
 Thêm WebAuthn (khoá bảo mật và passkey) làm yếu tố thứ hai, xác nhận lại bằng khoá, đăng nhập không mật khẩu bằng passkey, và SCIM Groups. API cộng thêm, tương thích với 1.0.x. **Trước khi khởi động bản mới:**

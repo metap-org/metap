@@ -63,3 +63,25 @@ func TestUnconfiguredMailerSendsNothing(t *testing.T) {
 		"relative without PUBLIC_APP_URL",
 	)
 }
+
+func TestSendTakesOneBareAddressOnly(t *testing.T) {
+	var sent []string
+	m := New(Config{
+		Host: "mail",
+		From: "Portal <no-reply@waf.local>",
+	}).WithSender(func(_ context.Context, _ Config, to string, _ []byte) error {
+		sent = append(sent, to)
+		return nil
+	})
+	require.NoError(t, m.Send(context.Background(), "soc@acme.io", "Alert", "4 events"))
+	for _, bad := range []string{
+		"soc@acme.io\r\nBcc: evil@x.io",
+		"Soc <soc@acme.io>",
+		"a@acme.io, b@acme.io",
+		"not an address",
+		"",
+	} {
+		assert.ErrorIs(t, m.Send(context.Background(), bad, "Alert", "x"), ErrBadRecipient, bad)
+	}
+	assert.Equal(t, []string{"soc@acme.io"}, sent)
+}
