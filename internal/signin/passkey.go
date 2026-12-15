@@ -22,14 +22,14 @@ import (
 // (auth.webauthnEnabled) and so is this way in (auth.passkeyLoginEnabled).
 func (s *Service) passkeyOn(ctx context.Context, tenant uuid.UUID) bool {
 	return s.webauthnOn(ctx, tenant) &&
-		s.d.Effective(ctx, tenant).GetBool(config.AuthPasskeyLoginEnabled)
+		s.tenantCfg(ctx, tenant).GetBool(config.AuthPasskeyLoginEnabled)
 }
 
 // PasskeyOptions starts a passkey sign-in: the request options the browser hands to
 // navigator.credentials.get (no credential is named, so the device offers its passkeys), and the id of
 // the waiting ceremony to post back. Nothing here depends on who asks.
 func (s *Service) PasskeyOptions(ctx context.Context) (uuid.UUID, []byte, error) {
-	if s.d.WebAuthn == nil {
+	if s.ceremony == nil {
 		return uuid.Nil, nil, serviceErr(
 			http.StatusNotImplemented,
 			errcode.WebAuthnDisabled,
@@ -38,7 +38,7 @@ func (s *Service) PasskeyOptions(ctx context.Context) (uuid.UUID, []byte, error)
 		)
 	}
 	now := s.now()
-	options, session, err := s.d.WebAuthn.BeginPasskeyLogin()
+	options, session, err := s.ceremony.BeginPasskeyLogin()
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
@@ -69,7 +69,7 @@ func (s *Service) PasskeyLogin(
 	tenant *uuid.UUID,
 	c Client,
 ) (*Outcome, error) {
-	if s.d.WebAuthn == nil {
+	if s.ceremony == nil {
 		return nil, webauthnInvalid()
 	}
 	now := s.now()
@@ -90,7 +90,7 @@ func (s *Service) PasskeyLogin(
 		}
 		return s.webauthnUser(ctx, account)
 	}
-	user, used, err := s.d.WebAuthn.FinishPasskeyLogin(find, session, credential)
+	user, used, err := s.ceremony.FinishPasskeyLogin(find, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
 		logCloned(user.ID)
 		return nil, webauthnInvalid()

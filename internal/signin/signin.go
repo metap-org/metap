@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/mail"
@@ -21,7 +20,6 @@ import (
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
-	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
@@ -241,53 +239,65 @@ type Federation interface {
 // ErrNotTokenIssuer: this service verifies tokens but holds no signing key.
 var ErrNotTokenIssuer = errors.New("this service does not issue tokens; log in at the token issuer")
 
-// Deps is what the service needs from the process that hosts it.
-type Deps struct {
-	// Pool is the shared identity database; SignInRepository, when set, replaces what is built on it (a test
-	// with no database).
-	Pool             *pgxpool.Pool
-	SignInRepository SignInRepository
-	// Effective is the cache-first read of a tenant's effective configuration.
-	Effective func(ctx context.Context, tenant uuid.UUID) *config.EffectiveConfig
-	// MintSession signs a session token (ErrNotTokenIssuer when this service cannot).
-	MintSession    func(tenant, member uuid.UUID, ttlSeconds uint64, sessionID string) (string, error)
-	PasswordPolicy identity.PasswordPolicy
-	// Lifecycle is the tenancy service's side of the workspace; nil means none.
-	Lifecycle tenancy.WorkspaceLifecycle
-	// PublicURL is the origin people reach this service at (the SSO callback is PublicURL + /auth/sso/callback);
-	// "" turns SSO off.
-	PublicURL string
-	// Router opens tenant-scoped transactions and resolves a tenant's stored credentials (the OIDC client secret).
-	Router *tenancy.Router
-	// Mailer sends the account emails; its methods are safe on a nil Mailer (they send none).
-	Mailer *mail.Mailer
-	// WebAuthn checks security-key sign-ins; nil means this deployment has none, and a second step
-	// then offers only a code.
-	WebAuthn webauthn.Ceremony
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
-}
+// MintSession signs a session token for member of tenant (ErrNotTokenIssuer when this service cannot).
+type MintSession func(tenant, member uuid.UUID, ttlSeconds uint64, sessionID string) (string, error)
 
+// TenantConfig is the cache-first read of a tenant's effective configuration.
+type TenantConfig func(ctx context.Context, tenant uuid.UUID) *config.EffectiveConfig
+
+// Service is every way a person signs in, and what follows: a second step, an SSO round trip, a
+// passkey, a session. New takes what it cannot run without; the With methods add what a deployment
+// may not have.
 type Service struct {
-	d    Deps
-	repo SignInRepository
+	repo      SignInRepository
+	mint      MintSession
+	tenantCfg TenantConfig
+	// mailer sends the account emails; its methods are safe on nil (they send none).
+	mailer *mail.Mailer
+	// ceremony checks security-key sign-ins; nil means none, and a second step offers only a code.
+	ceremony webauthn.Ceremony
+	// publicURL is the origin people reach this service at (the SSO callback is publicURL +
+	// /auth/sso/callback); "" turns SSO off.
+	publicURL string
+	clock     func() time.Time
 }
 
-// New is the sign-in service. Its store is d.SignInRepository, else the Postgres one over d.Pool and d.Router.
-func New(d Deps) *Service {
-	repo := d.SignInRepository
-	if repo == nil {
-		repo = NewPgSignInRepository(d.Pool, d.Router, d.PasswordPolicy, d.Lifecycle)
-	}
+// New is the sign-in service over repo (NewPgSignInRepository in a deployment).
+func New(repo SignInRepository, mint MintSession, tenantCfg TenantConfig) *Service {
 	return &Service{
-		d:    d,
-		repo: repo,
+		repo:      repo,
+		mint:      mint,
+		tenantCfg: tenantCfg,
 	}
+}
+
+// WithMailer sends the account emails through m and returns s.
+func (s *Service) WithMailer(m *mail.Mailer) *Service {
+	s.mailer = m
+	return s
+}
+
+// WithWebAuthn checks security keys and passkeys with c and returns s.
+func (s *Service) WithWebAuthn(c webauthn.Ceremony) *Service {
+	s.ceremony = c
+	return s
+}
+
+// WithPublicURL is the origin people reach this service at (SSO needs it) and returns s.
+func (s *Service) WithPublicURL(url string) *Service {
+	s.publicURL = url
+	return s
+}
+
+// WithClock replaces time.Now (tests) and returns s.
+func (s *Service) WithClock(now func() time.Time) *Service {
+	s.clock = now
+	return s
 }
 
 func (s *Service) now() time.Time {
-	if s.d.Now != nil {
-		return s.d.Now()
+	if s.clock != nil {
+		return s.clock()
 	}
 	return time.Now()
 }
@@ -323,7 +333,7 @@ func (s *Service) Issue(
 ) (*Grant, error) {
 	now := s.now()
 	_ = s.repo.PurgeSessions(ctx, now)
-	cfg := s.d.Effective(ctx, m.TenantID)
+	cfg := s.tenantCfg(ctx, m.TenantID)
 	ttl := cfg.GetU64(config.AuthSessionTTLSeconds)
 	sessionID, err := s.repo.CreateSession(ctx, identity.NewSession{
 		AccountID: accountID,
@@ -338,7 +348,7 @@ func (s *Service) Issue(
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.d.MintSession(m.TenantID, m.MemberID, ttl, sessionID.String())
+	token, err := s.mint(m.TenantID, m.MemberID, ttl, sessionID.String())
 	if err != nil {
 		if errors.Is(err, ErrNotTokenIssuer) {
 			return nil, serviceErr(
@@ -581,6 +591,3 @@ func (s *Service) EndSession(ctx context.Context, caller *permission.RequestCont
 }
 
 func isNotIssuer(err error) bool { return errors.Is(err, ErrNotTokenIssuer) }
-
-// Pool is the database the service reads and writes, for tests and tools that set people up.
-func (s *Service) Pool() *pgxpool.Pool { return s.d.Pool }

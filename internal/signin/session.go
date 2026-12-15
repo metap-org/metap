@@ -35,12 +35,12 @@ func (s *Service) Renew(
 	if err != nil {
 		return nil, false
 	}
-	cfg := s.d.Effective(ctx, tenantID)
+	cfg := s.tenantCfg(ctx, tenantID)
 	if s.now().Unix()-startedAt.Unix() >= int64(cfg.GetU64(config.AuthSessionAbsoluteMaxSeconds)) {
 		return nil, false
 	}
 	ttl := cfg.GetU64(config.AuthSessionTTLSeconds)
-	token, err := s.d.MintSession(tenantID, userID, ttl, rc.SessionID)
+	token, err := s.mint(tenantID, userID, ttl, rc.SessionID)
 	if err != nil {
 		return nil, false
 	}
@@ -64,10 +64,10 @@ func (s *Service) IssueToken(ctx context.Context, rc *permission.RequestContext)
 	if err != nil {
 		return "", err
 	}
-	token, err := s.d.MintSession(
+	token, err := s.mint(
 		tenantID,
 		userID,
-		s.d.Effective(ctx, tenantID).GetU64(config.AuthSessionTTLSeconds),
+		s.tenantCfg(ctx, tenantID).GetU64(config.AuthSessionTTLSeconds),
 		rc.SessionID,
 	)
 	if err != nil {
