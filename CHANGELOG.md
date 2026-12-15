@@ -5,6 +5,10 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.2.0] - 2026-12-15
+
+Cộng thêm, tương thích với 1.1.x; không có migration mới.
+
 ### Thêm
 
 - **`mail.Mailer.Send(ctx, to, subject, body)`:** gửi một email văn bản tới một địa chỉ, cho thông báo riêng của sản phẩm (ví dụ cảnh báo). `to` phải là
