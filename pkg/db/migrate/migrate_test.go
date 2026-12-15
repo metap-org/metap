@@ -14,8 +14,8 @@ func TestLoadMigrationsParsesEveryRealMigrationFileInOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.False(
 		t,
-		len(migrations) < 30,
-		"expected >= 30 real migration files, got %d",
+		len(migrations) < 4,
+		"expected the squashed platform migrations (0100-0103), got %d",
 		len(migrations),
 	)
 	for i := 1; i < len(migrations); i++ {

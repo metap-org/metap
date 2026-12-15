@@ -25,17 +25,6 @@ CREATE TABLE IF NOT EXISTS metap_go_migrations (
 	installed_on TIMESTAMPTZ NOT NULL DEFAULT now()
 )`
 
-// sqlxPlaceholderTableDDL: migration 0030 runs `ALTER TABLE public._sqlx_migrations SET SCHEMA
-// metadata` — a real statement in the shared migrations directory, not something either port can
-// skip, since it's the one place the `records`/`attachments` table relocation in that same file
-// happens. The real sqlx tool always creates `_sqlx_migrations` itself before running any user
-// migration. This port isn't sqlx and never populates this table with real bookkeeping rows, but it
-// still needs to exist as a placeholder so the same shared SQL file succeeds unmodified — found
-// live: without this, migration 0030 fails outright (`relation "_sqlx_migrations" does not exist`),
-// the one real migrations-directory coupling to sqlx found while verifying this tool against a real
-// database from scratch.
-const sqlxPlaceholderTableDDL = `CREATE TABLE IF NOT EXISTS public._sqlx_migrations (version BIGINT PRIMARY KEY)`
-
 // Result is what Run reports.
 type Result struct {
 	Applied []int64 // versions applied this run, in order
@@ -59,11 +48,11 @@ func RunFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*Result, error)
 		if _, err := conn.Exec(ctx, trackingTableDDL); err != nil {
 			return err
 		}
-		if _, err := conn.Exec(ctx, sqlxPlaceholderTableDDL); err != nil {
-			return err
-		}
 		applied, err := platformApplied(ctx, conn)
 		if err != nil {
+			return err
+		}
+		if err := refuseLegacy(applied); err != nil {
 			return err
 		}
 		for _, m := range migrations {
@@ -121,6 +110,9 @@ func Rollback(
 		if err != nil {
 			return err
 		}
+		if err := refuseLegacy(applied); err != nil {
+			return err
+		}
 		targets, err := rollbackTargets(migrations, applied, to)
 		if err != nil || len(targets) == 0 {
 			return err
@@ -151,9 +143,10 @@ func Rollback(
 	return done, err
 }
 
-// PlatformBaseline is the last platform migration written before down scripts were required. It
-// and everything before it cannot be rolled back; restore a backup instead.
-const PlatformBaseline = 61
+// PlatformBaseline is the newest platform migration that may lack a down script. None may now: the old
+// ones that did were squashed into 0100-0103, which all have one, so every platform migration can be
+// rolled back (to 0 as well).
+const PlatformBaseline = 0
 
 func platformApplied(ctx context.Context, q querier) (map[int64][]byte, error) {
 	return appliedChecksums(ctx, q, "SELECT version, checksum FROM metap_go_migrations")

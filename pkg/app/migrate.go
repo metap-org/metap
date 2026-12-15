@@ -178,6 +178,8 @@ const migrateUsage = `Usage: <service> migrate <command>
       --yes                  really run it; without this the SQL and what it destroys are only shown
       --allow-data-loss      also needed when rows would be lost, or the loss cannot be counted
       --include-first        also needed to undo the first migration
+  adopt                      move a database migrated before the platform migrations were squashed
+                             (0000-0073 became 0100-0103) onto the new ones; back it up first
   baseline                   adopt a database that already has the tables: record this
                              service's migrations as applied after checking nothing is missing
       --yes                  really record; without this it only checks
@@ -214,7 +216,7 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 		}, f.check, out)
 	case "new":
 		return newMigration(f.dir, f.name, out)
-	case "status", "up", "down", "baseline":
+	case "status", "up", "down", "baseline", "adopt":
 	default:
 		fmt.Fprintln(out, migrateUsage)
 		return fmt.Errorf("unknown migrate command %q", command)
@@ -233,6 +235,8 @@ func MigrateCommand(ctx context.Context, opts Options, args []string, out io.Wri
 		return migrateUp(ctx, pool, opts, f.dryRun, out)
 	case "down":
 		return migrateDown(ctx, pool, opts, f, out)
+	case "adopt":
+		return migrateAdopt(ctx, pool, out)
 	default:
 		return migrateBaseline(ctx, pool, opts, entities, f.yes, out)
 	}
@@ -661,4 +665,21 @@ func newMigration(dir, name string, out io.Writer) error {
 		"-- Undoes the .up.sql of the same number. A file left without a statement cannot be rolled back.\n",
 		out,
 	)
+}
+
+// migrateAdopt moves a database migrated by the squashed platform migrations onto the new ones.
+func migrateAdopt(ctx context.Context, pool *pgxpool.Pool, out io.Writer) error {
+	result, err := dbmigrate.Adopt(ctx, pool, migrations.FS)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !result.Adopted:
+		fmt.Fprintln(out, "nothing to adopt: the platform migrations are already the new ones")
+	case result.Delta:
+		fmt.Fprintln(out, "adopted (0071-0073 applied on the way)")
+	default:
+		fmt.Fprintln(out, "adopted")
+	}
+	return nil
 }

@@ -5,7 +5,7 @@ package migrations
 
 import "embed"
 
-// FS holds every *.sql migration file at its root, e.g. "0000_green_jean_grey.sql".
+// FS holds every *.sql migration file at its root, e.g. "0100_accounts_and_access.sql".
 //
 //go:embed *.sql
 var FS embed.FS

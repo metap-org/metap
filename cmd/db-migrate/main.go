@@ -6,6 +6,7 @@
 //	db-migrate status               what is pending (reads only)
 //	db-migrate down --to V          show the SQL that returns to version V, and what it destroys
 //	db-migrate down --to V --yes    and run it (--allow-data-loss and --include-first when asked)
+//	db-migrate adopt                once, for a database migrated before the 0000-0073 squash (back it up first)
 //
 // DATABASE_URL names the database; MIGRATIONS_DIR reads the files from disk instead.
 package main
@@ -48,8 +49,8 @@ func run(ctx context.Context, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if command != "up" && command != "status" && command != "down" {
-		return fmt.Errorf("unknown command %q: use up, status or down", command)
+	if command != "up" && command != "status" && command != "down" && command != "adopt" {
+		return fmt.Errorf("unknown command %q: use up, status, down or adopt", command)
 	}
 
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -67,6 +68,12 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	switch command {
+	case "adopt":
+		result, err := migrate.Adopt(ctx, pool, files)
+		if err != nil {
+			return err
+		}
+		slog.Info("adopt", "adopted", result.Adopted, "delta_applied", result.Delta)
 	case "status":
 		if err := migrate.Require(ctx, pool, files); err != nil {
 			return err

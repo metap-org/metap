@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS meta_reconciler_entity_status, meta_reconciler_backfill_progress, meta_metadata_versions, meta_dashboard_configs, meta_attachments CASCADE;

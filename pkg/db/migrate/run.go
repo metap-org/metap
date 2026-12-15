@@ -188,5 +188,8 @@ func PlatformState(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (State, 
 			return State{}, err
 		}
 	}
+	if err := refuseLegacy(applied); err != nil {
+		return State{}, err
+	}
 	return stateOf(migrations, applied)
 }
