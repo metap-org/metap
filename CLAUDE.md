@@ -209,8 +209,10 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
 
   Inside an action read and write through `a.Records`, never a backend taken from the state, so `actiontest` and the
   backend the service chose both apply. Do not register a `action.CallHandler` by hand unless `pkg/action` cannot do it.
-  A handler writes no SQL: put the query in the package that owns the table. A new hand-written route in metap takes a
-  named `func(w, r, state)` handler registered through the file's `wrap`; older inline closures change when next edited.
+  A handler writes no SQL: put the query in the package that owns the table. A new hand-written route in metap takes what it uses, not the
+  `State`: a constructor over the services it calls (`listWorkflowEvents(crud, perms, router)`), or, for a group that shares
+  them, a method on a small routes struct built in the mount function (`signinRoutes`, `recordRoutes`). Only route
+  composition (`mount*`, `register*Operations`, `BuildRouter`) and the access middleware read `*State`.
 - **`AUTH_CONTEXT_ENTITY` (fixed 2026-11-28; before that the setting did nothing, so policies on context attributes
   were judged without them: a deny never matched).** With it, policy conditions read the fields of the record of that
   entity whose `userId` is the caller (`pkg/app/authcontext.go`). The boot fails when the service does not store the
@@ -296,7 +298,7 @@ Fixed boundaries (a review should enforce them):
 - **Dependencies (2026-12-15).** A constructor takes what it uses: required pieces as parameters, optional ones
   through `With...` methods that return the receiver (`signin.New(repo, mint, tenantCfg).WithMailer(m)`). A struct
   that gathers many dependencies exists only at the composition root (`app.Run`, `internal/admin/wiring.go`,
-  `web.State` until it is split) and is never passed down a layer. Admin slices take `kernel.Gate` and
+  route composition in `pkg/web`) and is never passed down a layer; a handler never takes `*State`. Admin slices take `kernel.Gate` and
   `kernel.Journal`, their repositories `kernel.Databases`. No DI framework.
 
 - **`metadata.MetadataRegistry`** owns entity definitions (fields, list views, workflow, actions, scopes); read-only after boot.
