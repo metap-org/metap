@@ -7,6 +7,7 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ### Thêm
 
+- **`GET /me/mfa` thêm `totp`:** có ứng dụng xác thực hay không, tách khỏi `enabled` (đúng cả khi người dùng chỉ có khoá bảo mật), để giao diện biết có nên đề nghị bật ứng dụng. Thêm trường là thay đổi tương thích.
 - **Phương thức đăng nhập ở phiên và audit (roadmap 131, D10):** mỗi phiên ghi cách nó được mở: `password`, `password_code` (mật khẩu rồi mã ứng dụng hoặc mã khôi phục),
   `password_key` (mật khẩu rồi khoá bảo mật), `passkey`, `sso`, `invitation`. `GET /me/sessions` thêm trường `signInMethod` (rỗng với phiên cũ), và mỗi lần đăng nhập ghi một
   audit entry `meta_sessions` (tạo, trong **cùng giao dịch** với hàng phiên, cha là thành viên nên lịch sử của họ có nó) mang `signInMethod` và `ip`, không bao giờ có mật khẩu, mã hay khoá.

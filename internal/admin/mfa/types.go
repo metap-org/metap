@@ -9,7 +9,9 @@ import (
 // package admin.
 
 type MfaStatus struct {
-	Enabled           bool          `json:"enabled"           required:"false"`
+	Enabled bool `json:"enabled" required:"false"`
+	// TOTP is whether an authenticator app is set up; Enabled is also true with only security keys.
+	TOTP              bool          `json:"totp"              required:"false"`
 	RecoveryCodesLeft int32         `json:"recoveryCodesLeft" required:"false"`
 	Webauthn          []WebauthnKey `json:"webauthn"          required:"false"`
 }

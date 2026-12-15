@@ -53,6 +53,9 @@ type MFARepository interface {
 	Email(ctx context.Context, id uuid.UUID) (string, error)
 	// Status says whether a confirmed factor exists and how many recovery codes are unused (0 when off).
 	Status(ctx context.Context, id uuid.UUID) (on bool, codesLeft int, err error)
+	// HasTOTP says whether the person has a confirmed authenticator app (Status is true for a person who
+	// has only security keys too).
+	HasTOTP(ctx context.Context, id uuid.UUID) (bool, error)
 	// Begin starts (or restarts) enrolment and returns the secret and the otpauth URI the app scans.
 	Begin(
 		ctx context.Context,
@@ -215,8 +218,13 @@ func (s *Service) Status(ctx context.Context) (*MfaStatus, error) {
 	if err != nil {
 		return nil, kernel.IdentityErr(err)
 	}
+	totp, err := s.repo.HasTOTP(ctx, id)
+	if err != nil {
+		return nil, kernel.IdentityErr(err)
+	}
 	return &MfaStatus{
 		Enabled:           on,
+		TOTP:              totp,
 		RecoveryCodesLeft: int32(left),
 		Webauthn:          keysOf(keys),
 	}, nil

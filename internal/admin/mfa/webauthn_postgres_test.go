@@ -464,3 +464,25 @@ func TestBeginningAgainReplacesTheEarlierKindOfRegistration(t *testing.T) {
 	}
 	require.Equal(t, []string{"passkey"}, kinds, "only the latest begin waits")
 }
+
+// Status says whether an authenticator app is set up, apart from whether any second factor is: a person with only
+// a security key is enabled without one.
+func TestStatusTellsAnAuthenticatorAppFromAKeyAlone(t *testing.T) {
+	w := newKeyWorld(t)
+	_, err := w.register(t, webauthntest.New(testRP, testOrigin), "Laptop", testPass, "")
+	require.NoError(t, err)
+	st, err := w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.True(t, st.Enabled)
+	require.False(t, st.TOTP, "a key is not an authenticator app")
+
+	enrol, err := w.svc.Begin(w.ctx)
+	require.NoError(t, err)
+	totp, err := identity.TOTPAt(enrol.Secret, time.Now())
+	require.NoError(t, err)
+	_, err = w.svc.Confirm(w.ctx, &MfaCodeRequest{Code: totp})
+	require.NoError(t, err)
+	st, err = w.svc.Status(w.ctx)
+	require.NoError(t, err)
+	require.True(t, st.TOTP)
+}
