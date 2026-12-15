@@ -79,6 +79,12 @@ func (m *memStore) Status(_ context.Context, id uuid.UUID) (bool, int, error) {
 	return true, f.codes, nil
 }
 
+func (m *memStore) HasTOTP(_ context.Context, id uuid.UUID) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.factor(id).on, nil
+}
+
 func (m *memStore) Begin(
 	_ context.Context,
 	id uuid.UUID,

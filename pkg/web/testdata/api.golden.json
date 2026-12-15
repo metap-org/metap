@@ -720,6 +720,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "totp": {
+            "type": "boolean"
+          },
           "webauthn": {
             "items": {
               "$ref": "#/components/schemas/WebauthnKey"

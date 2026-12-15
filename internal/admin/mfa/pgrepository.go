@@ -50,6 +50,11 @@ func (s *PgMFARepository) Status(ctx context.Context, id uuid.UUID) (bool, int, 
 	return true, left, err
 }
 
+func (s *PgMFARepository) HasTOTP(ctx context.Context, id uuid.UUID) (bool, error) {
+	f, err := identity.SecondFactorsOf(ctx, s.db, id)
+	return f.TOTP, err
+}
+
 func (s *PgMFARepository) Begin(
 	ctx context.Context,
 	id uuid.UUID,
