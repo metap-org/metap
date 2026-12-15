@@ -30,16 +30,16 @@ type loginBody struct {
 }
 
 // clientOf is where the request came from, for the session row.
-func clientOf(r *http.Request, state *State) signin.Client {
+func (h signinRoutes) clientOf(r *http.Request) signin.Client {
 	return signin.Client{
-		IP:        clientIP(r, state),
+		IP:        httpx.ClientIP(r, h.proxies),
 		UserAgent: r.UserAgent(),
 	}
 }
 
 // requireIssuer answers 501 and returns false on a service that holds no signing key.
-func requireIssuer(w http.ResponseWriter, state *State) bool {
-	if state.CanIssueTokens() {
+func (h signinRoutes) requireIssuer(w http.ResponseWriter) bool {
+	if h.issuer {
 		return true
 	}
 	Error(
@@ -56,9 +56,9 @@ func requireIssuer(w http.ResponseWriter, state *State) bool {
 // login signs a person in (roadmap 113): see signin.Service.Login. A person in several tenants with
 // none asked for gets the list back instead of a session ({selectTenant: true, tenants}) and posts
 // again with tenantId.
-func login(w http.ResponseWriter, r *http.Request, state *State) {
+func (h signinRoutes) login(w http.ResponseWriter, r *http.Request) {
 	// Checked before the credentials, so a non-issuer never acts as a password oracle.
-	if !requireIssuer(w, state) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body loginBody
@@ -72,23 +72,23 @@ func login(w http.ResponseWriter, r *http.Request, state *State) {
 			body.TenantID = &id
 		}
 	}
-	out, err := state.Signin().Login(r.Context(), signin.LoginRequest{
+	out, err := h.signin.Login(r.Context(), signin.LoginRequest{
 		Email:    body.Email,
 		Password: body.Password,
 		TenantID: body.TenantID,
-	}, clientOf(r, state))
+	}, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeOutcome(w, state, out)
+	h.writeOutcome(w, out)
 }
 
 // writeOutcome answers a sign-in: the session (cookies and token), or the step it still needs.
-func writeOutcome(w http.ResponseWriter, state *State, out *signin.Outcome) {
+func (h signinRoutes) writeOutcome(w http.ResponseWriter, out *signin.Outcome) {
 	switch {
 	case out.Session != nil:
-		writeGrant(w, state, out.Session)
+		h.writeGrant(w, out.Session)
 	case out.MFARequired != nil:
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 			"mfaRequired": true,
@@ -118,25 +118,25 @@ func membershipsJSON(ms []identity.Membership) []map[string]any {
 }
 
 // setSessionCookies sets the session, CSRF and started-at cookies that carry a Grant.
-func setSessionCookies(w http.ResponseWriter, state *State, g *signin.Grant) {
+func (h signinRoutes) setSessionCookies(w http.ResponseWriter, g *signin.Grant) {
 	sessionCookie, csrfCookie := SessionCookies(
 		g.Token,
 		uuid.New().String(),
 		int(g.TTLSeconds),
-		state.CookieSecure,
+		h.cookieSecure,
 	)
 	http.SetCookie(w, sessionCookie)
 	http.SetCookie(w, csrfCookie)
 	http.SetCookie(
 		w,
-		sessionStartedAtCookie(g.StartedAt.Unix(), int64(g.AbsoluteMaxSeconds), state.CookieSecure),
+		sessionStartedAtCookie(g.StartedAt.Unix(), int64(g.AbsoluteMaxSeconds), h.cookieSecure),
 	)
 }
 
 // writeGrant sets the cookies and answers {token, tenantId} (plus the recovery codes shown once when
 // a required-MFA setup finishes the sign-in).
-func writeGrant(w http.ResponseWriter, state *State, g *signin.Grant) {
-	setSessionCookies(w, state, g)
+func (h signinRoutes) writeGrant(w http.ResponseWriter, g *signin.Grant) {
+	h.setSessionCookies(w, g)
 	data := map[string]any{"token": g.Token, "tenantId": g.TenantID}
 	if g.RecoveryCodes != nil {
 		data["recoveryCodes"] = g.RecoveryCodes
@@ -151,30 +151,30 @@ type changePasswordBody struct {
 
 // changePassword sets the caller's own password. It revokes every session of the person
 // (all tenants, all devices) and hands this one a fresh session — REST because of that cookie.
-func changePassword(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) changePassword(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body changePasswordBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().
-		ChangePassword(r.Context(), RC(r), body.CurrentPassword, body.NewPassword, clientOf(r, state))
+	g, err := h.signin.
+		ChangePassword(r.Context(), RC(r), body.CurrentPassword, body.NewPassword, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeGrant(w, state, g)
+	h.writeGrant(w, g)
 }
 
-func logout(w http.ResponseWriter, r *http.Request, state *State) {
+func (h signinRoutes) logout(w http.ResponseWriter, r *http.Request) {
 	// Ending the browser's session on the server too (not just dropping the cookie) means a copied
 	// token stops working. Best effort: with no valid session there is nothing to end.
-	if rc, aerr := authenticate(r.Context(), state, r); aerr == nil {
-		state.Signin().EndSession(r.Context(), rc)
+	if rc, aerr := h.authenticate(r.Context(), r); aerr == nil {
+		h.signin.EndSession(r.Context(), rc)
 	}
-	session, csrf, startedAt := clearSessionCookies(state.CookieSecure)
+	session, csrf, startedAt := clearSessionCookies(h.cookieSecure)
 	http.SetCookie(w, session)
 	http.SetCookie(w, csrf)
 	http.SetCookie(w, startedAt)
@@ -184,10 +184,10 @@ func logout(w http.ResponseWriter, r *http.Request, state *State) {
 // me returns identity + roles for the caller's own token, and opportunistically slides the
 // session forward (see tryRefreshSession) — the frontend's only way to know "am I an admin" for
 // UI gating, since roles are never encoded on the JWT itself.
-func me(w http.ResponseWriter, r *http.Request, state *State) {
+func (h signinRoutes) me(w http.ResponseWriter, r *http.Request) {
 	rc := RC(r)
-	email := nullableString(state.Signin().OwnEmail(r.Context(), rc))
-	tryRefreshSession(w, r, state, rc)
+	email := nullableString(h.signin.OwnEmail(r.Context(), rc))
+	h.tryRefreshSession(w, r, rc)
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"userId": nullableString(
@@ -217,10 +217,9 @@ func nullableString(s string) any {
 // the cookie in authenticate, so with both present rc is the header's caller — an API key's
 // service account, or another member's token — and re-minting the cookie from it would quietly
 // turn the browser's session into that caller's.
-func tryRefreshSession(
+func (h signinRoutes) tryRefreshSession(
 	w http.ResponseWriter,
 	r *http.Request,
-	state *State,
 	rc *permission.RequestContext,
 ) {
 	if r.Header.Get(standard.HeaderAuthorization) != "" {
@@ -243,7 +242,7 @@ func tryRefreshSession(
 		return
 	}
 
-	renewal, ok := state.Signin().Renew(r.Context(), rc, time.Unix(startedAt, 0))
+	renewal, ok := h.signin.Renew(r.Context(), rc, time.Unix(startedAt, 0))
 	if !ok {
 		return
 	}
@@ -251,7 +250,7 @@ func tryRefreshSession(
 		renewal.Token,
 		csrfCookie.Value,
 		int(renewal.TTLSeconds),
-		state.CookieSecure,
+		h.cookieSecure,
 	)
 	http.SetCookie(w, session)
 	http.SetCookie(w, csrf)
@@ -261,8 +260,8 @@ func tryRefreshSession(
 // browser caller that needs to authenticate to a service which only speaks Bearer and has no
 // cookie of its own to send (e.g. a separate gateway deployment). Additionally CSRF-gated
 // despite being a GET, since it mints a credential.
-func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
-	if !state.CanIssueTokens() {
+func (h signinRoutes) issueToken(w http.ResponseWriter, r *http.Request) {
+	if !h.issuer {
 		Error(
 			w,
 			action.NewError(
@@ -285,7 +284,7 @@ func issueToken(w http.ResponseWriter, r *http.Request, state *State) {
 		)
 		return
 	}
-	token, err := state.Signin().IssueToken(r.Context(), rc)
+	token, err := h.signin.IssueToken(r.Context(), rc)
 	if err != nil {
 		Error(w, err)
 		return
@@ -307,28 +306,26 @@ func authGuard(state *State) router.Middleware {
 }
 
 func mountAuth(r *router.Router, state *State, guard router.Middleware) {
-	wrap := func(h func(http.ResponseWriter, *http.Request, *State)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) { h(w, r, state) }
-	}
+	h := newSigninRoutes(state)
 	acc := AccessGroups(r, state)
 	guarded := r.Labelled(LabelPublic, guard)
-	guarded.Post("/auth/login", wrap(login))
-	guarded.Post("/auth/login/mfa", wrap(loginMFA))
-	guarded.Post("/auth/login/webauthn/options", wrap(loginWebAuthnOptions))
-	guarded.Post("/auth/login/webauthn", wrap(loginWebAuthn))
-	guarded.Post("/auth/login/passkey/options", wrap(passkeyOptions))
-	guarded.Post("/auth/login/passkey", wrap(passkeyLogin))
-	acc.Public.Post("/auth/mfa/setup", wrap(mfaSetup))
-	acc.Public.Post("/auth/mfa/setup/confirm", wrap(mfaSetupConfirm))
-	acc.Public.Post("/auth/mfa/webauthn/setup/options", wrap(webauthnSetupOptions))
-	acc.Public.Post("/auth/mfa/webauthn/setup/confirm", wrap(webauthnSetupConfirm))
-	acc.Public.Post("/auth/logout", wrap(logout))
-	acc.Authenticated.Post("/auth/password", wrap(changePassword))
-	acc.Authenticated.Get("/auth/me", wrap(me))
-	guarded.Post("/auth/invitations/lookup", wrap(lookupInvitation))
-	guarded.Post("/auth/invitations/accept", wrap(acceptInvitation))
-	guarded.Post("/auth/password/forgot", wrap(forgotPassword))
-	guarded.Post("/auth/password/reset", wrap(resetPassword))
-	guarded.Post("/auth/workspace-deletion/cancel", wrap(cancelWorkspaceDeletion))
-	acc.Authenticated.Get("/auth/token", wrap(issueToken))
+	guarded.Post("/auth/login", h.login)
+	guarded.Post("/auth/login/mfa", h.loginMFA)
+	guarded.Post("/auth/login/webauthn/options", h.loginWebAuthnOptions)
+	guarded.Post("/auth/login/webauthn", h.loginWebAuthn)
+	guarded.Post("/auth/login/passkey/options", h.passkeyOptions)
+	guarded.Post("/auth/login/passkey", h.passkeyLogin)
+	acc.Public.Post("/auth/mfa/setup", h.mfaSetup)
+	acc.Public.Post("/auth/mfa/setup/confirm", h.mfaSetupConfirm)
+	acc.Public.Post("/auth/mfa/webauthn/setup/options", h.webauthnSetupOptions)
+	acc.Public.Post("/auth/mfa/webauthn/setup/confirm", h.webauthnSetupConfirm)
+	acc.Public.Post("/auth/logout", h.logout)
+	acc.Authenticated.Post("/auth/password", h.changePassword)
+	acc.Authenticated.Get("/auth/me", h.me)
+	guarded.Post("/auth/invitations/lookup", h.lookupInvitation)
+	guarded.Post("/auth/invitations/accept", h.acceptInvitation)
+	guarded.Post("/auth/password/forgot", h.forgotPassword)
+	guarded.Post("/auth/password/reset", h.resetPassword)
+	guarded.Post("/auth/workspace-deletion/cancel", h.cancelWorkspaceDeletion)
+	acc.Authenticated.Get("/auth/token", h.issueToken)
 }

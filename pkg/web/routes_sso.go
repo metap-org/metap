@@ -38,8 +38,8 @@ func redirectTo(w http.ResponseWriter, target string) {
 	w.WriteHeader(http.StatusFound)
 }
 
-func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
-	d, err := state.Signin().SSODiscover(r.Context(), r.URL.Query().Get("email"))
+func (h signinRoutes) ssoDiscover(w http.ResponseWriter, r *http.Request) {
+	d, err := h.signin.SSODiscover(r.Context(), r.URL.Query().Get("email"))
 	if err != nil {
 		Error(w, err)
 		return
@@ -60,8 +60,8 @@ func ssoDiscover(w http.ResponseWriter, r *http.Request, state *State) {
 	}})
 }
 
-func ssoStart(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) ssoStart(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	tenant, err := uuid.Parse(r.URL.Query().Get("tenant"))
@@ -69,38 +69,38 @@ func ssoStart(w http.ResponseWriter, r *http.Request, state *State) {
 		Error(w, action.BadRequest("`tenant` must be a tenant id."))
 		return
 	}
-	start, err := state.Signin().OIDCStart(r.Context(), tenant)
+	start, err := h.signin.OIDCStart(r.Context(), tenant)
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	http.SetCookie(w, ssoBindCookie(start.State, state.CookieSecure))
+	http.SetCookie(w, ssoBindCookie(start.State, h.cookieSecure))
 	redirectTo(w, start.RedirectURL)
 }
 
-func ssoCallback(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	q := r.URL.Query()
 	// The state is spent whatever happens, so the binding cookie goes with it.
-	http.SetCookie(w, clearSSOBindCookie(state.CookieSecure))
-	res, err := state.Signin().OIDCCallback(r.Context(), signin.OIDCCallbackRequest{
+	http.SetCookie(w, clearSSOBindCookie(h.cookieSecure))
+	res, err := h.signin.OIDCCallback(r.Context(), signin.OIDCCallbackRequest{
 		Code:        q.Get("code"),
 		State:       q.Get("state"),
 		IdPError:    q.Get("error") != "",
 		SameBrowser: ssoBoundToBrowser(r, q.Get("state")),
-	}, clientOf(r, state))
-	finishSSO(w, state, res, err)
+	}, h.clientOf(r))
+	h.finishSSO(w, res, err)
 }
 
 // finishSSO sets the session cookies and redirects into the app, or answers the failure.
-func finishSSO(w http.ResponseWriter, state *State, res *signin.SSOResult, err error) {
+func (h signinRoutes) finishSSO(w http.ResponseWriter, res *signin.SSOResult, err error) {
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	setSessionCookies(w, state, res.Grant)
+	h.setSessionCookies(w, res.Grant)
 	redirectTo(w, res.Landing)
 }
 
@@ -108,37 +108,38 @@ func finishSSO(w http.ResponseWriter, state *State, res *signin.SSOResult, err e
 // writes a state row and, for OIDC, calls the tenant's identity provider); the callbacks and the
 // SAML metadata are answers to a browser or to the IdP and stay on the general bucket.
 func mountSSO(r *router.Router, state *State, guard router.Middleware) {
+	h := newSigninRoutes(state)
 	acc := AccessGroups(r, state)
 	guarded := r.Labelled(LabelPublic, guard)
 	acc.Public.Get(
 		"/auth/saml/{tenant}/metadata",
-		func(w http.ResponseWriter, r *http.Request) { samlMetadata(w, r, state) },
+		h.samlMetadata,
 	)
 	guarded.Get(
 		"/auth/saml/{tenant}/start",
-		func(w http.ResponseWriter, r *http.Request) { samlStart(w, r, state) },
+		h.samlStart,
 	)
 	acc.Public.Post(
 		"/auth/saml/{tenant}/acs",
-		func(w http.ResponseWriter, r *http.Request) { samlACS(w, r, state) },
+		h.samlACS,
 	)
 	guarded.Get(
 		"/auth/sso/discover",
-		func(w http.ResponseWriter, r *http.Request) { ssoDiscover(w, r, state) },
+		h.ssoDiscover,
 	)
 	guarded.Get(
 		"/auth/sso/start",
-		func(w http.ResponseWriter, r *http.Request) { ssoStart(w, r, state) },
+		h.ssoStart,
 	)
 	acc.Public.Get(
 		"/auth/sso/callback",
-		func(w http.ResponseWriter, r *http.Request) { ssoCallback(w, r, state) },
+		h.ssoCallback,
 	)
 }
 
 // samlTenant is the tenant in the path of a SAML route; a service that issues no tokens answers 501.
-func samlTenant(w http.ResponseWriter, r *http.Request, state *State) (uuid.UUID, bool) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) samlTenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	if !h.requireIssuer(w) {
 		return uuid.Nil, false
 	}
 	tenant, err := uuid.Parse(r.PathValue("tenant"))
@@ -150,12 +151,12 @@ func samlTenant(w http.ResponseWriter, r *http.Request, state *State) (uuid.UUID
 }
 
 // samlMetadata is what an admin registers at the identity provider.
-func samlMetadata(w http.ResponseWriter, r *http.Request, state *State) {
-	tenant, ok := samlTenant(w, r, state)
+func (h signinRoutes) samlMetadata(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
-	out, err := state.Signin().SAMLMetadata(r.Context(), tenant)
+	out, err := h.signin.SAMLMetadata(r.Context(), tenant)
 	if err != nil {
 		Error(w, err)
 		return
@@ -164,12 +165,12 @@ func samlMetadata(w http.ResponseWriter, r *http.Request, state *State) {
 	_, _ = w.Write(out)
 }
 
-func samlStart(w http.ResponseWriter, r *http.Request, state *State) {
-	tenant, ok := samlTenant(w, r, state)
+func (h signinRoutes) samlStart(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
-	start, err := state.Signin().SAMLStart(r.Context(), tenant)
+	start, err := h.signin.SAMLStart(r.Context(), tenant)
 	if err != nil {
 		Error(w, err)
 		return
@@ -179,8 +180,8 @@ func samlStart(w http.ResponseWriter, r *http.Request, state *State) {
 }
 
 // samlACS receives the provider's signed response.
-func samlACS(w http.ResponseWriter, r *http.Request, state *State) {
-	tenant, ok := samlTenant(w, r, state)
+func (h signinRoutes) samlACS(w http.ResponseWriter, r *http.Request) {
+	tenant, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
@@ -192,7 +193,7 @@ func samlACS(w http.ResponseWriter, r *http.Request, state *State) {
 	relay := r.PostForm.Get("RelayState")
 	// The state is spent whatever happens, so the binding cookie goes with it.
 	http.SetCookie(w, clearSAMLBindCookie())
-	res, err := state.Signin().SAMLACS(r.Context(), tenant, relay, r.PostForm.Get("SAMLResponse"),
-		samlBoundToBrowser(r, relay), clientOf(r, state))
-	finishSSO(w, state, res, err)
+	res, err := h.signin.SAMLACS(r.Context(), tenant, relay, r.PostForm.Get("SAMLResponse"),
+		samlBoundToBrowser(r, relay), h.clientOf(r))
+	h.finishSSO(w, res, err)
 }
