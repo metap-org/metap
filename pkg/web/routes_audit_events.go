@@ -20,28 +20,30 @@ import (
 	"github.com/metap-org/metap/pkg/action"
 )
 
-func listRecordAuditEvents(w http.ResponseWriter, r *http.Request, state *State) {
-	rc := RC(r)
-	entity := r.PathValue("entity")
-	recordID, err := uuid.Parse(r.PathValue("recordId"))
-	if err != nil {
-		Error(w, action.NotFound(""))
-		return
-	}
+func listRecordAuditEvents(records *action.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rc := RC(r)
+		entity := r.PathValue("entity")
+		recordID, err := uuid.Parse(r.PathValue("recordId"))
+		if err != nil {
+			Error(w, action.NotFound(""))
+			return
+		}
 
-	q, ok := auditQueryFrom(w, r)
-	if !ok {
-		return
+		q, ok := auditQueryFrom(w, r)
+		if !ok {
+			return
+		}
+		result, err := records.ListAuditEvents(r.Context(), entity, recordID, q, rc)
+		if err != nil {
+			Error(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"data": result.Data,
+			"page": map[string]any{"nextCursor": result.NextCursor},
+		})
 	}
-	result, err := state.Crud.ListAuditEvents(r.Context(), entity, recordID, q, rc)
-	if err != nil {
-		Error(w, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"data": result.Data,
-		"page": map[string]any{"nextCursor": result.NextCursor},
-	})
 }
 
 // auditQueryFrom reads the page/filter query parameters:
@@ -112,8 +114,6 @@ func mountAuditEvents(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
 	acc.Authenticated.Get(
 		"/api/{entity}/{recordId}/audit-events",
-		func(w http.ResponseWriter, r *http.Request) {
-			listRecordAuditEvents(w, r, state)
-		},
+		listRecordAuditEvents(state.Crud),
 	)
 }

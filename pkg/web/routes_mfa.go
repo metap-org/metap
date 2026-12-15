@@ -14,20 +14,20 @@ type mfaCodeBody struct {
 }
 
 // loginMFA is the second step of a sign-in: the challenge token plus a TOTP or recovery code.
-func loginMFA(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) loginMFA(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body mfaCodeBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().LoginMFA(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
+	g, err := h.signin.LoginMFA(r.Context(), body.MFAToken, body.Code, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeGrant(w, state, g)
+	h.writeGrant(w, g)
 }
 
 type webauthnLoginBody struct {
@@ -36,15 +36,15 @@ type webauthnLoginBody struct {
 }
 
 // loginWebAuthnOptions starts answering a sign-in challenge with a security key.
-func loginWebAuthnOptions(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) loginWebAuthnOptions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body webauthnLoginBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	options, err := state.Signin().LoginWebAuthnOptions(r.Context(), body.MFAToken)
+	options, err := h.signin.LoginWebAuthnOptions(r.Context(), body.MFAToken)
 	if err != nil {
 		Error(w, err)
 		return
@@ -57,33 +57,33 @@ func loginWebAuthnOptions(w http.ResponseWriter, r *http.Request, state *State) 
 }
 
 // loginWebAuthn is the second step of a sign-in answered with a security key.
-func loginWebAuthn(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) loginWebAuthn(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body webauthnLoginBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().
-		LoginWebAuthn(r.Context(), body.MFAToken, body.Credential, clientOf(r, state))
+	g, err := h.signin.
+		LoginWebAuthn(r.Context(), body.MFAToken, body.Credential, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeGrant(w, state, g)
+	h.writeGrant(w, g)
 }
 
 // webauthnSetupOptions starts registering a key for a person the tenant forces to have a second factor.
-func webauthnSetupOptions(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) webauthnSetupOptions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body webauthnLoginBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	options, err := state.Signin().WebAuthnSetupStart(r.Context(), body.MFAToken)
+	options, err := h.signin.WebAuthnSetupStart(r.Context(), body.MFAToken)
 	if err != nil {
 		Error(w, err)
 		return
@@ -96,30 +96,30 @@ func webauthnSetupOptions(w http.ResponseWriter, r *http.Request, state *State) 
 }
 
 // webauthnSetupConfirm finishes that registration and the sign-in that was waiting on it.
-func webauthnSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) webauthnSetupConfirm(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body webauthnLoginBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().
-		WebAuthnSetupConfirm(r.Context(), body.MFAToken, body.Credential, clientOf(r, state))
+	g, err := h.signin.
+		WebAuthnSetupConfirm(r.Context(), body.MFAToken, body.Credential, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeGrant(w, state, g)
+	h.writeGrant(w, g)
 }
 
 // mfaSetup starts enrolment for a person the tenant forces to have a second factor.
-func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
+func (h signinRoutes) mfaSetup(w http.ResponseWriter, r *http.Request) {
 	var body mfaCodeBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	secret, uri, err := state.Signin().MFASetupStart(r.Context(), body.MFAToken)
+	secret, uri, err := h.signin.MFASetupStart(r.Context(), body.MFAToken)
 	if err != nil {
 		Error(w, err)
 		return
@@ -133,21 +133,21 @@ func mfaSetup(w http.ResponseWriter, r *http.Request, state *State) {
 
 // mfaSetupConfirm checks the first code, turns the factor on, shows the recovery codes once and
 // finishes the sign-in that was waiting on it.
-func mfaSetupConfirm(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) mfaSetupConfirm(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body mfaCodeBody
 	if !DecodeJSONBody(w, r, &body) {
 		return
 	}
-	g, err := state.Signin().
-		MFASetupConfirm(r.Context(), body.MFAToken, body.Code, clientOf(r, state))
+	g, err := h.signin.
+		MFASetupConfirm(r.Context(), body.MFAToken, body.Code, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeGrant(w, state, g)
+	h.writeGrant(w, g)
 }
 
 type passkeyLoginBody struct {
@@ -157,11 +157,11 @@ type passkeyLoginBody struct {
 }
 
 // passkeyOptions starts a passkey sign-in: no body, no email, no session.
-func passkeyOptions(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) passkeyOptions(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
-	id, options, err := state.Signin().PasskeyOptions(r.Context())
+	id, options, err := h.signin.PasskeyOptions(r.Context())
 	if err != nil {
 		Error(w, err)
 		return
@@ -173,8 +173,8 @@ func passkeyOptions(w http.ResponseWriter, r *http.Request, state *State) {
 }
 
 // passkeyLogin finishes it: a session, or the tenants to choose from (with a token to post back).
-func passkeyLogin(w http.ResponseWriter, r *http.Request, state *State) {
-	if !requireIssuer(w, state) {
+func (h signinRoutes) passkeyLogin(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
 		return
 	}
 	var body passkeyLoginBody
@@ -187,11 +187,11 @@ func passkeyLogin(w http.ResponseWriter, r *http.Request, state *State) {
 			body.TenantID = &id
 		}
 	}
-	out, err := state.Signin().
-		PasskeyLogin(r.Context(), body.CeremonyID, body.Credential, body.TenantID, clientOf(r, state))
+	out, err := h.signin.
+		PasskeyLogin(r.Context(), body.CeremonyID, body.Credential, body.TenantID, h.clientOf(r))
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	writeOutcome(w, state, out)
+	h.writeOutcome(w, out)
 }

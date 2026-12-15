@@ -9,6 +9,8 @@
 package web
 
 import (
+	"context"
+	"github.com/google/uuid"
 	"net/http"
 
 	"github.com/metap-org/metap/pkg/kit/httpx"
@@ -28,35 +30,41 @@ func requestHostname(r *http.Request) (string, bool) {
 	return tenancy.NormalizeHostname(raw)
 }
 
-func publicConfig(w http.ResponseWriter, r *http.Request, state *State) {
-	var effective *config.EffectiveConfig
-	if host, ok := requestHostname(r); ok {
-		tenantID, found, err := tenancy.LifecycleOrNone(state.Lifecycle).
-			TenantForHostname(r.Context(), host)
-		if err == nil && found {
-			effective = state.EffectiveConfig(r.Context(), tenantID)
+func publicConfig(
+	lifecycle tenancy.WorkspaceLifecycle,
+	tenantConfig func(context.Context, uuid.UUID) *config.EffectiveConfig,
+	operator *config.Store,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var effective *config.EffectiveConfig
+		if host, ok := requestHostname(r); ok {
+			tenantID, found, err := tenancy.LifecycleOrNone(lifecycle).
+				TenantForHostname(r.Context(), host)
+			if err == nil && found {
+				effective = tenantConfig(r.Context(), tenantID)
+			}
 		}
-	}
-	// No tenant (unknown hostname, no usable Host header, or a lookup failure) is not an error —
-	// it reads back the fleet-wide values, which is also what a tenant that has set nothing
-	// would see. A login page that would not render because a branding lookup failed is a far
-	// worse outcome than an unbranded one.
-	if effective == nil {
-		effective = state.Config.Effective(nil)
-	}
+		// No tenant (unknown hostname, no usable Host header, or a lookup failure) is not an error —
+		// it reads back the fleet-wide values, which is also what a tenant that has set nothing
+		// would see. A login page that would not render because a branding lookup failed is a far
+		// worse outcome than an unbranded one.
+		if effective == nil {
+			effective = operator.Effective(nil)
+		}
 
-	view := effective.PublicView()
-	items := make([]map[string]any, len(view))
-	for i, entry := range view {
-		items[i] = map[string]any{"key": entry.Key, "value": entry.Value}
+		view := effective.PublicView()
+		items := make([]map[string]any, len(view))
+		for i, entry := range view {
+			items[i] = map[string]any{"key": entry.Key, "value": entry.Value}
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": items})
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": items})
 }
 
 func mountPublicConfig(r *router.Router, state *State) {
 	acc := AccessGroups(r, state)
 	acc.Public.Get(
 		"/public/config",
-		func(w http.ResponseWriter, r *http.Request) { publicConfig(w, r, state) },
+		publicConfig(state.Lifecycle, state.EffectiveConfig, state.Config),
 	)
 }
