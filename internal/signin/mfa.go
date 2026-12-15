@@ -32,7 +32,7 @@ func (s *Service) mfaGate(
 	switch {
 	case factors.Any():
 		purpose = identity.ChallengeSignIn
-	case s.d.Effective(ctx, m.TenantID).GetBool(config.AuthRequireMFA):
+	case s.tenantCfg(ctx, m.TenantID).GetBool(config.AuthRequireMFA):
 		purpose, setup = identity.ChallengeSetup, true
 	default:
 		return nil, false, nil
@@ -57,7 +57,7 @@ func (s *Service) mfaGate(
 // webauthnOn is whether security keys can be used for tenant: the deployment has a relying party and
 // the tenant has not turned them off.
 func (s *Service) webauthnOn(ctx context.Context, tenant uuid.UUID) bool {
-	return s.d.WebAuthn != nil && s.d.Effective(ctx, tenant).GetBool(config.AuthWebAuthnEnabled)
+	return s.ceremony != nil && s.tenantCfg(ctx, tenant).GetBool(config.AuthWebAuthnEnabled)
 }
 
 // methods lists how the person can answer a second step. A recovery code always works.
@@ -116,7 +116,7 @@ func (s *Service) LoginWebAuthnOptions(ctx context.Context, token string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.d.WebAuthn.BeginLogin(u)
+	options, session, err := s.ceremony.BeginLogin(u)
 	if errors.Is(err, webauthn.ErrNoCredentials) {
 		return nil, webauthnInvalid()
 	}
@@ -167,7 +167,7 @@ func (s *Service) LoginWebAuthn(
 	if err != nil {
 		return nil, err
 	}
-	used, err := s.d.WebAuthn.FinishLogin(u, session, credential)
+	used, err := s.ceremony.FinishLogin(u, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
 		logCloned(ch.AccountID[:])
 		return fail()
@@ -342,7 +342,7 @@ func (s *Service) WebAuthnSetupStart(ctx context.Context, token string) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.d.WebAuthn.BeginRegistration(u)
+	options, session, err := s.ceremony.BeginRegistration(u)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +391,7 @@ func (s *Service) WebAuthnSetupConfirm(
 	if err != nil {
 		return nil, err
 	}
-	cred, err := s.d.WebAuthn.FinishRegistration(u, session, credential)
+	cred, err := s.ceremony.FinishRegistration(u, session, credential)
 	if errors.Is(err, webauthn.ErrVerification) {
 		return fail()
 	}

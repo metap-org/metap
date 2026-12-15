@@ -44,7 +44,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 	if err != nil {
 		return nil, err
 	}
-	if len(tenants) != 1 || s.d.PublicURL == "" {
+	if len(tenants) != 1 || s.publicURL == "" {
 		return &SSODiscovery{}, nil
 	}
 	tenants[0] = tenantctx.Or(ctx, tenants[0])
@@ -65,7 +65,7 @@ func (s *Service) SSODiscover(ctx context.Context, email string) (*SSODiscovery,
 }
 
 func (s *Service) oidcRedirectURI() string {
-	return strings.TrimRight(s.d.PublicURL, "/") + "/auth/sso/callback"
+	return strings.TrimRight(s.publicURL, "/") + "/auth/sso/callback"
 }
 
 func (s *Service) oidcSecret(ctx context.Context, cfg *sso.OidcConfig) (string, error) {
@@ -85,7 +85,7 @@ func (s *Service) OIDCStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 	if err != nil {
 		return nil, err
 	}
-	if cfg == nil || s.d.PublicURL == "" {
+	if cfg == nil || s.publicURL == "" {
 		return nil, errSSONotSetUp()
 	}
 	secret, err := s.oidcSecret(ctx, cfg)
@@ -113,10 +113,10 @@ type SSOResult struct {
 }
 
 func (s *Service) landing(postLogin string) string {
-	if SameOrigin(postLogin, s.d.PublicURL) {
+	if SameOrigin(postLogin, s.publicURL) {
 		return postLogin
 	}
-	return strings.TrimRight(s.d.PublicURL, "/") + "/"
+	return strings.TrimRight(s.publicURL, "/") + "/"
 }
 
 func errSSOOtherBrowser() error {
@@ -200,10 +200,10 @@ func (s *Service) samlProvider(
 	if err != nil {
 		return nil, nil, err
 	}
-	if cfg == nil || s.d.PublicURL == "" {
+	if cfg == nil || s.publicURL == "" {
 		return nil, nil, errSSONotSetUp()
 	}
-	sp, err := cfg.ServiceProvider(sso.SamlURLsFor(s.d.PublicURL, tenant))
+	sp, err := cfg.ServiceProvider(sso.SamlURLsFor(s.publicURL, tenant))
 	if err != nil {
 		slog.Error("saml: building the service provider", "tenant_id", tenant, "error", err)
 		return nil, nil, errSSOUnavailable()
@@ -218,7 +218,7 @@ func (s *Service) SAMLMetadata(ctx context.Context, tenant uuid.UUID) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	return sso.ServiceProviderMetadata(sso.SamlURLsFor(s.d.PublicURL, tenant), cfg)
+	return sso.ServiceProviderMetadata(sso.SamlURLsFor(s.publicURL, tenant), cfg)
 }
 
 // SAMLStart begins a SAML sign-in: where to send the browser, and the relay state it is to be bound

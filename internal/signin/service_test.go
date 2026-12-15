@@ -305,19 +305,16 @@ func newWorld() *world {
 		challenges: map[string]*identity.Challenge{},
 	}
 	cfg := config.Unloaded(nil)
-	w.svc = New(Deps{
-		SignInRepository: w.store,
-		Effective:        func(context.Context, uuid.UUID) *config.EffectiveConfig { return cfg.Effective(nil) },
-		MintSession: func(tenant, member uuid.UUID, ttl uint64, sid string) (string, error) {
-			if w.notIssuer {
-				return "", ErrNotTokenIssuer
-			}
-			tok := "tok-" + member.String()[:4] + "-" + sid[:4]
-			w.minted = append(w.minted, tok)
-			return tok, nil
-		},
-		Now: func() time.Time { return w.now },
-	})
+	mint := func(tenant, member uuid.UUID, ttl uint64, sid string) (string, error) {
+		if w.notIssuer {
+			return "", ErrNotTokenIssuer
+		}
+		tok := "tok-" + member.String()[:4] + "-" + sid[:4]
+		w.minted = append(w.minted, tok)
+		return tok, nil
+	}
+	tenantCfg := func(context.Context, uuid.UUID) *config.EffectiveConfig { return cfg.Effective(nil) }
+	w.svc = New(w.store, mint, tenantCfg).WithClock(func() time.Time { return w.now })
 	return w
 }
 

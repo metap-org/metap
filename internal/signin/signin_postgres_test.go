@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,20 +22,19 @@ import (
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
-func newService(t *testing.T) (*signin.Service, context.Context) {
+func newService(t *testing.T) (*signin.Service, *pgxpool.Pool, context.Context) {
 	t.Helper()
 	pool := testkit.NewPostgres(t)
 	ctx := context.Background()
 	store := config.Unloaded(pool)
 	require.NoError(t, store.Reload(ctx))
-	return signin.New(signin.Deps{
-		Pool:      pool,
-		Effective: func(context.Context, uuid.UUID) *config.EffectiveConfig { return store.Effective(nil) },
-		MintSession: func(tenant, member uuid.UUID, ttl uint64, sessionID string) (string, error) {
-			return "token-" + sessionID, nil
-		},
-		PasswordPolicy: func(context.Context, uuid.UUID) int { return identity.MinPasswordLength },
-	}), ctx
+	policy := func(context.Context, uuid.UUID) int { return identity.MinPasswordLength }
+	repo := signin.NewPgSignInRepository(pool, nil, policy, nil)
+	mint := func(tenant, member uuid.UUID, ttl uint64, sessionID string) (string, error) {
+		return "token-" + sessionID, nil
+	}
+	tenantCfg := func(context.Context, uuid.UUID) *config.EffectiveConfig { return store.Effective(nil) }
+	return signin.New(repo, mint, tenantCfg), pool, ctx
 }
 
 func serviceErr(t *testing.T, err error) *action.Error {
@@ -45,10 +45,10 @@ func serviceErr(t *testing.T, err error) *action.Error {
 }
 
 func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
-	s, ctx := newService(t)
+	s, pool, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenantA := uuid.New()
-	_, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+	_, _, err := identity.AddMember(ctx, pool, identity.NewMember{
 		TenantID: tenantA,
 		Email:    email,
 		Password: "first-password",
@@ -90,10 +90,10 @@ func TestLoginIssuesASessionOrSaysWhatIsMissing(t *testing.T) {
 }
 
 func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
-	s, ctx := newService(t)
+	s, pool, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenant := uuid.New()
-	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
 		TenantID: tenant,
 		Email:    email,
 		Password: "first-password",
@@ -101,11 +101,11 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 	require.NoError(t, err)
 	client := signin.Client{}
 
-	secret, _, err := identity.BeginMFAEnrollment(ctx, s.Pool(), m.AccountID, email, time.Now())
+	secret, _, err := identity.BeginMFAEnrollment(ctx, pool, m.AccountID, email, time.Now())
 	require.NoError(t, err)
 	code, err := identity.TOTPAt(secret, time.Now())
 	require.NoError(t, err)
-	_, err = identity.ConfirmMFAEnrollment(ctx, s.Pool(), m.AccountID, code, time.Now())
+	_, err = identity.ConfirmMFAEnrollment(ctx, pool, m.AccountID, code, time.Now())
 	require.NoError(t, err)
 
 	// The password alone is not a session any more: a challenge to answer instead.
@@ -136,10 +136,10 @@ func TestSecondFactorStepsAndPasswordChange(t *testing.T) {
 // A wrong current password on the change-password route counts toward the sign-in lockout, so a
 // stolen session cannot be used to guess the password without limit (audit 07 #1).
 func TestChangePasswordGuessesAreLockedOut(t *testing.T) {
-	s, ctx := newService(t)
+	s, pool, ctx := newService(t)
 	email := uuid.NewString() + "@example.com"
 	tenant := uuid.New()
-	m, _, err := identity.AddMember(ctx, s.Pool(), identity.NewMember{
+	m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
 		TenantID: tenant,
 		Email:    email,
 		Password: "first-password",

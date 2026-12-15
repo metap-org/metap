@@ -293,6 +293,12 @@ transport    pkg/web (decode, cookies, status, JSON) — access declared once pe
 
 Fixed boundaries (a review should enforce them):
 
+- **Dependencies (2026-12-15).** A constructor takes what it uses: required pieces as parameters, optional ones
+  through `With...` methods that return the receiver (`signin.New(repo, mint, tenantCfg).WithMailer(m)`). A struct
+  that gathers many dependencies exists only at the composition root (`app.Run`, `internal/admin/wiring.go`,
+  `web.State` until it is split) and is never passed down a layer. Admin slices take `kernel.Gate` and
+  `kernel.Journal`, their repositories `kernel.Databases`. No DI framework.
+
 - **`metadata.MetadataRegistry`** owns entity definitions (fields, list views, workflow, actions, scopes); read-only after boot.
 - **`action.Service`** is the only thing routes call for record operations: permission check, field-metadata validation, query planning,
   write, workflow status, outbox enqueue, audit enqueue, in one transaction.
