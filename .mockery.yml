@@ -26,3 +26,14 @@ packages:
           filename: mocks.go
           pkgname: actionmock
           structname: "{{.InterfaceName}}"
+  github.com/metap-org/metap/pkg/messaging/eventbus:
+    interfaces:
+      EventBus:
+        config:
+          dir: "{{.InterfaceDir}}/eventbusmock"
+          filename: mocks.go
+          pkgname: eventbusmock
+          structname: "{{.InterfaceName}}"
+  github.com/metap-org/metap/pkg/messaging/events:
+    interfaces:
+      Tx: {}

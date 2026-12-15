@@ -13,7 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/metap-org/metap/pkg/messaging/eventbus"
+	"github.com/metap-org/metap/pkg/messaging/eventbus/eventbusmock"
+	"github.com/stretchr/testify/mock"
 )
 
 func testPool(t *testing.T) *pgxpool.Pool {
@@ -22,31 +23,21 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// fakeBus is an in-memory EventBus — this test only exercises the Postgres side of
-// publishPending, not a real RabbitMQ round trip, so a fake avoids needing one running.
-type fakeBus struct {
-	published []string // topics
-	failTopic string   // if set, Publish fails for exactly this topic
+// publishRecorder is a MockEventBus that accepts every topic except failTopic and remembers
+// the ones it was given; the test only exercises the Postgres side of publishPending.
+func publishRecorder(t *testing.T, failTopic string) (*eventbusmock.EventBus, *[]string) {
+	var published []string
+	bus := eventbusmock.NewEventBus(t)
+	bus.EXPECT().Publish(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, topic string, _ json.RawMessage) error {
+			if topic == failTopic {
+				return errors.New("simulated publish failure")
+			}
+			published = append(published, topic)
+			return nil
+		}).Maybe()
+	return bus, &published
 }
-
-var _ eventbus.EventBus = (*fakeBus)(nil)
-
-func (b *fakeBus) Publish(ctx context.Context, topic string, payload json.RawMessage) error {
-	if topic == b.failTopic {
-		return errors.New("simulated publish failure")
-	}
-	b.published = append(b.published, topic)
-	return nil
-}
-
-func (b *fakeBus) Subscribe(
-	ctx context.Context,
-	queue, routingKey string,
-	retryPolicy *eventbus.RetryPolicy,
-) (<-chan *eventbus.ConsumedEvent, error) {
-	return nil, errors.New("not implemented in fakeBus")
-}
-func (b *fakeBus) Close() error { return nil }
 
 func insertOutboxRow(t *testing.T, pool *pgxpool.Pool, topic string) uuid.UUID {
 	id := uuid.New()
@@ -72,17 +63,17 @@ func TestPublishPendingPublishesAnUnpublishedRowAndMarksItDone(t *testing.T) {
 	topic := "test.go.port.outbox." + uuid.NewString()
 	id := insertOutboxRow(t, pool, topic)
 
-	bus := &fakeBus{}
+	bus, published := publishRecorder(t, "")
 	allPublished, err := publishPending(ctx, pool, bus, 100)
 	require.NoError(t, err)
 	require.True(t, allPublished, "expected all rows published")
 	found := false
-	for _, p := range bus.published {
+	for _, p := range *published {
 		if p == topic {
 			found = true
 		}
 	}
-	require.True(t, found, "expected %q to have been published, got %v", topic, bus.published)
+	require.True(t, found, "expected %q to have been published, got %v", topic, *published)
 
 	var publishedAt *string
 	require.NoError(
@@ -99,7 +90,7 @@ func TestPublishPendingLeavesAFailedRowUnpublishedAndRecordsTheError(t *testing.
 	topic := "test.go.port.outbox.fail." + uuid.NewString()
 	id := insertOutboxRow(t, pool, topic)
 
-	bus := &fakeBus{failTopic: topic}
+	bus, _ := publishRecorder(t, topic)
 	allPublished, err := publishPending(ctx, pool, bus, 100)
 	require.NoError(t, err)
 	require.False(t, allPublished, "expected allPublished = false")
@@ -126,10 +117,10 @@ func TestPublishPendingDoesNotRepublishAnAlreadyPublishedRow(t *testing.T) {
 	_, err := pool.Exec(ctx, "UPDATE meta_outbox_events SET published_at = now() WHERE id = $1", id)
 	require.NoError(t, err)
 
-	bus := &fakeBus{}
+	bus, published := publishRecorder(t, "")
 	_, err = publishPending(ctx, pool, bus, 100)
 	require.NoError(t, err)
-	for _, p := range bus.published {
+	for _, p := range *published {
 		require.NotEqual(t, topic, p, "an already-published row must not be republished")
 	}
 }
@@ -141,11 +132,11 @@ func TestPublishPendingLeavesAuditEntriesToTheAuditDrain(t *testing.T) {
 	ctx := context.Background()
 	id := insertOutboxRow(t, pool, AuditTopic)
 
-	bus := &fakeBus{}
+	bus, published := publishRecorder(t, "")
 	allPublished, err := publishPending(ctx, pool, bus, 100)
 	require.NoError(t, err)
 	require.True(t, allPublished)
-	require.NotContains(t, bus.published, AuditTopic)
+	require.NotContains(t, *published, AuditTopic)
 
 	var publishedAt *string
 	require.NoError(

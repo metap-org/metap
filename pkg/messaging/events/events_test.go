@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -65,17 +66,20 @@ func TestValidateTopic(t *testing.T) {
 	}
 }
 
-type recordingTx struct{ args []any }
-
-var _ Tx = (*recordingTx)(nil)
-
-func (r *recordingTx) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
-	r.args = args
-	return pgconn.CommandTag{}, nil
+// captureExec makes a MockTx remember the arguments of the one insert an emit does.
+func captureExec(t *testing.T) (*MockTx, *[]any) {
+	var args []any
+	tx := NewMockTx(t)
+	tx.EXPECT().Exec(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ string, a ...any) (pgconn.CommandTag, error) {
+			args = a
+			return pgconn.CommandTag{}, nil
+		}).Maybe()
+	return tx, &args
 }
 
 func TestEmitRejectsInvalidAndWritesValidEvents(t *testing.T) {
-	tx := &recordingTx{}
+	tx, args := captureExec(t)
 	id := uuid.New()
 	require.Error(t, Emit(context.Background(), tx, Event{
 		Topic:         "a.*",
@@ -87,7 +91,7 @@ func TestEmitRejectsInvalidAndWritesValidEvents(t *testing.T) {
 		AggregateType: "",
 		AggregateID:   id,
 	}))
-	assert.Nil(t, tx.args, "nothing is written for a rejected event")
+	assert.Nil(t, (*args), "nothing is written for a rejected event")
 
 	type paid struct {
 		Amount int `json:"amount"`
@@ -98,12 +102,12 @@ func TestEmitRejectsInvalidAndWritesValidEvents(t *testing.T) {
 		AggregateID:   id,
 		Payload:       paid{42},
 	}))
-	assert.Equal(t, "billing.invoice.paid", tx.args[0])
-	assert.JSONEq(t, `{"amount":42}`, string(tx.args[3].(json.RawMessage)))
+	assert.Equal(t, "billing.invoice.paid", (*args)[0])
+	assert.JSONEq(t, `{"amount":42}`, string((*args)[3].(json.RawMessage)))
 }
 
 func TestPlatformPayloadsCarryVersionAndDecode(t *testing.T) {
-	tx := &recordingTx{}
+	tx, args := captureExec(t)
 	tenant, rec := uuid.New(), uuid.New()
 	require.NoError(t, EmitTransitioned(context.Background(), tx, "a.b", Transitioned{
 		TenantID: tenant,
@@ -112,7 +116,7 @@ func TestPlatformPayloadsCarryVersionAndDecode(t *testing.T) {
 		From:     "x",
 		To:       "y",
 	}))
-	p, err := Decode[Transitioned](tx.args[3].(json.RawMessage))
+	p, err := Decode[Transitioned]((*args)[3].(json.RawMessage))
 	require.NoError(t, err)
 	assert.Equal(t, PayloadVersion, p.Version)
 	assert.Equal(t, "go", p.Action)
