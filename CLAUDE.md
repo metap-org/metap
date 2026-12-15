@@ -60,7 +60,14 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   settings (migration 0028's `search_path`), so testkit re-applies them to each clone.
 - **Assertions: testify** (`require`/`assert`) for new and touched tests; no bulk rewrite of
   existing ones.
-- **Mocks: mockery v3, testify template** (`.mockery.yml`, `go generate ./pkg/action/...`; the
+- **Test doubles: a fake when the test needs behaviour, a mockery mock when it only checks a call
+  (2026-12-15).** A double that must *remember* (store then read back, enforce uniqueness, record what
+  was published) is a hand-written in-memory fake or spy, as `docs/guides/02-admin-slice-template.md`
+  describes; a mock there is longer and ties the test to call order (tried on `EventBus` and
+  `events.Tx`: no shorter). Every such double carries `var _ Iface = (*Fake)(nil)` right after its
+  type, so an interface change fails to compile. A seam that is only "was it called, with what, did it
+  fail" (`action.TxBeginner`, `action.PermissionChecker`, `action.Backend`) uses a generated mock.
+  Do not convert a fake to a mock for its own sake. Generated mocks: mockery v3, testify template (`.mockery.yml`, `go generate ./pkg/action/...`; the
   version is pinned in the `//go:generate go run ...@v3.8.1` line so no tool dependency enters
   `go.mod`). Package-private mocks → `mocks_test.go` beside the interface; mocks downstream repos
   need → an exported `<pkg>mock` package (`pkg/action/actionmock.Backend`, used by `../waap`).
