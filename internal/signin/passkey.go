@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
 // Passkey sign-in (roadmap 131): the person is not known when it begins, the authenticator names them,
@@ -89,9 +91,12 @@ func (s *Service) PasskeyLogin(
 		return s.webauthnUser(ctx, account)
 	}
 	user, used, err := s.d.WebAuthn.FinishPasskeyLogin(find, session, credential)
+	if errors.Is(err, webauthn.ErrCloned) {
+		logCloned(user.ID)
+		return nil, webauthnInvalid()
+	}
 	if errors.Is(err, webauthn.ErrVerification) ||
-		errors.Is(err, webauthn.ErrUnknownCredential) ||
-		errors.Is(err, webauthn.ErrCloned) {
+		errors.Is(err, webauthn.ErrUnknownCredential) {
 		return nil, webauthnInvalid()
 	}
 	if err != nil {
@@ -151,4 +156,18 @@ func (s *Service) passkeyIssue(
 		)
 	}
 	return s.Issue(ctx, account, m, c, identity.SignInPasskey)
+}
+
+// logCloned records that a key's signature counter went backwards, which means the key may have been
+// copied. The sign-in is refused with the same answer as any bad assertion, so this log line (the user
+// handle is the account id's bytes) is the only place an operator can see it.
+func logCloned(userHandle []byte) {
+	account, err := uuid.FromBytes(userHandle)
+	if err != nil {
+		return
+	}
+	slog.Warn(
+		"webauthn: signature counter went backwards, the key may be cloned",
+		standard.LogUserID, account,
+	)
 }

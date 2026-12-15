@@ -254,7 +254,8 @@ func (c *Ceremonies) FinishPasskeyLogin(
 		return User{}, Credential{}, fmt.Errorf("%w: %v", ErrVerification, err)
 	}
 	if cred.Authenticator.CloneWarning {
-		return User{}, Credential{}, ErrCloned
+		// found is returned so the caller can say whose key it was.
+		return found, Credential{}, ErrCloned
 	}
 	out := fromLib(cred)
 	// The session demanded it and the library checks it; the flag in the answer is checked here too, so

@@ -8,6 +8,7 @@ package mfa
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
 // AssertionVerifier turns the authenticator's assertion into the credential as it must now be stored,
@@ -602,7 +604,14 @@ func (s *Service) StepUp(ctx context.Context, req *WebauthnAssertion) (*Webauthn
 		},
 		s.now(),
 	)
-	if errors.Is(err, webauthn.ErrUnknownCredential) || errors.Is(err, webauthn.ErrCloned) {
+	if errors.Is(err, webauthn.ErrCloned) {
+		slog.Warn(
+			"webauthn: signature counter went backwards, the key may be cloned",
+			standard.LogUserID, id,
+		)
+		return nil, mapErr(webauthn.ErrVerification)
+	}
+	if errors.Is(err, webauthn.ErrUnknownCredential) {
 		return nil, mapErr(webauthn.ErrVerification)
 	}
 	if err != nil {
