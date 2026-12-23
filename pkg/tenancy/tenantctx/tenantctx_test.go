@@ -33,3 +33,11 @@ func TestOrPrefersAGivenTenantAndFallsBackToTheContexts(t *testing.T) {
 	assert.Equal(t, carried, tenantctx.Or(ctx, uuid.Nil))
 	assert.Equal(t, uuid.Nil, tenantctx.Or(context.Background(), uuid.Nil))
 }
+
+func TestATextThatIsNoIDLeavesNoTenant(t *testing.T) {
+	outer, inner := uuid.New(), uuid.New()
+	ctx := tenantctx.With(context.Background(), outer)
+
+	assert.Equal(t, inner, tenantctx.From(tenantctx.WithID(ctx, inner.String())))
+	assert.Equal(t, uuid.Nil, tenantctx.From(tenantctx.WithID(ctx, "not an id")))
+}

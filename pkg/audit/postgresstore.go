@@ -20,11 +20,21 @@ const MaxPageSize = 200
 // outbox_events are all single shared tables too — table-per-entity is reserved for
 // business-entity data, a different concept).
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	poolFor func(ctx context.Context, tenant uuid.UUID) (*pgxpool.Pool, error)
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool}
+	return NewTenantPostgresStore(
+		func(context.Context, uuid.UUID) (*pgxpool.Pool, error) { return pool, nil },
+	)
+}
+
+// NewTenantPostgresStore keeps each tenant's trail in the tenant's own database (tenancy.Router.IdentityPool).
+// The rows do not name their tenant, so trails of two tenants must never share a table.
+func NewTenantPostgresStore(
+	poolFor func(ctx context.Context, tenant uuid.UUID) (*pgxpool.Pool, error),
+) *PostgresStore {
+	return &PostgresStore{poolFor: poolFor}
 }
 
 func (s *PostgresStore) Record(ctx context.Context, tenantID uuid.UUID, entry Entry) error {
@@ -59,7 +69,11 @@ func (s *PostgresStore) record(
 	// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
 	occurred := entry.OccurredAt.UTC().Truncate(time.Microsecond)
 
-	tx, err := s.pool.Begin(ctx)
+	pool, err := s.poolFor(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -159,7 +173,11 @@ func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) 
 		 FROM meta_audit_trail_entries
 		 WHERE ` + strings.Join(where, " AND ") + `
 		 ORDER BY occurred_at DESC, id DESC LIMIT ` + arg(limit+1)
-	rows, err := s.pool.Query(ctx, sql, args...)
+	pool, err := s.poolFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}

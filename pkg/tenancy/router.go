@@ -94,6 +94,9 @@ func ValidateSchemaName(name string) error {
 }
 
 type Router struct {
+	// identityWithTenant: see KeepIdentityWithTenant.
+	identityWithTenant bool
+
 	sharedPool     *pgxpool.Pool
 	registry       *RegistryCache
 	secretStore    secrets.Store

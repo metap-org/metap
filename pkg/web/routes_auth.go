@@ -172,7 +172,7 @@ func (h signinRoutes) logout(w http.ResponseWriter, r *http.Request) {
 	// Ending the browser's session on the server too (not just dropping the cookie) means a copied
 	// token stops working. Best effort: with no valid session there is nothing to end.
 	if rc, aerr := h.authenticate(r.Context(), r); aerr == nil {
-		h.signin.EndSession(r.Context(), rc)
+		h.signin.EndSession(withCaller(r, rc).Context(), rc)
 	}
 	session, csrf, startedAt := clearSessionCookies(h.cookieSecure)
 	http.SetCookie(w, session)

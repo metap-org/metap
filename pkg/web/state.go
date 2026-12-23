@@ -304,7 +304,12 @@ func (s *State) ActionDeps() action.Deps {
 
 // Signin is the sign-in service on this state's database, configuration and signing key.
 func (s *State) Signin() *signin.Service {
-	repo := signin.NewPgSignInRepository(s.Pool, s.Router, s.PasswordPolicy(), s.Lifecycle)
+	repo := signin.NewPgSignInRepository(
+		s.Router.IdentityDB(),
+		s.Router,
+		s.PasswordPolicy(),
+		s.Lifecycle,
+	)
 	return signin.New(repo, s.MintSessionToken, s.EffectiveConfig).
 		WithMailer(s.Mailer).
 		WithWebAuthn(s.WebAuthn).

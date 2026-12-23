@@ -22,6 +22,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // msgBadAuthorization says nothing about which part of the header was wrong.
@@ -270,7 +271,9 @@ func RC(r *http.Request) *permission.RequestContext {
 }
 
 func withCaller(r *http.Request, rc *permission.RequestContext) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), callerKey{}, rc))
+	// From here on the request belongs to the token's tenant, whatever X-Tenant-ID says.
+	ctx := tenantctx.WithID(r.Context(), rc.TenantID)
+	return r.WithContext(context.WithValue(ctx, callerKey{}, rc))
 }
 
 // Access labels of the route groups (router.Route.Labels); every registered route must sit in one.
@@ -368,6 +371,7 @@ func RequireAuth(
 		authErr.respond(w)
 		return nil, false
 	}
+	*r = *withCaller(r, rc) // the handler goes on with r, so its context must be the caller's
 	return rc, true
 }
 

@@ -5,6 +5,21 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Cộng thêm, tương thích với 1.2.x; không có migration mới.
+
+### Thêm
+
+- **`IDENTITY_IN_TENANT_DATABASE` (mặc định tắt):** khi bật, tài khoản, phiên, API key, thành viên và audit trail của một tenant nằm trong database riêng của tenant đó
+  thay vì database của service. Cần cho service lấy tenant từ `tenant-manager`: nó tạo tài khoản đầu tiên trong database của workspace, nên trước đây không ai đăng nhập
+  được. Đăng nhập phải nêu tenant (`tenantId` hoặc header `X-Tenant-ID`); tenant bị tạm ngưng, đã xóa hay không mở được database là lỗi, không bao giờ rơi về database
+  chung. API mới: `tenancy.Router.KeepIdentityWithTenant`, `IdentityPool`, `IdentityDB`, `audit.NewTenantPostgresStore`, `tenantctx.WithID`.
+  Chưa có: bảo trì partition của bảng audit trong database của tenant (entry vào partition mặc định). `cmd/outbox-publisher` trỏ vào outbox của một tenant thì đặt
+  `AUDIT_DRAIN_DISABLED=true`, vì nó ghi chuỗi audit vào database chung.
+
+### Sửa đổi
+
+- **Tenant trong context của request đã đăng nhập là tenant của token,** kể cả khi header `X-Tenant-ID` nêu tenant khác.
+
 ## [1.2.0] - 2026-12-15
 
 Cộng thêm, tương thích với 1.1.x; không có migration mới.

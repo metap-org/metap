@@ -15,7 +15,9 @@ import (
 func pendingCount(t *testing.T, s *PostgresStore) int {
 	t.Helper()
 	var n int
-	require.NoError(t, s.pool.QueryRow(
+	pool, err := s.poolFor(context.Background(), uuid.Nil)
+	require.NoError(t, err)
+	require.NoError(t, pool.QueryRow(
 		context.Background(),
 		`SELECT count(*) FROM meta_outbox_events WHERE topic = $1 AND published_at IS NULL`,
 		Topic,
