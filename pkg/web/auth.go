@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/metap-org/metap/internal/access"
 	"github.com/metap-org/metap/internal/authctx"
+	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
@@ -22,6 +24,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
@@ -75,11 +78,7 @@ func contextError(err error) *authError {
 			message: "Your account has more than one context record. Ask an administrator to keep one.",
 		}
 	case errors.Is(err, authctx.ErrAttributesUnavailable):
-		return &authError{
-			status:  http.StatusServiceUnavailable,
-			code:    errcode.AuthContextUnavailable,
-			message: "Your permissions cannot be checked right now. Try again.",
-		}
+		return authUnavailable()
 	}
 	return nil
 }
@@ -174,10 +173,40 @@ func resolveRefusal(err error, revoked string) *authError {
 		}
 	case contextError(err) != nil:
 		return contextError(err)
-	case err != nil:
-		return unauthorized("Failed to resolve roles.")
 	}
-	return nil
+	return checkFailure(err)
+}
+
+// checkFailure answers a failure that says nothing about the credential, nil for no error. A database
+// that does not answer is a 503: a client that gets a 401 signs the person out. A tenant that is
+// suspended or gone stays a 401.
+func checkFailure(err error) *authError {
+	if err == nil {
+		return nil
+	}
+	var tenant *tenancy.RouterError
+	if errors.As(err, &tenant) {
+		if e, ok := action.RouterUnavailable(err); ok && e.Status == http.StatusServiceUnavailable {
+			return &authError{
+				status:  http.StatusServiceUnavailable,
+				code:    e.Code,
+				message: "This workspace is not available right now. Try again.",
+			}
+		}
+		return unauthorized("This workspace is not available.")
+	}
+	if !errors.Is(err, context.Canceled) { // the client went away
+		slog.Error("cannot check a caller", standard.LogError, err)
+	}
+	return authUnavailable()
+}
+
+func authUnavailable() *authError {
+	return &authError{
+		status:  http.StatusServiceUnavailable,
+		code:    errcode.AuthContextUnavailable,
+		message: "Your permissions cannot be checked right now. Try again.",
+	}
 }
 
 func sessionRevoked(message string) *authError {
@@ -241,7 +270,7 @@ func authenticateToken(
 		if errors.Is(err, identity.ErrSessionRevoked) {
 			return nil, sessionRevoked("Your session was ended, sign in again.")
 		}
-		return nil, unauthorized("Failed to check the session.")
+		return nil, checkFailure(err)
 	}
 
 	// A token minted by the OAuth2 token endpoint carries a granted scope/client

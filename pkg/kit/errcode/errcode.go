@@ -55,8 +55,8 @@ const (
 	WebAuthnDisabled      = "webauthn_disabled"        // 501: this deployment has no WebAuthn relying party configured
 	AccountLocked         = "account_locked"           // 429: too many failed sign-ins, retry later
 	AccountDisabled       = "account_disabled"         // 403: the identity or this membership is disabled
-	// AuthContextUnavailable (503): the AUTH_CONTEXT_ENTITY attributes could not be read, so the
-	// request cannot be judged. AuthContextAmbiguous (403): more than one record of that entity names
+	// AuthContextUnavailable (503): the caller's session, roles or AUTH_CONTEXT_ENTITY attributes could
+	// not be read, so the request cannot be judged. AuthContextAmbiguous (403): more than one record of that entity names
 	// the caller.
 	AuthContextUnavailable = "auth_context_unavailable"
 	AuthContextAmbiguous   = "auth_context_ambiguous"
