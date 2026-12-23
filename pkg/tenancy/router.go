@@ -2,26 +2,18 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/metap-org/metap/pkg/secrets"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	gocache "github.com/patrickmn/go-cache"
-	"golang.org/x/sync/singleflight"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
-
-// dedicatedPoolIdleTTL: idle eviction for Router's dedicated/schema pool caches — a dedicated
-// tenant's pool that hasn't been used in this long is torn down rather than held open forever,
-// since most tenants won't be active at any given moment and each cached pool holds real
-// Postgres connections.
-const dedicatedPoolIdleTTL = 10 * time.Minute
 
 type RouterErrorKind int
 
@@ -100,10 +92,8 @@ type Router struct {
 	sharedPool     *pgxpool.Pool
 	registry       *RegistryCache
 	secretStore    secrets.Store
-	dedicatedPools *gocache.Cache
-	schemaPools    *gocache.Cache
-	// poolOpenGroup de-dupes concurrent pool-opens for the same key (dedicated or schema).
-	poolOpenGroup singleflight.Group
+	dedicatedPools *poolCache
+	schemaPools    *poolCache
 }
 
 func NewRouter(
@@ -115,8 +105,8 @@ func NewRouter(
 		sharedPool:     sharedPool,
 		registry:       registry,
 		secretStore:    secretStore,
-		dedicatedPools: gocache.New(dedicatedPoolIdleTTL, dedicatedPoolIdleTTL),
-		schemaPools:    gocache.New(dedicatedPoolIdleTTL, dedicatedPoolIdleTTL),
+		dedicatedPools: newPoolCache(poolIdleTTL, poolCloseGrace),
+		schemaPools:    newPoolCache(poolIdleTTL, poolCloseGrace),
 	}
 }
 
@@ -145,28 +135,48 @@ func (r *Router) SharedPool() *pgxpool.Pool { return r.sharedPool }
 // physical connection is correct regardless of whether two tenants could share one by operator
 // error.
 func (r *Router) dedicatedPool(ctx context.Context, dsnSecretRef string) (*pgxpool.Pool, error) {
-	if v, ok := r.dedicatedPools.Get(dsnSecretRef); ok {
-		return v.(*pgxpool.Pool), nil
-	}
-	v, err, _ := r.poolOpenGroup.Do("dedicated:"+dsnSecretRef, func() (any, error) {
-		if v, ok := r.dedicatedPools.Get(dsnSecretRef); ok {
-			return v.(*pgxpool.Pool), nil
-		}
-		creds, err := r.secretStore.DbCredentials(ctx, dsnSecretRef)
-		if err != nil {
-			return nil, err
-		}
-		pool, err := pgxpool.New(ctx, creds.DSN)
-		if err != nil {
-			return nil, err
-		}
-		r.dedicatedPools.SetDefault(dsnSecretRef, pool)
-		return pool, nil
-	})
+	pool, err := r.dedicatedPools.get(
+		ctx,
+		dsnSecretRef,
+		func(ctx context.Context) (*pgxpool.Pool, error) {
+			creds, err := r.secretStore.DbCredentials(ctx, dsnSecretRef)
+			if err != nil {
+				return nil, err
+			}
+			return pgxpool.New(ctx, creds.DSN)
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open dedicated pool for %s: %w", dsnSecretRef, err)
 	}
-	return v.(*pgxpool.Pool), nil
+	return pool, nil
+}
+
+// OpenDedicatedPools lists the pools of dedicated databases that are open now: those of tenants used
+// in the last minutes. Unlike PoolFor it does not keep them open.
+func (r *Router) OpenDedicatedPools() []*pgxpool.Pool { return r.dedicatedPools.open() }
+
+// HasOpenPool reports whether the database of this strategy has an open pool.
+func (r *Router) HasOpenPool(strategy TenantStrategy) bool {
+	return strategy.Kind == StrategyDedicatedDb && r.dedicatedPools.has(strategy.DsnSecretRef)
+}
+
+// ConnectDedicated opens one connection to a dedicated database outside its pool, for a job that looks
+// at every tenant and must not leave a pool open for each. The caller closes it.
+func (r *Router) ConnectDedicated(ctx context.Context, strategy TenantStrategy) (*pgx.Conn, error) {
+	if strategy.Kind != StrategyDedicatedDb {
+		return nil, errors.New("the tenant has no database of its own")
+	}
+	creds, err := r.secretStore.DbCredentials(ctx, strategy.DsnSecretRef)
+	if err != nil {
+		return nil, err
+	}
+	// Parsed as a pool's: the DSN may carry pool_max_conns, which a plain connection would send on.
+	cfg, err := pgxpool.ParseConfig(creds.DSN)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.ConnectConfig(ctx, cfg.ConnConfig)
 }
 
 // schemaPool looks up (or opens and caches) a pool whose every connection has search_path set to
@@ -183,31 +193,23 @@ func (r *Router) schemaPool(ctx context.Context, schemaName string) (*pgxpool.Po
 	if err := ValidateSchemaName(schemaName); err != nil {
 		return nil, err
 	}
-	if v, ok := r.schemaPools.Get(schemaName); ok {
-		return v.(*pgxpool.Pool), nil
-	}
-
-	v, err, _ := r.poolOpenGroup.Do("schema:"+schemaName, func() (any, error) {
-		if v, ok := r.schemaPools.Get(schemaName); ok {
-			return v.(*pgxpool.Pool), nil
-		}
-		cfg := r.sharedPool.Config().Copy()
-		searchPathSQL := fmt.Sprintf(`SET search_path TO %q`, schemaName)
-		cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-			_, err := conn.Exec(ctx, searchPathSQL)
-			return err
-		}
-		pool, err := pgxpool.NewWithConfig(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		r.schemaPools.SetDefault(schemaName, pool)
-		return pool, nil
-	})
+	pool, err := r.schemaPools.get(
+		ctx,
+		schemaName,
+		func(ctx context.Context) (*pgxpool.Pool, error) {
+			cfg := r.sharedPool.Config().Copy()
+			searchPathSQL := fmt.Sprintf(`SET search_path TO %q`, schemaName)
+			cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+				_, err := conn.Exec(ctx, searchPathSQL)
+				return err
+			}
+			return pgxpool.NewWithConfig(ctx, cfg)
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open schema pool for %s: %w", schemaName, err)
 	}
-	return v.(*pgxpool.Pool), nil
+	return pool, nil
 }
 
 // resolve is the shared status/strategy resolution for Begin/PoolFor — a tenant with no
