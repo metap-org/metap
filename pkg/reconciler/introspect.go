@@ -200,10 +200,12 @@ type catalogConstraint struct {
 func (t catalogTable) constraints(ctx context.Context, result *PhysicalSchema) error {
 	rows, err := t.pool.Query(ctx,
 		`SELECT c.conname, c.contype::text AS contype, c.convalidated,
-		        array(SELECT attname FROM pg_attribute WHERE attrelid = c.conrelid AND attnum = ANY(c.conkey)) AS cols,
+		        array(SELECT a.attname FROM unnest(c.conkey) WITH ORDINALITY k(num, pos)
+		              JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.num ORDER BY k.pos) AS cols,
 		        ref.relname AS ref_table,
 		        refns.nspname AS ref_schema,
-		        array(SELECT attname FROM pg_attribute WHERE attrelid = c.confrelid AND attnum = ANY(c.confkey)) AS ref_cols,
+		        array(SELECT a.attname FROM unnest(c.confkey) WITH ORDINALITY k(num, pos)
+		              JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.num ORDER BY k.pos) AS ref_cols,
 		        c.confdeltype::text AS confdeltype
 		 FROM pg_constraint c
 		 JOIN pg_class tbl ON tbl.oid = c.conrelid
@@ -247,13 +249,21 @@ func (t catalogTable) foreignKey(c catalogConstraint) FkSpec {
 	if c.refSchema != nil && (t.qualified || *c.refSchema != t.schema) {
 		refTable = *c.refSchema + "." + refTable
 	}
-	return FkSpec{
-		Column:    first(c.cols),
+	spec := FkSpec{
 		RefTable:  refTable,
-		RefColumn: first(c.refCols),
 		OnDelete:  onDeleteFromChar(c.onDelete),
 		Validated: c.validated,
 	}
+	// A pair is (scope, reference), as buildAddFkSQL writes it.
+	if len(c.cols) == 2 && len(c.refCols) == 2 {
+		spec.ScopeColumn = c.cols[0]
+		if c.refCols[0] != c.cols[0] {
+			spec.ScopeColumn += "/" + c.refCols[0] // not one of ours: differs from any desired key
+		}
+		c.cols, c.refCols = c.cols[1:], c.refCols[1:]
+	}
+	spec.Column, spec.RefColumn = first(c.cols), first(c.refCols)
+	return spec
 }
 
 func first(values []string) string {

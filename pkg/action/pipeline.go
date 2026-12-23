@@ -241,6 +241,9 @@ func (s *Service) persist(
 				return Record{}, r
 			}
 		}
+		if r, ok := foreignKeyViolation(c.entity, err); ok {
+			return Record{}, r
+		}
 		if w.versioned && errors.Is(err, pgx.ErrNoRows) {
 			return Record{}, NewError(http.StatusConflict, errcode.VersionConflict, "")
 		}

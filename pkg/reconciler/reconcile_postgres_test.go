@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/metadata"
+	"github.com/metap-org/metap/pkg/permission"
 )
 
 func reconcilerTestPool(t *testing.T) *pgxpool.Pool {
@@ -533,4 +534,62 @@ func TestChangingAFieldsKindIsRefusedNotIgnored(t *testing.T) {
 	_, err = Reconcile(ctx, pool, uuid.New(), asNumber, nil)
 	require.ErrorIs(t, err, ErrColumnTypeChanged)
 	require.Contains(t, err.Error(), "qty")
+}
+
+// A reference limited to a scope is one more column in the key and one more unique constraint on the
+// table it points at. Turning it on converges, and rows that break it stop the change.
+func TestAReferenceInTheSameScopeConverges(t *testing.T) {
+	pool := reconcilerTestPool(t)
+	ctx := context.Background()
+	product := testEntity("test.scope_products", []metadata.EntityField{
+		metadata.NewField("shopId", "Shop", metadata.KindID).Require(),
+	})
+	line := testEntity("test.scope_lines", []metadata.EntityField{
+		metadata.RefField("productId", "Product", product.Name, "shopId"),
+		metadata.NewField("shopId", "Shop", metadata.KindID).Require(),
+	})
+	product.Scopes = []permission.ScopeBinding{metadata.Scope("shop", "shopId")}
+	line.Scopes = product.Scopes
+	apply := func(defs ...metadata.EntityDefinition) (ops int, err error) {
+		for _, def := range defs {
+			got, err := Reconcile(ctx, pool, uuid.Nil, def, nil)
+			if err != nil {
+				return 0, err
+			}
+			ops += got.OpsApplied
+		}
+		return ops, nil
+	}
+	_, err := apply(product, line)
+	require.NoError(t, err)
+
+	shopA, shopB, id := uuid.New(), uuid.New(), uuid.New()
+	_, err = pool.Exec(
+		ctx,
+		`INSERT INTO entities.test_scope_products (id, "shopId") VALUES ($1, $2)`,
+		id,
+		shopA,
+	)
+	require.NoError(t, err)
+	_, err = pool.Exec(
+		ctx,
+		`INSERT INTO entities.test_scope_lines (id, "shopId", "productId") VALUES ($1, $2, $3)`,
+		uuid.New(),
+		shopB,
+		id,
+	)
+	require.NoError(t, err)
+
+	product.Scopes = []permission.ScopeBinding{metadata.ScopeKey("shop", "shopId")}
+	line.Fields[0] = line.Fields[0].SameScope("shop")
+	_, err = apply(product, line)
+	require.Error(t, err, "a row that points into another shop")
+
+	_, err = pool.Exec(ctx, `UPDATE entities.test_scope_lines SET "shopId" = $1`, shopA)
+	require.NoError(t, err)
+	_, err = apply(product, line)
+	require.NoError(t, err)
+	ops, err := apply(product, line)
+	require.NoError(t, err)
+	require.Zero(t, ops)
 }

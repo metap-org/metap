@@ -175,6 +175,30 @@ func uniqueViolation(entity metadata.EntityDefinition, err error) (*Error, bool)
 	return unnamedUniqueViolation(entity), true
 }
 
+// foreignKeyViolation maps a reference the database refused at the INSERT/UPDATE call site: to a 400
+// on the field when the record names nothing (or, for a SameScope reference, something in another
+// scope), to a 409 when other records refer to this one by what the update would change.
+func foreignKeyViolation(entity metadata.EntityDefinition, err error) (*Error, bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+		return nil, false
+	}
+	prefix := "fk_" + strings.ReplaceAll(entity.Name, ".", "_") + "_"
+	for _, field := range entity.Fields {
+		name := prefix + field.Name
+		// Postgres cuts a longer identifier.
+		if name[:min(len(name), 63)] != pgErr.ConstraintName {
+			continue
+		}
+		message := "No such record."
+		if field.RefScope != nil {
+			message = fmt.Sprintf("No such record in this %s.", *field.RefScope)
+		}
+		return BadRequest("").WithFields(map[string][]string{field.Name: {message}}), true
+	}
+	return Conflict(errcode.RecordReferenced, "Other records refer to this one."), true
+}
+
 func unnamedUniqueViolation(entity metadata.EntityDefinition) *Error {
 	return Conflict(
 		errcode.UniqueViolation,

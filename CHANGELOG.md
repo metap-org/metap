@@ -16,8 +16,17 @@ Cộng thêm, tương thích với 1.2.x; không có migration mới.
   Chưa có: bảo trì partition của bảng audit trong database của tenant (entry vào partition mặc định). `cmd/outbox-publisher` trỏ vào outbox của một tenant thì đặt
   `AUDIT_DRAIN_DISABLED=true`, vì nó ghi chuỗi audit vào database chung.
 
+- **`RefField(...).SameScope("store")`:** tham chiếu chỉ được trỏ tới bản ghi cùng scope (dòng đơn hàng của store này không nêu được sản phẩm của store kia). Database chặn
+  bằng khóa ngoại ghép `(storeId, productId)`. Hai entity khai báo cùng scope trên cùng tên trường, bên được trỏ tới dùng `metadata.ScopeKey`, trường scope của bên trỏ là bắt buộc;
+  sai thì service không khởi động. Bật nó cho entity đã có cần `migrate generate`; dữ liệu đang trỏ chéo scope làm migration dừng lại.
+- **`app.Options.TenantSecrets`** (và `BootstrapOptions`): service tự đặt nơi tra chuỗi kết nối của tenant, ví dụ `dsn.NewStore` của `tenant-manager`.
+- **Tenant theo hostname:** request không có `X-Tenant-ID` hợp lệ thuộc về workspace mà `Host` nêu (`Options.Lifecycle.TenantForHostname`, nhớ 30 giây), không có mới dùng tenant mặc định.
+  Tra cứu lỗi thì request không có tenant, không rơi về mặc định. Service không đặt `Lifecycle` thì như trước.
+
 ### Sửa đổi
 
+- **Tham chiếu tới bản ghi không tồn tại** là lỗi 400 `validation_failed` trên đúng trường đó, trước đây là 500. Đổi một bản ghi đang được trỏ tới theo cách làm hỏng tham chiếu là 409 `record_referenced`.
+- **`RABBITMQ_URL` không còn bắt buộc với service.** `outbox-publisher` và `cron-scheduler` vẫn cần.
 - **Tenant trong context của request đã đăng nhập là tenant của token,** kể cả khi header `X-Tenant-ID` nêu tenant khác.
 
 ## [1.2.0] - 2026-12-15

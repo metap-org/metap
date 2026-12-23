@@ -35,6 +35,7 @@ func EntityFieldJSONSchema() map[string]any {
 			},
 			"refEntity":       map[string]any{"type": "string"},
 			"refDisplayField": map[string]any{"type": "string"},
+			"refScope":        map[string]any{"type": "string"},
 			"searchable":      map[string]any{"type": "boolean"},
 			"searchMode": map[string]any{
 				"type": "string",

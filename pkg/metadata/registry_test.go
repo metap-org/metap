@@ -2,9 +2,12 @@ package metadata
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/metap-org/metap/pkg/permission"
 )
 
 func regField(name string, kind FieldKind) EntityField {
@@ -265,4 +268,58 @@ func TestListEntitiesIncludesDeterministicVersionHash(t *testing.T) {
 	summaries := registry.ListEntities()
 	require.Len(t, summaries, 1, "got %d summaries", len(summaries))
 	require.NotEqual(t, "", summaries[0].Version, "expected non-empty version")
+}
+
+func TestAReferenceInTheSameScopeNeedsTheScopeOnBothSides(t *testing.T) {
+	product := regEntity(
+		"shop.products",
+		[]EntityField{NewField("shopId", "Shop", KindID).Require()},
+	)
+	product.Scopes = []permission.ScopeBinding{ScopeKey("shop", "shopId")}
+	line := regEntity("shop.lines", []EntityField{
+		NewField("shopId", "Shop", KindID).Require(),
+		RefField("productId", "Product", "shop.products", "shopId").SameScope("shop"),
+	})
+	line.Scopes = []permission.ScopeBinding{Scope("shop", "shopId")}
+
+	for name, c := range map[string]struct {
+		change func(product, line *EntityDefinition)
+		issue  string
+	}{
+		"both have it": {change: func(_, _ *EntityDefinition) {}},
+		"the referring record has no scope": {
+			func(_, l *EntityDefinition) { l.Scopes = nil }, `"shop.lines" needs that scope`,
+		},
+		"its scope may be empty": {
+			func(_, l *EntityDefinition) { l.Fields[0].Required = nil }, `"shop.lines" needs that scope`,
+		},
+		"the target has no key": {
+			func(p, _ *EntityDefinition) { p.Scopes[0].Key = false }, `"shop.products" needs ScopeKey`,
+		},
+		"the target keeps it under another name": {
+			func(p, _ *EntityDefinition) {
+				p.Fields = []EntityField{NewField("shop", "Shop", KindID).Require(), NewField("shopId", "Shop", KindID)}
+				p.Scopes[0].Field = "shop"
+			}, `"shop.products" needs ScopeKey`,
+		},
+		"the field is no reference": {
+			func(_, l *EntityDefinition) { l.Fields[1].Kind = KindString }, "is not a reference",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, l := product, line
+			p.Fields, p.Scopes = slices.Clone(p.Fields), slices.Clone(p.Scopes)
+			l.Fields, l.Scopes = slices.Clone(l.Fields), slices.Clone(l.Scopes)
+			c.change(&p, &l)
+			registry := NewMetadataRegistry()
+			require.NoError(t, registry.Register(p))
+			require.NoError(t, registry.Register(l))
+			err := registry.ValidateReferences()
+			if c.issue == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, c.issue)
+		})
+	}
 }

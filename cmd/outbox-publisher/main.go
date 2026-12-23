@@ -23,6 +23,9 @@ import (
 func main() {
 	config.InitLogging()
 	config, err := config.LoadApp()
+	if err == nil {
+		err = config.RequireRabbitMQ()
+	}
 	if err != nil {
 		slog.Error("loading config", standard.LogError, err)
 		os.Exit(1)

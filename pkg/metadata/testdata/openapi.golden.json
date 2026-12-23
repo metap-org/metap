@@ -112,6 +112,9 @@
                 "refEntity": {
                   "type": "string"
                 },
+                "refScope": {
+                  "type": "string"
+                },
                 "required": {
                   "type": "boolean"
                 },

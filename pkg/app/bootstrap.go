@@ -20,6 +20,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/secrets/backend"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
@@ -33,6 +34,8 @@ type BootstrapOptions struct {
 	// Registry is the tenancy service's registry, as for Options.Registry; nil means one database.
 	// BOOTSTRAP_TENANT_IDS=all needs one that lists its tenants (tenancy.TenantLister).
 	Registry tenancy.TenantRegistry
+	// TenantSecrets is as Options.TenantSecrets.
+	TenantSecrets func(next secrets.Store) (secrets.Store, error)
 }
 
 // BootstrapMain runs RunBootstrap and exits the process with status 1 on any error. A product
@@ -73,7 +76,11 @@ func RunBootstrap(ctx context.Context, opts BootstrapOptions) error {
 	if err != nil {
 		return fmt.Errorf("building secret store: %w", err)
 	}
-	router := newTenancyRouter(false, opts.Registry, pool, secretManager)
+	secretStore, err := tenantSecrets(opts.TenantSecrets, secretManager)
+	if err != nil {
+		return err
+	}
+	router := newTenancyRouter(false, opts.Registry, pool, secretStore)
 	permissions := permission.NewPermissionService(policypg.NewPostgresPolicyStore(router))
 
 	registry := metadata.NewMetadataRegistry()

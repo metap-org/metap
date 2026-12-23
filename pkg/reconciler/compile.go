@@ -195,6 +195,15 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		}
 	}
 	compileUniqueConstraints(&schema, entity)
+	for _, scope := range entity.Scopes {
+		if scope.Key {
+			// A foreign key needs a whole unique constraint to point at, a partial index will not do.
+			columns := []string{scope.Field, "id"}
+			schema.Uniques[compositeUniqueIndexName(entity.Name, columns)] = UniqueSpec{
+				Columns: columns,
+			}
+		}
+	}
 	return schema, nil
 }
 
@@ -243,7 +252,7 @@ func compileField(
 		schema.Indexes[indexName(entity.Name, field.Name, kind)] = idx
 	}
 	if isFkReference {
-		schema.ForeignKeys[fmt.Sprintf("fk_%s_%s", TableNameFor(entity.Name), field.Name)] = FkSpec{
+		spec := FkSpec{
 			Column: field.Name,
 			// Assumes the referenced entity lives in this *same* schema as the entity being
 			// compiled — true for every Reference in this codebase today.
@@ -252,6 +261,19 @@ func compileField(
 			OnDelete:  OnDeleteRestrict,
 			Validated: true,
 		}
+		if field.RefScope != nil {
+			scope, ok := metadata.ScopeField(entity, *field.RefScope)
+			if !ok {
+				return fmt.Errorf(
+					"entity '%s' field '%s' is limited to scope %q, which the entity does not declare",
+					entity.Name,
+					field.Name,
+					*field.RefScope,
+				)
+			}
+			spec.ScopeColumn = scope.Name
+		}
+		schema.ForeignKeys[fmt.Sprintf("fk_%s_%s", TableNameFor(entity.Name), field.Name)] = spec
 	}
 	return nil
 }
