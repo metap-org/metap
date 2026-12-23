@@ -196,9 +196,12 @@ func TestAJobOfAStoppedWorkerIsTakenOver(t *testing.T) {
 	// The first renews its lease, so the job stays with it.
 	time.Sleep(600 * time.Millisecond)
 	runOne(t, second, false)
-	// As if it had stopped renewing.
-	ready(t, db)
-	runOne(t, second, true)
+	// As if it had stopped renewing. It has not, so it can renew once more before the second one asks.
+	require.Eventually(t, func() bool {
+		ready(t, db)
+		worked, err := second.RunOne(t.Context())
+		return err == nil && worked
+	}, 10*time.Second, time.Millisecond)
 	require.ErrorContains(t, <-lost, "another worker")
 	<-done
 	require.EqualValues(t, 2, runs.Load())
