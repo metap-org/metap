@@ -21,6 +21,9 @@ const (
 	// LegacyReleased is the newest one a release (v1.0.0) shipped; a database at it is missing 0071-0073,
 	// which Adopt applies from the embedded delta before it records anything.
 	LegacyReleased = 70
+	// SquashedLast is the newest migration that came out of the squash. A later one is new to every
+	// database, so Adopt leaves it to the next run.
+	SquashedLast = 103
 )
 
 // legacyDelta is what 0071-0073 did (the WebAuthn tables, the passkey columns, the session's sign-in method).
@@ -29,10 +32,10 @@ const (
 var legacyDelta string
 
 // ErrLegacyHistory: the database was migrated by the migrations that were squashed. Run `db-migrate adopt`
-// (after a backup) once; it needs no other change.
+// (after a backup) once, then `db-migrate` for what came after the squash.
 var ErrLegacyHistory = errors.New(
 	"this database was migrated before the platform migrations were squashed (0000-0073 became 0100-0103): " +
-		"back it up and run `db-migrate adopt` once",
+		"back it up and run `db-migrate adopt` once, then `db-migrate`",
 )
 
 // legacyVersions are the tracking rows that belong to the squashed history, in order.
@@ -65,8 +68,9 @@ type AdoptResult struct {
 
 // Adopt moves a database migrated by the squashed migrations 0000-0073 onto the new ones. It checks that
 // the tracking table holds exactly 0000-0070 (a v1.0.0 database) or 0000-0073 with the checksums those files
-// had, runs the 0071-0073 delta in the first case, then replaces the old rows with the rows of fsys's
-// migrations, all in one transaction and without running the new files (the schema is already there). A
+// had, runs the 0071-0073 delta in the first case, then replaces the old rows with the rows of 0100-0103,
+// all in one transaction and without running those files (the schema is already there). Migrations after
+// them stay pending. A
 // database that is not legacy is left alone.
 func Adopt(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*AdoptResult, error) {
 	migrations, err := LoadMigrationsFS(fsys)
@@ -130,6 +134,9 @@ func Adopt(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) (*AdoptResult, e
 			return err
 		}
 		for _, m := range migrations {
+			if m.Version > SquashedLast {
+				continue
+			}
 			if _, err := tx.Exec(
 				ctx,
 				"INSERT INTO metap_go_migrations (version, description, checksum) VALUES ($1, $2, $3)",

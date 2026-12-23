@@ -70,7 +70,7 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	}))
 	require.NoError(t, tx.Commit(ctx))
 
-	require.NoError(t, sweepAuditOutboxes(ctx, router, tenants))
+	require.NoError(t, sweepOutboxes(ctx, router, tenants))
 	require.Len(t, router.OpenDedicatedPools(), 1, "only the one with an entry")
 	require.True(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("left")))
 

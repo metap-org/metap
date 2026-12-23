@@ -233,7 +233,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   the schema: it checks the platform's migrations, the service's own (`app.Options.Migrations`) and every entity's real table,
   and refuses to start when something is missing (`ErrSchemaNotReady`). `<service> migrate generate` writes up/down SQL from
   `reconciler.Generate` against the committed `schema.snapshot.json`, with no database; `migrate up/down/status/baseline`
-  runs it (`pkg/db/migrate`). The platform migrations are 0100-0103 (0000-0073 were squashed, ADR-131; a database migrated by the old files runs `db-migrate adopt` once, and `RunFS`/`Require` refuse it with `ErrLegacyHistory` until then); every platform migration needs a `.down.sql` (a test enforces it). `reconciler.Reconcile`
+  runs it (`pkg/db/migrate`). The platform migrations are 0100-0104 (0000-0073 were squashed into 0100-0103, ADR-131; a database migrated by the old files runs `db-migrate adopt` once, and `RunFS`/`Require` refuse it with `ErrLegacyHistory` until then); every platform migration needs a `.down.sql` (a test enforces it). `reconciler.Reconcile`
   is for tests and tools: never call it from a boot path. Every statement elsewhere in this file about reconciling or
   migrating at boot is history.
 - **What the HTTP side refuses on its own (2026-11-28).** `app.Run` does not start a service with a route outside the access

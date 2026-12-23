@@ -5,7 +5,8 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.2.x; không có migration mới.
+Cộng thêm, tương thích với 1.2.x. Có một migration nền mới (0104, chỉ thêm bảng): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
+thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
@@ -19,6 +20,10 @@ Cộng thêm, tương thích với 1.2.x; không có migration mới.
 - **`RefField(...).SameScope("store")`:** tham chiếu chỉ được trỏ tới bản ghi cùng scope (dòng đơn hàng của store này không nêu được sản phẩm của store kia). Database chặn
   bằng khóa ngoại ghép `(storeId, productId)`. Hai entity khai báo cùng scope trên cùng tên trường, bên được trỏ tới dùng `metadata.ScopeKey`, trường scope của bên trỏ là bắt buộc;
   sai thì service không khởi động. Bật nó cho entity đã có cần `migrate generate`; dữ liệu đang trỏ chéo scope làm migration dừng lại.
+- **Hàng đợi việc nền, `pkg/jobs/queue`:** cho việc quá lâu với một request, như render ảnh. Action xin việc bằng `Unit.Emit(queue.Event(...))` trong chính `Step` ghi bản ghi, nên thay đổi bị rollback
+  thì không có việc nào. Việc đi qua outbox của tenant tới một bảng trong database của service (`meta_queue_jobs`), nên worker chỉ hỏi một database. Service khai báo cách làm từng loại việc bằng
+  `app.Options.Jobs`; `JOBS_SLOTS` là số việc chạy cùng lúc trong tiến trình (mặc định 1, 0 = không chạy ở đây). Có thử lại, giới hạn thời gian, nhận lại việc của worker đã chết, báo cho sản phẩm khi việc hỏng hẳn
+  (`Handler.Failed`), và các tenant thay phiên nhau. Không cần RabbitMQ. Một việc có thể chạy hơn một lần, nên handler phải cho cùng kết quả khi chạy lại.
 - **`app.Options.TenantSecrets`** (và `BootstrapOptions`): service tự đặt nơi tra chuỗi kết nối của tenant, ví dụ `dsn.NewStore` của `tenant-manager`.
 - **Tenant theo hostname:** request không có `X-Tenant-ID` hợp lệ thuộc về workspace mà `Host` nêu (`Options.Lifecycle.TenantForHostname`, nhớ 30 giây), không có mới dùng tenant mặc định.
   Tra cứu lỗi thì request không có tenant, không rơi về mặc định. Service không đặt `Lifecycle` thì như trước.

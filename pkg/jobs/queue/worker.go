@@ -1,0 +1,326 @@
+package queue
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
+)
+
+// Handler does the jobs of one kind.
+type Handler struct {
+	// Run does the job. An error lets it run again later, unless it is Permanent. ctx names the tenant
+	// (tenantctx) and ends when another worker has taken the job or Timeout is over.
+	Run func(ctx context.Context, job Job) error
+	// Failed, if set, is told when a job will not run again, to write that on its record. cause is what
+	// Run last returned, or ErrStopped. When Failed returns an error it is called again later.
+	Failed func(ctx context.Context, job Job, cause error) error
+	// MaxAttempts is how often Run may start (0 = 3).
+	MaxAttempts int
+	// Timeout ends one attempt (0 = 5 minutes).
+	Timeout time.Duration
+}
+
+// ErrStopped is the cause of a job whose workers all stopped without a word, for example because the
+// machine had no memory left.
+var ErrStopped = errors.New("the worker stopped during the job")
+
+var errLeaseLost = errors.New("another worker has the job by now")
+
+type permanentError struct{ error }
+
+func (e permanentError) Unwrap() error { return e.error }
+
+// Permanent marks an error that another attempt would only repeat.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return permanentError{err}
+}
+
+// Worker does jobs from the queue in Pool. Zero values get the defaults below.
+type Worker struct {
+	Pool     *pgxpool.Pool
+	Handlers map[string]Handler
+	// Slots is how many jobs run at once (1).
+	Slots int
+	// Poll is the pause while there is nothing to do (1 second).
+	Poll time.Duration
+	// Lease is how long a job stays with a worker that stopped (1 minute). A live one renews it.
+	Lease time.Duration
+	// RetryPause is the pause after the first failure. It grows with each attempt (5 seconds).
+	RetryPause time.Duration
+	// Keep is how long finished jobs stay for a person to look at (7 days).
+	Keep time.Duration
+}
+
+func orDefault[T int | time.Duration](value, otherwise T) T {
+	if value <= 0 {
+		return otherwise
+	}
+	return value
+}
+
+// Run works until ctx ends, and then gives the jobs it had back to the queue.
+func (w *Worker) Run(ctx context.Context) {
+	var group sync.WaitGroup
+	for range orDefault(w.Slots, 1) {
+		group.Go(func() {
+			for ctx.Err() == nil {
+				worked, err := w.RunOne(ctx)
+				switch {
+				case err != nil && ctx.Err() == nil:
+					slog.Error("the job queue failed", standard.LogError, err)
+					sleep(ctx, 5*time.Second)
+				case !worked:
+					sleep(ctx, orDefault(w.Poll, time.Second))
+				}
+			}
+		})
+	}
+	group.Go(func() {
+		for {
+			if err := w.removeOld(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("removing finished jobs", standard.LogError, err)
+			}
+			if !sleep(ctx, time.Hour) {
+				return
+			}
+		}
+	})
+	group.Wait()
+}
+
+func (w *Worker) removeOld(ctx context.Context) error {
+	_, err := w.Pool.Exec(
+		ctx,
+		`DELETE FROM meta_queue_jobs WHERE finished_at < now() - $1 * interval '1 second'`,
+		orDefault(w.Keep, 7*24*time.Hour).Seconds(),
+	)
+	return err
+}
+
+// RunOne does the next job, if there is one, and reports whether there was. A job that fails is not an
+// error here.
+func (w *Worker) RunOne(ctx context.Context) (bool, error) {
+	job, err := w.claim(ctx)
+	if err != nil || job == nil {
+		return false, err
+	}
+	handler := w.Handlers[job.Kind]
+	log := slog.With(
+		"job",
+		job.ID,
+		"kind",
+		job.Kind,
+		standard.LogTenantID,
+		job.Tenant,
+		standard.LogAttempt,
+		job.Attempt,
+	)
+	started := time.Now()
+
+	last := orDefault(handler.MaxAttempts, 3)
+	cause := ErrStopped
+	if job.Attempt <= last {
+		cause = w.leased(
+			ctx,
+			*job,
+			handler,
+			func(ctx context.Context) error { return handler.Run(ctx, *job) },
+		)
+	}
+	log = log.With("ms", time.Since(started).Milliseconds())
+	var permanent permanentError
+	switch {
+	case cause == nil:
+		log.Info("job done")
+		return true, w.finish(ctx, *job, "done", nil)
+	case errors.Is(cause, errLeaseLost):
+		log.Warn("job was taken over")
+		return true, nil
+	case ctx.Err() != nil:
+		return true, w.giveBack(context.WithoutCancel(ctx), *job)
+	case job.Attempt < last && !errors.As(cause, &permanent):
+		log.Warn("job failed, it runs again later", standard.LogError, cause)
+		return true, w.retry(ctx, *job, cause)
+	}
+	log.Error("job failed", standard.LogError, cause)
+	if handler.Failed != nil {
+		if err := w.leased(ctx, *job, handler, func(ctx context.Context) error {
+			return handler.Failed(ctx, *job, cause)
+		}); err != nil {
+			log.Error("cannot tell that a job failed, trying again later", standard.LogError, err)
+			// Past its last attempt, so the next claim only calls Failed.
+			job.Attempt = max(job.Attempt, last)
+			return true, w.retry(ctx, *job, cause)
+		}
+	}
+	return true, w.finish(ctx, *job, "failed", cause)
+}
+
+// leased runs fn for the job and keeps the lease meanwhile.
+func (w *Worker) leased(
+	ctx context.Context, job Job, handler Handler, fn func(context.Context) error,
+) (err error) {
+	ctx, cancelTimeout := context.WithTimeout(
+		tenantctx.With(ctx, job.Tenant),
+		orDefault(handler.Timeout, 5*time.Minute),
+	)
+	defer cancelTimeout()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go w.renew(ctx, job, cancel)
+	// One bad input must not stop the process.
+	defer func() {
+		if cause := recover(); cause != nil {
+			slog.Error(
+				"a job panicked",
+				"job",
+				job.ID,
+				"kind",
+				job.Kind,
+				"panic",
+				cause,
+				"stack",
+				string(debug.Stack()),
+			)
+			err = fmt.Errorf("panic: %v", cause)
+		}
+	}()
+	err = fn(ctx)
+	if errors.Is(context.Cause(ctx), errLeaseLost) {
+		return errLeaseLost
+	}
+	return err
+}
+
+func (w *Worker) renew(ctx context.Context, job Job, cancel context.CancelCauseFunc) {
+	lease := orDefault(w.Lease, time.Minute)
+	for sleep(ctx, lease/3) {
+		err := w.update(
+			ctx,
+			job,
+			`available_at = now() + $3 * interval '1 second'`,
+			lease.Seconds(),
+		)
+		if errors.Is(err, errLeaseLost) {
+			cancel(errLeaseLost)
+			return
+		}
+	}
+}
+
+// claim takes the next job, nil when none is ready. Tenants take turns: the one whose last job started
+// longest ago comes first, so many jobs of one do not hold up another.
+func (w *Worker) claim(ctx context.Context) (*Job, error) {
+	kinds := make([]string, 0, len(w.Handlers))
+	for kind := range w.Handlers {
+		kinds = append(kinds, kind)
+	}
+	const ready = `status IN ('queued', 'running') AND available_at <= now() AND kind = ANY($1)`
+	rows, err := w.Pool.Query(ctx, `
+		UPDATE meta_queue_jobs SET status = 'running', attempts = attempts + 1, lease_token = $2,
+			started_at = clock_timestamp(), available_at = now() + $3 * interval '1 second'
+		WHERE id = (
+			SELECT jobs.id FROM meta_queue_jobs jobs JOIN (
+				SELECT waiting.tenant_id, (
+					SELECT max(started_at) FROM meta_queue_jobs past WHERE past.tenant_id = waiting.tenant_id
+				) AS last
+				FROM (SELECT DISTINCT tenant_id FROM meta_queue_jobs WHERE `+ready+`) waiting
+			) turns USING (tenant_id)
+			WHERE `+ready+`
+			ORDER BY turns.last NULLS FIRST, jobs.created_at, jobs.id
+			LIMIT 1 FOR UPDATE OF jobs SKIP LOCKED
+		)
+		RETURNING id, tenant_id, kind, payload, attempts, lease_token`,
+		kinds, uuid.New(), orDefault(w.Lease, time.Minute).Seconds())
+	if err != nil {
+		return nil, err
+	}
+	job, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (Job, error) {
+		var j Job
+		err := row.Scan(&j.ID, &j.Tenant, &j.Kind, &j.Payload, &j.Attempt, &j.lease)
+		return j, err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &job, nil
+}
+
+func (w *Worker) finish(ctx context.Context, job Job, status string, cause error) error {
+	return ignoreLost(w.update(
+		ctx,
+		job,
+		`status = $3, last_error = $4, lease_token = NULL, finished_at = now()`,
+		status,
+		errorText(cause),
+	))
+}
+
+func (w *Worker) retry(ctx context.Context, job Job, cause error) error {
+	pause := time.Duration(job.Attempt) * orDefault(w.RetryPause, 5*time.Second)
+	return ignoreLost(w.update(
+		ctx,
+		job,
+		`status = 'queued', last_error = $3, lease_token = NULL, attempts = $4,
+			available_at = now() + $5 * interval '1 second'`,
+		errorText(cause),
+		job.Attempt,
+		pause.Seconds(),
+	))
+}
+
+// giveBack is for a worker that stops: the attempt does not count.
+func (w *Worker) giveBack(ctx context.Context, job Job) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return ignoreLost(w.update(
+		ctx,
+		job,
+		`status = 'queued', lease_token = NULL, attempts = attempts - 1, available_at = now()`,
+	))
+}
+
+// update changes a job that is still this worker's.
+func (w *Worker) update(ctx context.Context, job Job, set string, args ...any) error {
+	tag, err := w.Pool.Exec(
+		ctx,
+		`UPDATE meta_queue_jobs SET `+set+` WHERE id = $1 AND lease_token = $2`,
+		append([]any{job.ID, job.lease}, args...)...,
+	)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errLeaseLost
+	}
+	return err
+}
+
+func ignoreLost(err error) error {
+	if errors.Is(err, errLeaseLost) {
+		return nil
+	}
+	return err
+}
+
+func errorText(err error) *string {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	return &text
+}
