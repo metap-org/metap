@@ -302,3 +302,60 @@ func TestACounterThatGoesBackwardsMeansACloneAndZeroZeroDoesNot(t *testing.T) {
 }
 
 func errorsIs(err, target error) bool { return errors.Is(err, target) }
+
+func TestAWorkspaceAtItsOwnAddressHasItsOwnKeys(t *testing.T) {
+	const acme, other = "https://acme.shops.example", "https://other.shops.example"
+	base, err := webauthn.New(webauthn.Config{
+		RPID:          "shops.example",
+		RPDisplayName: "Shops",
+		Origins:       []string{"https://shops.example"},
+	})
+	require.NoError(t, err)
+	there, ok := webauthn.At(base, acme).(*webauthn.Ceremonies)
+	require.True(t, ok)
+
+	u := person()
+	key := webauthntest.New("acme.shops.example", acme)
+	u.Credentials = []webauthn.Credential{register(t, there, u, key)}
+	signIn := func(rp webauthn.Ceremony) error {
+		opts, session, err := rp.BeginLogin(u)
+		require.NoError(t, err)
+		answer, err := key.Assert(opts)
+		if err != nil {
+			return err
+		}
+		_, err = rp.FinishLogin(u, session, answer)
+		return err
+	}
+	require.NoError(t, signIn(there))
+	require.Error(t, signIn(webauthn.At(base, other)), "another workspace")
+	require.Error(t, signIn(base), "the address of the deployment")
+}
+
+func TestWorkspacesShareTheRelyingPartyThatWasConfigured(t *testing.T) {
+	base, err := webauthn.New(webauthn.Config{
+		RPID:          "shops.example",
+		RPDisplayName: "Shops",
+		Origins:       []string{"https://shops.example"},
+		Shared:        true,
+	})
+	require.NoError(t, err)
+	for origin, id := range map[string]string{
+		"https://acme.shops.example": "shops.example",
+		"https://acme.example.net":   "acme.example.net",
+		"https://notshops.example":   "notshops.example",
+	} {
+		there, ok := webauthn.At(base, origin).(*webauthn.Ceremonies)
+		require.True(t, ok)
+		register(t, there, person(), webauthntest.New(id, origin))
+	}
+}
+
+func TestAnAddressWithoutARelyingPartyKeepsTheConfiguredOne(t *testing.T) {
+	base := relyingParty(t)
+	assert.Same(t, base, webauthn.At(base, ""))
+	assert.Same(t, base, webauthn.At(base, origin))
+	assert.Same(t, base, webauthn.At(base, "http://acme.example.net"), "http outside localhost")
+	assert.NotSame(t, base, webauthn.At(base, "http://acme.localhost:5180"))
+	assert.Nil(t, webauthn.At(nil, origin), "security keys are off")
+}

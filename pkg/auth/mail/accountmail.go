@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // mailTime is how a deadline reads in an email.
@@ -78,6 +80,17 @@ func (m *Mailer) Link(path, token string) string {
 		base = strings.TrimRight(m.cfg.PublicURL, "/")
 	}
 	return base + path + "?token=" + url.QueryEscape(token)
+}
+
+// LinkAt is Link to the address of the workspace the request came in on, when it has one of its own
+// (tenantctx.Origin): its link does not work at the address of the whole deployment.
+func LinkAt(ctx context.Context, m interface {
+	Link(path, token string) string
+}, path, token string) string {
+	if origin := tenantctx.Origin(ctx); origin != "" {
+		return New(Config{PublicURL: origin}).Link(path, token)
+	}
+	return m.Link(path, token)
 }
 
 // Invitation is what an invitation email says.

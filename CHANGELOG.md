@@ -22,6 +22,10 @@ Cộng thêm, tương thích với 1.2.x; không có migration mới.
 - **`app.Options.TenantSecrets`** (và `BootstrapOptions`): service tự đặt nơi tra chuỗi kết nối của tenant, ví dụ `dsn.NewStore` của `tenant-manager`.
 - **Tenant theo hostname:** request không có `X-Tenant-ID` hợp lệ thuộc về workspace mà `Host` nêu (`Options.Lifecycle.TenantForHostname`, nhớ 30 giây), không có mới dùng tenant mặc định.
   Tra cứu lỗi thì request không có tenant, không rơi về mặc định. Service không đặt `Lifecycle` thì như trước.
+- **Workspace có địa chỉ riêng:** request tới địa chỉ mà `Lifecycle` nhận ra thì link đặt lại mật khẩu và link mời trong mail trỏ về đúng địa chỉ đó (scheme và cổng theo
+  `PUBLIC_APP_URL`), và khóa bảo mật, passkey dùng được ở đó mà không cần thêm vào `WEBAUTHN_ORIGINS`. RP ID là hostname của workspace; nếu đặt `WEBAUTHN_RP_ID` là domain cha
+  thì các workspace dưới nó dùng chung RP ID đó. Request nêu tenant bằng `X-Tenant-ID` thì như trước. Link hủy xóa workspace vẫn dùng `PUBLIC_APP_URL`, vì địa chỉ của workspace
+  đang chờ xóa không còn hoạt động. API mới: `tenantctx.WithOrigin`, `tenantctx.Origin`, `mail.LinkAt`, `webauthn.At`, `webauthn.Config.Shared`.
 
 ### Sửa đổi
 

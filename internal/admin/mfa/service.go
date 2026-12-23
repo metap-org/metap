@@ -24,6 +24,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // AssertionVerifier turns the authenticator's assertion into the credential as it must now be stored,
@@ -174,6 +175,11 @@ func (s *Service) WithEnabled(f func(ctx context.Context, tenant uuid.UUID) bool
 // available is whether the caller may register a key now.
 func (s *Service) available(ctx context.Context, c kernel.Caller) bool {
 	return s.ceremony != nil && (s.enabled == nil || s.enabled(ctx, c.Tenant))
+}
+
+// relyingParty is the ceremony for the address the request came in on: a key works on one site only.
+func (s *Service) relyingParty(ctx context.Context) webauthn.Ceremony {
+	return webauthn.At(s.ceremony, tenantctx.Origin(ctx))
 }
 
 // WithWebAuthn turns security keys on with the given relying party and returns s.
@@ -461,9 +467,9 @@ func (s *Service) BeginWebauthn(
 		return nil, err
 	}
 	passkey := req != nil && req.Passkey
-	begin := s.ceremony.BeginRegistration
+	begin := s.relyingParty(ctx).BeginRegistration
 	if passkey {
-		begin = s.ceremony.BeginPasskeyRegistration
+		begin = s.relyingParty(ctx).BeginPasskeyRegistration
 	}
 	options, session, err := begin(u)
 	if err != nil {
@@ -508,7 +514,7 @@ func (s *Service) ConfirmWebauthn(
 			Proof{Password: req.Password, Code: req.Code},
 			name,
 			func(session []byte, _ []webauthn.Credential) (webauthn.Credential, error) {
-				cred, err := s.ceremony.FinishRegistration(u, session, req.Credential)
+				cred, err := s.relyingParty(ctx).FinishRegistration(u, session, req.Credential)
 				if err != nil || s.keyPolicy == nil {
 					return cred, err
 				}
@@ -611,7 +617,7 @@ func (s *Service) StepUpOptions(ctx context.Context) (*WebauthnRegistrationOptio
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.ceremony.BeginLogin(u)
+	options, session, err := s.relyingParty(ctx).BeginLogin(u)
 	if errors.Is(err, webauthn.ErrNoCredentials) {
 		return nil, mapErr(webauthn.ErrVerification)
 	}
@@ -643,7 +649,7 @@ func (s *Service) StepUp(ctx context.Context, req *WebauthnAssertion) (*Webauthn
 		ctx,
 		id,
 		func(session []byte, _ []webauthn.Credential) (webauthn.Credential, error) {
-			return s.ceremony.FinishLogin(u, session, req.Credential)
+			return s.relyingParty(ctx).FinishLogin(u, session, req.Credential)
 		},
 		s.now(),
 	)

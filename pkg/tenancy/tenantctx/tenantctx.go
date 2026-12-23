@@ -41,3 +41,26 @@ func Or(ctx context.Context, tenant uuid.UUID) uuid.UUID {
 	}
 	return From(ctx)
 }
+
+type originKey struct{}
+
+type originOf struct {
+	tenant uuid.UUID
+	origin string
+}
+
+// WithOrigin returns ctx carrying the web origin (scheme://host[:port]) of tenant's own address, on which
+// the request came in. The caller must have looked the host up: a Host header alone proves nothing.
+func WithOrigin(ctx context.Context, tenant uuid.UUID, origin string) context.Context {
+	return context.WithValue(ctx, originKey{}, originOf{tenant: tenant, origin: origin})
+}
+
+// Origin is the web origin of the address the request came in on, "" when that is not an address of the
+// tenant ctx carries: a request to one tenant's address that acts on another gets no origin.
+func Origin(ctx context.Context) string {
+	o, _ := ctx.Value(originKey{}).(originOf)
+	if o.tenant == uuid.Nil || o.tenant != From(ctx) {
+		return ""
+	}
+	return o.origin
+}
