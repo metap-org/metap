@@ -38,7 +38,7 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	}, tenantList{}
 	add := func(ref string, status tenancy.TenantStatus) uuid.UUID {
 		id, strategy := uuid.New(), tenancy.DedicatedDbStrategy(ref)
-		dsns.dsn[ref] = testkit.NewDatabaseURL(t) + "&pool_max_conns=2"
+		dsns.dsn[ref] = testkit.NewDatabaseURL(t)
 		registry.Set(id, tenancy.TenantRouting{
 			Status:   status,
 			Strategy: strategy,
