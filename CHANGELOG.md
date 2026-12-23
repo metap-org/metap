@@ -24,6 +24,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
   thì không có việc nào. Việc đi qua outbox của tenant tới một bảng trong database của service (`meta_queue_jobs`), nên worker chỉ hỏi một database. Service khai báo cách làm từng loại việc bằng
   `app.Options.Jobs`; `JOBS_SLOTS` là số việc chạy cùng lúc trong tiến trình (mặc định 1, 0 = không chạy ở đây). Có thử lại, giới hạn thời gian, nhận lại việc của worker đã chết, báo cho sản phẩm khi việc hỏng hẳn
   (`Handler.Failed`), và các tenant thay phiên nhau. Không cần RabbitMQ. Một việc có thể chạy hơn một lần, nên handler phải cho cùng kết quả khi chạy lại.
+- **Link ký sẵn cho file, `storage.Linker`:** trình duyệt tải lên và tải xuống thẳng với kho S3, byte không đi qua service. Link upload chỉ nhận đúng một PUT với đúng số byte và `Content-Type`;
+  link luôn nằm trong phần của tenant và hết hạn theo thời gian nơi gọi đặt. `s3store` có thêm `PublicEndpointURL` (địa chỉ kho mà trình duyệt thấy) và `EnsureBucket`. `storage.ObjectStore` không đổi.
 - **`app.Options.TenantSecrets`** (và `BootstrapOptions`): service tự đặt nơi tra chuỗi kết nối của tenant, ví dụ `dsn.NewStore` của `tenant-manager`.
 - **Tenant theo hostname:** request không có `X-Tenant-ID` hợp lệ thuộc về workspace mà `Host` nêu (`Options.Lifecycle.TenantForHostname`, nhớ 30 giây), không có mới dùng tenant mặc định.
   Tra cứu lỗi thì request không có tenant, không rơi về mặc định. Service không đặt `Lifecycle` thì như trước.
