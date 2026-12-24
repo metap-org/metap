@@ -260,7 +260,12 @@ func (r *Router) resolve(ctx context.Context, tenantID uuid.UUID) (TenantStrateg
 // Limit is what the registry allows this tenant of name, or otherwise when it says nothing. It comes from the
 // same memory as the routing, so a change applies within half a minute. A registry that cannot be read gives
 // otherwise: whoever goes on to the tenant's data gets that error there.
-func (r *Router) Limit(ctx context.Context, tenantID uuid.UUID, name string, otherwise int64) int64 {
+func (r *Router) Limit(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	name string,
+	otherwise int64,
+) int64 {
 	routing, err := r.registry.Get(ctx, tenantID)
 	if err != nil || routing == nil {
 		return otherwise

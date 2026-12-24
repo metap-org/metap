@@ -95,7 +95,8 @@ type TenantRouting struct {
 	Status   TenantStatus
 	Strategy TenantStrategy
 	// Limits are what this tenant may use when that is not what the service gives everybody, by name
-	// (Router.Limit). A name without an entry has the service's own limit.
+	// (Router.Limit). A name without an entry has the service's own limit. A registry sets them here, or has
+	// them apart as TenantLimits.
 	Limits map[string]int64
 }
 

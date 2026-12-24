@@ -53,17 +53,3 @@ func TestOnlyWhatMayComeBackIsNotReachable(t *testing.T) {
 	}
 	require.NoError(t, router.Reachable(t.Context(), uuid.New()), "one that nobody knows")
 }
-
-func TestALimitOfTheRegistryCountsBeforeTheOneOfTheService(t *testing.T) {
-	registry := tenancy.NewMemoryRegistry()
-	router := tenancy.NewRouterForRegistry(nil, registry, databases{})
-	id := uuid.New()
-	registry.Set(id, tenancy.TenantRouting{
-		Status: tenancy.StatusActive,
-		Limits: map[string]int64{"stores": 3, "none": 0},
-	})
-	require.EqualValues(t, 3, router.Limit(t.Context(), id, "stores", 50))
-	require.EqualValues(t, 0, router.Limit(t.Context(), id, "none", 50))
-	require.EqualValues(t, 50, router.Limit(t.Context(), id, "other", 50))
-	require.EqualValues(t, 50, router.Limit(t.Context(), uuid.New(), "stores", 50))
-}

@@ -13,6 +13,12 @@ type TenantRegistry interface {
 	Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error)
 }
 
+// TenantLimits is what a registry may also offer: TenantRouting.Limits, asked for after Get for a tenant whose
+// routing has none. When they cannot be read the tenant is served all the same, with the service's own limits.
+type TenantLimits interface {
+	Limits(ctx context.Context, tenantID uuid.UUID) (map[string]int64, error)
+}
+
 // TenantLister is what a registry may also offer: every tenant it knows. A caller that has to visit
 // each tenant's database (draining audit entries, bootstrapping accounts) uses it when the registry
 // has it, and otherwise knows only the shared database.

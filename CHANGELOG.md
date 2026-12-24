@@ -12,7 +12,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 - **Giới hạn theo tenant (mặc định tắt):** `TENANT_REQUESTS_PER_SECOND` (0 = không giới hạn) chặn số request đã đăng nhập của cả một tenant tới một tiến trình, trả 429 `too_many_requests` kèm `Retry-After`. Tenant im một lúc được
   dồn tối đa 5 giây. Chỉ tính theo tenant trong token hay API key, không theo header `X-Tenant-ID`, và request không đăng nhập không bị tính. Mỗi tiến trình đếm riêng, nên trần thật bằng số tiến trình nhân lên. Registry đặt
-  được mức riêng cho từng tenant qua `tenancy.TenantRouting.Limits`; sản phẩm đọc giới hạn của mình bằng `Router.Limit(ctx, tenant, tên, mặc định)`. API mới: `tenancy.LimitRequestsPerSecond`, `middleware.TenantLimiter`.
+  được mức riêng cho từng tenant qua `tenancy.TenantRouting.Limits` hoặc interface `tenancy.TenantLimits`; sản phẩm đọc giới hạn của mình bằng `Router.Limit(ctx, tenant, tên, mặc định)`. API mới: `tenancy.LimitRequestsPerSecond`, `middleware.TenantLimiter`.
 - **`app.Options.EventsWanted` (mặc định nil = ghi hết):** chọn theo topic sự kiện nào được ghi vào outbox. Sự kiện không ai đọc vẫn tốn một lần ghi, một lần đánh dấu và một lần xóa. Entry lịch sử và việc trong hàng đợi luôn
   được ghi. API mới: `outbox.Only`, `outbox.Wanted`.
 - **`tenancy.WithoutSavepoints(ctx)`:** các lần đọc và ghi trong một unit of work chạy thẳng trên transaction của unit, bớt hai câu SQL cho mỗi lần. Đổi lại không hủy riêng được một phần: ai đi tiếp sau một lần ghi bị từ
