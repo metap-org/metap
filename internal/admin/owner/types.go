@@ -57,4 +57,7 @@ type OwnerStatus struct {
 	OwnerEmail    string `json:"ownerEmail"    required:"false"`
 	// Set while a recovery is pending.
 	PendingRecovery *OwnerRecovery `json:"pendingRecovery" required:"false"`
+	// What the owner types to delete the workspace. Empty when this deployment manages no workspaces, and
+	// then it cannot delete one.
+	WorkspaceName string `json:"workspaceName" required:"false"`
 }

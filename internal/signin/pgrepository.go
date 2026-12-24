@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // IdentityPool is the database accounts are in: tenancy.IdentityDB, or one pool.
@@ -460,20 +462,41 @@ func (s *PgSignInRepository) ResetPassword(
 	return err
 }
 
-func (s *PgSignInRepository) ConsumeDeletionCancelToken(
+func (s *PgSignInRepository) CancelDeletionWithToken(
 	ctx context.Context,
 	token string,
 	now time.Time,
-) (uuid.UUID, error) {
-	return identity.ConsumeDeletionCancelToken(ctx, s.pool, token, now)
-}
-
-func (s *PgSignInRepository) CancelDeletion(
-	ctx context.Context,
-	tenant uuid.UUID,
-	now time.Time,
 ) error {
-	return s.lifecycle.CancelDeletion(ctx, tenant, now)
+	db := s.pool
+	named := identity.TenantOfCancelToken(token)
+	if named != uuid.Nil {
+		// The workspace is suspended, so s.pool would refuse it.
+		pool, err := s.router.IdentityPoolToReopen(ctx, named)
+		if _, refused := errors.AsType[*tenancy.RouterError](err); refused {
+			return identity.ErrCancelInvalid // deleted meanwhile, or never there
+		}
+		if err != nil {
+			return err
+		}
+		db = pool
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	tenant, err := identity.ConsumeDeletionCancelToken(ctx, tx, token, now)
+	if err != nil {
+		return err
+	}
+	if tenant == uuid.Nil {
+		tenant = tenantctx.From(ctx) // a link from before they named their workspace
+	}
+	cancelled := s.lifecycle.CancelDeletion(ctx, tenant, now)
+	if cancelled != nil && !errors.Is(cancelled, tenancy.ErrWrongState) {
+		return cancelled
+	}
+	return errors.Join(cancelled, tx.Commit(ctx))
 }
 
 func (s *PgSignInRepository) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {

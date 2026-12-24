@@ -102,6 +102,17 @@ type PartsLinker interface {
 	AbortParts(ctx context.Context, tenantID uuid.UUID, key, uploadID string) error
 }
 
+// TenantRemover finds and removes everything that tenants stored, for tenants that were deleted. It cannot be
+// undone, and it does not ask who the tenant is: the caller does.
+type TenantRemover interface {
+	// StoredTenants lists the tenants that have an object or an unfinished upload. uuid.Nil is never in it.
+	// It may name a tenant that has nothing any more: SeaweedFS keeps the empty folders.
+	StoredTenants(ctx context.Context) ([]uuid.UUID, error)
+	// DeleteTenant removes all of a tenant and returns how many objects it had. After a failure call it again.
+	// uuid.Nil is refused.
+	DeleteTenant(ctx context.Context, tenantID uuid.UUID) (objects int, err error)
+}
+
 // Part is what a link of PartsLinker accepts: one PUT of exactly Size bytes.
 type Part struct {
 	UploadID string

@@ -2,6 +2,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,6 +27,27 @@ func (r *Router) IdentityPool(ctx context.Context, tenant uuid.UUID) (*pgxpool.P
 		return r.sharedPool, nil
 	}
 	return r.PoolFor(ctx, tenant)
+}
+
+// IdentityPoolToReopen is IdentityPool for what reopens a tenant, such as the emailed link that cancels its
+// deletion: it also gives the pool of a suspended tenant. Nothing else may use it, as a suspended tenant is not
+// served.
+func (r *Router) IdentityPoolToReopen(
+	ctx context.Context,
+	tenant uuid.UUID,
+) (*pgxpool.Pool, error) {
+	pool, err := r.IdentityPool(ctx, tenant)
+	if refused, ok := errors.AsType[*RouterError](err); !ok || refused.Kind != ErrTenantSuspended {
+		return pool, err
+	}
+	routing, err := r.registry.Get(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if routing == nil || routing.Status != StatusSuspended && routing.Status != StatusActive {
+		return nil, &RouterError{Kind: ErrTenantDeleted}
+	}
+	return r.poolOf(ctx, routing.Strategy)
 }
 
 // IdentityDB runs statements on the IdentityPool of the tenant in the context (tenantctx).

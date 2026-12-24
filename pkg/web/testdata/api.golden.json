@@ -789,6 +789,9 @@
           },
           "pendingRecovery": {
             "$ref": "#/components/schemas/OwnerRecovery"
+          },
+          "workspaceName": {
+            "type": "string"
           }
         },
         "type": "object"

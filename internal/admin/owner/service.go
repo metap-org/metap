@@ -135,7 +135,7 @@ func (s *Service) status(ctx context.Context, tenant uuid.UUID) (*OwnerStatus, e
 	if err != nil {
 		return nil, err
 	}
-	out := &OwnerStatus{}
+	out := &OwnerStatus{WorkspaceName: s.repo.TenantName(ctx, tenant)}
 	if owner != uuid.Nil {
 		out.OwnerMemberId = owner.String()
 		if m, err := s.repo.Member(ctx, tenant, owner); err == nil {
@@ -281,23 +281,12 @@ func (s *Service) RequestWorkspaceDeletion(
 		return nil, err
 	}
 	now := s.journal.Now()
-	if err := s.repo.ScheduleDeletion(
-		ctx,
-		c.Tenant,
-		now,
-		tenancy.DefaultDeletionRetention,
-	); err != nil {
-		if errors.Is(err, tenancy.ErrWrongState) {
-			return nil, kernel.Err(
-				http.StatusConflict,
-				errcode.ValidationFailed,
-				"A deletion is already scheduled for this workspace.",
-			)
-		}
-		return nil, kernel.TenantErr(err)
-	}
 	effective := now.Add(tenancy.DefaultDeletionRetention)
+	// Everything the tenant's own database has to say comes first: once the deletion is scheduled the tenant is
+	// suspended, and its database may be refused from then on.
+	admins, requestedBy := s.deletionRecipients(ctx, c)
 	var token string
+	scheduled := false
 	err = s.journal.Change(
 		ctx,
 		c,
@@ -306,19 +295,33 @@ func (s *Service) RequestWorkspaceDeletion(
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
 			var err error
-			token, err = s.repo.CancelToken(ctx, c.Tenant, effective)
-			return map[string][2]any{"deletionRequested": {false, true}}, err
+			if token, err = s.repo.CancelToken(ctx, c.Tenant, effective); err != nil {
+				return nil, err
+			}
+			if err := s.repo.ScheduleDeletion(
+				ctx,
+				c.Tenant,
+				now,
+				tenancy.DefaultDeletionRetention,
+			); err != nil {
+				return nil, scheduleErr(err)
+			}
+			scheduled = true
+			return map[string][2]any{"deletionRequested": {false, true}}, nil
 		},
 	)
 	if err != nil {
-		// Without a way to cancel, do not leave the workspace scheduled.
-		_ = s.repo.CancelDeletion(ctx, c.Tenant, now)
+		if scheduled {
+			// Without a way to cancel, do not leave the workspace scheduled.
+			_ = s.repo.CancelDeletion(context.WithoutCancel(ctx), c.Tenant, now)
+		}
 		return nil, err
 	}
 	link := s.cancelLink(token)
 	out := &WorkspaceDeletion{EffectiveAt: kernel.FormatTime(&effective)}
-	sent := s.sendDeletionNotices(ctx, c, mail.WorkspaceDeletionNotice{
+	sent := s.sendDeletionNotices(ctx, admins, mail.WorkspaceDeletionNotice{
 		TenantName:  name,
+		RequestedBy: requestedBy,
 		EffectiveAt: effective,
 		CancelLink:  link,
 	})
@@ -326,6 +329,17 @@ func (s *Service) RequestWorkspaceDeletion(
 		out.CancelLink = link
 	}
 	return out, nil
+}
+
+func scheduleErr(err error) error {
+	if errors.Is(err, tenancy.ErrWrongState) {
+		return kernel.Err(
+			http.StatusConflict,
+			errcode.ValidationFailed,
+			"A deletion is already scheduled for this workspace.",
+		)
+	}
+	return kernel.TenantErr(err)
 }
 
 // stepUp asks the caller who is already signed in to prove it is them again before something that
@@ -371,22 +385,30 @@ func (s *Service) cancelLink(token string) string {
 	return (*mail.Mailer)(nil).Link("/cancel-deletion", token)
 }
 
-// sendDeletionNotices mails every active admin and returns how many mails went out.
-func (s *Service) sendDeletionNotices(
+// deletionRecipients is whom to mail about a deletion, and who asks for it. Nobody without a mailer.
+func (s *Service) deletionRecipients(
 	ctx context.Context,
 	c kernel.Caller,
-	notice mail.WorkspaceDeletionNotice,
-) int {
+) (admins []identity.Member, requestedBy string) {
 	if s.notify == nil || !s.notify.Configured() {
-		return 0
+		return nil, ""
 	}
 	if m, err := s.repo.Member(ctx, c.Tenant, c.Self); err == nil {
-		notice.RequestedBy = m.Email
+		requestedBy = m.Email
 	}
 	admins, err := s.repo.ActiveAdmins(ctx, c.Tenant)
 	if err != nil {
-		return 0
+		return nil, requestedBy
 	}
+	return admins, requestedBy
+}
+
+// sendDeletionNotices mails every admin and returns how many mails went out.
+func (s *Service) sendDeletionNotices(
+	ctx context.Context,
+	admins []identity.Member,
+	notice mail.WorkspaceDeletionNotice,
+) int {
 	sent := 0
 	for _, a := range admins {
 		notice.To = a.Email
