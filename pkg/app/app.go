@@ -217,6 +217,11 @@ func Run(ctx context.Context, opts Options) error {
 		policies.LoadContextPolicies,
 		env.Seconds("POLICY_CACHE_TTL_SECONDS", 45*time.Second),
 	)
+	// Off by default: a record- or field-level policy changed by another process then applies at once.
+	if matrix, ok := policyStore.(*permission.MatrixStore); ok &&
+		env.Bool("POLICY_CACHE_SNAPSHOTS") {
+		matrix.CacheSnapshots()
+	}
 	permissions := permission.NewPermissionService(policyStore)
 
 	tokens, err := BuildTokenAuth(ctx, appCfg)
