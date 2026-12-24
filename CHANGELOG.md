@@ -10,6 +10,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`queue.EventAt`:** hẹn một việc chạy vào lúc sau, ví dụ dọn file mà tới lúc đó vẫn chưa ai dùng. Không hủy được, nên việc phải tự xem mình còn cần không. Tuổi của việc tính từ giờ hẹn. Worker và relay phải là bản mới
+  trước khi dùng: relay cũ bỏ qua giờ hẹn và cho chạy ngay. Không cần migration.
 - **`TENANT_REGISTRY_STALE_SECONDS` (mặc định 0 = tắt):** khi không đọc được danh sách tenant, dùng tiếp câu trả lời cuối cùng trong ngần ấy giây, thay vì mọi request của mọi tenant nhận 503 sau 30 giây. Áp dụng cho tenant
   đang hoạt động và cho hostname đã biết. Đổi lại, tenant bị tạm ngưng trong lúc đó vẫn mở thêm tối đa bằng thời hạn này. Tiến trình vừa khởi động chưa nhớ gì nên không được lợi. API mới: `tenancy.RegistryCache.KeepWhileAway`.
 - **`OUTBOX_IDLE_POLL_SECONDS` (mặc định 0 = như cũ):** mỗi tiến trình hỏi outbox của mọi database đang mở hai lần mỗi `AUDIT_DRAIN_POLL_MS`, dù không ai ghi gì. Khi đặt, nó chỉ hỏi dày trong vài giây sau khi chính nó ghi vào
@@ -33,6 +35,9 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 - **`app.Options.KeepJobsOfClosedTenants` (mặc định tắt):** việc của tenant bị tạm ngưng hay hết hạn nằm chờ đến khi tenant mở lại, bao lâu cũng được, và không mất lượt thử. Khi tắt, việc vẫn chạy, dùng hết lượt thử trong khoảng một
   phút rồi hỏng. Khi bật, việc của tenant đã xóa kết thúc là `failed` mà không gọi `Handler.Failed`, và mọi việc nằm chờ khi không đọc được danh sách tenant (tối đa một ngày). Việc càng cũ càng được hỏi thưa, tối đa 15 phút một lần,
   nên có thể chạy trễ chừng đó sau khi mở lại. Việc đang chờ vẫn được tính trong `metap_jobs_open`. API mới: `queue.ErrTenantClosed`, `queue.ErrTenantGone`.
+- **`s3store` đọc, ghi file lớn theo luồng và nhận upload từng phần:** `storage.Streamer` (`Open`, `PutStream`) không giữ cả file trong bộ nhớ, nên không vướng `MaxGetBytes`. `storage.PartsLinker` (`StartParts`, `PartURL`,
+  `FinishParts`, `AbortParts`) cấp link cho trình duyệt gửi từng phần của một file, phần nào lỗi thì gửi lại phần đó. Trình duyệt không phải đọc `ETag`, nên bucket không cần thêm quy tắc CORS. Hai interface riêng: `ObjectStore`
+  không đổi. Upload bỏ dở vẫn chiếm chỗ: gọi `AbortParts`, hoặc đặt lifecycle rule cho bucket.
 - **`GET /preferences` có `chosen`:** `false` khi người dùng chưa từng chọn ngôn ngữ và `locale` chỉ là mặc định, để giao diện theo ngôn ngữ của trình duyệt. API mới: `identity.ChosenLocale`.
 - **JQL có trường `id`:** `id IN ("…", "…")` đọc nhiều bản ghi đã biết id bằng một request, ví dụ các nhóm mà `aggregate` trả về.
 - **`IDENTITY_IN_TENANT_DATABASE` (mặc định tắt):** khi bật, tài khoản, phiên, API key, thành viên và audit trail của một tenant nằm trong database riêng của tenant đó

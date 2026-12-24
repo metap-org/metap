@@ -98,6 +98,38 @@ func TestARolledBackChangeAsksForNothing(t *testing.T) {
 	require.Zero(t, n)
 }
 
+func TestAJobForLaterWaitsUntilThen(t *testing.T) {
+	ctx, db := t.Context(), testkit.NewPostgres(t)
+	for name, at := range map[string]time.Time{
+		"late": time.Now().Add(-time.Hour), "later": time.Now().Add(time.Hour),
+	} {
+		event, err := queue.EventAt(uuid.New(), "render", uuid.New(), picture{Name: name}, at)
+		require.NoError(t, err)
+		tx, err := db.Begin(ctx)
+		require.NoError(t, err)
+		require.NoError(t, events.Emit(ctx, tx, event))
+		require.NoError(t, tx.Commit(ctx))
+	}
+	n, err := queue.Move(ctx, db, db, 10)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	var done []string
+	w := &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{
+		"render": {Run: func(_ context.Context, job queue.Job) error {
+			var got picture
+			err := job.Decode(&got)
+			done = append(done, got.Name)
+			return err
+		}},
+	}}
+	runOne(t, w, true)
+	runOne(t, w, false)
+	require.Equal(t, []string{"late"}, done)
+	ready(t, db)
+	runOne(t, w, true)
+	require.Equal(t, []string{"late", "later"}, done)
+}
+
 func TestAFailedJobRunsAgainAndThenTellsItsRecord(t *testing.T) {
 	db := testkit.NewPostgres(t)
 	ask(t, db, db, uuid.New(), "tee")
