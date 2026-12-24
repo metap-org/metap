@@ -167,6 +167,18 @@ func (r *Router) ConnectDedicated(ctx context.Context, strategy TenantStrategy) 
 	if strategy.Kind != StrategyDedicatedDb {
 		return nil, errors.New("the tenant has no database of its own")
 	}
+	cfg, err := r.DedicatedConfig(ctx, strategy)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.ConnectConfig(ctx, cfg)
+}
+
+// DedicatedConfig is how ConnectDedicated connects. It tells the server of a database without asking it.
+func (r *Router) DedicatedConfig(
+	ctx context.Context,
+	strategy TenantStrategy,
+) (*pgx.ConnConfig, error) {
 	creds, err := r.secretStore.DbCredentials(ctx, strategy.DsnSecretRef)
 	if err != nil {
 		return nil, err
@@ -176,7 +188,7 @@ func (r *Router) ConnectDedicated(ctx context.Context, strategy TenantStrategy) 
 	if err != nil {
 		return nil, err
 	}
-	return pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	return cfg.ConnConfig, nil
 }
 
 // schemaPool looks up (or opens and caches) a pool whose every connection has search_path set to

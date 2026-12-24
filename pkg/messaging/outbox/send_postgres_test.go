@@ -106,22 +106,34 @@ func TestSendMarksWhatTheBrokerTook(t *testing.T) {
 	require.Equal(t, 3, b.calls, "the broker hears nothing when there are no events")
 }
 
-func TestARoundStopsAtTheBroker(t *testing.T) {
+func TestADatabaseThatFailsDoesNotStopTheOthers(t *testing.T) {
 	one, closed, two := testkit.NewPostgres(t), testkit.NewPostgres(t), testkit.NewPostgres(t)
 	write(t, one, "a", "b", "c")
 	write(t, two, "d")
 	closed.Close()
-	b := &broker{err: errors.New("no broker")}
-	all := []*pgxpool.Pool{closed, one, two}
-	require.Equal(t, all[1:], sendRound(t.Context(), all, b, 2))
-	require.Equal(t, 1, b.calls, "the broker is the same for all")
-	b.err = nil
-	require.Empty(
+	b := &broker{}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		RunSend(ctx, func(context.Context) ([]*pgxpool.Pool, error) {
+			return []*pgxpool.Pool{closed, one, two}, nil
+		}, b, 10*time.Millisecond, 2)
+	}()
+	require.Eventually(
 		t,
-		sendRound(t.Context(), all, b, 2),
-		"one database that fails does not stop the others",
+		func() bool { return len(b.got()) == 4 },
+		10*time.Second,
+		10*time.Millisecond,
 	)
-	require.Equal(t, []string{"a", "b", "c", "d"}, b.got())
+	stop()
+	<-done
+	require.Equal(
+		t,
+		[]string{"a", "b", "d", "c"},
+		b.got(),
+		"a full batch does not keep others waiting",
+	)
 }
 
 // While the broker is away the events stay, also of a database that nobody has to look at any more.

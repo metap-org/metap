@@ -4,6 +4,9 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,4 +110,54 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	require.False(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("idle")))
 	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal, true))
 	require.True(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("idle")))
+}
+
+// A server that takes connections and never says a word costs one wait, not one for each tenant on it.
+func TestTheSweepWaitsForASilentServerOnce(t *testing.T) {
+	silent, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer silent.Close()
+	var calls atomic.Int32
+	go func() {
+		for {
+			conn, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			calls.Add(1)
+			defer conn.Close()
+		}
+	}()
+	registry := tenancy.NewMemoryRegistry()
+	dsns := dsnByRef{dsn: map[string]string{}}
+	var tenants tenantList
+	for _, name := range []string{"a", "b", "c", "fine"} {
+		dsns.dsn[name] = fmt.Sprintf(
+			"postgres://u@%s/%s?sslmode=disable&connect_timeout=1", silent.Addr(), name)
+		if name == "fine" {
+			dsns.dsn[name] = testkit.NewDatabaseURL(t)
+		}
+		tenants = append(tenants, tenancy.TenantSummary{
+			ID:       uuid.New(),
+			Status:   tenancy.StatusActive,
+			Strategy: tenancy.DedicatedDbStrategy(name),
+		})
+	}
+	fine, err := pgxpool.New(t.Context(), dsns.dsn["fine"])
+	require.NoError(t, err)
+	defer fine.Close()
+	_, err = fine.Exec(t.Context(),
+		`INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload, published_at)
+		VALUES ('x', 'x', gen_random_uuid(), '{}', now() - interval '8 days')`)
+	require.NoError(t, err)
+	router := tenancy.NewRouterForRegistry(testkit.NewPostgres(t), registry, dsns)
+	removal := outbox.Removal{Keep: 7 * 24 * time.Hour}
+	require.NoError(t, sweepOutboxes(t.Context(), router, tenants, removal, false))
+	require.EqualValues(t, 1, calls.Load())
+	var rows int
+	require.NoError(
+		t,
+		fine.QueryRow(t.Context(), `SELECT count(*) FROM meta_outbox_events`).Scan(&rows),
+	)
+	require.Zero(t, rows, "the others had their turn")
 }

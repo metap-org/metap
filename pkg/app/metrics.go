@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -220,9 +221,16 @@ func (m *serviceMetrics) sample(ctx context.Context) {
 	if events {
 		boxes["event"] = outboxSample{}
 	}
+	silent := map[string]bool{}
 	for _, pool := range append([]*pgxpool.Pool{m.service}, m.tenants()...) {
+		server := outbox.Server(pool.Config().ConnConfig)
+		if silent[server] {
+			continue
+		}
 		if err := sampleOutbox(ctx, pool, events, boxes); err != nil && ctx.Err() == nil {
 			slog.Warn("reading an outbox for the metrics", standard.LogError, err)
+			// The others of this server would take the whole limit each.
+			silent[server] = errors.Is(err, context.DeadlineExceeded)
 		}
 	}
 	m.mu.Lock()

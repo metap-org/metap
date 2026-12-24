@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +36,8 @@ type Sender interface {
 	// The messages are of one database, oldest first, and nobody else sends events of this database meanwhile. Two
 	// transactions on the same record can still come in the wrong order, as an event has the time at which its
 	// transaction began: the version in the payload tells.
+	//
+	// Calls come at the same time when the databases are on several servers.
 	Send(ctx context.Context, messages []Message) error
 }
 
@@ -111,7 +113,7 @@ func HasUnsent(ctx context.Context, db interface {
 }
 
 // RunSend sends the events of every database that pools returns, until ctx ends. A database whose batch was full
-// is asked again at once. After the broker failed nobody is asked for a while, as it is the same for all.
+// is asked again soon. After the broker failed nobody is asked for a while, as it is the same for all.
 func RunSend(
 	ctx context.Context,
 	pools func(context.Context) ([]*pgxpool.Pool, error),
@@ -119,61 +121,76 @@ func RunSend(
 	poll time.Duration,
 	batch int,
 ) {
-	var (
-		left  []*pgxpool.Pool
-		pause time.Duration
-	)
-	for ctx.Err() == nil {
-		due, err := pools(ctx)
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("listing the databases with events", standard.LogError, err)
+	var broker brokerPause
+	Rounds(ctx, pools, poll, func(ctx context.Context, pool *pgxpool.Pool) bool {
+		if !broker.wait(ctx) {
+			return true
 		}
-		for _, pool := range left {
-			if !slices.Contains(due, pool) {
-				due = append(due, pool)
-			}
+		sent, err := Send(ctx, pool, sender, batch)
+		if ctx.Err() != nil {
+			return true
 		}
-		if left = sendRound(ctx, due, sender, batch); len(left) == 0 {
-			pause = 0
-		} else {
-			pause = min(max(2*pause, sendPause), maxSendPause)
+		if errors.Is(err, errBroker) {
+			slog.Error("events wait in the outbox", standard.LogError, err)
+			broker.failed()
+			return true
+		}
+		if err != nil {
+			slog.Error(
+				"reading events",
+				"database",
+				pool.Config().ConnConfig.Database,
+				standard.LogError,
+				err,
+			)
+		}
+		if sent > 0 {
+			broker.worked()
+		}
+		if err != nil || sent > 0 {
+			Found(pool)
+		}
+		return err == nil && sent >= batch
+	})
+}
+
+// brokerPause keeps everybody from a broker that failed, longer each time.
+type brokerPause struct {
+	mu    sync.Mutex
+	pause time.Duration
+	until time.Time
+}
+
+// wait reports false when ctx ended first.
+func (b *brokerPause) wait(ctx context.Context) bool {
+	for {
+		b.mu.Lock()
+		left := time.Until(b.until)
+		b.mu.Unlock()
+		if left <= 0 {
+			return ctx.Err() == nil
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(max(poll, pause)):
+			return false
+		case <-time.After(left):
 		}
 	}
 }
 
-// sendRound sends what waits in the databases, one after the other. When the broker fails it stops, and returns
-// the databases that are left.
-func sendRound(ctx context.Context, due []*pgxpool.Pool, sender Sender, batch int) []*pgxpool.Pool {
-	for i, pool := range due {
-		for {
-			sent, err := Send(ctx, pool, sender, batch)
-			if ctx.Err() != nil {
-				return nil
-			}
-			if errors.Is(err, errBroker) {
-				slog.Error("events wait in the outbox", standard.LogError, err)
-				return due[i:]
-			}
-			if err != nil {
-				slog.Error(
-					"reading events",
-					"database",
-					pool.Config().ConnConfig.Database,
-					standard.LogError,
-					err,
-				)
-			}
-			if err != nil || sent > 0 {
-				Found(pool)
-			}
-			if err != nil || sent < batch {
-				break
-			}
-		}
+func (b *brokerPause) failed() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// Not twice for those who asked at the same time.
+	if time.Now().Before(b.until) {
+		return
 	}
-	return nil
+	b.pause = min(max(2*b.pause, sendPause), maxSendPause)
+	b.until = time.Now().Add(b.pause)
+}
+
+func (b *brokerPause) worked() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.pause, b.until = 0, time.Time{}
 }
