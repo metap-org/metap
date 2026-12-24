@@ -225,3 +225,28 @@ func TestAWorkerThatStopsGivesItsJobBack(t *testing.T) {
 	status, attempts, _ := stateOf(t, db)
 	require.Equal(t, []any{"queued", 0}, []any{status, attempts})
 }
+
+func TestEveryAttemptIsCounted(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	var outcomes []string
+	result := errors.New("not yet")
+	w := &queue.Worker{
+		Pool: db,
+		Handlers: map[string]queue.Handler{"render": {
+			Run:         func(context.Context, queue.Job) error { return result },
+			MaxAttempts: 2,
+		}},
+		Ended: func(job queue.Job, outcome string, _ time.Duration) {
+			require.Equal(t, "render", job.Kind)
+			outcomes = append(outcomes, outcome)
+		},
+	}
+	runOne(t, w, true)
+	ready(t, db)
+	runOne(t, w, true)
+	ask(t, db, db, uuid.New(), "mug")
+	result = nil
+	runOne(t, w, true)
+	require.Equal(t, []string{queue.OutcomeRetry, queue.OutcomeFailed, queue.OutcomeDone}, outcomes)
+}
