@@ -28,6 +28,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 - **`POLICY_CACHE_SNAPSHOTS` (mặc định tắt):** giữ cả policy cấp bản ghi và cấp trường trong bộ nhớ, cùng thời hạn `POLICY_CACHE_TTL_SECONDS`. Khi tắt, mỗi lần đọc hay ghi bản ghi hỏi database một lần cho mỗi
   entity; một action ghi nhiều entity hỏi nhiều lần. Đổi lại, policy cấp bản ghi hay trường do tiến trình **khác** sửa có hiệu lực trễ tối đa bằng thời hạn đó, thay vì ngay lập tức; sửa trong cùng tiến trình vẫn
   có hiệu lực ngay. API mới: `permission.MatrixStore.CacheSnapshots`.
+- **`JOBS_KINDS` (mặc định trống = mọi loại):** một tiến trình chỉ làm vài loại việc (`a,b`), hoặc làm tất cả trừ vài loại (`-a,-b`), để việc gấp không phải chờ sau việc nặng. Loại mà service không có thì tiến trình không khởi
+  động. Loại mà không tiến trình nào làm sẽ nằm chờ, xem `metap_jobs_open`.
 - **`GET /preferences` có `chosen`:** `false` khi người dùng chưa từng chọn ngôn ngữ và `locale` chỉ là mặc định, để giao diện theo ngôn ngữ của trình duyệt. API mới: `identity.ChosenLocale`.
 - **JQL có trường `id`:** `id IN ("…", "…")` đọc nhiều bản ghi đã biết id bằng một request, ví dụ các nhóm mà `aggregate` trả về.
 - **`IDENTITY_IN_TENANT_DATABASE` (mặc định tắt):** khi bật, tài khoản, phiên, API key, thành viên và audit trail của một tenant nằm trong database riêng của tenant đó
