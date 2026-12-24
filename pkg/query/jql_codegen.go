@@ -42,7 +42,7 @@ func jqlCastSuffix(t jqlFieldType) string {
 }
 
 // resolveJqlField: field name -> (SQL expression yielding that field's value, its comparison
-// type). createdAt/updatedAt are real columns on every table so they resolve first, same special
+// type). id/createdAt/updatedAt are real columns on every table so they resolve first, same special
 // case sortFieldExpression carries. Everything else must be a real entry in entity.Fields — an
 // unknown name is the one thing this whole module treats as a hard error instead of the
 // "silently ignore" convention PlanList's plain query-param filters use, since a JQL typo the
@@ -53,6 +53,8 @@ func resolveJqlField(
 	params *ParamBuilder,
 ) (string, jqlFieldType, error) {
 	switch fieldName {
+	case "id":
+		return "id", jqlFieldUUID, nil
 	case "createdAt":
 		return "created_at", jqlFieldDatetime, nil
 	case "updatedAt":
