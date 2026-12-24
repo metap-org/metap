@@ -5,11 +5,14 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.2.x. Có hai migration nền mới (0104 thêm bảng, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
+Cộng thêm, tương thích với 1.2.x. Có ba migration nền mới (0104 và 0106 thêm bảng, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
 thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **Lịch chạy cho mọi tenant, `app.Options.Schedules` (mặc định không có):** tới giờ của một biểu thức cron, mỗi tenant đang hoạt động nhận một việc trong hàng đợi. Mọi việc của một lần mang cùng một mốc giờ (`queue.Slot.At`), dù chạy
+  sớm hay muộn. Nhiều tiến trình cùng chạy vẫn chỉ tạo một lần; dừng qua vài mốc thì chỉ bù mốc cuối, và tenant còn việc cũ chưa xong không nhận thêm. `Over` rải giờ bắt đầu ra một khoảng để không dồn vào database. Cần migration
+  0106. Khác `pkg/jobs/cron`, vốn do người dùng định nghĩa và chỉ đọc một database. API mới: `queue.Schedule`, `Slot`, `RunSchedules`, `CheckSchedules`.
 - **Giới hạn theo tenant (mặc định tắt):** `TENANT_REQUESTS_PER_SECOND` (0 = không giới hạn) chặn số request đã đăng nhập của cả một tenant tới một tiến trình, trả 429 `too_many_requests` kèm `Retry-After`. Tenant im một lúc được
   dồn tối đa 5 giây. Chỉ tính theo tenant trong token hay API key, không theo header `X-Tenant-ID`, và request không đăng nhập không bị tính. Mỗi tiến trình đếm riêng, nên trần thật bằng số tiến trình nhân lên. Registry đặt
   được mức riêng cho từng tenant qua `tenancy.TenantRouting.Limits` hoặc interface `tenancy.TenantLimits`; sản phẩm đọc giới hạn của mình bằng `Router.Limit(ctx, tenant, tên, mặc định)`. API mới: `tenancy.LimitRequestsPerSecond`, `middleware.TenantLimiter`.

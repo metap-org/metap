@@ -104,6 +104,11 @@ type Options struct {
 	// Jobs of a kind that no process handles wait.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
 
+	// Schedules give every active tenant a job of a kind of Jobs at the times of a cron expression. The processes that
+	// do the jobs of a kind also make them, each time once. A service with a Registry needs one that lists its
+	// tenants (tenancy.TenantLister); without a Registry the default tenant gets the jobs.
+	Schedules []queue.Schedule
+
 	// KeepJobsOfClosedTenants lets the jobs of a suspended or expired tenant wait until it is open again,
 	// without an attempt. Those of a deleted one end as failed, and all wait while the registry cannot be read.
 	// Without it such jobs run, use up their attempts and fail.
