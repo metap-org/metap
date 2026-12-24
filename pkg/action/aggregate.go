@@ -92,7 +92,7 @@ func (s *Service) AggregateWithInput(
 	}
 	// One jsonb column per row (to_jsonb(agg)), so the projection's shape — caller-defined,
 	// unknown at compile time — never has to be described as typed columns.
-	var data []json.RawMessage
+	data := []json.RawMessage{}
 	for rows.Next() {
 		var raw json.RawMessage
 		if err := rows.Scan(&raw); err != nil {
