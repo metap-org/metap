@@ -42,7 +42,7 @@ func (s *Service) Get(
 		return GetResult{}, forbidden(decision)
 	}
 
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.view(ctx, tenantID)
 	if err != nil {
 		if r, ok := RouterUnavailable(err); ok {
 			return GetResult{}, r

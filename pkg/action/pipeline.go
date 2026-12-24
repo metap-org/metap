@@ -114,7 +114,7 @@ func (s *Service) loadCurrent(
 	id uuid.UUID,
 	withActors bool,
 ) (*current, error) {
-	tx, err := s.router.Begin(ctx, c.tenantID)
+	tx, err := s.view(ctx, c.tenantID)
 	if err != nil {
 		if r, ok := RouterUnavailable(err); ok {
 			return nil, r
@@ -143,6 +143,14 @@ func (s *Service) loadCurrent(
 		return nil, err
 	}
 	return cur, nil
+}
+
+// view is a transaction for reading. A router that has nothing cheaper gives an ordinary one.
+func (s *Service) view(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error) {
+	if r, ok := s.router.(viewer); ok {
+		return r.View(ctx, tenantID)
+	}
+	return s.router.Begin(ctx, tenantID)
 }
 
 // authorizeRecord is the record-level check: the caller's policies and scopes against this record

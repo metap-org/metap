@@ -34,6 +34,8 @@ type Unit struct {
 	mu    sync.Mutex
 	hooks []func()
 	done  bool
+	// spoiled is true when a part that ran without a savepoint was given up.
+	spoiled bool
 }
 
 // ErrUnitOpen is returned by BeginUnit when ctx already carries a unit of work: units do not nest.
@@ -115,7 +117,13 @@ func (u *Unit) Tx() pgx.Tx { return u.tx }
 
 // Commit commits the unit, then runs what was registered with OnCommit, in order.
 func (u *Unit) Commit(ctx context.Context) error {
-	hooks, err := u.finish(func() error { return u.tx.Commit(ctx) })
+	hooks, err := u.finish(func() error {
+		if u.spoiled {
+			_ = u.tx.Rollback(context.WithoutCancel(ctx))
+			return ErrUnitSpoiled
+		}
+		return u.tx.Commit(ctx)
+	})
 	if err != nil {
 		return err
 	}
@@ -128,6 +136,12 @@ func (u *Unit) Commit(ctx context.Context) error {
 // Rollback rolls the unit back and drops what was registered with OnCommit. Safe after Commit.
 func (u *Unit) Rollback(ctx context.Context) {
 	_, _ = u.finish(func() error { return u.tx.Rollback(ctx) })
+}
+
+func (u *Unit) spoil() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.spoiled = true
 }
 
 // finish ends the unit once and hands back the hooks to run when it ended by committing.

@@ -114,6 +114,10 @@ type Options struct {
 	// with one database and RabbitMQ runs cmd/outbox-publisher for that.
 	Events func(state *web.State) (outbox.Sender, error)
 
+	// EventsWanted, if set, says by its topic whether an event is written at all (events.ParseTopic reads it). Without
+	// it each one is, also those that the sender leaves out or that nobody takes. It is asked for every write.
+	EventsWanted func(topic string) bool
+
 	// Routes mounts the service's own custom HTTP routes next to metap's generic ones.
 	Routes web.Mount
 
@@ -275,6 +279,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
+	outbox.Only(opts.EventsWanted)
 	startOutboxDrains(ctx, pool, router, opts.Registry, auditStore, opts.Events != nil)
 	state.Lifecycle = opts.Lifecycle
 	state.TenantsWhileAway = tenantsWhileAway()

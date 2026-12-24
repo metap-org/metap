@@ -42,7 +42,7 @@ func (s *PostgresStore) Record(ctx context.Context, tenantID uuid.UUID, entry En
 	return s.record(ctx, tenantID, []Pending{{
 		ID:    uuid.New(),
 		Entry: entry,
-	}}, false)
+	}}, true)
 }
 
 // RecordOnce writes entry under id, or does nothing when an entry with that id (and time) is
@@ -66,7 +66,19 @@ func (s *PostgresStore) RecordAllOnce(
 	return s.record(ctx, tenantID, entries, true)
 }
 
-// appendEntry puts one entry at the end of the chain, whose head the transaction has locked.
+// TryRecordAllOnce is RecordAllOnce, or ErrChainBusy when another transaction writes to the chain.
+func (s *PostgresStore) TryRecordAllOnce(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entries []Pending,
+) error {
+	return s.record(ctx, tenantID, entries, false)
+}
+
+const lockHead = `SELECT FROM meta_audit_chain_heads FOR UPDATE`
+
+// appendEntry puts one entry at the end of the chain, whose head the transaction has locked. One that is there already
+// changes nothing.
 const appendEntry = `WITH head AS (SELECT seq + 1 AS seq, hash AS prev FROM meta_audit_chain_heads),
 	added AS (
 		INSERT INTO meta_audit_trail_entries
@@ -76,6 +88,7 @@ const appendEntry = `WITH head AS (SELECT seq + 1 AS seq, hash AS prev FROM meta
 		 $10::timestamptz, $11::varchar, $12::uuid, seq, prev,
 		 meta_audit_entry_hash(prev, seq, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		FROM head
+		ON CONFLICT (id, occurred_at) DO NOTHING
 		RETURNING seq, hash)
 	UPDATE meta_audit_chain_heads SET seq = added.seq, hash = added.hash FROM added`
 
@@ -83,10 +96,9 @@ func (s *PostgresStore) record(
 	ctx context.Context,
 	tenantID uuid.UUID,
 	entries []Pending,
-	once bool,
+	wait bool,
 ) error {
-	ids, times := make([]uuid.UUID, len(entries)), make([]time.Time, len(entries))
-	diffs := make([][]byte, len(entries))
+	times, diffs := make([]time.Time, len(entries)), make([][]byte, len(entries))
 	for i, e := range entries {
 		if tenantID != e.Entry.TenantID {
 			return fmt.Errorf(
@@ -100,7 +112,7 @@ func (s *PostgresStore) record(
 			return err
 		}
 		// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
-		ids[i], times[i] = e.ID, e.Entry.OccurredAt.UTC().Truncate(time.Microsecond)
+		times[i] = e.Entry.OccurredAt.UTC().Truncate(time.Microsecond)
 	}
 
 	pool, err := s.poolFor(ctx, tenantID)
@@ -113,41 +125,33 @@ func (s *PostgresStore) record(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Make sure the head exists, then lock it: a database has one chain, written by one transaction at a
-	// time (see migrations 0050 and 0064).
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO meta_audit_chain_heads (seq, hash) VALUES (0, '\x00')
-		 ON CONFLICT DO NOTHING`); err != nil {
+	// Lock the head: a database has one chain, written by one transaction at a time (see migrations 0050 and 0064).
+	lock := lockHead
+	if !wait {
+		lock += " SKIP LOCKED"
+	}
+	locked, err := tx.Exec(ctx, lock)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `SELECT FROM meta_audit_chain_heads FOR UPDATE`); err != nil {
-		return err
-	}
-	there := map[uuid.UUID]bool{}
-	if once {
-		rows, err := tx.Query(
-			ctx,
-			`SELECT id FROM meta_audit_trail_entries WHERE id = ANY($1) AND occurred_at = ANY($2)`,
-			ids,
-			times,
-		)
+	if locked.RowsAffected() == 0 {
+		// The first entry of all, or somebody else has the head. Two can come here with their first entries, and then
+		// one waits for the other.
+		made, err := tx.Exec(ctx,
+			`INSERT INTO meta_audit_chain_heads (seq, hash) VALUES (0, '\x00')
+			 ON CONFLICT DO NOTHING`)
 		if err != nil {
 			return err
 		}
-		found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return err
+		if !wait && made.RowsAffected() == 0 {
+			return ErrChainBusy
 		}
-		for _, id := range found {
-			there[id] = true
+		if _, err := tx.Exec(ctx, lockHead); err != nil {
+			return err
 		}
 	}
 	added := &pgx.Batch{}
 	for i, e := range entries {
-		if there[e.ID] {
-			continue
-		}
-		there[e.ID] = true
 		added.Queue(
 			appendEntry,
 			e.ID,
@@ -163,9 +167,6 @@ func (s *PostgresStore) record(
 			e.Entry.ParentEntity,
 			e.Entry.ParentID,
 		)
-	}
-	if added.Len() == 0 {
-		return nil
 	}
 	if err := tx.SendBatch(ctx, added).Close(); err != nil {
 		return err

@@ -265,6 +265,12 @@ func (r *Router) Begin(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error) 
 	// unit's: the caller commits or rolls back its part as before, and the unit decides whether it
 	// all stays.
 	if u := unitFrom(ctx); u != nil && u.tenant == tenantID {
+		if withoutSavepoints(ctx) {
+			return &joined{
+				Tx:     u.tx,
+				spoils: u,
+			}, nil
+		}
 		return u.tx.Begin(ctx)
 	}
 	return r.begin(ctx, tenantID)
@@ -275,6 +281,10 @@ func (r *Router) begin(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error) 
 	if err != nil {
 		return nil, err
 	}
+	return r.beginAs(ctx, strategy)
+}
+
+func (r *Router) beginAs(ctx context.Context, strategy TenantStrategy) (pgx.Tx, error) {
 	switch strategy.Kind {
 	case StrategySchema:
 		if err := ValidateSchemaName(strategy.SchemaName); err != nil {

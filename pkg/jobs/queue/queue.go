@@ -143,16 +143,12 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for i, p := range found {
-		var (
-			r    request
-			lost *string
-		)
-		if err := json.Unmarshal(
-			p.Payload,
-			&r,
-		); err != nil || r.Tenant == uuid.Nil ||
-			r.Kind == "" {
+	// What was moved is marked together. If that fails they are moved again, which changes nothing.
+	moved := make([]uuid.UUID, 0, len(found))
+	for _, p := range found {
+		var r request
+		err := json.Unmarshal(p.Payload, &r)
+		if err != nil || r.Tenant == uuid.Nil || r.Kind == "" {
 			slog.Error(
 				"dropping a job that cannot be read",
 				"outbox_id",
@@ -160,9 +156,17 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 				standard.LogError,
 				err,
 			)
-			text := "not a job"
-			lost = &text
-		} else if _, err := to.Exec(
+			if _, err := from.Exec(
+				ctx,
+				`UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`,
+				p.ID,
+				"not a job",
+			); err != nil {
+				return len(moved), err
+			}
+			continue
+		}
+		if _, err := to.Exec(
 			ctx,
 			// The age of a job counts from the time that it could start.
 			`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at)
@@ -174,18 +178,11 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 			r.Payload,
 			r.NotBefore,
 		); err != nil {
-			return i, err
+			return len(moved), errors.Join(err, outbox.MarkDone(ctx, from, moved))
 		}
-		if _, err := from.Exec(
-			ctx,
-			`UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`,
-			p.ID,
-			lost,
-		); err != nil {
-			return i, err
-		}
+		moved = append(moved, p.ID)
 	}
-	return len(found), nil
+	return len(found), outbox.MarkDone(ctx, from, moved)
 }
 
 // HasPending reports whether the outbox behind db holds jobs for Move.

@@ -78,7 +78,7 @@ func (s *Service) AggregateWithInput(
 		return nil, err
 	}
 
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.view(ctx, tenantID)
 	if err != nil {
 		if r, ok := RouterUnavailable(err); ok {
 			return nil, r

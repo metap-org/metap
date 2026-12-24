@@ -85,7 +85,7 @@ func (s *PostgresPolicyStore) FindContextPolicies(
 	tenantID uuid.UUID,
 	entity, action string,
 ) ([]permission.PolicyRow, error) {
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.router.View(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *PostgresPolicyStore) LoadContextPolicies(
 	ctx context.Context,
 	tenantID uuid.UUID,
 ) ([]permission.PolicyRow, error) {
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.router.View(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (s *PostgresPolicyStore) LoadAllPolicies(
 	tenantID uuid.UUID,
 	entity string,
 ) ([]permission.PolicyRow, error) {
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.router.View(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func (s *PostgresPolicyStore) FindExplainPolicies(
 	entity, action string,
 	opts permission.ExplainOptions,
 ) ([]permission.PolicyRow, error) {
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.router.View(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (s *PostgresPolicyStore) ListPolicies(
 	entity string,
 	hasEntity bool,
 ) ([]permission.PolicyRow, error) {
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.router.View(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}

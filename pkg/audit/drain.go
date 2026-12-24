@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -31,6 +32,15 @@ type batchRecorder interface {
 	RecordAllOnce(ctx context.Context, tenantID uuid.UUID, entries []Pending) error
 }
 
+// tryRecorder is a batchRecorder that can also leave the entries when another drain writes to the same chain just now.
+// It mostly has the same ones, and whoever waits for it does all of them again for nothing.
+type tryRecorder interface {
+	TryRecordAllOnce(ctx context.Context, tenantID uuid.UUID, entries []Pending) error
+}
+
+// ErrChainBusy is the answer of TryRecordAllOnce when somebody else writes to the chain. Nothing was written.
+var ErrChainBusy = errors.New("audit: another process writes to the chain")
+
 // Drain moves up to batch pending audit entries from pool's outbox into rec and marks them done,
 // and reports how many it handled. It holds no database connection while rec writes (rec has its
 // own transaction, usually on the same pool), so drains never wait on each other for one; two
@@ -39,6 +49,18 @@ type batchRecorder interface {
 // A row that cannot be understood is marked done with its error kept in last_error rather than
 // retried forever; a row rec fails on stays pending with attempts raised, and is retried.
 func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (int, error) {
+	return drain(ctx, pool, rec, batch, recordGroup)
+}
+
+type groupRecorder = func(context.Context, *pgxpool.Pool, Recorder, []Pending) (int, error)
+
+func drain(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	rec Recorder,
+	batch int,
+	record groupRecorder,
+) (int, error) {
 	waiting, err := takePending(ctx, pool, batch)
 	if err != nil {
 		return 0, err
@@ -50,7 +72,7 @@ func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (in
 		for n < len(waiting) && waiting[n].Entry.TenantID == waiting[0].Entry.TenantID {
 			n++
 		}
-		recorded, err := recordGroup(ctx, pool, rec, waiting[:n])
+		recorded, err := record(ctx, pool, rec, waiting[:n])
 		handled += recorded
 		if err != nil {
 			return handled, err
@@ -107,6 +129,28 @@ func takePending(ctx context.Context, pool *pgxpool.Pool, batch int) ([]Pending,
 	return waiting, nil
 }
 
+// tryGroup is recordGroup for a drain that comes again soon.
+func tryGroup(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	rec Recorder,
+	entries []Pending,
+) (int, error) {
+	if try, ok := rec.(tryRecorder); ok {
+		err := try.TryRecordAllOnce(ctx, entries[0].Entry.TenantID, entries)
+		if err == nil {
+			return len(entries), markDone(ctx, pool, entries)
+		}
+		if errors.Is(err, ErrChainBusy) {
+			return 0, nil
+		}
+		if ctx.Err() != nil {
+			return 0, err
+		}
+	}
+	return recordGroup(ctx, pool, rec, entries)
+}
+
 // recordGroup writes entries of one tenant into rec, all at once if rec can do that. When it fails they go one by
 // one, so that only the entry that cannot be written stays behind.
 func recordGroup(
@@ -161,12 +205,7 @@ func markDone(ctx context.Context, pool *pgxpool.Pool, entries []Pending) error 
 	for i, e := range entries {
 		ids[i] = e.ID
 	}
-	_, err := pool.Exec(
-		ctx,
-		`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = ANY($1)`,
-		ids,
-	)
-	return err
+	return outbox.MarkDone(ctx, pool, ids)
 }
 
 // HasPending reports whether the outbox behind db holds audit entries for the drain.
@@ -208,7 +247,7 @@ func RunDrain(
 	batch int,
 ) {
 	outbox.Rounds(ctx, pools, poll, func(limited context.Context, p *pgxpool.Pool) bool {
-		n, err := Drain(limited, p, rec, batch)
+		n, err := drain(limited, p, rec, batch, tryGroup)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("draining audit entries", standard.LogError, err)
