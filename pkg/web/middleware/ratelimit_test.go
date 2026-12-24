@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,4 +104,34 @@ func TestRateLimitTracksDifferentPeersSeparately(t *testing.T) {
 		w1.Code,
 		w2.Code,
 	)
+}
+
+// Requests that were refused together must not cost anything: the caller gets the next token when the
+// limit says, however many were refused before.
+func TestRateLimitRefusedRequestsCostNothing(t *testing.T) {
+	const perToken, burst = 10 * time.Millisecond, 20
+	handler := RateLimit(
+		perToken,
+		burst,
+	)(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	)
+	hit := func() int {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		return w.Code
+	}
+	var wait sync.WaitGroup
+	for range 50 {
+		wait.Go(func() {
+			for range 200 {
+				hit()
+			}
+		})
+	}
+	wait.Wait()
+	time.Sleep(burst * perToken)
+	for i := range burst / 2 {
+		require.Equal(t, http.StatusOK, hit(), "request %d after a pause", i)
+	}
 }

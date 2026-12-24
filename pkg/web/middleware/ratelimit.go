@@ -115,11 +115,14 @@ func rateLimitBehind(
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			host := httpx.ClientIP(r, trusted)
-			// Reserve (not Allow) so a rejected request can carry a real Retry-After.
-			reservation := limiterFor(host).Reserve()
-			if delay := reservation.Delay(); delay > 0 {
-				reservation.Cancel()
-				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(delay.Seconds()))))
+			// Allow takes a token only when it lets the request through. Reserve and then Cancel would not
+			// give all tokens back when requests are refused at the same time, and the caller would stay
+			// locked out for much longer than the limit says.
+			limiter := limiterFor(host)
+			if !limiter.Allow() {
+				missing := max(0, 1-limiter.Tokens())
+				delay := time.Duration(missing * float64(perMillisecond))
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(delay.Seconds())))))
 				httpx.ServiceErrorResponse(w, http.StatusTooManyRequests, "too_many_requests",
 					"Too many requests. Retry later.", nil)
 				return
