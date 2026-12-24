@@ -114,6 +114,37 @@ jobs:
       # (never skips) when a service is unreachable, so green means the tests ran.
       - run: go test -tags integration ./... -timeout 10m
 
+  # The products pin a release, so their own CI says nothing about a change here. This builds and tests
+  # them against it: a change that breaks one shows on the pull request (docs/compatibility.md).
+  downstream:
+    name: Downstream — ${{ matrix.repository }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repository: metap-org/waap, folders: ". a-api e-edge", level: unit }
+          - { repository: metap-org/tenant-manager, folders: ".", level: unit }
+          - { repository: tuannm99/podzone, folders: ".", level: build }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: metap
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          path: product
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: metap/go.mod
+          cache-dependency-path: |
+            metap/go.sum
+            product/go.sum
+      - run: |
+          for folder in ${{ matrix.folders }}; do
+            metap/scripts/downstream.sh "product/$folder" ${{ matrix.level }}
+          done
+
   security:
     name: Go — dependency vulnerability audit
     runs-on: ubuntu-latest
