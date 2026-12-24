@@ -5,10 +5,13 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,4 +145,54 @@ func TestAnUndecodableRowIsSetAsideAndDoesNotBlockTheOthers(t *testing.T) {
 	rows, err := s.Search(ctx, tenant, SearchQuery{})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
+}
+
+// One entry that the database refuses stays behind alone, though entries are written many at a time.
+func TestAnEntryThatCannotBeWrittenHoldsUpNoOther(t *testing.T) {
+	pool := testPool(t)
+	s := NewPostgresStore(pool)
+	ctx := context.Background()
+	tenant := uuid.New()
+	for i := range 6 {
+		e := sampleEntry(tenant, ActionCustom)
+		if i == 2 {
+			tooLong := strings.Repeat("x", 500)
+			e.TransitionAction = &tooLong
+		}
+		require.NoError(t, Enqueue(ctx, pool, e))
+	}
+	n, err := Drain(ctx, pool, s, 100)
+	require.NoError(t, err)
+	require.Equal(t, 5, n)
+	require.Equal(t, 1, pendingCount(t, s))
+	var attempts int
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT attempts FROM meta_outbox_events WHERE last_error IS NOT NULL`).Scan(&attempts))
+	require.Equal(t, 1, attempts)
+	report, err := s.VerifyChain(ctx, tenant)
+	require.NoError(t, err)
+	require.True(t, report.OK, "%+v", report)
+	require.EqualValues(t, 5, report.Checked)
+}
+
+// Several processes drain the same database, and each entry is in the chain once.
+func TestDrainsOfTheSameDatabaseWriteEachEntryOnce(t *testing.T) {
+	pool := testPool(t)
+	s := NewPostgresStore(pool)
+	ctx := context.Background()
+	tenant := uuid.New()
+	const entries = 250
+	for range entries {
+		require.NoError(t, Enqueue(ctx, pool, sampleEntry(tenant, ActionUpdate)))
+	}
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() { assert.NoError(t, DrainAll(ctx, pool, s)) })
+	}
+	group.Wait()
+	require.Equal(t, 0, pendingCount(t, s))
+	report, err := s.VerifyChain(ctx, tenant)
+	require.NoError(t, err)
+	require.True(t, report.OK, "%+v", report)
+	require.EqualValues(t, entries, report.Checked)
 }

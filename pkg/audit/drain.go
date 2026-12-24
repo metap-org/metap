@@ -19,6 +19,18 @@ type Recorder interface {
 	RecordOnce(ctx context.Context, tenantID, id uuid.UUID, entry Entry) error
 }
 
+// Pending is an entry with the id of the outbox row that it waits in.
+type Pending struct {
+	ID    uuid.UUID
+	Entry Entry
+}
+
+// batchRecorder is a Recorder that takes several entries of a tenant at once, and none of them when it fails. An
+// entry on its own costs two transactions, which is too slow for a service that writes much.
+type batchRecorder interface {
+	RecordAllOnce(ctx context.Context, tenantID uuid.UUID, entries []Pending) error
+}
+
 // Drain moves up to batch pending audit entries from pool's outbox into rec and marks them done,
 // and reports how many it handled. It holds no database connection while rec writes (rec has its
 // own transaction, usually on the same pool), so drains never wait on each other for one; two
@@ -27,6 +39,28 @@ type Recorder interface {
 // A row that cannot be understood is marked done with its error kept in last_error rather than
 // retried forever; a row rec fails on stays pending with attempts raised, and is retried.
 func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (int, error) {
+	waiting, err := takePending(ctx, pool, batch)
+	if err != nil {
+		return 0, err
+	}
+	handled := 0
+	for len(waiting) > 0 {
+		// One tenant at a time. A shared database has the entries of many.
+		n := 1
+		for n < len(waiting) && waiting[n].Entry.TenantID == waiting[0].Entry.TenantID {
+			n++
+		}
+		recorded, err := recordGroup(ctx, pool, rec, waiting[:n])
+		handled += recorded
+		if err != nil {
+			return handled, err
+		}
+		waiting = waiting[n:]
+	}
+	return handled, nil
+}
+
+func takePending(ctx context.Context, pool *pgxpool.Pool, batch int) ([]Pending, error) {
 	rows, err := pool.Query(
 		ctx,
 		`SELECT id, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
@@ -34,77 +68,105 @@ func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (in
 		batch,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	type pendingRow struct {
-		id      uuid.UUID
-		payload []byte
+	type row struct {
+		ID      uuid.UUID
+		Payload []byte
 	}
-	var batchRows []pendingRow
-	for rows.Next() {
-		var r pendingRow
-		if err := rows.Scan(&r.id, &r.payload); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		batchRows = append(batchRows, r)
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[row])
+	if err != nil {
+		return nil, err
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-
-	handled := 0
-	for _, r := range batchRows {
-		entry, err := decodePending(r.payload)
-		if err != nil {
-			slog.Error(
-				"dropping an audit entry that cannot be decoded",
-				"outbox_id",
-				r.id,
-				standard.LogError,
-				err,
-			)
-			if _, err := pool.Exec(
-				ctx,
-				`UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`,
-				r.id,
-				"undecodable: "+err.Error(),
-			); err != nil {
-				return handled, err
-			}
+	waiting := make([]Pending, 0, len(found))
+	for _, r := range found {
+		entry, err := decodePending(r.Payload)
+		if err == nil {
+			waiting = append(waiting, Pending{
+				ID:    r.ID,
+				Entry: entry,
+			})
 			continue
 		}
-		if err := rec.RecordOnce(ctx, entry.TenantID, r.id, entry); err != nil {
+		slog.Error(
+			"dropping an audit entry that cannot be decoded",
+			"outbox_id",
+			r.ID,
+			standard.LogError,
+			err,
+		)
+		if _, err := pool.Exec(
+			ctx,
+			`UPDATE meta_outbox_events SET published_at = now(), last_error = $2 WHERE id = $1`,
+			r.ID,
+			"undecodable: "+err.Error(),
+		); err != nil {
+			return nil, err
+		}
+	}
+	return waiting, nil
+}
+
+// recordGroup writes entries of one tenant into rec, all at once if rec can do that. When it fails they go one by
+// one, so that only the entry that cannot be written stays behind.
+func recordGroup(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	rec Recorder,
+	entries []Pending,
+) (int, error) {
+	if all, ok := rec.(batchRecorder); ok && len(entries) > 1 {
+		err := all.RecordAllOnce(ctx, entries[0].Entry.TenantID, entries)
+		if err == nil {
+			return len(entries), markDone(ctx, pool, entries)
+		}
+		if ctx.Err() != nil {
+			return 0, err
+		}
+		slog.Warn("failed to record audit entries together, trying each",
+			"count", len(entries), standard.LogError, err)
+	}
+	handled := 0
+	for i, e := range entries {
+		if err := rec.RecordOnce(ctx, e.Entry.TenantID, e.ID, e.Entry); err != nil {
 			slog.Error(
 				"failed to record audit entry, will retry",
 				"outbox_id",
-				r.id,
+				e.ID,
 				"entity",
-				entry.Entity,
+				e.Entry.Entity,
 				standard.LogError,
 				err,
 			)
 			if _, err := pool.Exec(
 				ctx,
 				`UPDATE meta_outbox_events SET attempts = attempts + 1, last_error = $2 WHERE id = $1`,
-				r.id,
+				e.ID,
 				err.Error(),
 			); err != nil {
 				return handled, err
 			}
 			continue
 		}
-		if _, err := pool.Exec(
-			ctx,
-			`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = $1`,
-			r.id,
-		); err != nil {
+		if err := markDone(ctx, pool, entries[i:i+1]); err != nil {
 			return handled, err
 		}
 		handled++
 	}
 	return handled, nil
+}
+
+func markDone(ctx context.Context, pool *pgxpool.Pool, entries []Pending) error {
+	ids := make([]uuid.UUID, len(entries))
+	for i, e := range entries {
+		ids[i] = e.ID
+	}
+	_, err := pool.Exec(
+		ctx,
+		`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = ANY($1)`,
+		ids,
+	)
+	return err
 }
 
 // HasPending reports whether the outbox behind db holds audit entries for the drain.
