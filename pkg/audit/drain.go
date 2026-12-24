@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
@@ -103,6 +104,20 @@ func Drain(ctx context.Context, pool *pgxpool.Pool, rec Recorder, batch int) (in
 		handled++
 	}
 	return handled, nil
+}
+
+// HasPending reports whether the outbox behind db holds audit entries for the drain.
+func HasPending(ctx context.Context, db interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+},
+) (bool, error) {
+	var pending bool
+	err := db.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1)`,
+		Topic,
+	).Scan(&pending)
+	return pending, err
 }
 
 // DrainAll drains pool until nothing is pending (or ctx ends); for tests and one-shot tools.

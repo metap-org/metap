@@ -29,6 +29,11 @@ Cộng thêm, tương thích với 1.2.x; không có migration mới.
 
 ### Sửa đổi
 
+- **Pool của database riêng từng tenant được đóng khi không dùng 10 phút.** Trước đây pool hết hạn chỉ bị bỏ khỏi bộ nhớ đệm mà không đóng, nên kết nối và goroutine của nó còn lại, và pool đang
+  dùng cũng bị thay sau 10 phút. Pool có kết nối đang dùng không bị đóng.
+- **Vòng chuyển audit chỉ mở database của tenant đang dùng.** Trước đây nó mở database của mọi tenant và hỏi mỗi 500 ms, nên mỗi tenant luôn giữ ít nhất một kết nối. Database của tenant không ai dùng
+  được ghé qua một lần lúc khởi động và mỗi `AUDIT_DRAIN_SWEEP_SECONDS` (mặc định 300, 0 = tắt), bằng một kết nối rồi đóng ngay. Entry do tiến trình khác ghi vào một tenant như vậy có thể tới chuỗi
+  audit chậm hơn, tối đa bằng khoảng đó. API mới: `tenancy.Router.OpenDedicatedPools`, `HasOpenPool`, `ConnectDedicated`, `audit.HasPending`.
 - **Tham chiếu tới bản ghi không tồn tại** là lỗi 400 `validation_failed` trên đúng trường đó, trước đây là 500. Đổi một bản ghi đang được trỏ tới theo cách làm hỏng tham chiếu là 409 `record_referenced`.
 - **`RABBITMQ_URL` không còn bắt buộc với service.** `outbox-publisher` và `cron-scheduler` vẫn cần.
 - **Tenant trong context của request đã đăng nhập là tenant của token,** kể cả khi header `X-Tenant-ID` nêu tenant khác.
