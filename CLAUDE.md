@@ -148,7 +148,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   write's own transaction (`audit.Enqueue`, topic `audit.entry`, never sent to the broker), and `audit.Drain`/`RunDrain` move it into the
   tenant's hash chain, idempotently (`PostgresStore.RecordOnce`, the outbox row id is the entry id). `app.Run` and `cmd/outbox-publisher`
   run the drain (`AUDIT_DRAIN_DISABLED=true` turns it off; of dedicated tenant databases `app.Run` drains those in use, and looks at the
-  others every `AUDIT_DRAIN_SWEEP_SECONDS`, 300); audit is therefore eventually consistent (poll 500 ms), and a test that reads it
+  others every `AUDIT_DRAIN_SWEEP_SECONDS`, 300; handled outbox rows go after `OUTBOX_KEEP_DAYS`, 7); audit is therefore eventually consistent (poll 500 ms), and a test that reads it
   right after a write calls `audit.DrainAll`. Every `internal/admin` slice writes its entry in the change's transaction (`kernel.Change` with the Sink `app.Run` builds);
   the Fallback auditor (`kernel.WriteAudit`) only serves a service built without a Sink, and logs a failed write instead of dropping it.
   **Audit partitions are kept by every process that drains** (2026-12-11, audit 129 #4): `audit.RunPartitionMaintenance` runs from `app.Run` and

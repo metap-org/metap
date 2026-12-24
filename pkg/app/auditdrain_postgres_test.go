@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/pkg/audit"
+	"github.com/metap-org/metap/pkg/messaging/outbox"
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/testkit"
@@ -70,7 +71,22 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	}))
 	require.NoError(t, tx.Commit(ctx))
 
-	require.NoError(t, sweepOutboxes(ctx, router, tenants))
+	// Nobody opens this one, and its old rows go all the same.
+	idle, err := pgxpool.New(ctx, dsns.dsn["idle"])
+	require.NoError(t, err)
+	defer idle.Close()
+	_, err = idle.Exec(
+		ctx,
+		`INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload, published_at)
+		VALUES ('x', 'x', gen_random_uuid(), '{}', now() - interval '8 days')`,
+	)
+	require.NoError(t, err)
+
+	removal := outbox.Removal{Keep: 7 * 24 * time.Hour}
+	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal))
+	var rows int
+	require.NoError(t, idle.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events`).Scan(&rows))
+	require.Zero(t, rows)
 	require.Len(t, router.OpenDedicatedPools(), 1, "only the one with an entry")
 	require.True(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("left")))
 
