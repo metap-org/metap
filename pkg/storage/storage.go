@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -31,6 +32,32 @@ type ObjectStore interface {
 	// Delete on a key that doesn't exist is not an error — matches S3's own idempotent DELETE.
 	Delete(ctx context.Context, tenantID uuid.UUID, key string) error
 	Exists(ctx context.Context, tenantID uuid.UUID, key string) (bool, error)
+}
+
+// Linker makes links with which a browser reads or writes one object straight from the storage, without a
+// login and without the bytes passing through the service. Not every ObjectStore can, so it is an interface
+// of its own.
+//
+// Whoever has a link can use it until it ends. Check the caller's rights before you make one, and keep
+// lifetime short.
+type Linker interface {
+	// UploadURL accepts one PUT of exactly size bytes with this Content-Type. It replaces an object that
+	// is already at key.
+	UploadURL(ctx context.Context, tenantID uuid.UUID, key string, upload Upload) (string, error)
+	// DownloadURL reads the object at key. With a filename the browser saves it under that name, "" shows it.
+	DownloadURL(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		key, filename string,
+		lifetime time.Duration,
+	) (string, error)
+}
+
+// Upload is what an upload link accepts.
+type Upload struct {
+	Size        int64
+	ContentType string
+	Lifetime    time.Duration
 }
 
 // validateKey rejects a key shaped to misbehave once prefixed with a tenant id — ".."/"."  path
