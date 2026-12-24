@@ -110,7 +110,12 @@ func TestRateLimitTracksDifferentPeersSeparately(t *testing.T) {
 // limit says, however many were refused before.
 func TestRateLimitRefusedRequestsCostNothing(t *testing.T) {
 	const perToken, burst = 10 * time.Millisecond, 20
-	handler := RateLimit(perToken, burst)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	handler := RateLimit(
+		perToken,
+		burst,
+	)(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	)
 	hit := func() int {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))

@@ -38,6 +38,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **`RATE_LIMIT_PER_MS`, `RATE_LIMIT_BURST`, `AUTH_RATE_LIMIT_PER_MS`, `AUTH_RATE_LIMIT_BURST` và `AUTH_SESSION_ABSOLUTE_MAX_SECONDS` không có tác dụng với service chạy bằng `app.Run`:** không ai đọc chúng, nên
+  service luôn dùng mặc định. Nay chúng được đọc lúc khởi động, và giá trị sai làm service dừng lại. Hãy xem lại các biến này trước khi nâng cấp, vì giá trị đang đặt sẽ bắt đầu có hiệu lực.
 - **Giới hạn số request khóa người gọi lâu hơn mức đã đặt:** nhiều request bị từ chối cùng lúc vẫn trừ token, nên sau khi dừng lại người gọi vẫn nhận 429. Nay request bị từ chối không tốn gì,
   và `Retry-After` là lúc có token kế tiếp.
 - **Database không trả lời lúc kiểm tra người gọi là 503 `auth_context_unavailable`,** trước đây là 401. Trình duyệt hiểu 401 là hết phiên, nên một lần database khởi động lại là mọi người bị đăng xuất.

@@ -267,7 +267,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	if err := configureNetwork(state, opts, appCfg); err != nil {
+	if err := configureNetwork(ctx, state, opts, appCfg); err != nil {
 		return err
 	}
 	state.Identity = identityConfig(state, auditStore, secretManager)
@@ -445,7 +445,16 @@ func buildRecords(state *web.State, opts Options) (*action.Registry, error) {
 
 // configureNetwork sets the proxies whose forwarded address is believed, and the tenant a request
 // that names none belongs to.
-func configureNetwork(state *web.State, opts Options, appCfg *config.App) error {
+func configureNetwork(
+	ctx context.Context,
+	state *web.State,
+	opts Options,
+	appCfg *config.App,
+) error {
+	// The rate limits and the longest session (config.Registry). Without this they keep their defaults.
+	if err := state.Config.Reload(ctx); err != nil {
+		return err
+	}
 	trusted, err := httpx.ParseTrustedProxies(appCfg.TrustedProxies)
 	if err != nil {
 		return fmt.Errorf("TRUSTED_PROXIES: %w", err)
