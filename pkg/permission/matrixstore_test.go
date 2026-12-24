@@ -13,12 +13,14 @@ import (
 // loaderStore is the wrapped store: it records the writes it receives and what the loader read.
 type loaderStore struct {
 	emptyStore
-	rows    map[uuid.UUID][]PolicyRow
-	loads   int
-	err     error
-	created int
-	deleted int
-	synced  int
+	snapshots int
+	during    func() // runs while LoadAllPolicies reads
+	rows      map[uuid.UUID][]PolicyRow
+	loads     int
+	err       error
+	created   int
+	deleted   int
+	synced    int
 }
 
 func (s *loaderStore) load(_ context.Context, tenant uuid.UUID) ([]PolicyRow, error) {
@@ -298,4 +300,95 @@ func (d directStore) FindContextPolicies(
 		}
 	}
 	return out, nil
+}
+
+func (s *loaderStore) LoadAllPolicies(
+	_ context.Context,
+	tenant uuid.UUID,
+	entity string,
+) ([]PolicyRow, error) {
+	s.snapshots++
+	if s.err != nil {
+		return nil, s.err
+	}
+	var out []PolicyRow
+	for _, r := range s.rows[tenant] {
+		if r.Entity == entity {
+			out = append(out, r)
+		}
+	}
+	if s.during != nil {
+		s.during()
+	}
+	return out, nil
+}
+
+func TestSnapshotsAreReadEachTimeUnlessCached(t *testing.T) {
+	s := &loaderStore{}
+	m, _ := newMatrix(t, s, time.Minute)
+	for range 3 {
+		_, err := m.LoadAllPolicies(context.Background(), uuid.New(), "waf.zones")
+		require.NoError(t, err)
+	}
+	require.Equal(t, 3, s.snapshots)
+}
+
+func TestCachedSnapshotsKeepTenantsAndEntitiesApartUntilTheTTL(t *testing.T) {
+	a, b, ctx := uuid.New(), uuid.New(), context.Background()
+	s := &loaderStore{rows: map[uuid.UUID][]PolicyRow{a: {
+		policy("waf.zones", "read", EffectAllow, "viewer"),
+		policy("waf.rules", "read", EffectDeny, "viewer"),
+	}}}
+	m, clock := newMatrix(t, s, 45*time.Second)
+	m.CacheSnapshots()
+
+	for range 2 {
+		zones, err := m.LoadAllPolicies(ctx, a, "waf.zones")
+		require.NoError(t, err)
+		require.Len(t, zones, 1)
+		require.Equal(t, EffectAllow, zones[0].Effect)
+		zones[0].Effect = EffectDeny // a caller's own copy
+		rules, _ := m.LoadAllPolicies(ctx, a, "waf.rules")
+		require.Equal(t, EffectDeny, rules[0].Effect)
+		other, _ := m.LoadAllPolicies(ctx, b, "waf.zones")
+		require.Empty(t, other)
+	}
+	require.Equal(t, 3, s.snapshots)
+
+	*clock = clock.Add(45 * time.Second)
+	_, _ = m.LoadAllPolicies(ctx, a, "waf.zones")
+	require.Equal(t, 4, s.snapshots)
+}
+
+func TestCachedSnapshotsAreDroppedByAChange(t *testing.T) {
+	tenant, ctx := uuid.New(), context.Background()
+	s := &loaderStore{}
+	m, _ := newMatrix(t, s, time.Hour)
+	m.CacheSnapshots()
+
+	_, _ = m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	require.NoError(t, m.DeletePolicy(ctx, tenant, uuid.New()))
+	_, _ = m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	require.Equal(t, 2, s.snapshots)
+
+	// A change while the rows are being read: what was read may be from before it.
+	m.InvalidateTenant(tenant)
+	s.during = func() { m.InvalidateTenant(tenant) }
+	_, _ = m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	s.during = nil
+	_, _ = m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	require.Equal(t, 4, s.snapshots)
+}
+
+func TestCachedSnapshotsDoNotKeepAFailure(t *testing.T) {
+	tenant, ctx := uuid.New(), context.Background()
+	boom := errors.New("db down")
+	s := &loaderStore{err: boom}
+	m, _ := newMatrix(t, s, time.Hour)
+	m.CacheSnapshots()
+	_, err := m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	require.ErrorIs(t, err, boom)
+	s.err = nil
+	_, err = m.LoadAllPolicies(ctx, tenant, "waf.zones")
+	require.NoError(t, err)
 }

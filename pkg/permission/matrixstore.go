@@ -27,7 +27,8 @@ type ContextPolicyLoader func(ctx context.Context, tenantID uuid.UUID) ([]Policy
 // empty set, so the check fails closed.
 //
 // Every other PolicyStore method goes straight to the wrapped store: record- and field-level
-// policies stay with the snapshot, which is loaded only for entities that need it.
+// policies stay with the snapshot, which is loaded only for entities that need it. CacheSnapshots
+// keeps those in memory as well.
 type MatrixStore struct {
 	PolicyStore
 	load ContextPolicyLoader
@@ -37,6 +38,16 @@ type MatrixStore struct {
 	mu      sync.Mutex
 	tenants map[uuid.UUID]*matrixEntry
 	group   singleflight.Group
+
+	// snapshots is nil unless CacheSnapshots was called.
+	snapshots map[uuid.UUID]map[string]snapshotEntry
+	// changes counts the invalidations, so that a read that began before one is not kept after it.
+	changes uint64
+}
+
+type snapshotEntry struct {
+	rows     []PolicyRow
+	loadedAt time.Time
 }
 
 type matrixEntry struct {
@@ -77,7 +88,50 @@ func (m *MatrixStore) FindContextPolicies(
 func (m *MatrixStore) InvalidateTenant(tenantID uuid.UUID) {
 	m.mu.Lock()
 	delete(m.tenants, tenantID)
+	delete(m.snapshots, tenantID)
+	m.changes++
 	m.mu.Unlock()
+}
+
+// CacheSnapshots makes LoadAllPolicies answer from memory for the same TTL. Without it every read and
+// write of a record asks the database for the policies of its entity. With it a record- or field-level
+// policy that another process changed applies here within the TTL, no longer at once, so it is for a
+// deployment that accepts that. Call it before the store is used.
+func (m *MatrixStore) CacheSnapshots() {
+	m.snapshots = map[uuid.UUID]map[string]snapshotEntry{}
+}
+
+func (m *MatrixStore) LoadAllPolicies(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entity string,
+) ([]PolicyRow, error) {
+	if m.snapshots == nil {
+		return m.PolicyStore.LoadAllPolicies(ctx, tenantID, entity)
+	}
+	m.mu.Lock()
+	e, ok := m.snapshots[tenantID][entity]
+	changes := m.changes
+	m.mu.Unlock()
+	if ok && m.now().Sub(e.loadedAt) < m.ttl {
+		return append([]PolicyRow(nil), e.rows...), nil
+	}
+	rows, err := m.PolicyStore.LoadAllPolicies(ctx, tenantID, entity)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.changes == changes {
+		if m.snapshots[tenantID] == nil {
+			m.snapshots[tenantID] = map[string]snapshotEntry{}
+		}
+		m.snapshots[tenantID][entity] = snapshotEntry{
+			rows:     append([]PolicyRow(nil), rows...),
+			loadedAt: m.now(),
+		}
+	}
+	return rows, nil
 }
 
 func (m *MatrixStore) entry(ctx context.Context, tenantID uuid.UUID) (*matrixEntry, error) {
