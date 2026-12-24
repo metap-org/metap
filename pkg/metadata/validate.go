@@ -459,6 +459,9 @@ func (v *validation) scopes() {
 		if scope.Field == "id" && scope.Array {
 			v.add("scopes entry %q: the record id cannot be a list", scope.Type)
 		}
+		if scope.Key && (scope.Field == "id" || scope.Array) {
+			v.add("scopes entry %q: only a field with one scope id can be a key", scope.Type)
+		}
 	}
 }
 

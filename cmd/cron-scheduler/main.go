@@ -40,6 +40,9 @@ func main() {
 
 func run() error {
 	cfg, err := config.LoadApp()
+	if err == nil {
+		err = cfg.RequireRabbitMQ()
+	}
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}

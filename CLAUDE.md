@@ -155,7 +155,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   advisory lock so only one process creates a month at a time; a product without the scheduler (waap) no longer fills the default partition.
 - **Invariants of the platform features** (details and history: `../metap-docs/docs/reference-nen-tang-ghi-chu.md`):
   - *Tenancy.* A database holds one tenant and no table has a `tenant_id`; the tenant is only a routing key (`RequestContext.TenantID`,
-    `tenancy.Router`; `tenantctx.From(ctx)` = `X-Tenant-ID` header, else `State.DefaultTenant`). metap keeps no tenant registry: it is
+    `tenancy.Router`; `tenantctx.From(ctx)` = `X-Tenant-ID` header, else the tenant of the Host (`Options.Lifecycle`), else `State.DefaultTenant`). metap keeps no tenant registry: it is
     `app.Options.Registry`, and the workspace's name, deletion and hostname map are `app.Options.Lifecycle` (nil = `NoLifecycle`, 501
     `not_supported`). Accounts, sessions and the audit chain are in the service's
     own database, or in each tenant's with `IDENTITY_IN_TENANT_DATABASE=true` (needed with `../tenant-manager`): reach them through

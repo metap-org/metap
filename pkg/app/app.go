@@ -114,8 +114,14 @@ type Options struct {
 	// database. Ignored when SingleDatabase.
 	Registry tenancy.TenantRegistry
 
+	// TenantSecrets, if set, makes the store that resolves the connection string a Registry entry names
+	// (tenant-manager's dsn.NewStore, over one template). next is the service's own store, for every
+	// other secret of a tenant. nil uses next for both.
+	TenantSecrets func(next secrets.Store) (secrets.Store, error)
+
 	// Lifecycle is what this service asks its tenancy service about the workspace it runs in:
-	// scheduling and cancelling a deletion, the workspace's name, the workspace behind a hostname. nil
+	// scheduling and cancelling a deletion, the workspace's name, the workspace behind a hostname (a
+	// request without a token or X-Tenant-ID belongs to the one its Host names). nil
 	// means none (tenancy.NoLifecycle): workspace deletion answers 501 and /public/config serves the
 	// fleet defaults.
 	Lifecycle tenancy.WorkspaceLifecycle
@@ -191,7 +197,11 @@ func Run(ctx context.Context, opts Options) error {
 		// With SECRETS_ENCRYPTION_KEYS set, a TOTP secret is kept sealed, not as plain text.
 		identity.UseMFASecretSealer(ring)
 	}
-	router := newTenancyRouter(opts.SingleDatabase, opts.Registry, pool, secretManager)
+	secretStore, err := tenantSecrets(opts.TenantSecrets, secretManager)
+	if err != nil {
+		return err
+	}
+	router := newTenancyRouter(opts.SingleDatabase, opts.Registry, pool, secretStore)
 	policies := policypg.NewPostgresPolicyStore(router)
 	// The entity-level checks read a tenant's policies from memory for POLICY_CACHE_TTL_SECONDS
 	// (default 45, 0 turns it off); a policy changed through this process applies at once, any
@@ -580,6 +590,21 @@ func (a credentialAdapter) Remove(
 
 func (a credentialAdapter) Get(ctx context.Context, ref string) (string, error) {
 	return a.m.GetSecret(ctx, ref)
+}
+
+// tenantSecrets is the store wrap makes over next, or next itself.
+func tenantSecrets(
+	wrap func(secrets.Store) (secrets.Store, error),
+	next secrets.Store,
+) (secrets.Store, error) {
+	if wrap == nil {
+		return next, nil
+	}
+	store, err := wrap(next)
+	if err != nil {
+		return nil, fmt.Errorf("building the tenants' secret store: %w", err)
+	}
+	return store, nil
 }
 
 // newTenancyRouter is the one place a service's Router is built, so every binary (the service,

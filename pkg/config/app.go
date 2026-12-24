@@ -22,7 +22,7 @@ type App struct {
 	Port              int
 	DatabaseURL       string
 	OutboxDatabaseURL string // "" means: use DatabaseURL
-	RabbitMQURL       string
+	RabbitMQURL       string // "" when unset; the programs that connect ask with RequireRabbitMQ
 	CORSOrigins       []string
 	// TrustedProxies: proxies (CIDRs or IPs) whose X-Forwarded-For is believed when working out who
 	// is calling (rate limit, signup captcha). Empty: nobody is trusted, the TCP peer is the caller.
@@ -127,11 +127,8 @@ func LoadApp() (*App, error) {
 		outboxDatabaseURL = v
 	}
 
-	rabbitmqURL, err := env.Require("RABBITMQ_URL")
-	if err != nil {
-		return nil, err
-	}
-	if !isURLLike(rabbitmqURL) {
+	rabbitmqURL := env.String("RABBITMQ_URL", "")
+	if rabbitmqURL != "" && !isURLLike(rabbitmqURL) {
 		return nil, errors.New("RABBITMQ_URL must be a valid URL")
 	}
 
@@ -218,4 +215,13 @@ func LoadApp() (*App, error) {
 		PublicAppURL:               publicAppURL,
 		CookieSecure:               cookieSecure(),
 	}, nil
+}
+
+// RequireRabbitMQ is an error when RABBITMQ_URL is not set. A service serves without it (its events
+// wait in the outbox); outbox-publisher and cron-scheduler cannot run.
+func (c *App) RequireRabbitMQ() error {
+	if c.RabbitMQURL == "" {
+		return errors.New("RABBITMQ_URL must be set")
+	}
+	return nil
 }

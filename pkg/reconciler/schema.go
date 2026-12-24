@@ -81,7 +81,10 @@ type FkSpec struct {
 	Column    string
 	RefTable  string
 	RefColumn string
-	OnDelete  OnDelete
+	// ScopeColumn, when set, makes the key a pair: the referenced row must hold the same id in its own
+	// column of this name (metadata.EntityField.SameScope).
+	ScopeColumn string `json:",omitempty"`
+	OnDelete    OnDelete
 	// Validated: whether pg_constraint.convalidated is true (introspected side) — an FK added
 	// NOT VALID and never validated is caught by Diff as "just run VALIDATE CONSTRAINT".
 	Validated bool

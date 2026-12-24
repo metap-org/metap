@@ -196,7 +196,7 @@ func (r *MetadataRegistry) ValidateReferences() error {
 	for _, entity := range r.entities {
 		var issues []string
 		for _, field := range entity.Fields {
-			if issue := r.referenceIssue(field); issue != "" {
+			if issue := r.referenceIssue(entity, field); issue != "" {
 				issues = append(issues, issue)
 			}
 		}
@@ -211,13 +211,19 @@ func (r *MetadataRegistry) ValidateReferences() error {
 }
 
 // referenceIssue says what is wrong with where a reference field points, "" for nothing.
-func (r *MetadataRegistry) referenceIssue(field EntityField) string {
+func (r *MetadataRegistry) referenceIssue(entity EntityDefinition, field EntityField) string {
+	if field.RefScope != nil && (field.Kind != KindReference || field.RefEntity == nil) {
+		return fmt.Sprintf("field %q has a refScope but is not a reference", field.Name)
+	}
 	if field.Kind != KindReference || field.RefEntity == nil {
 		return ""
 	}
 	target, ok := r.entities[*field.RefEntity]
 	if !ok {
 		return fmt.Sprintf("field %q references unknown entity %q", field.Name, *field.RefEntity)
+	}
+	if issue := refScopeIssue(entity, field, target); issue != "" {
+		return issue
 	}
 	if field.RefDisplayField == nil || slices.ContainsFunc(target.Fields, func(f EntityField) bool {
 		return f.Name == *field.RefDisplayField
@@ -230,6 +236,46 @@ func (r *MetadataRegistry) referenceIssue(field EntityField) string {
 		*field.RefDisplayField,
 		*field.RefEntity,
 	)
+}
+
+// refScopeIssue says why the database could not enforce a reference's RefScope, "" when it can.
+func refScopeIssue(entity EntityDefinition, field EntityField, target EntityDefinition) string {
+	if field.RefScope == nil {
+		return ""
+	}
+	typ := *field.RefScope
+	own, ok := ScopeField(entity, typ)
+	if !ok || own.Required == nil || !*own.Required {
+		// With no scope id on the referring row the database would not check the reference at all.
+		return fmt.Sprintf(
+			"field %q has refScope %q, so %q needs that scope on a required field",
+			field.Name, typ, entity.Name,
+		)
+	}
+	theirs, ok := ScopeField(target, typ)
+	if !ok || theirs.Name != own.Name || theirs.Kind != own.Kind ||
+		!slices.Contains(target.Scopes, ScopeKey(typ, own.Name)) {
+		return fmt.Sprintf(
+			"field %q has refScope %q, so %q needs ScopeKey(%q, %q) on a field of the same kind",
+			field.Name, typ, target.Name, typ, own.Name,
+		)
+	}
+	return ""
+}
+
+// ScopeField is the field that holds the one id of the scope of typ a record of entity belongs to.
+func ScopeField(entity EntityDefinition, typ string) (EntityField, bool) {
+	for _, b := range entity.Scopes {
+		if b.Type != typ || b.Array {
+			continue
+		}
+		for _, f := range entity.Fields {
+			if f.Name == b.Field {
+				return f, true
+			}
+		}
+	}
+	return EntityField{}, false
 }
 
 func (r *MetadataRegistry) GetEntityMetadata(name string) (EntitySummary, bool) {

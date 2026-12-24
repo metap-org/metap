@@ -79,24 +79,26 @@ type ComputedSpec struct {
 
 // Optional flags are pointers so a Go zero value (false) is distinguishable from "not set".
 type EntityField struct {
-	Name            string        `json:"name"`
-	Label           string        `json:"label"`
-	Kind            FieldKind     `json:"kind"`
-	Required        *bool         `json:"required,omitempty"`
-	Indexed         *bool         `json:"indexed,omitempty"`
-	Unique          *bool         `json:"unique,omitempty"`
-	EnumValues      []string      `json:"enumValues,omitempty"`
-	RefEntity       *string       `json:"refEntity,omitempty"`
-	RefDisplayField *string       `json:"refDisplayField,omitempty"`
-	Searchable      *bool         `json:"searchable,omitempty"`
-	SearchMode      *string       `json:"searchMode,omitempty"`
-	Sortable        *bool         `json:"sortable,omitempty"`
-	Storage         *FieldStorage `json:"storage,omitempty"`
-	Min             *float64      `json:"min,omitempty"`
-	Max             *float64      `json:"max,omitempty"`
-	MinLength       *uint32       `json:"minLength,omitempty"`
-	MaxLength       *uint32       `json:"maxLength,omitempty"`
-	Computed        *ComputedSpec `json:"computed,omitempty"`
+	Name            string    `json:"name"`
+	Label           string    `json:"label"`
+	Kind            FieldKind `json:"kind"`
+	Required        *bool     `json:"required,omitempty"`
+	Indexed         *bool     `json:"indexed,omitempty"`
+	Unique          *bool     `json:"unique,omitempty"`
+	EnumValues      []string  `json:"enumValues,omitempty"`
+	RefEntity       *string   `json:"refEntity,omitempty"`
+	RefDisplayField *string   `json:"refDisplayField,omitempty"`
+	// RefScope is the scope type the referenced record must share with this one (see SameScope).
+	RefScope   *string       `json:"refScope,omitempty"`
+	Searchable *bool         `json:"searchable,omitempty"`
+	SearchMode *string       `json:"searchMode,omitempty"`
+	Sortable   *bool         `json:"sortable,omitempty"`
+	Storage    *FieldStorage `json:"storage,omitempty"`
+	Min        *float64      `json:"min,omitempty"`
+	Max        *float64      `json:"max,omitempty"`
+	MinLength  *uint32       `json:"minLength,omitempty"`
+	MaxLength  *uint32       `json:"maxLength,omitempty"`
+	Computed   *ComputedSpec `json:"computed,omitempty"`
 	// Widget overrides the default input control for this kind; nil keeps the default.
 	Widget *FieldWidget `json:"widget,omitempty"`
 	// System marks a field the platform writes, never the user: e.g. an API key's lastUsedAt,

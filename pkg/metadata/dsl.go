@@ -39,6 +39,14 @@ func RefField(name, label, refEntity, displayField string) EntityField {
 	return f
 }
 
+// SameScope limits a reference to records in the same scope of typ as the referring record: an order
+// line of one store cannot name a product of another. Both entities declare the scope, the referenced
+// one with ScopeKey, and the referring record's scope field is required. The database enforces it.
+func (f EntityField) SameScope(typ string) EntityField {
+	f.RefScope = Ptr(typ)
+	return f
+}
+
 // RefersTo marks a string field as holding the id of a record of refEntity, with no foreign key,
 // lookup or related display: a loose link (roadmap 116). `?expand=` resolves it when this service
 // serves refEntity (an external entity included); a target served elsewhere cannot be expanded
@@ -113,6 +121,13 @@ func Scope(typ, field string) permission.ScopeBinding {
 		Type:  typ,
 		Field: field,
 	}
+}
+
+// ScopeKey is Scope for an entity that records of the same scope refer to with SameScope.
+func ScopeKey(typ, field string) permission.ScopeBinding {
+	b := Scope(typ, field)
+	b.Key = true
+	return b
 }
 
 // ScopeIn is Scope for a field holding a list of scope ids.

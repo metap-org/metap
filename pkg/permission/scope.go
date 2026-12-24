@@ -24,6 +24,9 @@ type ScopeBinding struct {
 	Type  string `json:"type"`
 	Field string `json:"field"`
 	Array bool   `json:"array,omitempty"`
+	// Key lets references be limited to the scope (metadata.EntityField.SameScope): the table gets the
+	// unique key (Field, id) such a reference points at.
+	Key bool `json:"key,omitempty"`
 }
 
 // ScopedRole is a role held only inside one scope.

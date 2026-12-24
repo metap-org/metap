@@ -314,15 +314,20 @@ func buildCreateIndexSQL(table, name string, spec IndexSpec) string {
 }
 
 func buildAddFkSQL(table, name string, spec FkSpec) string {
+	columns, refColumns := quoteIdent(spec.Column), quoteIdent(spec.RefColumn)
+	if spec.ScopeColumn != "" {
+		columns = quoteIdent(spec.ScopeColumn) + ", " + columns
+		refColumns = quoteIdent(spec.ScopeColumn) + ", " + refColumns
+	}
 	return fmt.Sprintf(
 		"ALTER TABLE %s ADD CONSTRAINT %s FOREIGN KEY (%s) REFERENCES %s (%s) ON DELETE %s NOT VALID",
 		quoteQualifiedIdent(
 			table,
 		),
 		quoteIdent(name),
-		quoteIdent(spec.Column),
+		columns,
 		quoteQualifiedIdent(spec.RefTable),
-		quoteIdent(spec.RefColumn),
+		refColumns,
 		spec.OnDelete.SQL(),
 	)
 }

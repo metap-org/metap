@@ -20,3 +20,17 @@ func TestCookiesAreSecureUnlessTurnedOff(t *testing.T) {
 		assert.Equal(t, want, cfg.CookieSecure, "COOKIE_SECURE=%q", value)
 	}
 }
+
+// A service serves without RabbitMQ; the programs that connect to it say what is missing.
+func TestRabbitMQIsOnlyNeededToConnect(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
+	t.Setenv("JWKS_URL", "http://issuer/.well-known/jwks.json")
+	t.Setenv("RABBITMQ_URL", "")
+	cfg, err := LoadApp()
+	require.NoError(t, err)
+	require.ErrorContains(t, cfg.RequireRabbitMQ(), "RABBITMQ_URL")
+
+	t.Setenv("RABBITMQ_URL", "not a url")
+	_, err = LoadApp()
+	require.ErrorContains(t, err, "RABBITMQ_URL")
+}

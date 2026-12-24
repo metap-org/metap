@@ -310,7 +310,8 @@ func whereClauseMatches(actual, desired string) bool {
 
 func fkMatches(actual, desired FkSpec) bool {
 	return actual.Column == desired.Column && actual.RefTable == desired.RefTable &&
-		actual.RefColumn == desired.RefColumn && actual.OnDelete == desired.OnDelete
+		actual.RefColumn == desired.RefColumn &&
+		actual.ScopeColumn == desired.ScopeColumn && actual.OnDelete == desired.OnDelete
 }
 
 // Every drop in the FK/unique/index family ranks strictly before every create/add in that family —
