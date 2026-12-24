@@ -12,6 +12,7 @@ import (
 	"github.com/metap-org/metap/pkg/jobs/queue"
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/messaging/outbox"
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
@@ -28,6 +29,9 @@ const tenantListTTL = 30 * time.Second
 // AUDIT_DRAIN_SWEEP_SECONDS (default 300, 0 = never).
 //
 // Jobs take the same way, to the queue in the shared database.
+//
+// Rows that were handled go after OUTBOX_KEEP_DAYS (default 7, 0 = never). OUTBOX_EVENTS_UNUSED=true is for a
+// deployment without cmd/outbox-publisher: events that nobody publishes then go after as long.
 //
 // AUDIT_DRAIN_DISABLED=true turns the audit drain off in a process when another one (cmd/outbox-publisher)
 // drains instead. Running several is harmless: writing an entry is idempotent.
@@ -49,6 +53,14 @@ func startOutboxDrains(
 		go audit.RunDrain(ctx, inUse, store, poll, batch)
 	}
 
+	removal := outbox.Removal{
+		Keep:         time.Duration(env.Int("OUTBOX_KEEP_DAYS", 7)) * 24 * time.Hour,
+		UnusedEvents: env.Bool("OUTBOX_EVENTS_UNUSED"),
+	}
+	if removal.Keep > 0 {
+		go cleanOutboxes(ctx, inUse, removal)
+	}
+
 	lister, _ := registry.(tenancy.TenantLister)
 	every := time.Duration(env.Int("AUDIT_DRAIN_SWEEP_SECONDS", 300)) * time.Second
 	if lister == nil || every <= 0 {
@@ -56,7 +68,7 @@ func startOutboxDrains(
 	}
 	go func() {
 		for {
-			if err := sweepOutboxes(ctx, router, lister); err != nil && ctx.Err() == nil {
+			if err := sweepOutboxes(ctx, router, lister, removal); err != nil && ctx.Err() == nil {
 				slog.Error("looking into the outboxes of idle tenants", standard.LogError, err)
 			}
 			select {
@@ -70,11 +82,12 @@ func startOutboxDrains(
 
 // sweepOutboxes looks for audit entries and jobs in the dedicated database of each active tenant that is not in
 // use, over one connection that it closes again. Where it finds some it opens the tenant's pool, and
-// the drain does the rest.
+// the drain does the rest. It also removes the old rows there.
 func sweepOutboxes(
 	ctx context.Context,
 	router *tenancy.Router,
 	registry tenancy.TenantLister,
+	removal outbox.Removal,
 ) error {
 	tenants, err := registry.List(ctx)
 	if err != nil {
@@ -88,7 +101,7 @@ func sweepOutboxes(
 			router.HasOpenPool(t.Strategy) {
 			continue
 		}
-		pending, err := outboxPending(ctx, router, t.Strategy)
+		pending, err := lookIntoOutbox(ctx, router, t.Strategy, removal)
 		if err == nil && pending {
 			_, err = router.PoolFor(ctx, t.ID)
 		}
@@ -105,10 +118,36 @@ func sweepOutboxes(
 	return nil
 }
 
-func outboxPending(
+// cleanOutboxes removes the old rows of the databases in use, now and then every hour.
+func cleanOutboxes(
+	ctx context.Context,
+	inUse func(context.Context) ([]*pgxpool.Pool, error),
+	removal outbox.Removal,
+) {
+	for {
+		pools, err := inUse(ctx)
+		for _, pool := range pools {
+			if _, failed := outbox.RemoveOld(ctx, pool, removal); failed != nil {
+				err = failed
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Error("removing old outbox rows", standard.LogError, err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+// lookIntoOutbox reports whether a database holds entries or jobs that wait, and removes its old rows.
+func lookIntoOutbox(
 	ctx context.Context,
 	router *tenancy.Router,
 	strategy tenancy.TenantStrategy,
+	removal outbox.Removal,
 ) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -120,7 +159,13 @@ func outboxPending(
 	if pending, err := audit.HasPending(ctx, conn); err != nil || pending {
 		return pending, err
 	}
-	return queue.HasPending(ctx, conn)
+	pending, err := queue.HasPending(ctx, conn)
+	if err != nil || pending || removal.Keep <= 0 {
+		return pending, err
+	}
+	// What is left after the timeout goes at the next look.
+	_, err = outbox.RemoveOld(ctx, conn, removal)
+	return false, err
 }
 
 // startAuditPartitions keeps the audit table's month partitions created ahead (every day, three

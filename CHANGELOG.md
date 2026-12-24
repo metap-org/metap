@@ -40,6 +40,9 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Outbox được dọn:** dòng đã xử lý xong bị xóa sau `OUTBOX_KEEP_DAYS` ngày (mặc định 7, 0 = giữ mãi). Trước đây `meta_outbox_events` chỉ lớn lên, và mỗi sự kiện chép cả bản ghi, nên dữ liệu đã sửa
+  hay đã xóa vẫn còn ở đó. Dòng bị bỏ vì lỗi (`last_error`) được giữ, vì có thể là bản duy nhất của một entry audit. Triển khai không chạy `outbox-publisher` thì đặt `OUTBOX_EVENTS_UNUSED=true`: sự kiện
+  không ai phát cũng bị xóa sau ngần ấy ngày; entry audit và việc đang chờ thì không bao giờ. Đừng đặt nó nếu có `outbox-publisher`. API mới: `outbox.RemoveOld`.
 - **`RATE_LIMIT_PER_MS`, `RATE_LIMIT_BURST`, `AUTH_RATE_LIMIT_PER_MS`, `AUTH_RATE_LIMIT_BURST` và `AUTH_SESSION_ABSOLUTE_MAX_SECONDS` không có tác dụng với service chạy bằng `app.Run`:** không ai đọc chúng, nên
   service luôn dùng mặc định. Nay chúng được đọc lúc khởi động, và giá trị sai làm service dừng lại. Hãy xem lại các biến này trước khi nâng cấp, vì giá trị đang đặt sẽ bắt đầu có hiệu lực.
 - **Giới hạn số request khóa người gọi lâu hơn mức đã đặt:** nhiều request bị từ chối cùng lúc vẫn trừ token, nên sau khi dừng lại người gọi vẫn nhận 429. Nay request bị từ chối không tốn gì,
