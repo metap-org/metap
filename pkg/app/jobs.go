@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,12 @@ func startJobs(
 	ended func(job queue.Job, outcome string, took time.Duration),
 ) (wait func(), err error) {
 	slots := env.Int("JOBS_SLOTS", 1)
+	if err := queue.CheckSchedules(opts.Schedules); err != nil {
+		return nil, err
+	}
+	if opts.Jobs == nil && len(opts.Schedules) > 0 {
+		return nil, errors.New("Options.Schedules needs Options.Jobs, which does the jobs")
+	}
 	if opts.Jobs == nil || slots <= 0 {
 		return func() {}, nil
 	}
@@ -34,8 +41,21 @@ func startJobs(
 	if err != nil {
 		return nil, fmt.Errorf("building the job handlers: %w", err)
 	}
+	for _, s := range opts.Schedules {
+		if _, ok := handlers[s.Kind]; !ok {
+			return nil, fmt.Errorf("the schedule of %q: no job of this service", s.Kind)
+		}
+	}
 	if handlers, err = chosenJobs(handlers, env.String("JOBS_KINDS", "")); err != nil {
 		return nil, fmt.Errorf("JOBS_KINDS: %w", err)
+	}
+	schedules := slices.DeleteFunc(slices.Clone(opts.Schedules), func(s queue.Schedule) bool {
+		_, here := handlers[s.Kind]
+		return !here
+	})
+	tenants, err := scheduledTenants(opts.Registry, state.DefaultTenant)
+	if err != nil && len(schedules) > 0 {
+		return nil, err
 	}
 	ready := state.Router.Reachable
 	if opts.KeepJobsOfClosedTenants {
@@ -49,11 +69,41 @@ func startJobs(
 		Ended:    ended,
 		Ready:    ready,
 	}, make(chan struct{})
+	if len(schedules) > 0 {
+		go queue.RunSchedules(ctx, pool, schedules, tenants)
+	}
 	go func() {
 		defer close(done)
 		worker.Run(ctx)
 	}()
 	return func() { cancel(); <-done }, nil
+}
+
+// scheduledTenants lists who gets the jobs of Options.Schedules. The jobs of a tenant that moves wait until it is there.
+func scheduledTenants(
+	registry tenancy.TenantRegistry,
+	single uuid.UUID,
+) (func(context.Context) ([]uuid.UUID, error), error) {
+	if registry == nil {
+		return func(context.Context) ([]uuid.UUID, error) { return []uuid.UUID{single}, nil }, nil
+	}
+	lister, ok := registry.(tenancy.TenantLister)
+	if !ok {
+		return nil, errors.New("Options.Schedules needs a Registry that lists its tenants")
+	}
+	return func(ctx context.Context) ([]uuid.UUID, error) {
+		all, err := lister.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var open []uuid.UUID
+		for _, t := range all {
+			if t.Status == tenancy.StatusActive || t.Status == tenancy.StatusMigrating {
+				open = append(open, t.ID)
+			}
+		}
+		return open, nil
+	}, nil
 }
 
 // openAndReachable is queue.Worker.Ready for Options.KeepJobsOfClosedTenants.
