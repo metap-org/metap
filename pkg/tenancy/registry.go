@@ -19,6 +19,16 @@ type TenantLimits interface {
 	Limits(ctx context.Context, tenantID uuid.UUID) (map[string]int64, error)
 }
 
+// PartialRegistry is what a registry may also offer when the tenants are divided among groups of processes, each
+// with its own queue and databases. Its List gives only the tenants of this process, and its Get fails for the
+// others with an error that has the method TenantElsewhere() bool. A request for such a tenant is answered with 421
+// and the header X-Tenant-Elsewhere, so that a proxy in front can send it to the right group.
+type PartialRegistry interface {
+	TenantRegistry
+	// Partial is whether it leaves out any tenant.
+	Partial() bool
+}
+
 // TenantLister is what a registry may also offer: every tenant it knows. A caller that has to visit
 // each tenant's database (draining audit entries, bootstrapping accounts) uses it when the registry
 // has it, and otherwise knows only the shared database.

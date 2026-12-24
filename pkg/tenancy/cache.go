@@ -6,6 +6,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -47,6 +48,11 @@ func (c *RegistryCache) KeepWhileAway(limit time.Duration) {
 
 func (c *RegistryCache) lookUp(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
 	routing, err := c.registry.Get(ctx, tenantID)
+	var refused interface{ TenantElsewhere() bool }
+	if errors.As(err, &refused) && refused.TenantElsewhere() {
+		// An answer and no failure: after a failure the last answer would go on for a while.
+		return &TenantRouting{Status: StatusElsewhere}, nil
+	}
 	// Anybody can name a tenant that does not exist, and nobody is served in one that is not active.
 	if err != nil || routing == nil || routing.Status != StatusActive {
 		return routing, err

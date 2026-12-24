@@ -17,6 +17,7 @@ const (
 
 	EntityNotFound    = "entity_not_found"   // 404: no such entity in the metadata registry
 	TenantUnavailable = "tenant_unavailable" // 403/503: the tenant is suspended, expired, migrating or being provisioned
+	TenantElsewhere   = "tenant_elsewhere"   // 421: other processes serve the tenant
 	TenantNotFound    = "tenant_not_found"   // 404: the tenant was deleted
 	UnknownListView   = "unknown_list_view"  // 400: the list view asked for is not declared on the entity
 	NoWorkflow        = "no_workflow"        // 400: the entity declares no workflow

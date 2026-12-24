@@ -33,6 +33,8 @@ const (
 	// whitelist in ValidateSchemaName — should never happen in practice, re-validated on every
 	// read as defense-in-depth.
 	ErrInvalidSchemaName
+	// ErrTenantElsewhere maps to 421 — other processes serve this tenant (PartialRegistry).
+	ErrTenantElsewhere
 )
 
 type RouterError struct {
@@ -53,6 +55,8 @@ func (e *RouterError) Error() string {
 		return "tenant's trial has expired"
 	case ErrTenantDeleted:
 		return "tenant has been deleted"
+	case ErrTenantElsewhere:
+		return "tenant is served elsewhere"
 	default:
 		return fmt.Sprintf("invalid tenant schema name: %q", e.SchemaName)
 	}
@@ -253,6 +257,9 @@ func (r *Router) resolve(ctx context.Context, tenantID uuid.UUID) (TenantStrateg
 		return TenantStrategy{}, &RouterError{Kind: ErrTenantExpired}
 	case StatusDeleted:
 		return TenantStrategy{}, &RouterError{Kind: ErrTenantDeleted}
+	case StatusElsewhere:
+		noteElsewhere(ctx, tenantID)
+		return TenantStrategy{}, &RouterError{Kind: ErrTenantElsewhere}
 	}
 	return routing.Strategy, nil
 }
@@ -357,7 +364,7 @@ func (r *Router) poolOf(ctx context.Context, strategy TenantStrategy) (*pgxpool.
 }
 
 // Reachable reports why the data of a tenant cannot be used right now, though it may be soon: it is on its way
-// to another place, or its own database does not answer. nil also for a tenant that is not served at all, as
+// to another place or there already, or its own database does not answer. nil also for a tenant that is not served at all, as
 // waiting does not help it, and for one in the shared database.
 func (r *Router) Reachable(ctx context.Context, tenantID uuid.UUID) error {
 	strategy, err := r.resolve(ctx, tenantID)
@@ -365,7 +372,7 @@ func (r *Router) Reachable(ctx context.Context, tenantID uuid.UUID) error {
 		if refused, ok := errors.AsType[*RouterError](
 			err,
 		); ok &&
-			refused.Kind == ErrTenantMigrating {
+			(refused.Kind == ErrTenantMigrating || refused.Kind == ErrTenantElsewhere) {
 			return err
 		}
 		return nil

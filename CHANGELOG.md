@@ -10,6 +10,9 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **Chia tenant cho từng nhóm tiến trình, `tenancy.PartialRegistry` (mặc định không có):** registry chỉ biết một phần tenant thì tiến trình chỉ phục vụ, quét và hẹn việc cho phần đó. Request cho tenant ở nhóm khác nhận 421 kèm header
+  `X-Tenant-Elsewhere` có id của tenant, kể cả khi handler định trả 401 hay 500, để proxy phía trước gửi lại đúng nơi. Việc của tenant đó nằm chờ, không bị tính là lỗi. Sản phẩm có registry đủ tenant thì không đổi gì. API mới:
+  `tenancy.StatusElsewhere`, `ErrTenantElsewhere`, `WatchElsewhere`, `Router.Partial`, `errcode.TenantElsewhere`.
 - **Lịch chạy cho mọi tenant, `app.Options.Schedules` (mặc định không có):** tới giờ của một biểu thức cron, mỗi tenant đang hoạt động nhận một việc trong hàng đợi. Mọi việc của một lần mang cùng một mốc giờ (`queue.Slot.At`), dù chạy
   sớm hay muộn. Nhiều tiến trình cùng chạy vẫn chỉ tạo một lần; dừng qua vài mốc thì chỉ bù mốc cuối, và tenant còn việc cũ chưa xong không nhận thêm. `Over` rải giờ bắt đầu ra một khoảng để không dồn vào database. Cần migration
   0106. Khác `pkg/jobs/cron`, vốn do người dùng định nghĩa và chỉ đọc một database. API mới: `queue.Schedule`, `Slot`, `RunSchedules`, `CheckSchedules`.

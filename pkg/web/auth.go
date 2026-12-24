@@ -215,9 +215,10 @@ func checkFailure(err error) *authError {
 	}
 	var tenant *tenancy.RouterError
 	if errors.As(err, &tenant) {
-		if e, ok := action.RouterUnavailable(err); ok && e.Status == http.StatusServiceUnavailable {
+		if e, ok := action.RouterUnavailable(err); ok &&
+			(e.Status == http.StatusServiceUnavailable || e.Status == http.StatusMisdirectedRequest) {
 			return &authError{
-				status:  http.StatusServiceUnavailable,
+				status:  int(e.Status),
 				code:    e.Code,
 				message: "This workspace is not available right now. Try again.",
 			}
