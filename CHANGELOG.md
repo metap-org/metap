@@ -58,6 +58,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Vai trò `admin` không còn tốn truy vấn policy khi đọc và ghi bản ghi.** Không policy nào ràng buộc vai trò này, nên câu trả lời giống như trước; trước đây mỗi thao tác vẫn đọc `meta_policies` trong một transaction
+  riêng. Có lợi nhất cho việc nền và action chạy với quyền hệ thống. API mới: `permission.SnapshotFor`; dùng nó thay `LoadSnapshot` khi biết ai đang gọi.
 - **Một server Postgres không trả lời không còn giữ chân các server khác:** drain audit, việc và sự kiện trước đây hỏi các database lần lượt, nên khi tenant nằm trên nhiều server và một server treo, tenant ở mọi server khác cũng
   chờ theo. Giờ mỗi server một lượt riêng, chạy cạnh nhau; trên một server vẫn lần lượt như trước. Vì vậy `audit.Recorder` và `outbox.Sender` có thể được gọi đồng thời, nhưng chỉ khi database nằm trên nhiều server. Vòng quét tenant
   rảnh và số liệu outbox chờ một server im lặng một lần, không phải mỗi tenant một lần. API mới: `outbox.Rounds`, `outbox.Server`, `tenancy.Router.DedicatedConfig`.

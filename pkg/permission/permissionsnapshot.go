@@ -34,6 +34,32 @@ func LoadPermissionSnapshot(
 	return PermissionSnapshotFromRows(rows), nil
 }
 
+// SnapshotLoader is what SnapshotFor reads through: *PermissionService in production.
+type SnapshotLoader interface {
+	LoadSnapshot(
+		ctx context.Context,
+		tenantID uuid.UUID,
+		entity string,
+	) (*PermissionSnapshot, error)
+}
+
+// SnapshotFor is the snapshot that decides about rc. No policy binds the admin role, neither an
+// entity-, record- nor field-level one, so its snapshot is empty and costs no query. Use it, and not
+// LoadSnapshot, wherever the caller is known. The snapshot answers for this caller alone: never keep
+// it for another one.
+func SnapshotFor(
+	ctx context.Context,
+	from SnapshotLoader,
+	rc *RequestContext,
+	tenantID uuid.UUID,
+	entity string,
+) (*PermissionSnapshot, error) {
+	if rc.IsAdmin() {
+		return PermissionSnapshotFromRows(nil), nil
+	}
+	return from.LoadSnapshot(ctx, tenantID, entity)
+}
+
 func PermissionSnapshotFromRows(rows []PolicyRow) *PermissionSnapshot {
 	var fieldPolicies []PolicyRow
 	recordPoliciesByAction := map[string][]PolicyRow{}

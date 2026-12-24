@@ -349,7 +349,7 @@ func (s *Service) loadRelatedAccess(
 		if !decision.Allowed {
 			continue
 		}
-		snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, ref)
+		snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, ref)
 		if err != nil {
 			return nil, err
 		}

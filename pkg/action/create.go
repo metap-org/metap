@@ -27,7 +27,7 @@ func (s *Service) Create(
 	if err := s.authorizeEntity(ctx, c, permission.ActionCreate, ""); err != nil {
 		return Record{}, err
 	}
-	snapshot, err := s.permissions.LoadSnapshot(ctx, c.tenantID, c.entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, c.rc, c.tenantID, c.entity.Name)
 	if err != nil {
 		return Record{}, err
 	}

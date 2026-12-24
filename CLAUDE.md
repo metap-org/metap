@@ -310,6 +310,8 @@ Fixed boundaries (a review should enforce them):
   write, workflow status, outbox enqueue, audit enqueue, in one transaction.
 - **`permission`**: entity-level is deny-by-default; field- and record-level are allow-by-default when no policy exists for that field or
   action. Read the roles live on every request, never from the token.
+  Where the caller is known, read a snapshot through `permission.SnapshotFor`, not `LoadSnapshot`: the admin role is bound by no
+  policy, so it costs that caller no query. A new method of `PermissionSnapshot` belongs in the list of `snapshotfor_test.go`.
 - **`query.PlanList`/`PlanAggregate`** are the only place a list or filter becomes SQL; filters, sort and fields must come from entity
   metadata, never from a client-supplied operator.
 - **Workflow and events**: side effects go through the outbox in the business transaction (`events.Emit`, `audit.Enqueue`), never straight

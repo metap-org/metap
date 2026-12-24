@@ -39,7 +39,7 @@ func (s *Service) List(
 		return ListResult{}, forbidden(decision)
 	}
 
-	snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, entity.Name)
 	if err != nil {
 		return ListResult{}, err
 	}
