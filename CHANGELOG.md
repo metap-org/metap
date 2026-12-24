@@ -10,6 +10,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`queue.EventAt`:** hẹn một việc chạy vào lúc sau, ví dụ dọn file mà tới lúc đó vẫn chưa ai dùng. Không hủy được, nên việc phải tự xem mình còn cần không. Tuổi của việc tính từ giờ hẹn. Worker và relay phải là bản mới
+  trước khi dùng: relay cũ bỏ qua giờ hẹn và cho chạy ngay. Không cần migration.
 - **`TENANT_REGISTRY_STALE_SECONDS` (mặc định 0 = tắt):** khi không đọc được danh sách tenant, dùng tiếp câu trả lời cuối cùng trong ngần ấy giây, thay vì mọi request của mọi tenant nhận 503 sau 30 giây. Áp dụng cho tenant
   đang hoạt động và cho hostname đã biết. Đổi lại, tenant bị tạm ngưng trong lúc đó vẫn mở thêm tối đa bằng thời hạn này. Tiến trình vừa khởi động chưa nhớ gì nên không được lợi. API mới: `tenancy.RegistryCache.KeepWhileAway`.
 - **`OUTBOX_IDLE_POLL_SECONDS` (mặc định 0 = như cũ):** mỗi tiến trình hỏi outbox của mọi database đang mở hai lần mỗi `AUDIT_DRAIN_POLL_MS`, dù không ai ghi gì. Khi đặt, nó chỉ hỏi dày trong vài giây sau khi chính nó ghi vào

@@ -54,6 +54,27 @@ type request struct {
 	Tenant  uuid.UUID       `json:"tenantId"`
 	Kind    string          `json:"kind"`
 	Payload json.RawMessage `json:"payload"`
+	// NotBefore is nil for a job that may start at once.
+	NotBefore *time.Time `json:"notBefore,omitempty"`
+}
+
+// EventAt is Event for a job that starts at the given time or soon after it, such as cleaning up what
+// nobody has used by then. It cannot be taken back, so the job has to look whether it is still needed.
+func EventAt(
+	tenant uuid.UUID,
+	kind string,
+	about uuid.UUID,
+	payload any,
+	at time.Time,
+) (events.Event, error) {
+	event, err := Event(tenant, kind, about, payload)
+	if err != nil {
+		return event, err
+	}
+	asked, _ := event.Payload.(request)
+	asked.NotBefore = &at
+	event.Payload = asked
+	return event, nil
 }
 
 // Event asks for a job of tenant, about the record with id about. payload is any JSON-marshalable value;
@@ -143,11 +164,15 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 			lost = &text
 		} else if _, err := to.Exec(
 			ctx,
-			`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
+			// The age of a job counts from the time that it could start.
+			`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at)
+			SELECT $1, $2, $3, $4, at, at FROM (SELECT greatest(now(), $5::timestamptz) AS at) AS start
+			ON CONFLICT (id) DO NOTHING`,
 			p.ID,
 			r.Tenant,
 			r.Kind,
 			r.Payload,
+			r.NotBefore,
 		); err != nil {
 			return i, err
 		}
