@@ -391,6 +391,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "createdBy": {
+            "description": "The account that created the record. Absent when no person did, e.g. a job.",
+            "format": "uuid",
+            "type": "string"
+          },
           "data": {
             "additionalProperties": true,
             "type": "object"
@@ -419,6 +424,10 @@
           },
           "updatedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "format": "uuid",
             "type": "string"
           },
           "version": {

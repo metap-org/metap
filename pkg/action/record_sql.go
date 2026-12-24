@@ -82,7 +82,7 @@ func quoteLit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") +
 func recordSelectList(entity metadata.EntityDefinition) string {
 	return "t.id, t.code, t.status, " + recordDataExpr(
 		entity,
-	) + " AS data, t.version, t.created_at, t.updated_at"
+	) + " AS data, t.version, t.created_at, t.updated_at, t.created_by, t.updated_by"
 }
 
 // recordTypeList is the column definition list for jsonb_to_record: `"f" type, ...`.

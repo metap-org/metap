@@ -352,6 +352,8 @@ func scanRecordRow(scanner interface{ Scan(...any) error }, entityName string) (
 		&dto.Version,
 		&dto.CreatedAt,
 		&dto.UpdatedAt,
+		&dto.CreatedBy,
+		&dto.UpdatedBy,
 	); err != nil {
 		return Record{}, err
 	}

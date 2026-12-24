@@ -20,6 +20,10 @@ type Record struct {
 	Version   int32     `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// CreatedBy and UpdatedBy are ids of accounts, absent when no person did it (a job, an import) or
+	// when the store does not know (a virtual entity).
+	CreatedBy *uuid.UUID `json:"createdBy,omitempty"`
+	UpdatedBy *uuid.UUID `json:"updatedBy,omitempty"`
 	// RelatedDisplay: list-only batch display hydration (CrudService.list's
 	// hydrateRelatedDisplay) — keyed by the name of each Reference field on this entity that
 	// declares RefDisplayField, valued by that related record's display value. nil for every
