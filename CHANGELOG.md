@@ -58,6 +58,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Nhận một việc từ hàng đợi tốn theo số tenant đang chờ, không theo số việc.** Trước đây mỗi lần nhận đọc mọi việc đang chờ; ngay sau một đợt cao điểm, khi thống kê của Postgres còn cũ, 2.000 việc chờ làm mỗi lần nhận mất
+  0,3 giây. Các tenant vẫn thay phiên nhau. Trong một tenant, thứ tự giờ theo lúc việc được phép chạy: việc thử lại xếp sau các việc đã chờ sẵn. Không có migration.
 - **Vai trò `admin` không còn tốn truy vấn policy khi đọc và ghi bản ghi.** Không policy nào ràng buộc vai trò này, nên câu trả lời giống như trước; trước đây mỗi thao tác vẫn đọc `meta_policies` trong một transaction
   riêng. Có lợi nhất cho việc nền và action chạy với quyền hệ thống. API mới: `permission.SnapshotFor`; dùng nó thay `LoadSnapshot` khi biết ai đang gọi.
 - **Một server Postgres không trả lời không còn giữ chân các server khác:** drain audit, việc và sự kiện trước đây hỏi các database lần lượt, nên khi tenant nằm trên nhiều server và một server treo, tenant ở mọi server khác cũng

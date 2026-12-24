@@ -307,6 +307,37 @@ func (w *Worker) renew(ctx context.Context, job Job, cancel context.CancelCauseF
 	}
 }
 
+const readySQL = `status IN ('queued', 'running') AND available_at <= now() AND kind = ANY($1)`
+
+// claimSQL takes the job that waits longest from the tenant whose last start is the longest ago. It steps
+// from tenant to tenant in queue_jobs_open_idx, so it costs by the tenants that wait and not by the jobs.
+// A plain DISTINCT and join reads all waiting jobs for each claim, and all of them for each of them while
+// the statistics are from before a peak: with 2,000 jobs that took 0.3 s.
+const claimSQL = `
+	WITH RECURSIVE waiting AS (
+		(SELECT tenant_id, available_at FROM meta_queue_jobs WHERE ` + readySQL + `
+			ORDER BY tenant_id, available_at LIMIT 1)
+		UNION ALL
+		SELECT next.* FROM waiting CROSS JOIN LATERAL (
+			SELECT tenant_id, available_at FROM meta_queue_jobs
+			WHERE ` + readySQL + ` AND tenant_id > waiting.tenant_id
+			ORDER BY tenant_id, available_at LIMIT 1
+		) next
+	), turns AS MATERIALIZED (
+		SELECT tenant_id FROM waiting ORDER BY (
+			SELECT max(started_at) FROM meta_queue_jobs past WHERE past.tenant_id = waiting.tenant_id
+		) NULLS FIRST, available_at, tenant_id
+	)
+	UPDATE meta_queue_jobs SET status = 'running', attempts = attempts + 1, lease_token = $2,
+		started_at = clock_timestamp(), available_at = now() + $3 * interval '1 second'
+	WHERE id = (
+		SELECT job.id FROM turns CROSS JOIN LATERAL (
+			SELECT id FROM meta_queue_jobs WHERE ` + readySQL + ` AND tenant_id = turns.tenant_id
+			ORDER BY available_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+		) job LIMIT 1
+	)
+	RETURNING id, tenant_id, kind, payload, attempts, lease_token, created_at`
+
 // claim takes the next job, nil when none is ready. Tenants take turns: the one whose last job started
 // longest ago comes first, so many jobs of one do not hold up another.
 func (w *Worker) claim(ctx context.Context) (*Job, error) {
@@ -314,22 +345,7 @@ func (w *Worker) claim(ctx context.Context) (*Job, error) {
 	for kind := range w.Handlers {
 		kinds = append(kinds, kind)
 	}
-	const ready = `status IN ('queued', 'running') AND available_at <= now() AND kind = ANY($1)`
-	rows, err := w.Pool.Query(ctx, `
-		UPDATE meta_queue_jobs SET status = 'running', attempts = attempts + 1, lease_token = $2,
-			started_at = clock_timestamp(), available_at = now() + $3 * interval '1 second'
-		WHERE id = (
-			SELECT jobs.id FROM meta_queue_jobs jobs JOIN (
-				SELECT waiting.tenant_id, (
-					SELECT max(started_at) FROM meta_queue_jobs past WHERE past.tenant_id = waiting.tenant_id
-				) AS last
-				FROM (SELECT DISTINCT tenant_id FROM meta_queue_jobs WHERE `+ready+`) waiting
-			) turns USING (tenant_id)
-			WHERE `+ready+`
-			ORDER BY turns.last NULLS FIRST, jobs.created_at, jobs.id
-			LIMIT 1 FOR UPDATE OF jobs SKIP LOCKED
-		)
-		RETURNING id, tenant_id, kind, payload, attempts, lease_token, created_at`,
+	rows, err := w.Pool.Query(ctx, claimSQL,
 		kinds, uuid.New(), orDefault(w.Lease, time.Minute).Seconds())
 	if err != nil {
 		return nil, err
