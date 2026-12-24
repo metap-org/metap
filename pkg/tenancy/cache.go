@@ -48,7 +48,8 @@ func (c *RegistryCache) KeepWhileAway(limit time.Duration) {
 func (c *RegistryCache) lookUp(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
 	routing, err := c.registry.Get(ctx, tenantID)
 	source, ok := c.registry.(TenantLimits)
-	if err != nil || routing == nil || !ok || routing.Limits != nil {
+	// Anybody can name a tenant that does not exist, and nobody is served in one that is not active.
+	if err != nil || routing == nil || !ok || routing.Limits != nil || routing.Status != StatusActive {
 		return routing, err
 	}
 	limits, err := source.Limits(ctx, tenantID)

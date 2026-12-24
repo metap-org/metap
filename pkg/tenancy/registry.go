@@ -13,8 +13,8 @@ type TenantRegistry interface {
 	Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error)
 }
 
-// TenantLimits is what a registry may also offer: TenantRouting.Limits, asked for after Get for a tenant whose
-// routing has none. When they cannot be read the tenant is served all the same, with the service's own limits.
+// TenantLimits is what a registry may also offer: TenantRouting.Limits, asked for after Get for an active tenant
+// whose routing has none. When they cannot be read the tenant is served all the same, with the service's own limits.
 type TenantLimits interface {
 	Limits(ctx context.Context, tenantID uuid.UUID) (map[string]int64, error)
 }

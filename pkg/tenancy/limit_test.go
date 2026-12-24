@@ -46,4 +46,8 @@ func TestARegistryMayHaveTheLimitsApart(t *testing.T) {
 	require.EqualValues(t, 3, limit(limitsApart{registry, map[string]int64{"stores": 3}, nil}))
 	require.EqualValues(t, 50, limit(limitsApart{registry, nil, errors.New("no such column")}),
 		"a tenant is served without them")
+
+	registry.Set(id, tenancy.TenantRouting{Status: tenancy.StatusDeleted})
+	require.EqualValues(t, 50, limit(limitsApart{registry, map[string]int64{"stores": 3}, nil}),
+		"nobody asks for those of a tenant that is not served")
 }
