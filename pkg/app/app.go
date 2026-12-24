@@ -293,7 +293,14 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	serveCtx, stop := shutdown.Context(ctx)
 	defer stop()
-	waitForJobs, err := startJobs(serveCtx, state, opts, pool)
+	metrics := newServiceMetrics(pool, router)
+	if err := state.Metrics.Registry.Register(metrics); err != nil {
+		return fmt.Errorf("registering the metrics: %w", err)
+	}
+	if every := env.Seconds("METRICS_DATABASE_SECONDS", 0); every > 0 {
+		go metrics.run(serveCtx, every)
+	}
+	waitForJobs, err := startJobs(serveCtx, state, opts, pool, metrics.jobEnded)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,10 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`GET /metrics` có pool kết nối, hàng đợi việc và outbox,** đều bắt đầu bằng `metap_`. Pool: số pool đang mở, kết nối đang dùng và rảnh, số lần và thời gian phải chờ một kết nối, riêng cho database của service (`pool="service"`) và
+  gộp mọi database của tenant (`pool="tenant"`); không tốn truy vấn nào nên luôn có. Mỗi lần chạy một việc được đếm theo kết quả (`metap_jobs_total`) và thời gian. Số việc và số dòng outbox đang chờ, cùng tuổi của cái cũ nhất, cần
+  truy vấn nên chỉ có khi đặt **`METRICS_DATABASE_SECONDS` (mặc định 0 = tắt):** đọc trong nền mỗi ngần ấy giây, không đọc khi có người gọi `/metrics`. Nhiều tiến trình thấy cùng một hàng đợi, nên lấy giá trị lớn nhất, đừng cộng. Không
+  nhãn nào nêu tenant. `/metrics` vẫn công khai như trước: hãy chặn nó ở ingress. API mới: `queue.Worker.Ended`.
 - **`POLICY_CACHE_SNAPSHOTS` (mặc định tắt):** giữ cả policy cấp bản ghi và cấp trường trong bộ nhớ, cùng thời hạn `POLICY_CACHE_TTL_SECONDS`. Khi tắt, mỗi lần đọc hay ghi bản ghi hỏi database một lần cho mỗi
   entity; một action ghi nhiều entity hỏi nhiều lần. Đổi lại, policy cấp bản ghi hay trường do tiến trình **khác** sửa có hiệu lực trễ tối đa bằng thời hạn đó, thay vì ngay lập tức; sửa trong cùng tiến trình vẫn
   có hiệu lực ngay. API mới: `permission.MatrixStore.CacheSnapshots`.

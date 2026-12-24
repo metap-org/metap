@@ -63,7 +63,18 @@ type Worker struct {
 	RetryPause time.Duration
 	// Keep is how long finished jobs stay for a person to look at (7 days).
 	Keep time.Duration
+	// Ended, if set, is told about every attempt, to count them: outcome is one of the Outcome constants.
+	Ended func(job Job, outcome string, took time.Duration)
 }
+
+// What became of an attempt.
+const (
+	OutcomeDone   = "done"
+	OutcomeRetry  = "retry"
+	OutcomeFailed = "failed"
+	// OutcomeLost is an attempt whose job another worker has by now.
+	OutcomeLost = "lost"
+)
 
 func orDefault[T int | time.Duration](value, otherwise T) T {
 	if value <= 0 {
@@ -141,22 +152,32 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 			func(ctx context.Context) error { return handler.Run(ctx, *job) },
 		)
 	}
-	log = log.With("ms", time.Since(started).Milliseconds())
+	took := time.Since(started)
+	log = log.With("ms", took.Milliseconds())
+	ended := func(outcome string) {
+		if w.Ended != nil {
+			w.Ended(*job, outcome, took)
+		}
+	}
 	var permanent permanentError
 	switch {
 	case cause == nil:
 		log.Info("job done")
+		ended(OutcomeDone)
 		return true, w.finish(ctx, *job, "done", nil)
 	case errors.Is(cause, errLeaseLost):
 		log.Warn("job was taken over")
+		ended(OutcomeLost)
 		return true, nil
 	case ctx.Err() != nil:
 		return true, w.giveBack(context.WithoutCancel(ctx), *job)
 	case job.Attempt < last && !errors.As(cause, &permanent):
 		log.Warn("job failed, it runs again later", standard.LogError, cause)
+		ended(OutcomeRetry)
 		return true, w.retry(ctx, *job, cause)
 	}
 	log.Error("job failed", standard.LogError, cause)
+	ended(OutcomeFailed)
 	if handler.Failed != nil {
 		if err := w.leased(ctx, *job, handler, func(ctx context.Context) error {
 			return handler.Failed(ctx, *job, cause)

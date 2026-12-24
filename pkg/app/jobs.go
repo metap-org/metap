@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -18,6 +19,7 @@ func startJobs(
 	state *web.State,
 	opts Options,
 	pool *pgxpool.Pool,
+	ended func(job queue.Job, outcome string, took time.Duration),
 ) (wait func(), err error) {
 	slots := env.Int("JOBS_SLOTS", 1)
 	if opts.Jobs == nil || slots <= 0 {
@@ -32,6 +34,7 @@ func startJobs(
 		Pool:     pool,
 		Handlers: handlers,
 		Slots:    slots,
+		Ended:    ended,
 	}, make(chan struct{})
 	go func() {
 		defer close(done)
