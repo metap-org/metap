@@ -45,6 +45,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 - **Vòng chuyển audit chỉ mở database của tenant đang dùng.** Trước đây nó mở database của mọi tenant và hỏi mỗi 500 ms, nên mỗi tenant luôn giữ ít nhất một kết nối. Database của tenant không ai dùng
   được ghé qua một lần lúc khởi động và mỗi `AUDIT_DRAIN_SWEEP_SECONDS` (mặc định 300, 0 = tắt), bằng một kết nối rồi đóng ngay. Entry do tiến trình khác ghi vào một tenant như vậy có thể tới chuỗi
   audit chậm hơn, tối đa bằng khoảng đó. API mới: `tenancy.Router.OpenDedicatedPools`, `HasOpenPool`, `ConnectDedicated`, `audit.HasPending`.
+- **Thống kê không có dòng nào trả về danh sách rỗng,** trước đây `data` là `null` và trang dùng `useAggregate` coi như chưa có câu trả lời.
 - **Tham chiếu tới bản ghi không tồn tại** là lỗi 400 `validation_failed` trên đúng trường đó, trước đây là 500. Đổi một bản ghi đang được trỏ tới theo cách làm hỏng tham chiếu là 409 `record_referenced`.
 - **`RABBITMQ_URL` không còn bắt buộc với service.** `outbox-publisher` và `cron-scheduler` vẫn cần.
 - **Tenant trong context của request đã đăng nhập là tenant của token,** kể cả khi header `X-Tenant-ID` nêu tenant khác.

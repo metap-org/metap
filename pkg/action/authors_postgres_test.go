@@ -45,3 +45,12 @@ func TestARecordNamesWhoCreatedAndChangedIt(t *testing.T) {
 	require.Nil(t, got.Record.CreatedBy)
 	require.NotContains(t, string(raw(got.Record)), "createdBy")
 }
+
+func TestAggregateOfNothingIsAnEmptyList(t *testing.T) {
+	pool := testPool(t)
+	status := "status"
+	rows, err := newCrudService(pool, testOrderEntity()).Aggregate(context.Background(), "test.orders",
+		query.AggregateSpec{Metrics: []string{"count"}, GroupBy: &status}, adminContext(uuid.New()))
+	require.NoError(t, err)
+	require.JSONEq(t, "[]", string(raw(rows)))
+}
