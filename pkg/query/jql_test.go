@@ -185,3 +185,14 @@ func TestJqlUnterminatedStringAndTrailingGarbageAreCleanErrors(t *testing.T) {
 	_, _, _, _, _, err = jqlCompile(t, `priority = "high" wat`)
 	require.Error(t, err, "expected an error for trailing garbage")
 }
+
+// A page that has ids, such as the groups of an aggregate, reads these records with one request.
+func TestJqlIDSelectsRecords(t *testing.T) {
+	where, hasWhere, _, _, _, err := jqlCompile(t, `id IN ("a", "b") AND title ~ "x"`)
+	require.NoError(t, err)
+	require.True(t, hasWhere)
+	require.Contains(t, where, `(id)::uuid IN ($1::uuid, $2::uuid)`)
+
+	_, _, _, _, _, err = jqlCompile(t, `id ~ "a"`)
+	require.ErrorContains(t, err, "Operator not supported")
+}

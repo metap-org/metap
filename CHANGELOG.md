@@ -10,6 +10,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **JQL có trường `id`:** `id IN ("…", "…")` đọc nhiều bản ghi đã biết id bằng một request, ví dụ các nhóm mà `aggregate` trả về.
 - **`IDENTITY_IN_TENANT_DATABASE` (mặc định tắt):** khi bật, tài khoản, phiên, API key, thành viên và audit trail của một tenant nằm trong database riêng của tenant đó
   thay vì database của service. Cần cho service lấy tenant từ `tenant-manager`: nó tạo tài khoản đầu tiên trong database của workspace, nên trước đây không ai đăng nhập
   được. Đăng nhập phải nêu tenant (`tenantId` hoặc header `X-Tenant-ID`); tenant bị tạm ngưng, đã xóa hay không mở được database là lỗi, không bao giờ rơi về database
