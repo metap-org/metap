@@ -50,6 +50,9 @@ func EmitRaw(
 	aggregateID uuid.UUID,
 	payload any,
 ) error {
+	if !outbox.Wanted(topic) {
+		return nil
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshaling %s payload: %w", topic, err)

@@ -98,3 +98,64 @@ func TestRemoveOld(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, removeBatch+1, removed)
 }
+
+func TestOnlyWantedEventsAreWritten(t *testing.T) {
+	ctx := context.Background()
+	pool := testkit.NewPostgres(t)
+	asked := 0
+	Only(func(topic string) bool {
+		asked++
+		return topic == "shop.products.record.updated"
+	})
+	t.Cleanup(func() { Only(nil) })
+	for _, topic := range []string{
+		"shop.products.record.updated", "shop.orders.record.updated", AuditTopic, JobTopic,
+	} {
+		require.NoError(t, Enqueue(ctx, pool, &Event{
+			Topic:         topic,
+			AggregateType: "x",
+			AggregateID:   uuid.New(),
+			Payload:       []byte(`{}`),
+		}))
+	}
+	require.Equal(t, 2, asked, "nobody can leave out audit entries and jobs")
+	rows, err := pool.Query(ctx, "SELECT topic FROM meta_outbox_events ORDER BY topic")
+	require.NoError(t, err)
+	topics, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.Equal(t, []string{AuditTopic, JobTopic, "shop.products.record.updated"}, topics)
+}
+
+func TestMarkDoneWaitsForNobody(t *testing.T) {
+	ctx := context.Background()
+	pool := testkit.NewPostgres(t)
+	for range 3 {
+		require.NoError(t, Enqueue(ctx, pool, &Event{
+			Topic:         JobTopic,
+			AggregateType: "x",
+			AggregateID:   uuid.New(),
+			Payload:       []byte(`{}`),
+		}))
+	}
+	rows, err := pool.Query(ctx, "SELECT id FROM meta_outbox_events ORDER BY id")
+	require.NoError(t, err)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	require.NoError(t, err)
+
+	other, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+	require.NoError(t, err)
+	defer other.Close(ctx)
+	tx, err := other.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, MarkDone(ctx, tx, ids[:1]))
+	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	require.NoError(t, MarkDone(limited, pool, ids))
+	require.NoError(t, tx.Commit(ctx))
+
+	var waiting int
+	require.NoError(t, pool.QueryRow(ctx,
+		"SELECT count(*) FROM meta_outbox_events WHERE published_at IS NULL").Scan(&waiting))
+	require.Zero(t, waiting)
+	require.NoError(t, MarkDone(ctx, pool, nil))
+}

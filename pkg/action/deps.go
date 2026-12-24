@@ -19,6 +19,11 @@ type TxBeginner interface {
 	Begin(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error)
 }
 
+// viewer is a TxBeginner with a cheaper way for those who only read. *tenancy.Router is one.
+type viewer interface {
+	View(ctx context.Context, tenantID uuid.UUID) (pgx.Tx, error)
+}
+
 // EntityAccess answers the entity-level question: may this caller's roles do this to this entity
 // at all (the tenant's policies, with no record in view). *permission.PermissionService is the
 // production implementation; with a MatrixStore behind it the answer comes from memory.

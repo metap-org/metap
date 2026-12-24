@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -195,4 +196,37 @@ func TestDrainsOfTheSameDatabaseWriteEachEntryOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, report.OK, "%+v", report)
 	require.EqualValues(t, entries, report.Checked)
+}
+
+// Whoever finds another process at the chain leaves the entries to it, and a chain without a head is not busy.
+func TestADrainDoesNotWaitForTheChain(t *testing.T) {
+	pool := testPool(t)
+	s := NewPostgresStore(pool)
+	ctx := context.Background()
+	tenant := uuid.New()
+	drainOnce := func() int {
+		n, err := drain(ctx, pool, s, 10, tryGroup)
+		require.NoError(t, err)
+		return n
+	}
+	require.NoError(t, Enqueue(ctx, pool, sampleEntry(tenant, ActionUpdate)))
+	require.Equal(t, 1, drainOnce())
+	require.Zero(t, pendingCount(t, s))
+
+	require.NoError(t, Enqueue(ctx, pool, sampleEntry(tenant, ActionUpdate)))
+	other, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+	require.NoError(t, err)
+	defer other.Close(ctx)
+	_, err = other.Exec(ctx, "BEGIN; "+lockHead)
+	require.NoError(t, err)
+	require.Zero(t, drainOnce())
+	require.Equal(t, 1, pendingCount(t, s))
+	_, err = other.Exec(ctx, "ROLLBACK")
+	require.NoError(t, err)
+	require.Equal(t, 1, drainOnce())
+
+	report, err := s.VerifyChain(ctx, tenant)
+	require.NoError(t, err)
+	require.True(t, report.OK, "%+v", report)
+	require.EqualValues(t, 2, report.Checked)
 }

@@ -82,12 +82,7 @@ func Send(ctx context.Context, pool *pgxpool.Pool, sender Sender, batch int) (in
 			ids[i] = m.ID
 		}
 		sent = len(ids)
-		_, err = tx.Exec(
-			ctx,
-			`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = ANY($1)`,
-			ids,
-		)
-		return err
+		return MarkDone(ctx, tx, ids)
 	})
 	if err != nil {
 		return 0, err

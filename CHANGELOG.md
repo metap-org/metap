@@ -10,6 +10,11 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`app.Options.EventsWanted` (mặc định nil = ghi hết):** chọn theo topic sự kiện nào được ghi vào outbox. Sự kiện không ai đọc vẫn tốn một lần ghi, một lần đánh dấu và một lần xóa. Entry lịch sử và việc trong hàng đợi luôn
+  được ghi. API mới: `outbox.Only`, `outbox.Wanted`.
+- **`tenancy.WithoutSavepoints(ctx)`:** các lần đọc và ghi trong một unit of work chạy thẳng trên transaction của unit, bớt hai câu SQL cho mỗi lần. Đổi lại không hủy riêng được một phần: ai đi tiếp sau một lần ghi bị từ
+  chối thì `Commit` trả `tenancy.ErrUnitSpoiled` và không giữ lại gì. Chỉ có tác dụng ở chỗ gọi.
+- **`tenancy.Router.View`:** như `Begin` nhưng cho người chỉ đọc. Tenant có database riêng được đọc không cần transaction, bớt `begin` và `commit`. `action.Service` và kho policy dùng nó cho mọi lần đọc; tenant theo schema như cũ.
 - **`storage.TenantRemover` (`s3store` có sẵn):** `StoredTenants` liệt kê tenant còn file trong kho, `DeleteTenant` xóa mọi object và upload dở của một tenant. Dùng cho tenant đã bị xóa; metap không tự gọi. Kho thật (SeaweedFS) vẫn
   liệt kê tenant đã hết file, vì nó giữ thư mục rỗng.
 - **`GET /admin/owner` có thêm `workspaceName`:** tên mà owner phải gõ để xóa workspace, rỗng khi service không quản lý workspace.
@@ -72,6 +77,10 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Hai tiến trình cùng đánh dấu một loạt dòng outbox không còn khóa chéo nhau** (`deadlock detected` trong log của Postgres; không mất gì vì bên bị hủy làm lại). Việc chuyển sang hàng đợi cũng được đánh dấu cả loạt thay vì
+  từng dòng. API mới: `outbox.MarkDone`.
+- **Chuyển entry lịch sử từ outbox sang chuỗi hash tốn ít hơn:** không còn tìm trước xem entry đã có chưa. Câu đó phải lập kế hoạch trên phân vùng của mọi tháng, mỗi lần một lượt. Entry gửi hai lần vẫn chỉ được ghi một lần.
+  Khi hai tiến trình cùng chuyển cho một database, tiến trình đến sau bỏ qua lượt đó thay vì chờ rồi làm lại đúng những entry ấy.
 - **Link hủy việc xóa workspace dùng được với tenant có database riêng** (`IDENTITY_IN_TENANT_DATABASE`). Trước đây workspace bị tạm ngưng ngay khi xin xóa, nên link trong email trả lỗi 500 sau khoảng 30 giây và không ai cứu được
   workspace. Giờ link có id của tenant, được hash cùng với phần bí mật nên không sửa được sang tenant khác, và mở trên host nào cũng được. Link cũ vẫn dùng được như trước. Khi dịch vụ quản lý tenant không trả lời, link không bị
   tính là đã dùng. Email báo xóa cũng được gửi cả khi database của tenant đã bị chặn vào lúc đó.

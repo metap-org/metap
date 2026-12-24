@@ -189,7 +189,7 @@ func (s *Service) auditDiffVisibility(
 		return diffVisibility{nothing: true}, nil
 	}
 
-	tx, err := s.router.Begin(ctx, tenantID)
+	tx, err := s.view(ctx, tenantID)
 	if err != nil {
 		return diffVisibility{}, err
 	}
