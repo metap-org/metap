@@ -5,11 +5,18 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.2.x. Có một migration nền mới (0104, chỉ thêm bảng): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
+Cộng thêm, tương thích với 1.2.x. Có hai migration nền mới (0104 thêm bảng, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
 thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`TENANT_REGISTRY_STALE_SECONDS` (mặc định 0 = tắt):** khi không đọc được danh sách tenant, dùng tiếp câu trả lời cuối cùng trong ngần ấy giây, thay vì mọi request của mọi tenant nhận 503 sau 30 giây. Áp dụng cho tenant
+  đang hoạt động và cho hostname đã biết. Đổi lại, tenant bị tạm ngưng trong lúc đó vẫn mở thêm tối đa bằng thời hạn này. Tiến trình vừa khởi động chưa nhớ gì nên không được lợi. API mới: `tenancy.RegistryCache.KeepWhileAway`.
+- **`OUTBOX_IDLE_POLL_SECONDS` (mặc định 0 = như cũ):** mỗi tiến trình hỏi outbox của mọi database đang mở hai lần mỗi `AUDIT_DRAIN_POLL_MS`, dù không ai ghi gì. Khi đặt, nó chỉ hỏi dày trong vài giây sau khi chính nó ghi vào
+  database đó, còn lại hỏi thưa ngần ấy giây một lần. Entry hay việc do tiến trình khác bỏ lại vì vậy có thể trễ bằng thời hạn này. Migration 0105 thêm index theo topic: trước đây mỗi lần hỏi đọc qua mọi sự kiện chưa phát.
+- **`GET /ready` và `SHUTDOWN_DELAY_SECONDS` (mặc định 0):** `/ready` trả 503 khi tiến trình đang tắt, `/health` thì không. Trong ngần ấy giây sau SIGTERM service vẫn trả lời, để load balancer kịp chuyển request đi. `/ready`
+  không hỏi database.
+- **`s3store` không cần khóa cố định:** để trống cả `AccessKey` và `SecretKey` thì SDK tự tìm, ví dụ danh tính của pod. Trước đây để trống thì mọi request lỗi.
 - **`GET /metrics` có pool kết nối, hàng đợi việc và outbox,** đều bắt đầu bằng `metap_`. Pool: số pool đang mở, kết nối đang dùng và rảnh, số lần và thời gian phải chờ một kết nối, riêng cho database của service (`pool="service"`) và
   gộp mọi database của tenant (`pool="tenant"`); không tốn truy vấn nào nên luôn có. Mỗi lần chạy một việc được đếm theo kết quả (`metap_jobs_total`) và thời gian. Số việc và số dòng outbox đang chờ, cùng tuổi của cái cũ nhất, cần
   truy vấn nên chỉ có khi đặt **`METRICS_DATABASE_SECONDS` (mặc định 0 = tắt):** đọc trong nền mỗi ngần ấy giây, không đọc khi có người gọi `/metrics`. Nhiều tiến trình thấy cùng một hàng đợi, nên lấy giá trị lớn nhất, đừng cộng. Không
@@ -47,6 +54,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Kiểm tra phiên đăng nhập bằng một câu SQL thay vì ba:** thành viên còn hoạt động, phiên chưa bị kết thúc và lúc dùng gần nhất. Mã lỗi và thông báo như cũ. API mới: `identity.CheckLogin`, `identity.ErrSessionEnded` (cũng là `ErrSessionRevoked`).
 - **Outbox được dọn:** dòng đã xử lý xong bị xóa sau `OUTBOX_KEEP_DAYS` ngày (mặc định 7, 0 = giữ mãi). Trước đây `meta_outbox_events` chỉ lớn lên, và mỗi sự kiện chép cả bản ghi, nên dữ liệu đã sửa
   hay đã xóa vẫn còn ở đó. Dòng bị bỏ vì lỗi (`last_error`) được giữ, vì có thể là bản duy nhất của một entry audit. Triển khai không chạy `outbox-publisher` thì đặt `OUTBOX_EVENTS_UNUSED=true`: sự kiện
   không ai phát cũng bị xóa sau ngần ấy ngày; entry audit và việc đang chờ thì không bao giờ. Đừng đặt nó nếu có `outbox-publisher`. API mới: `outbox.RemoveOld`.

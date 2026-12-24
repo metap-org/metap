@@ -616,6 +616,11 @@ func CheckSession(
 	if err != nil {
 		return err
 	}
+	return mayGoOn(status, deleted, revoked, issuedAt)
+}
+
+// mayGoOn judges what the member's row says about a token issued at issuedAt.
+func mayGoOn(status string, deleted, revoked, issuedAt *time.Time) error {
 	if deleted != nil || status == StatusDisabled {
 		return ErrDisabled
 	}

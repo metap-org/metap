@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/tenancy/remember"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
@@ -29,7 +29,7 @@ const HeaderTenantID = "X-Tenant-ID"
 // A Host that names a tenant, when it is what decides, also gives the origin of that tenant's address (tenantctx.Origin), for links in
 // mails and for security keys.
 func requestTenant(state *State) func(http.Handler) http.Handler {
-	hosts := newHostTenants(state.Lifecycle)
+	hosts := newHostTenants(state.Lifecycle, state.TenantsWhileAway)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, tenant := r.Context(), state.DefaultTenant
@@ -70,26 +70,28 @@ const (
 )
 
 // hostTenants remembers which tenant a hostname names, and that it names none, for hostTenantTTL: the
-// question comes with every request and may go to another service.
+// question comes with every request and may go to another service. With stale it goes on with the last known
+// tenant for that much longer while the question cannot be answered.
 type hostTenants struct {
 	lifecycle tenancy.WorkspaceLifecycle
-	now       func() time.Time
-
-	mu    sync.Mutex
-	known map[string]hostTenant
+	known     remember.Answers[hostTenant]
 }
 
 type hostTenant struct {
-	id      uuid.UUID
-	found   bool
-	expires time.Time
+	id    uuid.UUID
+	found bool
 }
 
-func newHostTenants(lifecycle tenancy.WorkspaceLifecycle) *hostTenants {
+func newHostTenants(lifecycle tenancy.WorkspaceLifecycle, stale time.Duration) *hostTenants {
 	return &hostTenants{
 		lifecycle: lifecycle,
-		now:       time.Now,
-		known:     map[string]hostTenant{},
+		known: remember.Answers[hostTenant]{
+			TTL:     hostTenantTTL,
+			Stale:   stale,
+			Keep:    func(h hostTenant) bool { return h.found },
+			Timeout: hostTenantTimeout,
+			Max:     maxHostTenants,
+		},
 	}
 }
 
@@ -101,29 +103,12 @@ func (h *hostTenants) find(r *http.Request) (uuid.UUID, bool, error) {
 	if !ok {
 		return uuid.Nil, false, nil
 	}
-	now := h.now()
-	h.mu.Lock()
-	got, ok := h.known[host]
-	h.mu.Unlock()
-	if ok && now.Before(got.expires) {
-		return got.id, got.found, nil
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), hostTenantTimeout)
-	defer cancel()
-	id, found, err := h.lifecycle.TenantForHostname(ctx, host)
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.known) >= maxHostTenants {
-		clear(h.known)
-	}
-	h.known[host] = hostTenant{
-		id:      id,
-		found:   found,
-		expires: now.Add(hostTenantTTL),
-	}
-	return id, found, nil
+	got, err := h.known.Get(r.Context(), host, func(ctx context.Context) (hostTenant, error) {
+		id, found, err := h.lifecycle.TenantForHostname(ctx, host)
+		return hostTenant{
+			id:    id,
+			found: found,
+		}, err
+	})
+	return got.id, got.found, err
 }

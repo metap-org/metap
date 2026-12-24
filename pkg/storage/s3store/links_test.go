@@ -111,3 +111,22 @@ func TestLinksOnARealServer(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Contains(t, res.Header.Get("Content-Disposition"), "tee.png")
 }
+
+func TestWithoutAKeyTheEnvironmentSaysWho(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "from-the-environment")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "s")
+	for want, key := range map[string]string{"from-the-environment": "", "fixed": "fixed"} {
+		store, err := NewS3ObjectStore(context.Background(), S3ObjectStoreConfig{
+			Region:    "us-east-1",
+			AccessKey: key,
+			SecretKey: key,
+			Bucket:    "b",
+		})
+		require.NoError(t, err)
+		link, err := store.DownloadURL(context.Background(), uuid.New(), "a.png", "", time.Minute)
+		require.NoError(t, err)
+		u, err := url.Parse(link)
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(u.Query().Get("X-Amz-Credential"), want+"/"), link)
+	}
+}

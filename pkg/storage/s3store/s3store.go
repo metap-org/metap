@@ -34,7 +34,9 @@ type S3ObjectStoreConfig struct {
 	PublicEndpointURL string
 	// Region: every self-hosted S3-compatible server under consideration ignores the region
 	// value itself but the SDK still requires one.
-	Region    string
+	Region string
+	// AccessKey and SecretKey: with both empty the SDK looks for credentials where AWS puts them, such as the
+	// identity of the pod. A link then ends with those credentials, even if its own lifetime is longer.
 	AccessKey string
 	SecretKey string
 	Bucket    string
@@ -53,13 +55,13 @@ type S3ObjectStore struct {
 }
 
 func NewS3ObjectStore(ctx context.Context, cfg S3ObjectStoreConfig) (*S3ObjectStore, error) {
-	awsCfg, err := awsv2config.LoadDefaultConfig(
-		ctx,
-		awsv2config.WithRegion(cfg.Region),
-		awsv2config.WithCredentialsProvider(
+	options := []func(*awsv2config.LoadOptions) error{awsv2config.WithRegion(cfg.Region)}
+	if cfg.AccessKey != "" || cfg.SecretKey != "" {
+		options = append(options, awsv2config.WithCredentialsProvider(
 			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
-		),
-	)
+		))
+	}
+	awsCfg, err := awsv2config.LoadDefaultConfig(ctx, options...)
 	if err != nil {
 		return nil, fmt.Errorf("loading AWS SDK config: %w", err)
 	}

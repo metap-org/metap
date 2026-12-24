@@ -50,6 +50,47 @@ func (r *Resolver) Context(
 	if err := r.AuthContextRepository.CheckSession(ctx, tenantID, userID, issuedAt); err != nil {
 		return nil, err
 	}
+	return r.allowed(ctx, tenantID, userID, functionID)
+}
+
+// LoginContext is Context for a token of a login session, which its "sid" claim names (roadmap 115 M4). A
+// session that was ended or is unknown fails with identity.ErrSessionEnded.
+func (r *Resolver) LoginContext(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	functionID string,
+	issuedAt *time.Time,
+	sessionID string,
+	now time.Time,
+) (*permission.RequestContext, error) {
+	session, err := uuid.Parse(sessionID)
+	if err != nil {
+		return nil, identity.ErrSessionEnded
+	}
+	if err := r.AuthContextRepository.CheckLogin(
+		ctx,
+		tenantID,
+		userID,
+		session,
+		issuedAt,
+		now,
+	); err != nil {
+		return nil, err
+	}
+	rc, err := r.allowed(ctx, tenantID, userID, functionID)
+	if err != nil {
+		return nil, err
+	}
+	rc.SessionID = sessionID
+	return rc, nil
+}
+
+// allowed is the context of a member whose session was checked.
+func (r *Resolver) allowed(
+	ctx context.Context,
+	tenantID, userID uuid.UUID,
+	functionID string,
+) (*permission.RequestContext, error) {
 	held, err := r.Roles.get(ctx, tenantID, userID, func(ctx context.Context) (callerRoles, error) {
 		h, err := r.AuthContextRepository.Roles(ctx, tenantID, userID)
 		return callerRoles{
@@ -181,38 +222,7 @@ func (r *Resolver) APIKey(
 	return r.Context(ctx, tenantctx.Or(ctx, key.TenantID), key.MemberID, "", &created)
 }
 
-// ApplySession checks the login session behind a token's "sid" claim (roadmap 115 M4): a revoked or unknown
-// session fails with identity.ErrSessionRevoked. A token with no "sid" is not a login session and passes
-// untouched.
-func (r *Resolver) ApplySession(
-	ctx context.Context,
-	rc *permission.RequestContext,
-	sessionID *string,
-	now time.Time,
-) error {
-	if sessionID == nil {
-		return nil
-	}
-	sid, err := uuid.Parse(*sessionID)
-	if err != nil {
-		return identity.ErrSessionRevoked
-	}
-	tenant, err := uuid.Parse(rc.TenantID)
-	if err != nil {
-		return identity.ErrSessionRevoked
-	}
-	user, err := uuid.Parse(rc.UserID)
-	if err != nil {
-		return identity.ErrSessionRevoked
-	}
-	if err := r.AuthContextRepository.CheckSessionID(ctx, tenant, user, sid, now); err != nil {
-		return err
-	}
-	rc.SessionID = *sessionID
-	return nil
-}
-
-// The three functions below are the Resolver over the Postgres store, for callers that hold a router.
+// The two functions below are the Resolver over the Postgres store, for callers that hold a router.
 
 func pgResolver(
 	router *tenancy.Router,
@@ -238,7 +248,8 @@ type Sources struct {
 	Roles             *RolesCache
 }
 
-// ResolveRequestContext is Resolver.Context over the Postgres store.
+// ResolveRequestContext is Resolver.Context over the Postgres store, or Resolver.LoginContext when the token
+// names a session.
 func ResolveRequestContext(
 	ctx context.Context,
 	router *tenancy.Router,
@@ -246,16 +257,29 @@ func ResolveRequestContext(
 	userID uuid.UUID,
 	functionID string,
 	issuedAt *time.Time,
+	sessionID *string,
 	from Sources,
 ) (*permission.RequestContext, error) {
 	authContextEntity, metadataRegistry, contextAttributesCache, rolesCache := from.AuthContextEntity, from.Metadata, from.Attributes, from.Roles
-	return pgResolver(
+	resolver := pgResolver(
 		router,
 		authContextEntity,
 		metadataRegistry,
 		contextAttributesCache,
 		rolesCache,
-	).Context(ctx, tenantID, userID, functionID, issuedAt)
+	)
+	if sessionID == nil {
+		return resolver.Context(ctx, tenantID, userID, functionID, issuedAt)
+	}
+	return resolver.LoginContext(
+		ctx,
+		tenantID,
+		userID,
+		functionID,
+		issuedAt,
+		*sessionID,
+		time.Now(),
+	)
 }
 
 // ResolveAPIKeyContext is Resolver.APIKey over the Postgres store.
@@ -274,15 +298,4 @@ func ResolveAPIKeyContext(
 		contextAttributesCache,
 		rolesCache,
 	).APIKey(ctx, token, now)
-}
-
-// ApplySessionClaim is Resolver.ApplySession over the Postgres store.
-func ApplySessionClaim(
-	ctx context.Context,
-	router *tenancy.Router,
-	rc *permission.RequestContext,
-	sessionID *string,
-	now time.Time,
-) error {
-	return pgResolver(router, "", nil, nil, nil).ApplySession(ctx, rc, sessionID, now)
 }

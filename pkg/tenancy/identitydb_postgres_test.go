@@ -4,8 +4,11 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,5 +78,59 @@ func TestIdentityOfATenantThatIsNotServedIsAnErrorNotTheSharedDatabase(t *testin
 		require.Error(t, router.IdentityDB().QueryRow(ctx, "SELECT 1").Scan(&one))
 		_, err := router.IdentityDB().Begin(ctx)
 		require.Error(t, err)
+	}
+}
+
+// awayRegistry is a registry whose database can go away.
+type awayRegistry struct {
+	TenantRegistry
+	away atomic.Bool
+}
+
+func (r *awayRegistry) Get(ctx context.Context, id uuid.UUID) (*TenantRouting, error) {
+	if r.away.Load() {
+		return nil, errors.New("connection refused")
+	}
+	return r.TenantRegistry.Get(ctx, id)
+}
+
+func TestTenantsGoOnWhileTheRegistryIsAway(t *testing.T) {
+	pool := testPool(t)
+	for _, limit := range []time.Duration{0, time.Hour} {
+		_, known, active := identityRouter(t, pool)
+		suspended := uuid.New()
+		known.Set(
+			suspended,
+			TenantRouting{Status: StatusSuspended, Strategy: DedicatedDbStrategy("unused")},
+		)
+		registry := &awayRegistry{TenantRegistry: known}
+		cache := NewRegistryCache(registry)
+		if limit > 0 {
+			cache.KeepWhileAway(limit)
+		}
+		now := time.Now()
+		cache.answers.Now = func() time.Time { return now }
+		router := NewRouter(pool, cache, secrets.EnvStore{})
+		use := func(tenant uuid.UUID) error {
+			_, err := router.PoolFor(context.Background(), tenant)
+			return err
+		}
+		require.NoError(t, use(active))
+		require.Error(t, use(suspended))
+
+		registry.away.Store(true)
+		now = now.Add(10 * time.Minute)
+		if limit == 0 {
+			require.ErrorContains(t, use(active), "connection refused")
+			continue
+		}
+		require.NoError(t, use(active))
+		require.ErrorContains(
+			t,
+			use(suspended),
+			"connection refused",
+			"only what was open stays open",
+		)
+		require.ErrorContains(t, use(uuid.New()), "connection refused")
 	}
 }

@@ -20,8 +20,14 @@ type AuthContextRepository interface {
 	// CheckSession fails when the member was disabled or removed, or every session was revoked after
 	// the token was issued (issuedAt nil: only the member is checked).
 	CheckSession(ctx context.Context, tenant, member uuid.UUID, issuedAt *time.Time) error
-	// CheckSessionID fails when the login session is revoked, expired or unknown.
-	CheckSessionID(ctx context.Context, tenant, member, session uuid.UUID, now time.Time) error
+	// CheckLogin is CheckSession for a token of a login session. It also fails when that one was ended or
+	// is unknown (identity.ErrSessionEnded), and notes that it was used.
+	CheckLogin(
+		ctx context.Context,
+		tenant, member, session uuid.UUID,
+		issuedAt *time.Time,
+		now time.Time,
+	) error
 	// ResolveAPIKey is the key a presented "mk_..." token names, if it is live.
 	ResolveAPIKey(ctx context.Context, token string, now time.Time) (*identity.APIKey, error)
 	// Roles is the member's tenant-wide roles and the roles they hold only inside a scope, from one
@@ -66,17 +72,18 @@ func (s *PgAuthContextRepository) CheckSession(
 	)
 }
 
-func (s *PgAuthContextRepository) CheckSessionID(
+func (s *PgAuthContextRepository) CheckLogin(
 	ctx context.Context,
 	tenant, member, session uuid.UUID,
+	issuedAt *time.Time,
 	now time.Time,
 ) error {
-	return identity.CheckSessionID(
+	return identity.CheckLogin(
 		tenantctx.With(ctx, tenant),
 		s.router.IdentityDB(),
-		tenant,
 		member,
 		session,
+		issuedAt,
 		now,
 	)
 }

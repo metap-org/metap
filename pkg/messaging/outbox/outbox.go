@@ -45,6 +45,10 @@ func Enqueue(ctx context.Context, executor outboxExecutor, event *Event) error {
 	if err != nil {
 		return err
 	}
+	// Only what this process takes itself. Events are read by cmd/outbox-publisher.
+	if event.Topic == AuditTopic || event.Topic == JobTopic {
+		noteWritten(executor)
+	}
 	slog.Debug("outbox event enqueued", "topic", event.Topic, "aggregate_id", event.AggregateID)
 	return nil
 }

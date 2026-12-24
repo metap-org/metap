@@ -111,9 +111,9 @@ func TestTheOriginOfAWorkspaceIsThatOfItsOwnAddress(t *testing.T) {
 
 func TestAHostnameIsLookedUpOnceInAWhile(t *testing.T) {
 	lifecycle := &fakeHosts{tenants: map[string]uuid.UUID{"acme.example.com": uuid.New()}}
-	hosts := newHostTenants(lifecycle)
+	hosts := newHostTenants(lifecycle, 0)
 	now := time.Now()
-	hosts.now = func() time.Time { return now }
+	hosts.known.Now = func() time.Time { return now }
 	ask := func(host string) {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Host = host
@@ -133,5 +133,5 @@ func TestAHostnameIsLookedUpOnceInAWhile(t *testing.T) {
 	for i := range 2 * maxHostTenants {
 		ask(fmt.Sprintf("h%d.example.com", i))
 	}
-	assert.LessOrEqual(t, len(hosts.known), maxHostTenants)
+	assert.LessOrEqual(t, hosts.known.Len(), maxHostTenants)
 }

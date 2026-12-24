@@ -250,6 +250,7 @@ func authenticateToken(
 		userID,
 		functionID,
 		claims.IssuedAt,
+		claims.SessionID,
 		authctx.Sources{
 			AuthContextEntity: state.AuthContextEntity,
 			Metadata:          state.Metadata,
@@ -257,20 +258,11 @@ func authenticateToken(
 			Roles:             state.RolesCache,
 		},
 	)
+	if errors.Is(err, identity.ErrSessionEnded) {
+		return nil, sessionRevoked("Your session was ended, sign in again.")
+	}
 	if refused := resolveRefusal(err, "Your session was revoked, sign in again."); refused != nil {
 		return nil, refused
-	}
-	if err := authctx.ApplySessionClaim(
-		ctx,
-		state.Router,
-		rc,
-		claims.SessionID,
-		time.Now(),
-	); err != nil {
-		if errors.Is(err, identity.ErrSessionRevoked) {
-			return nil, sessionRevoked("Your session was ended, sign in again.")
-		}
-		return nil, checkFailure(err)
 	}
 
 	// A token minted by the OAuth2 token endpoint carries a granted scope/client

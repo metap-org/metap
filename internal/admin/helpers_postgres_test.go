@@ -147,6 +147,7 @@ func authenticateToken(
 		userID,
 		functionID,
 		claims.IssuedAt,
+		claims.SessionID,
 		authctx.Sources{
 			AuthContextEntity: config.AuthContextEntity,
 			Metadata:          config.Metadata,
@@ -154,6 +155,12 @@ func authenticateToken(
 		},
 	)
 	switch {
+	case errors.Is(err, identity.ErrSessionEnded):
+		return nil, action.NewError(
+			401,
+			errcode.SessionRevoked,
+			"Your session was ended, sign in again.",
+		)
 	case errors.Is(err, identity.ErrSessionRevoked):
 		return nil, action.NewError(
 			401,
@@ -164,19 +171,6 @@ func authenticateToken(
 		return nil, action.NewError(401, errcode.AccountDisabled, "This account is disabled.")
 	case err != nil:
 		return nil, unauthenticated("failed to resolve roles")
-	}
-	if err := authctx.ApplySessionClaim(
-		ctx,
-		config.Router,
-		rc,
-		claims.SessionID,
-		time.Now(),
-	); err != nil {
-		return nil, action.NewError(
-			401,
-			errcode.SessionRevoked,
-			"Your session was ended, sign in again.",
-		)
 	}
 	if claims.Scope != nil {
 		clientID := ""

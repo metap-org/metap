@@ -10,58 +10,48 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	gocache "github.com/patrickmn/go-cache"
-	"golang.org/x/sync/singleflight"
+
+	"github.com/metap-org/metap/pkg/tenancy/remember"
 )
 
-const registryCacheTTL = 30 * time.Second
+const (
+	registryCacheTTL = 30 * time.Second
+	// registryTimeout bounds a lookup when there may be an older answer to go on with.
+	registryTimeout = 2 * time.Second
+)
 
-// registryCacheEntry wraps a *TenantRouting so a cached "no row" result (nil) is distinguishable
-// from "not yet cached at all" when read back from go-cache's untyped Get.
-type registryCacheEntry struct {
-	routing *TenantRouting
-}
-
+// RegistryCache remembers "no row" (nil) too, since that lookup is exactly as expensive as a registered one
+// and just as stable for the TTL window.
 type RegistryCache struct {
 	registry TenantRegistry
-	cache    *gocache.Cache
-	// group de-dupes concurrent misses for the same key (thundering herd) — which go-cache
-	// doesn't provide on its own.
-	group singleflight.Group
+	answers  remember.Answers[*TenantRouting]
 }
 
 func NewRegistryCache(registry TenantRegistry) *RegistryCache {
 	return &RegistryCache{
 		registry: registry,
-		cache:    gocache.New(registryCacheTTL, registryCacheTTL),
+		answers:  remember.Answers[*TenantRouting]{TTL: registryCacheTTL},
 	}
 }
 
-// Get is cache-first; on a miss it looks up the registry and caches the result — "no row" (nil)
-// is cached too, since that lookup is exactly as expensive as a registered one and just as
-// stable for the TTL window.
-func (c *RegistryCache) Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
-	key := tenantID.String()
-	if v, ok := c.cache.Get(key); ok {
-		return v.(registryCacheEntry).routing, nil
-	}
+// KeepWhileAway goes on serving tenants that were active for this much longer when the registry cannot be
+// read, so that its database is not what stops every tenant. A tenant suspended in that time stays open as
+// long. Call it before the first Get. By default the lookup fails, and the request with it.
+func (c *RegistryCache) KeepWhileAway(limit time.Duration) {
+	c.answers.Stale = limit
+	c.answers.Timeout = registryTimeout
+	c.answers.Keep = func(r *TenantRouting) bool { return r != nil && r.Status == StatusActive }
+}
 
-	v, err, _ := c.group.Do(key, func() (any, error) {
-		// Re-check the cache: another goroutine may have populated it while we were waiting to
-		// enter the singleflight call.
-		if v, ok := c.cache.Get(key); ok {
-			return v.(registryCacheEntry).routing, nil
-		}
-		routing, err := c.registry.Get(ctx, tenantID)
-		if err != nil {
-			return nil, err
-		}
-		c.cache.SetDefault(key, registryCacheEntry{routing: routing})
-		return routing, nil
-	})
+// Get is cache-first; on a miss it looks up the registry and caches the result.
+func (c *RegistryCache) Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
+	routing, err := c.answers.Get(
+		ctx,
+		tenantID.String(),
+		func(ctx context.Context) (*TenantRouting, error) { return c.registry.Get(ctx, tenantID) },
+	)
 	if err != nil {
 		return nil, fmt.Errorf("tenant registry lookup failed for %s: %w", tenantID, err)
 	}
-	routing, _ := v.(*TenantRouting)
 	return routing, nil
 }

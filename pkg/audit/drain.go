@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/messaging/outbox"
 )
 
 // Recorder is what the drain writes entries into; PostgresStore is the production one. RecordOnce
@@ -157,6 +158,9 @@ func RunDrain(
 				}
 				slog.Error("draining audit entries", standard.LogError, err)
 				continue
+			}
+			if n > 0 {
+				outbox.Found(p)
 			}
 			if n >= batch {
 				busy = true
