@@ -384,6 +384,12 @@ func entityCommonSchemas() map[string]any {
 					"format": "date-time",
 				},
 				"updatedAt": map[string]any{"type": "string", "format": "date-time"},
+				"createdBy": map[string]any{
+					"type":        "string",
+					"format":      "uuid",
+					"description": "The account that created the record. Absent when no person did, e.g. a job.",
+				},
+				"updatedBy": map[string]any{"type": "string", "format": "uuid"},
 				"relatedDisplay": map[string]any{
 					"type":                 "object",
 					"additionalProperties": strSchema,
