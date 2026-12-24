@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -150,6 +151,8 @@ func sweepOutboxes(
 	if err != nil {
 		return err
 	}
+	// A server that does not answer costs the whole limit once, and not for each of its tenants.
+	silent := map[string]bool{}
 	for _, t := range tenants {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -158,7 +161,17 @@ func sweepOutboxes(
 			router.HasOpenPool(t.Strategy) {
 			continue
 		}
+		server := ""
+		if config, err := router.DedicatedConfig(ctx, t.Strategy); err == nil {
+			server = outbox.Server(config)
+		}
+		if silent[server] {
+			continue
+		}
 		pending, err := lookIntoOutbox(ctx, router, t.Strategy, removal, sendsEvents)
+		if server != "" && errors.Is(err, context.DeadlineExceeded) {
+			silent[server] = true
+		}
 		if err == nil && pending {
 			_, err = router.PoolFor(ctx, t.ID)
 		}

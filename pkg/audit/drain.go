@@ -197,8 +197,9 @@ func DrainAll(ctx context.Context, pool *pgxpool.Pool, rec Recorder) error {
 }
 
 // RunDrain polls every pool pools returns (the shared one, plus a dedicated database per tenant
-// that has one) until ctx ends. A full batch is followed at once by the next; otherwise it waits
-// poll. A failure of one pool is logged and the others carry on.
+// that has one) until ctx ends. A full batch is followed soon by the next; otherwise it waits
+// poll. A failure of one pool is logged and the others carry on. rec is called from several goroutines
+// when the pools are of several servers, see outbox.Rounds.
 func RunDrain(
 	ctx context.Context,
 	pools func(context.Context) ([]*pgxpool.Pool, error),
@@ -206,35 +207,17 @@ func RunDrain(
 	poll time.Duration,
 	batch int,
 ) {
-	for {
-		busy := false
-		list, err := pools(ctx)
+	outbox.Rounds(ctx, pools, poll, func(limited context.Context, p *pgxpool.Pool) bool {
+		n, err := Drain(limited, p, rec, batch)
 		if err != nil {
-			slog.Error("listing the databases to drain audit entries from", standard.LogError, err)
-		}
-		for _, p := range list {
-			n, err := Drain(ctx, p, rec, batch)
-			if err != nil {
-				if ctx.Err() != nil {
-					return
-				}
+			if ctx.Err() == nil {
 				slog.Error("draining audit entries", standard.LogError, err)
-				continue
 			}
-			if n > 0 {
-				outbox.Found(p)
-			}
-			if n >= batch {
-				busy = true
-			}
+			return false
 		}
-		if busy {
-			continue
+		if n > 0 {
+			outbox.Found(p)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(poll):
-		}
-	}
+		return n >= batch
+	})
 }

@@ -37,6 +37,8 @@ type Job struct {
 	Attempt int
 
 	lease uuid.UUID
+	// asked is when somebody asked for it.
+	asked time.Time
 }
 
 // Decode reads the payload into out.
@@ -87,32 +89,16 @@ func RunMove(
 	poll time.Duration,
 	batch int,
 ) {
-	for {
-		list, err := pools(ctx)
+	outbox.Rounds(ctx, pools, poll, func(limited context.Context, from *pgxpool.Pool) bool {
+		n, err := Move(limited, from, to, batch)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("listing the databases to take jobs from", standard.LogError, err)
+			slog.Error("taking jobs from an outbox", standard.LogError, err)
 		}
-		busy := false
-		for _, from := range list {
-			n, err := Move(ctx, from, to, batch)
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				slog.Error("taking jobs from an outbox", standard.LogError, err)
-			}
-			if n > 0 {
-				outbox.Found(from)
-			}
-			busy = busy || n >= batch
+		if n > 0 {
+			outbox.Found(from)
 		}
-		if busy {
-			continue
-		}
-		if !sleep(ctx, poll) {
-			return
-		}
-	}
+		return n >= batch
+	})
 }
 
 // Move takes up to batch jobs from the outbox behind from to the queue in to, and reports how many it

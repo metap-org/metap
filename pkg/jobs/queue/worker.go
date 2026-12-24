@@ -35,7 +35,10 @@ type Handler struct {
 // machine had no memory left.
 var ErrStopped = errors.New("the worker stopped during the job")
 
-var errLeaseLost = errors.New("another worker has the job by now")
+var (
+	errLeaseLost = errors.New("another worker has the job by now")
+	errAway      = errors.New("the tenant was not ready a moment ago")
+)
 
 type permanentError struct{ error }
 
@@ -63,9 +66,26 @@ type Worker struct {
 	RetryPause time.Duration
 	// Keep is how long finished jobs stay for a person to look at (7 days).
 	Keep time.Duration
+	// Ready, if set, says whether the data of a tenant can be reached now. If it returns an error the job waits
+	// and that is no attempt, so an outage of the tenant's database, or its move to another server, does not use
+	// up the attempts. A job that is a day old runs all the same.
+	Ready func(ctx context.Context, tenant uuid.UUID) error
 	// Ended, if set, is told about every attempt, to count them: outcome is one of the Outcome constants.
 	Ended func(job Job, outcome string, took time.Duration)
+
+	mu sync.Mutex
+	// away has the tenants that were not ready, and until when nobody asks again.
+	away map[uuid.UUID]time.Time
 }
+
+const (
+	// awayPause is how long a tenant that is not ready is left alone.
+	awayPause = 15 * time.Second
+	// readyLimit is how long Ready can take. It keeps a slot from the jobs of others.
+	readyLimit = 5 * time.Second
+	// waitsAtMost is the age at which a job no longer waits for Ready.
+	waitsAtMost = 24 * time.Hour
+)
 
 // What became of an attempt.
 const (
@@ -140,6 +160,9 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		standard.LogAttempt,
 		job.Attempt,
 	)
+	if err := w.reachable(ctx, *job); err != nil && ctx.Err() == nil {
+		return true, w.postpone(ctx, *job, err)
+	}
 	started := time.Now()
 
 	last := orDefault(handler.MaxAttempts, 3)
@@ -189,6 +212,47 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, w.finish(ctx, *job, "failed", cause)
+}
+
+// reachable asks Ready, and remembers a bad answer for a while.
+func (w *Worker) reachable(ctx context.Context, job Job) error {
+	if w.Ready == nil || time.Since(job.asked) > waitsAtMost {
+		return nil
+	}
+	w.mu.Lock()
+	until := w.away[job.Tenant]
+	w.mu.Unlock()
+	if time.Now().Before(until) {
+		return errAway
+	}
+	ctx, cancel := context.WithTimeout(ctx, readyLimit)
+	defer cancel()
+	err := w.Ready(ctx, job.Tenant)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err == nil {
+		delete(w.away, job.Tenant)
+		return nil
+	}
+	if w.away == nil {
+		w.away = map[uuid.UUID]time.Time{}
+	}
+	w.away[job.Tenant] = time.Now().Add(awayPause)
+	slog.Warn("the jobs of a tenant have to wait",
+		standard.LogTenantID, job.Tenant, standard.LogError, err)
+	return err
+}
+
+// postpone puts a job back whose tenant is not ready: the attempt does not count.
+func (w *Worker) postpone(ctx context.Context, job Job, cause error) error {
+	return ignoreLost(w.update(
+		ctx,
+		job,
+		`status = 'queued', last_error = $3, lease_token = NULL, attempts = attempts - 1,
+			available_at = now() + $4 * interval '1 second'`,
+		errorText(cause),
+		awayPause.Seconds(),
+	))
 }
 
 // leased runs fn for the job and keeps the lease meanwhile.
@@ -265,14 +329,14 @@ func (w *Worker) claim(ctx context.Context) (*Job, error) {
 			ORDER BY turns.last NULLS FIRST, jobs.created_at, jobs.id
 			LIMIT 1 FOR UPDATE OF jobs SKIP LOCKED
 		)
-		RETURNING id, tenant_id, kind, payload, attempts, lease_token`,
+		RETURNING id, tenant_id, kind, payload, attempts, lease_token, created_at`,
 		kinds, uuid.New(), orDefault(w.Lease, time.Minute).Seconds())
 	if err != nil {
 		return nil, err
 	}
 	job, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (Job, error) {
 		var j Job
-		err := row.Scan(&j.ID, &j.Tenant, &j.Kind, &j.Payload, &j.Attempt, &j.lease)
+		err := row.Scan(&j.ID, &j.Tenant, &j.Kind, &j.Payload, &j.Attempt, &j.lease, &j.asked)
 		return j, err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
