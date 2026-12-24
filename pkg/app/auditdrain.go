@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/outbox"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/web"
 )
 
 // tenantListTTL is how long the list of tenants with a dedicated database is reused between polls.
@@ -34,7 +36,7 @@ const tenantListTTL = 30 * time.Second
 // Jobs take the same way, to the queue in the shared database.
 //
 // Rows that were handled go after OUTBOX_KEEP_DAYS (default 7, 0 = never). OUTBOX_EVENTS_UNUSED=true is for a
-// deployment without cmd/outbox-publisher: events that nobody publishes then go after as long.
+// deployment without cmd/outbox-publisher and Options.Events: events that nobody publishes then go after as long.
 //
 // AUDIT_DRAIN_DISABLED=true turns the audit drain off in a process when another one (cmd/outbox-publisher)
 // drains instead. Running several is harmless: writing an entry is idempotent.
@@ -44,29 +46,20 @@ func startOutboxDrains(
 	router *tenancy.Router,
 	registry tenancy.TenantRegistry,
 	store *audit.PostgresStore,
+	sendsEvents bool,
 ) {
 	startAuditPartitions(ctx, shared, router)
 	poll := env.Millis("AUDIT_DRAIN_POLL_MS", 500*time.Millisecond)
 	batch := env.Int("AUDIT_DRAIN_BATCH_SIZE", 100)
-	inUse := func(context.Context) ([]*pgxpool.Pool, error) {
-		return append([]*pgxpool.Pool{shared}, router.OpenDedicatedPools()...), nil
-	}
-	// Each drain has a watch of its own.
-	watched := func() func(context.Context) ([]*pgxpool.Pool, error) {
-		watch := outbox.Watch{Idle: env.Seconds("OUTBOX_IDLE_POLL_SECONDS", 0)}
-		return func(ctx context.Context) ([]*pgxpool.Pool, error) {
-			pools, err := inUse(ctx)
-			return watch.Due(pools), err
-		}
-	}
-	go queue.RunMove(ctx, watched(), shared, poll, batch)
+	inUse := poolsInUse(shared, router)
+	go queue.RunMove(ctx, watched(inUse), shared, poll, batch)
 	if !env.Bool("AUDIT_DRAIN_DISABLED") {
-		go audit.RunDrain(ctx, watched(), store, poll, batch)
+		go audit.RunDrain(ctx, watched(inUse), store, poll, batch)
 	}
 
 	removal := outbox.Removal{
 		Keep:         time.Duration(env.Int("OUTBOX_KEEP_DAYS", 7)) * 24 * time.Hour,
-		UnusedEvents: env.Bool("OUTBOX_EVENTS_UNUSED"),
+		UnusedEvents: env.Bool("OUTBOX_EVENTS_UNUSED") && !sendsEvents,
 	}
 	if removal.Keep > 0 {
 		go cleanOutboxes(ctx, inUse, removal)
@@ -79,7 +72,14 @@ func startOutboxDrains(
 	}
 	go func() {
 		for {
-			if err := sweepOutboxes(ctx, router, lister, removal); err != nil && ctx.Err() == nil {
+			if err := sweepOutboxes(
+				ctx,
+				router,
+				lister,
+				removal,
+				sendsEvents,
+			); err != nil &&
+				ctx.Err() == nil {
 				slog.Error("looking into the outboxes of idle tenants", standard.LogError, err)
 			}
 			select {
@@ -91,7 +91,52 @@ func startOutboxDrains(
 	}()
 }
 
-// sweepOutboxes looks for audit entries and jobs in the dedicated database of each active tenant that is not in
+// startEvents sends the events of the databases in use to the broker of the service, if it has one (Options.Events).
+// Several processes can do it: one at a time sends those of a database.
+func startEvents(
+	ctx context.Context,
+	state *web.State,
+	opts Options,
+	shared *pgxpool.Pool,
+	router *tenancy.Router,
+) error {
+	if opts.Events == nil {
+		return nil
+	}
+	sender, err := opts.Events(state)
+	if err != nil {
+		return fmt.Errorf("connecting events to a broker: %w", err)
+	}
+	poll := env.Millis("AUDIT_DRAIN_POLL_MS", 500*time.Millisecond)
+	go outbox.RunSend(
+		ctx,
+		watched(poolsInUse(shared, router)),
+		sender,
+		poll,
+		env.Int("EVENTS_BATCH_SIZE", 500),
+	)
+	return nil
+}
+
+type poolLister = func(context.Context) ([]*pgxpool.Pool, error)
+
+// poolsInUse are the shared database and those of tenants that are open.
+func poolsInUse(shared *pgxpool.Pool, router *tenancy.Router) poolLister {
+	return func(context.Context) ([]*pgxpool.Pool, error) {
+		return append([]*pgxpool.Pool{shared}, router.OpenDedicatedPools()...), nil
+	}
+}
+
+// watched leaves out the databases that need no look now. Each drain has a watch of its own.
+func watched(pools poolLister) poolLister {
+	watch := outbox.Watch{Idle: env.Seconds("OUTBOX_IDLE_POLL_SECONDS", 0)}
+	return func(ctx context.Context) ([]*pgxpool.Pool, error) {
+		all, err := pools(ctx)
+		return watch.Due(all), err
+	}
+}
+
+// sweepOutboxes looks for audit entries, jobs and events to send in the dedicated database of each active tenant that is not in
 // use, over one connection that it closes again. Where it finds some it opens the tenant's pool, and
 // the drain does the rest. It also removes the old rows there.
 func sweepOutboxes(
@@ -99,6 +144,7 @@ func sweepOutboxes(
 	router *tenancy.Router,
 	registry tenancy.TenantLister,
 	removal outbox.Removal,
+	sendsEvents bool,
 ) error {
 	tenants, err := registry.List(ctx)
 	if err != nil {
@@ -112,7 +158,7 @@ func sweepOutboxes(
 			router.HasOpenPool(t.Strategy) {
 			continue
 		}
-		pending, err := lookIntoOutbox(ctx, router, t.Strategy, removal)
+		pending, err := lookIntoOutbox(ctx, router, t.Strategy, removal, sendsEvents)
 		if err == nil && pending {
 			_, err = router.PoolFor(ctx, t.ID)
 		}
@@ -159,6 +205,7 @@ func lookIntoOutbox(
 	router *tenancy.Router,
 	strategy tenancy.TenantStrategy,
 	removal outbox.Removal,
+	sendsEvents bool,
 ) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -171,6 +218,9 @@ func lookIntoOutbox(
 		return pending, err
 	}
 	pending, err := queue.HasPending(ctx, conn)
+	if err == nil && !pending && sendsEvents {
+		pending, err = outbox.HasUnsent(ctx, conn)
+	}
 	if err != nil || pending || removal.Keep <= 0 {
 		return pending, err
 	}

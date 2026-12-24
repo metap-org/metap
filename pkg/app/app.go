@@ -56,6 +56,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
 	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/messaging/outbox"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/secrets"
@@ -101,6 +102,11 @@ type Options struct {
 	// JOBS_SLOTS is how many run at once in this process (default 1, 0 = none here, another process of the
 	// service does them). Jobs of a kind that no process handles wait.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
+
+	// Events, if set, makes the sender that takes the events of every tenant's database to a broker: created, updated
+	// and deleted records, transitions, and the service's own (pkg/messaging/events). nil sends none; a service
+	// with one database and RabbitMQ runs cmd/outbox-publisher for that.
+	Events func(state *web.State) (outbox.Sender, error)
 
 	// Routes mounts the service's own custom HTTP routes next to metap's generic ones.
 	Routes web.Mount
@@ -263,7 +269,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
-	startOutboxDrains(ctx, pool, router, opts.Registry, auditStore)
+	startOutboxDrains(ctx, pool, router, opts.Registry, auditStore, opts.Events != nil)
 	state.Lifecycle = opts.Lifecycle
 	state.TenantsWhileAway = tenantsWhileAway()
 	if err := configureState(state, opts, appCfg, authContext, auditStore); err != nil {
@@ -294,7 +300,11 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	serveCtx, stop := shutdown.Context(ctx)
 	defer stop()
+	if err := startEvents(serveCtx, state, opts, pool, router); err != nil {
+		return err
+	}
 	metrics := newServiceMetrics(pool, router)
+	metrics.sendsEvents = opts.Events != nil
 	if err := state.Metrics.Registry.Register(metrics); err != nil {
 		return fmt.Errorf("registering the metrics: %w", err)
 	}

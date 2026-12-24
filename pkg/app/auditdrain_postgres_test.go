@@ -83,7 +83,7 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	require.NoError(t, err)
 
 	removal := outbox.Removal{Keep: 7 * 24 * time.Hour}
-	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal))
+	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal, true))
 	var rows int
 	require.NoError(t, idle.QueryRow(ctx, `SELECT count(*) FROM meta_outbox_events`).Scan(&rows))
 	require.Zero(t, rows)
@@ -95,4 +95,16 @@ func TestTheAuditDrainOpensOnlyDatabasesThatNeedIt(t *testing.T) {
 	pending, err := audit.HasPending(ctx, other)
 	require.NoError(t, err)
 	require.False(t, pending)
+
+	// An event is a reason to open it only for a service that sends events.
+	require.NoError(t, outbox.Enqueue(ctx, idle, &outbox.Event{
+		Topic:         "shop.things.record.created",
+		AggregateType: "shop.things",
+		AggregateID:   uuid.New(),
+		Payload:       []byte("{}"),
+	}))
+	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal, false))
+	require.False(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("idle")))
+	require.NoError(t, sweepOutboxes(ctx, router, tenants, removal, true))
+	require.True(t, router.HasOpenPool(tenancy.DedicatedDbStrategy("idle")))
 }

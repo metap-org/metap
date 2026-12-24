@@ -1,0 +1,179 @@
+package outbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/metap-org/metap/pkg/kit/standard"
+)
+
+// Message is an event of the outbox on its way to a broker.
+type Message struct {
+	// ID is the same each time the event is sent, so a reader can tell that it had it already.
+	ID            uuid.UUID
+	Topic         string
+	AggregateType string
+	AggregateID   uuid.UUID
+	Payload       json.RawMessage
+	CreatedAt     time.Time
+}
+
+// Sender gives events to a broker. It is much less than eventbus.EventBus, so that a broker with other ideas of
+// delivery can be behind it, and only the product that has one needs its library.
+type Sender interface {
+	// Send returns nil when the broker keeps all messages, or when the sender wants none of them. After an error
+	// all of them come again, so a reader can get a message twice.
+	//
+	// The messages are of one database, oldest first, and nobody else sends events of this database meanwhile. Two
+	// transactions on the same record can still come in the wrong order, as an event has the time at which its
+	// transaction began: the version in the payload tells.
+	Send(ctx context.Context, messages []Message) error
+}
+
+const (
+	sendTimeout = 15 * time.Second
+	// sendPause and maxSendPause are how long nobody sends after the broker failed.
+	sendPause    = time.Second
+	maxSendPause = 30 * time.Second
+	// sendLock is held by the one that sends the events of a database.
+	sendLock = `SELECT pg_try_advisory_xact_lock(hashtext('metap.outbox.send'))`
+)
+
+var errBroker = errors.New("the broker did not take events")
+
+// Send gives up to batch waiting events of pool's outbox to sender, marks them, and reports how many. 0 also means
+// that another process sends the events of this database right now.
+func Send(ctx context.Context, pool *pgxpool.Pool, sender Sender, batch int) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	sent := 0
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var mine bool
+		if err := tx.QueryRow(ctx, sendLock).Scan(&mine); err != nil || !mine {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT id, topic, aggregate_type, aggregate_id, payload, created_at FROM meta_outbox_events
+			WHERE published_at IS NULL AND topic <> ALL($2) ORDER BY created_at, id LIMIT $1`,
+			batch, ownTopics())
+		if err != nil {
+			return err
+		}
+		waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Message])
+		if err != nil || len(waiting) == 0 {
+			return err
+		}
+		if err := sender.Send(ctx, waiting); err != nil {
+			return fmt.Errorf("%w: %w", errBroker, err)
+		}
+		ids := make([]uuid.UUID, len(waiting))
+		for i, m := range waiting {
+			ids[i] = m.ID
+		}
+		sent = len(ids)
+		_, err = tx.Exec(
+			ctx,
+			`UPDATE meta_outbox_events SET published_at = now(), last_error = NULL WHERE id = ANY($1)`,
+			ids,
+		)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return sent, nil
+}
+
+// ownTopics are of rows that the service takes itself.
+func ownTopics() []string { return []string{AuditTopic, JobTopic} }
+
+// HasUnsent reports whether events wait in the outbox behind db.
+func HasUnsent(ctx context.Context, db interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+},
+) (bool, error) {
+	var waiting bool
+	err := db.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM meta_outbox_events WHERE published_at IS NULL AND topic <> ALL($1))`,
+		ownTopics(),
+	).Scan(&waiting)
+	return waiting, err
+}
+
+// RunSend sends the events of every database that pools returns, until ctx ends. A database whose batch was full
+// is asked again at once. After the broker failed nobody is asked for a while, as it is the same for all.
+func RunSend(
+	ctx context.Context,
+	pools func(context.Context) ([]*pgxpool.Pool, error),
+	sender Sender,
+	poll time.Duration,
+	batch int,
+) {
+	var (
+		left  []*pgxpool.Pool
+		pause time.Duration
+	)
+	for ctx.Err() == nil {
+		due, err := pools(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("listing the databases with events", standard.LogError, err)
+		}
+		for _, pool := range left {
+			if !slices.Contains(due, pool) {
+				due = append(due, pool)
+			}
+		}
+		if left = sendRound(ctx, due, sender, batch); len(left) == 0 {
+			pause = 0
+		} else {
+			pause = min(max(2*pause, sendPause), maxSendPause)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(max(poll, pause)):
+		}
+	}
+}
+
+// sendRound sends what waits in the databases, one after the other. When the broker fails it stops, and returns
+// the databases that are left.
+func sendRound(ctx context.Context, due []*pgxpool.Pool, sender Sender, batch int) []*pgxpool.Pool {
+	for i, pool := range due {
+		for {
+			sent, err := Send(ctx, pool, sender, batch)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if errors.Is(err, errBroker) {
+				slog.Error("events wait in the outbox", standard.LogError, err)
+				return due[i:]
+			}
+			if err != nil {
+				slog.Error(
+					"reading events",
+					"database",
+					pool.Config().ConnConfig.Database,
+					standard.LogError,
+					err,
+				)
+			}
+			if err != nil || sent > 0 {
+				Found(pool)
+			}
+			if err != nil || sent < batch {
+				break
+			}
+		}
+	}
+	return nil
+}

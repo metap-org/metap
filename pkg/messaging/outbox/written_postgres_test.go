@@ -42,8 +42,6 @@ func TestOnlyDatabasesWithNewRowsAreLookedAtOften(t *testing.T) {
 	require.Equal(t, pools, w.Due(pools), "what was there before")
 	require.Empty(t, w.Due(pools))
 	enqueue("shop.order.record.created")
-	require.Empty(t, w.Due(pools), "a drain takes no events")
-	enqueue(AuditTopic)
 	require.Equal(t, []*pgxpool.Pool{one}, w.Due(pools))
 	require.Equal(t, []*pgxpool.Pool{one}, w.Due(pools), "the transaction may commit later")
 

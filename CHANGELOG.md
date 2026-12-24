@@ -14,6 +14,10 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
   đang hoạt động và cho hostname đã biết. Đổi lại, tenant bị tạm ngưng trong lúc đó vẫn mở thêm tối đa bằng thời hạn này. Tiến trình vừa khởi động chưa nhớ gì nên không được lợi. API mới: `tenancy.RegistryCache.KeepWhileAway`.
 - **`OUTBOX_IDLE_POLL_SECONDS` (mặc định 0 = như cũ):** mỗi tiến trình hỏi outbox của mọi database đang mở hai lần mỗi `AUDIT_DRAIN_POLL_MS`, dù không ai ghi gì. Khi đặt, nó chỉ hỏi dày trong vài giây sau khi chính nó ghi vào
   database đó, còn lại hỏi thưa ngần ấy giây một lần. Entry hay việc do tiến trình khác bỏ lại vì vậy có thể trễ bằng thời hạn này. Migration 0105 thêm index theo topic: trước đây mỗi lần hỏi đọc qua mọi sự kiện chưa phát.
+- **`app.Options.Events` (mặc định nil = tắt):** service có database riêng cho mỗi tenant gửi được sự kiện của mọi tenant tới một broker. Trước đây `cmd/outbox-publisher` chỉ đọc một database và chỉ biết RabbitMQ. Sản phẩm viết
+  `outbox.Sender` (một hàm `Send`) cho broker của mình, nên metap không kéo thêm thư viện nào. Mỗi database chỉ có một tiến trình gửi tại một thời điểm, theo thứ tự ghi. Broker lỗi thì sự kiện ở lại outbox và được gửi lại, nên
+  người nhận có thể thấy một sự kiện hai lần, với cùng `Message.ID`. Có `Events` thì `OUTBOX_EVENTS_UNUSED` không xóa sự kiện chưa gửi. API mới: `outbox.Sender`, `Message`, `Send`, `RunSend`, `HasUnsent`; `EVENTS_BATCH_SIZE`
+  (mặc định 500).
 - **`GET /ready` và `SHUTDOWN_DELAY_SECONDS` (mặc định 0):** `/ready` trả 503 khi tiến trình đang tắt, `/health` thì không. Trong ngần ấy giây sau SIGTERM service vẫn trả lời, để load balancer kịp chuyển request đi. `/ready`
   không hỏi database.
 - **`s3store` không cần khóa cố định:** để trống cả `AccessKey` và `SecretKey` thì SDK tự tìm, ví dụ danh tính của pod. Trước đây để trống thì mọi request lỗi.
