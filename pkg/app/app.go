@@ -240,7 +240,7 @@ func Run(ctx context.Context, opts Options) error {
 	// checked on every request regardless. 0 turns the cache off.
 	state.RolesCache = authctx.NewRolesCache(env.Seconds("ROLE_CACHE_TTL_SECONDS", 45*time.Second))
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
-	auditStore := audit.NewPostgresStore(state.Pool)
+	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
 	startAuditDrain(ctx, pool, router, opts.Registry, auditStore)
 	state.Lifecycle = opts.Lifecycle
@@ -495,7 +495,7 @@ func identityConfig(
 		return nil
 	}
 	return &admin.IdentityConfig{
-		Shared:         state.Pool,
+		Shared:         state.Router.IdentityDB(),
 		Router:         state.Router,
 		Lifecycle:      state.Lifecycle,
 		Audit:          auditStore,
@@ -593,7 +593,13 @@ func newTenancyRouter(
 	if single || registry == nil || os.Getenv("TENANCY_MODE") == "single" {
 		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
 	}
-	return tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secretStore)
+	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secretStore)
+	// Set it when the tenants come from tenant-manager, which makes the first account of a workspace
+	// in the workspace's own database.
+	if env.Bool("IDENTITY_IN_TENANT_DATABASE") {
+		router.KeepIdentityWithTenant()
+	}
+	return router
 }
 
 // configureWebAuthn turns security keys on when there is a relying party to bind them to (WEBAUTHN_RP_ID

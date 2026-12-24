@@ -402,6 +402,10 @@ type LoginRequest struct {
 // then lands in one tenant: the one asked for, else the person's only or last used tenant.
 func (s *Service) Login(ctx context.Context, req LoginRequest, c Client) (*Outcome, error) {
 	now := s.now()
+	// The account is looked up in the database of the tenant the session will be for, never another.
+	if req.TenantID != nil {
+		ctx = tenantctx.With(ctx, *req.TenantID)
+	}
 	ident, err := s.repo.Authenticate(ctx, req.Email, req.Password, req.TenantID, now)
 	if err != nil {
 		return nil, IdentityError(err)

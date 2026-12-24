@@ -23,6 +23,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // msgBadAuthorization says nothing about which part of the header was wrong.
@@ -31,8 +32,11 @@ const msgBadAuthorization = "Missing or invalid authorization header."
 type callerKey struct{}
 
 // WithCaller is ctx carrying the authenticated caller a service acts as.
+//
+// The tenant in ctx becomes the caller's own, whatever the request named (X-Tenant-ID): the identity
+// database is chosen by it.
 func WithCaller(ctx context.Context, rc *permission.RequestContext) context.Context {
-	return context.WithValue(ctx, callerKey{}, rc)
+	return context.WithValue(tenantctx.WithID(ctx, rc.TenantID), callerKey{}, rc)
 }
 
 // CallerFrom is the caller WithCaller put in ctx; nil when none.

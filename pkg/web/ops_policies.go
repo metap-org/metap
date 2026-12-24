@@ -202,7 +202,7 @@ func registerConfigOperations(api huma.API, state *State) {
 	)
 
 	prefs := preferences.New(
-		preferences.NewPgPreferenceRepository(kernel.IdentityDB{Pool: state.Pool}),
+		preferences.NewPgPreferenceRepository(kernel.IdentityDB{Pool: state.Router.IdentityDB()}),
 		state.Permissions,
 	)
 	adminOp(

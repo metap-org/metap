@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // SearchQuery is a tenant-wide audit search (roadmap 115 M9): by person, by object, by time —
@@ -64,7 +65,11 @@ func (s *PostgresStore) Search(
 		at, id := arg(q.After.OccurredAt), arg(q.After.ID)
 		where = append(where, fmt.Sprintf("(occurred_at, id) < (%s, %s)", at, id))
 	}
-	rows, err := s.pool.Query(
+	pool, err := s.poolFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := pool.Query(
 		ctx,
 		`SELECT id, entity, record_id, action, transition_action, actor_user_id,
 		 reason, diff, version_after, occurred_at, parent_entity, parent_id, seq, hash
@@ -131,7 +136,11 @@ const verifyBatch = 5000
 func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (ChainReport, error) {
 	var rep ChainReport
 	var headHash []byte
-	err := s.pool.QueryRow(ctx, `SELECT seq, hash FROM meta_audit_chain_heads`).
+	pool, err := s.poolFor(ctx, tenantID)
+	if err != nil {
+		return ChainReport{}, err
+	}
+	err = pool.QueryRow(ctx, `SELECT seq, hash FROM meta_audit_chain_heads`).
 		Scan(&rep.HeadSeq, &headHash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return rep, err
@@ -143,7 +152,7 @@ func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (Ch
 		next: 1,
 	}
 	for {
-		n, broken, err := s.verifyFrom(ctx, &walk)
+		n, broken, err := s.verifyFrom(ctx, pool, &walk)
 		rep.Checked = walk.checked
 		if err != nil {
 			return rep, err
@@ -175,9 +184,10 @@ type chainWalk struct {
 // verifyFrom checks the next batch of entries. broken names what is wrong with entry walk.next.
 func (s *PostgresStore) verifyFrom(
 	ctx context.Context,
+	pool *pgxpool.Pool,
 	walk *chainWalk,
 ) (n int, broken string, err error) {
-	rows, err := s.pool.Query(ctx, `SELECT seq, prev_hash, hash,
+	rows, err := pool.Query(ctx, `SELECT seq, prev_hash, hash,
 		meta_audit_entry_hash(prev_hash, seq, id, entity, record_id, action, transition_action,
 		  actor_user_id, reason, diff, version_after, occurred_at, parent_entity, parent_id)
 		FROM meta_audit_trail_entries

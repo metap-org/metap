@@ -157,7 +157,10 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   - *Tenancy.* A database holds one tenant and no table has a `tenant_id`; the tenant is only a routing key (`RequestContext.TenantID`,
     `tenancy.Router`; `tenantctx.From(ctx)` = `X-Tenant-ID` header, else `State.DefaultTenant`). metap keeps no tenant registry: it is
     `app.Options.Registry`, and the workspace's name, deletion and hostname map are `app.Options.Lifecycle` (nil = `NoLifecycle`, 501
-    `not_supported`). Only `tenancy.ErrWrongState` from a lifecycle is a state conflict (409). Config shared by every tenant is the
+    `not_supported`). Accounts, sessions and the audit chain are in the service's
+    own database, or in each tenant's with `IDENTITY_IN_TENANT_DATABASE=true` (needed with `../tenant-manager`): reach them through
+    `Router.IdentityDB()`/`IdentityPool`, never `SharedPool()`. They follow `tenantctx`, so once a caller is known the context must
+    carry the token's tenant (`withCaller`, `authed`, `kernel.WithCaller` do it), never the header's. Only `tenancy.ErrWrongState` from a lifecycle is a state conflict (409). Config shared by every tenant is the
     operator's, read from the environment at start (`LevelOperator`); a tenant's own is in `meta_tenant_configs`. `platform_admin` is just a
     role name a tenancy service checks; it opens no route here.
   - *Accounts and sessions.* `metadata.users` is the account, one per tenant. Every sign-in ends in `signin.Service.Issue`, which writes

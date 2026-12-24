@@ -27,6 +27,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // APIDocPath is where the typed operations' OpenAPI document is served (".json" is appended).
@@ -151,7 +152,9 @@ func authed(state *State) func(huma.Context, func(huma.Context)) {
 			authErr.respond(w)
 			return
 		}
-		next(huma.WithValue(ctx, requestContextKey{}, rc))
+		// The operation runs in the token's tenant, whatever X-Tenant-ID says.
+		caller := tenantctx.WithID(ctx.Context(), rc.TenantID)
+		next(huma.WithContext(ctx, context.WithValue(caller, requestContextKey{}, rc)))
 	}
 }
 

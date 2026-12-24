@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
@@ -15,10 +15,16 @@ import (
 	"github.com/metap-org/metap/pkg/tenancy"
 )
 
+// IdentityPool is the database accounts are in: tenancy.IdentityDB, or one pool.
+type IdentityPool interface {
+	identity.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // PgSignInRepository is the Postgres adapter: everything on the shared identity database except a member's address
 // (the tenant's own, through the router) and the OIDC client secret (the secret store).
 type PgSignInRepository struct {
-	pool      *pgxpool.Pool
+	pool      IdentityPool
 	router    *tenancy.Router
 	policy    identity.PasswordPolicy
 	lifecycle tenancy.WorkspaceLifecycle
@@ -30,7 +36,7 @@ var _ SignInRepository = (*PgSignInRepository)(nil)
 // NewPgSignInRepository is the store over the shared database. lifecycle is the tenancy service's side of the
 // workspace (cancelling a deletion); nil means none.
 func NewPgSignInRepository(
-	pool *pgxpool.Pool,
+	pool IdentityPool,
 	router *tenancy.Router,
 	policy identity.PasswordPolicy,
 	lifecycle tenancy.WorkspaceLifecycle,

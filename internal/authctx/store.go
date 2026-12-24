@@ -10,6 +10,7 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // AuthContextRepository is what resolving a caller reads: whether the session behind a token still stands, the API key a
@@ -56,7 +57,13 @@ func (s *PgAuthContextRepository) CheckSession(
 	tenant, member uuid.UUID,
 	issuedAt *time.Time,
 ) error {
-	return identity.CheckSession(ctx, s.router.SharedPool(), tenant, member, issuedAt)
+	return identity.CheckSession(
+		tenantctx.With(ctx, tenant),
+		s.router.IdentityDB(),
+		tenant,
+		member,
+		issuedAt,
+	)
 }
 
 func (s *PgAuthContextRepository) CheckSessionID(
@@ -64,7 +71,14 @@ func (s *PgAuthContextRepository) CheckSessionID(
 	tenant, member, session uuid.UUID,
 	now time.Time,
 ) error {
-	return identity.CheckSessionID(ctx, s.router.SharedPool(), tenant, member, session, now)
+	return identity.CheckSessionID(
+		tenantctx.With(ctx, tenant),
+		s.router.IdentityDB(),
+		tenant,
+		member,
+		session,
+		now,
+	)
 }
 
 func (s *PgAuthContextRepository) ResolveAPIKey(
@@ -72,7 +86,7 @@ func (s *PgAuthContextRepository) ResolveAPIKey(
 	token string,
 	now time.Time,
 ) (*identity.APIKey, error) {
-	return identity.ResolveAPIKey(ctx, s.router.SharedPool(), token, now)
+	return identity.ResolveAPIKey(ctx, s.router.IdentityDB(), token, now)
 }
 
 // Roles is routed through the router, not a bare pool: a DedicatedDb tenant's user_roles table lives only

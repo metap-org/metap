@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/internal/access"
 	"github.com/metap-org/metap/pkg/action"
@@ -54,7 +53,7 @@ type CredentialManager interface {
 
 // Config is what the administrative services are built from.
 type Config struct {
-	Shared *pgxpool.Pool
+	Shared DBPool
 	Router *tenancy.Router
 	// Lifecycle is the tenancy service's side of the workspace (deletion, name); nil means none.
 	Lifecycle tenancy.WorkspaceLifecycle
@@ -105,7 +104,7 @@ func (c Config) Journal() Journal {
 // that only needs the signed-in caller uses Authenticated or At directly.
 type Gate struct {
 	// Shared is the identity database, asked whether a member is a support session.
-	Shared *pgxpool.Pool
+	Shared DBPool
 	// IsSupport says whether a member is a vendor's support session; nil asks Shared. A unit test with
 	// no database sets it.
 	IsSupport SupportCheck
@@ -114,7 +113,7 @@ type Gate struct {
 // Databases is what a slice's repository reads and writes: the shared identity database and, per
 // tenant, that tenant's own (through the router).
 type Databases struct {
-	Shared *pgxpool.Pool
+	Shared DBPool
 	Router *tenancy.Router
 }
 

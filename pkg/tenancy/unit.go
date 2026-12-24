@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 // A unit of work is one transaction on a tenant's database that everything called with its context
@@ -57,9 +59,10 @@ func (r *Router) BeginUnit(
 		return ctx, nil, err
 	}
 	u := &Unit{
-		tenant:   tenantID,
-		tx:       tx,
-		sharedDB: strategy.Kind == StrategySchema,
+		tenant: tenantID,
+		tx:     tx,
+		sharedDB: strategy.Kind == StrategySchema ||
+			r.identityWithTenant && tenantctx.From(ctx) == tenantID,
 	}
 	return context.WithValue(ctx, unitKey{}, u), u, nil
 }
@@ -73,7 +76,7 @@ func (r *Router) BeginSharedUnit(ctx context.Context) (context.Context, *Unit, e
 	if unitFrom(ctx) != nil {
 		return ctx, nil, ErrUnitOpen
 	}
-	tx, err := r.sharedPool.Begin(ctx)
+	tx, err := r.IdentityDB().Begin(ctx)
 	if err != nil {
 		return ctx, nil, err
 	}

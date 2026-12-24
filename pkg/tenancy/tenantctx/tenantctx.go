@@ -17,6 +17,17 @@ func With(ctx context.Context, tenant uuid.UUID) context.Context {
 	return context.WithValue(ctx, key{}, tenant)
 }
 
+// WithID is With for a tenant id in text, as a verified token names it. Text that is no id leaves no
+// tenant in ctx rather than the one that was there: a caller must never act on a tenant it did not
+// prove to belong to.
+func WithID(ctx context.Context, tenant string) context.Context {
+	id, err := uuid.Parse(tenant)
+	if err != nil {
+		id = uuid.Nil
+	}
+	return With(ctx, id)
+}
+
 // From is the tenant ctx carries, uuid.Nil when none was set.
 func From(ctx context.Context) uuid.UUID {
 	t, _ := ctx.Value(key{}).(uuid.UUID)
