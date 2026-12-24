@@ -14,6 +14,10 @@ import (
 // into the tenant's hash chain, and the publisher leaves them alone.
 const AuditTopic = "audit.entry"
 
+// JobTopic is the topic of a job for the service's own queue (pkg/jobs/queue), written in the transaction
+// that asked for it. Like an audit entry it is never published to the broker.
+const JobTopic = "job.queued"
+
 type Event struct {
 	Topic         string
 	AggregateType string

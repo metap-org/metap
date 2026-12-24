@@ -28,12 +28,17 @@ ALTER TABLE meta_mfa_factors
 DROP TABLE meta_mfa_guard;
 `
 
+// undoAfterSquash takes back the migrations after 0103.
+const undoAfterSquash = `DROP TABLE meta_queue_jobs`
+
 // asLegacy turns a database built by the squashed migrations into one that looks migrated by the old
 // files up to last: the tracking table holds their versions and checksums, nothing else.
 func asLegacy(t *testing.T, pool *pgxpool.Pool, last int64, checksums map[int64]string) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := pool.Exec(ctx, `DELETE FROM metap_go_migrations`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, undoAfterSquash)
 	require.NoError(t, err)
 	for v := int64(0); v <= last; v++ {
 		raw, err := hex.DecodeString(checksums[v])
@@ -98,7 +103,8 @@ func TestAdoptingADatabaseAt0073ReplacesTheLedgerAndTouchesNoSchema(t *testing.T
 	assert.False(t, again.Adopted, "adopting twice does nothing")
 	applied, err := migrate.RunFS(ctx, pool, migrations.FS)
 	require.NoError(t, err)
-	assert.Empty(t, applied.Applied, "nothing is pending afterwards")
+	assert.Equal(t, []int64{104}, applied.Applied, "only what came after the squash is pending")
+	assert.True(t, exists(t, pool, `SELECT to_regclass('meta_queue_jobs') IS NOT NULL`))
 }
 
 func TestAdoptingAReleasedV100DatabaseAppliesTheDeltaOnTheWay(t *testing.T) {
@@ -157,5 +163,5 @@ func TestAdoptLeavesANewDatabaseAlone(t *testing.T) {
 	result, err := migrate.Adopt(context.Background(), pool, migrations.FS)
 	require.NoError(t, err)
 	assert.False(t, result.Adopted)
-	assert.Equal(t, []int64{100, 101, 102, 103}, versions(t, pool))
+	assert.Equal(t, []int64{100, 101, 102, 103, 104}, versions(t, pool))
 }

@@ -1,0 +1,227 @@
+//go:build integration
+
+package queue_test
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/metap-org/metap/pkg/jobs/queue"
+	"github.com/metap-org/metap/pkg/messaging/events"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
+	"github.com/metap-org/metap/pkg/testkit"
+)
+
+type picture struct {
+	Name string `json:"name"`
+}
+
+// ask asks for a job in tenant's database, as a Step does, and moves it to the queue.
+func ask(t *testing.T, tenantDB, service *pgxpool.Pool, tenant uuid.UUID, name string) {
+	t.Helper()
+	ctx := context.Background()
+	event, err := queue.Event(tenant, "render", uuid.New(), picture{Name: name})
+	require.NoError(t, err)
+	tx, err := tenantDB.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, events.Emit(ctx, tx, event))
+	require.NoError(t, tx.Commit(ctx))
+	n, err := queue.Move(ctx, tenantDB, service, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
+func stateOf(t *testing.T, service *pgxpool.Pool) (status string, attempts int, lastError string) {
+	t.Helper()
+	require.NoError(t, service.QueryRow(
+		context.Background(),
+		`SELECT status, attempts, coalesce(last_error, '') FROM meta_queue_jobs`,
+	).Scan(&status, &attempts, &lastError))
+	return status, attempts, lastError
+}
+
+func ready(t *testing.T, service *pgxpool.Pool) {
+	t.Helper()
+	_, err := service.Exec(context.Background(), `UPDATE meta_queue_jobs SET available_at = now()`)
+	require.NoError(t, err)
+}
+
+func runOne(t *testing.T, w *queue.Worker, want bool) {
+	t.Helper()
+	worked, err := w.RunOne(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, want, worked)
+}
+
+func TestAJobGoesFromTheTenantToTheHandler(t *testing.T) {
+	tenantDB, service := testkit.NewPostgres(t), testkit.NewPostgres(t)
+	tenant := uuid.New()
+	ask(t, tenantDB, service, tenant, "tee")
+	pending, err := queue.HasPending(context.Background(), tenantDB)
+	require.NoError(t, err)
+	require.False(t, pending)
+
+	var got picture
+	w := &queue.Worker{Pool: service, Handlers: map[string]queue.Handler{
+		"render": {Run: func(ctx context.Context, job queue.Job) error {
+			require.Equal(t, tenant, tenantctx.From(ctx))
+			require.Equal(t, 1, job.Attempt)
+			return job.Decode(&got)
+		}},
+	}}
+	runOne(t, w, true)
+	require.Equal(t, "tee", got.Name)
+	status, _, _ := stateOf(t, service)
+	require.Equal(t, "done", status)
+	runOne(t, w, false)
+}
+
+func TestARolledBackChangeAsksForNothing(t *testing.T) {
+	ctx := context.Background()
+	db := testkit.NewPostgres(t)
+	event, err := queue.Event(uuid.New(), "render", uuid.New(), picture{})
+	require.NoError(t, err)
+	tx, err := db.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, events.Emit(ctx, tx, event))
+	require.NoError(t, tx.Rollback(ctx))
+	n, err := queue.Move(ctx, db, db, 10)
+	require.NoError(t, err)
+	require.Zero(t, n)
+}
+
+func TestAFailedJobRunsAgainAndThenTellsItsRecord(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	runs, told := 0, 0
+	w := &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{"render": {
+		Run: func(context.Context, queue.Job) error {
+			if runs++; runs == 2 {
+				panic("a bad file")
+			}
+			return errors.New("no paper")
+		},
+		Failed: func(_ context.Context, _ queue.Job, cause error) error {
+			require.EqualError(
+				t,
+				cause,
+				map[int]string{1: "no paper", 2: queue.ErrStopped.Error()}[told+1],
+			)
+			if told++; told == 1 {
+				return errors.New("the database is away")
+			}
+			return nil
+		},
+		MaxAttempts: 3,
+	}}}
+	runOne(t, w, true)
+	status, attempts, last := stateOf(t, db)
+	require.Equal(t, []any{"queued", 1, "no paper"}, []any{status, attempts, last})
+	runOne(t, w, false) // It waits before the next attempt.
+
+	ready(t, db)
+	runOne(t, w, true)
+	_, _, last = stateOf(t, db)
+	require.Equal(t, "panic: a bad file", last)
+
+	ready(t, db)
+	runOne(t, w, true) // The third failure. Failed cannot write.
+	ready(t, db)
+	runOne(t, w, true) // Only Failed runs again.
+	status, _, _ = stateOf(t, db)
+	require.Equal(t, "failed", status)
+	require.Equal(t, 3, runs)
+	require.Equal(t, 2, told)
+}
+
+func TestAPermanentErrorIsNotTriedAgain(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	w := &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{"render": {
+		Run: func(context.Context, queue.Job) error { return queue.Permanent(errors.New("not a picture")) },
+	}}}
+	runOne(t, w, true)
+	status, attempts, last := stateOf(t, db)
+	require.Equal(t, []any{"failed", 1, "not a picture"}, []any{status, attempts, last})
+}
+
+func TestTenantsTakeTurns(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	busy, small := uuid.New(), uuid.New()
+	for range 4 {
+		ask(t, db, db, busy, "many")
+	}
+	ask(t, db, db, small, "one")
+	var order []uuid.UUID
+	w := &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{"render": {
+		Run: func(_ context.Context, job queue.Job) error { order = append(order, job.Tenant); return nil },
+	}}}
+	for range 5 {
+		runOne(t, w, true)
+	}
+	require.Equal(t, []uuid.UUID{busy, small, busy, busy, busy}, order)
+}
+
+func TestAJobOfAStoppedWorkerIsTakenOver(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	var runs atomic.Int32
+	taken, lost := make(chan struct{}), make(chan error, 1)
+	first := &queue.Worker{
+		Pool:  db,
+		Lease: 300 * time.Millisecond,
+		Handlers: map[string]queue.Handler{"render": {
+			Run: func(ctx context.Context, _ queue.Job) error {
+				runs.Add(1)
+				close(taken)
+				<-ctx.Done()
+				lost <- context.Cause(ctx)
+				return ctx.Err()
+			},
+		}},
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); runOne(t, first, true) }()
+	<-taken
+	second := &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{"render": {
+		Run: func(context.Context, queue.Job) error { runs.Add(1); return nil },
+	}}}
+	// The first renews its lease, so the job stays with it.
+	time.Sleep(600 * time.Millisecond)
+	runOne(t, second, false)
+	// As if it had stopped renewing. It has not, so it can renew once more before the second one asks.
+	require.Eventually(t, func() bool {
+		ready(t, db)
+		worked, err := second.RunOne(t.Context())
+		return err == nil && worked
+	}, 10*time.Second, time.Millisecond)
+	require.ErrorContains(t, <-lost, "another worker")
+	<-done
+	require.EqualValues(t, 2, runs.Load())
+	status, _, _ := stateOf(t, db)
+	require.Equal(t, "done", status)
+}
+
+func TestAWorkerThatStopsGivesItsJobBack(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	ctx, stop := context.WithCancel(context.Background())
+	w := &queue.Worker{
+		Pool:  db,
+		Slots: 2,
+		Poll:  10 * time.Millisecond,
+		Handlers: map[string]queue.Handler{"render": {
+			Run: func(ctx context.Context, _ queue.Job) error { stop(); <-ctx.Done(); return ctx.Err() },
+		}},
+	}
+	w.Run(ctx)
+	status, attempts, _ := stateOf(t, db)
+	require.Equal(t, []any{"queued", 0}, []any{status, attempts})
+}

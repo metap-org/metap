@@ -49,6 +49,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/db"
+	"github.com/metap-org/metap/pkg/jobs/queue"
 	"github.com/metap-org/metap/pkg/jobs/scheduler"
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/kit/httpx"
@@ -95,6 +96,11 @@ type Options struct {
 	// Handlers read and write through state.Crud (or the wrapped backend) with the caller's own
 	// RequestContext, so permissions bound them exactly like plain CRUD.
 	Actions func(state *web.State, registry *action.Registry) error
+
+	// Jobs, if set, returns the handlers of the long jobs this service does (pkg/jobs/queue), by kind.
+	// JOBS_SLOTS is how many run at once in this process (default 1, 0 = none here, another process of the
+	// service does them). Jobs of a kind that no process handles wait.
+	Jobs func(state *web.State) (map[string]queue.Handler, error)
 
 	// Routes mounts the service's own custom HTTP routes next to metap's generic ones.
 	Routes web.Mount
@@ -252,7 +258,7 @@ func Run(ctx context.Context, opts Options) error {
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
-	startAuditDrain(ctx, pool, router, opts.Registry, auditStore)
+	startOutboxDrains(ctx, pool, router, opts.Registry, auditStore)
 	state.Lifecycle = opts.Lifecycle
 	if err := configureState(state, opts, appCfg, authContext, auditStore); err != nil {
 		return err
@@ -280,10 +286,15 @@ func Run(ctx context.Context, opts Options) error {
 			return err
 		}
 	}
-	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
-	slog.Info(opts.Name+" listening", "addr", addr)
 	serveCtx, stop := shutdown.Context(ctx)
 	defer stop()
+	waitForJobs, err := startJobs(serveCtx, state, opts, pool)
+	if err != nil {
+		return err
+	}
+	defer waitForJobs()
+	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
+	slog.Info(opts.Name+" listening", "addr", addr)
 	return httpx.ServeContext(serveCtx, &http.Server{
 		Addr:    addr,
 		Handler: handler,

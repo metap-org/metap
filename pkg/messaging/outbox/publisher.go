@@ -123,9 +123,9 @@ func publishPending(
 
 	rows, err := tx.Query(
 		ctx,
-		"SELECT id, topic, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic <> $2 ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+		"SELECT id, topic, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic <> ALL($2) ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
 		batchSize,
-		AuditTopic,
+		[]string{AuditTopic, JobTopic},
 	)
 	if err != nil {
 		return false, err
