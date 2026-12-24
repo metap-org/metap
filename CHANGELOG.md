@@ -10,6 +10,10 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`storage.TenantRemover` (`s3store` có sẵn):** `StoredTenants` liệt kê tenant còn file trong kho, `DeleteTenant` xóa mọi object và upload dở của một tenant. Dùng cho tenant đã bị xóa; metap không tự gọi. Kho thật (SeaweedFS) vẫn
+  liệt kê tenant đã hết file, vì nó giữ thư mục rỗng.
+- **`GET /admin/owner` có thêm `workspaceName`:** tên mà owner phải gõ để xóa workspace, rỗng khi service không quản lý workspace.
+- **`tenancy.Router.IdentityPoolToReopen`:** như `IdentityPool`, nhưng mở được cả database của tenant đang tạm ngưng. Chỉ dành cho việc mở lại tenant.
 - **`queue.EventAt`:** hẹn một việc chạy vào lúc sau, ví dụ dọn file mà tới lúc đó vẫn chưa ai dùng. Không hủy được, nên việc phải tự xem mình còn cần không. Tuổi của việc tính từ giờ hẹn. Worker và relay phải là bản mới
   trước khi dùng: relay cũ bỏ qua giờ hẹn và cho chạy ngay. Không cần migration.
 - **`TENANT_REGISTRY_STALE_SECONDS` (mặc định 0 = tắt):** khi không đọc được danh sách tenant, dùng tiếp câu trả lời cuối cùng trong ngần ấy giây, thay vì mọi request của mọi tenant nhận 503 sau 30 giây. Áp dụng cho tenant
@@ -68,6 +72,9 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Link hủy việc xóa workspace dùng được với tenant có database riêng** (`IDENTITY_IN_TENANT_DATABASE`). Trước đây workspace bị tạm ngưng ngay khi xin xóa, nên link trong email trả lỗi 500 sau khoảng 30 giây và không ai cứu được
+  workspace. Giờ link có id của tenant, được hash cùng với phần bí mật nên không sửa được sang tenant khác, và mở trên host nào cũng được. Link cũ vẫn dùng được như trước. Khi dịch vụ quản lý tenant không trả lời, link không bị
+  tính là đã dùng. Email báo xóa cũng được gửi cả khi database của tenant đã bị chặn vào lúc đó.
 - **Nhận một việc từ hàng đợi tốn theo số tenant đang chờ, không theo số việc.** Trước đây mỗi lần nhận đọc mọi việc đang chờ; ngay sau một đợt cao điểm, khi thống kê của Postgres còn cũ, 2.000 việc chờ làm mỗi lần nhận mất
   0,3 giây. Các tenant vẫn thay phiên nhau. Trong một tenant, thứ tự giờ theo lúc việc được phép chạy: việc thử lại xếp sau các việc đã chờ sẵn. Không có migration.
 - **Vai trò `admin` không còn tốn truy vấn policy khi đọc và ghi bản ghi.** Không policy nào ràng buộc vai trò này, nên câu trả lời giống như trước; trước đây mỗi thao tác vẫn đọc `meta_policies` trong một transaction

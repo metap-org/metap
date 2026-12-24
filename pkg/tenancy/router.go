@@ -315,6 +315,10 @@ func (r *Router) PoolFor(ctx context.Context, tenantID uuid.UUID) (*pgxpool.Pool
 	if err != nil {
 		return nil, err
 	}
+	return r.poolOf(ctx, strategy)
+}
+
+func (r *Router) poolOf(ctx context.Context, strategy TenantStrategy) (*pgxpool.Pool, error) {
 	switch strategy.Kind {
 	case StrategySchema:
 		return r.schemaPool(ctx, strategy.SchemaName)

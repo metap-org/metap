@@ -184,13 +184,21 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 // CancelWorkspaceDeletion: the emailed link's token reopens a workspace whose owner asked to delete
 // it (UC-81). A token works once and only until the deletion would have taken effect.
 func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) error {
-	now := s.now()
-	tenant, err := s.repo.ConsumeDeletionCancelToken(ctx, strings.TrimSpace(token), now)
-	if errors.Is(err, identity.ErrCancelInvalid) {
-		return serviceErr(http.StatusBadRequest, errcode.ValidationFailed, err.Error(), nil)
-	}
-	if err != nil {
-		slog.Error("cancel workspace deletion: using token", standard.LogError, err)
+	err := s.repo.CancelDeletionWithToken(ctx, strings.TrimSpace(token), s.now())
+	switch {
+	case err == nil:
+		return nil
+	// Already cancelled by a platform admin, or past the point of no return: the link is spent either way, and
+	// saying "invalid" matches what the person would find.
+	case errors.Is(err, identity.ErrCancelInvalid), errors.Is(err, tenancy.ErrWrongState):
+		return serviceErr(
+			http.StatusBadRequest,
+			errcode.ValidationFailed,
+			identity.ErrCancelInvalid.Error(),
+			nil,
+		)
+	default:
+		slog.Error("cancel workspace deletion", standard.LogError, err)
 		return serviceErr(
 			http.StatusInternalServerError,
 			errcode.InternalError,
@@ -198,25 +206,4 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 			nil,
 		)
 	}
-	tenant = tenantctx.Or(ctx, tenant)
-	if err := s.repo.CancelDeletion(ctx, tenant, now); err != nil {
-		if !errors.Is(err, tenancy.ErrWrongState) {
-			slog.Error("cancel workspace deletion: lifecycle", standard.LogError, err)
-			return serviceErr(
-				http.StatusInternalServerError,
-				errcode.InternalError,
-				"Something went wrong.",
-				nil,
-			)
-		}
-		// Already cancelled by a platform admin, or past the point of no return: the link is spent
-		// either way, and saying "invalid" matches what the person would find.
-		return serviceErr(
-			http.StatusBadRequest,
-			errcode.ValidationFailed,
-			identity.ErrCancelInvalid.Error(),
-			nil,
-		)
-	}
-	return nil
 }

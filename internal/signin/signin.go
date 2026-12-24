@@ -191,8 +191,9 @@ type Joining interface {
 		validate func(person uuid.UUID) error,
 	) error
 
-	ConsumeDeletionCancelToken(ctx context.Context, token string, now time.Time) (uuid.UUID, error)
-	CancelDeletion(ctx context.Context, tenant uuid.UUID, now time.Time) error
+	// CancelDeletionWithToken uses the token and reopens the workspace it is for. When the workspace could not
+	// be reopened, because the tenancy service did not answer, the token still works.
+	CancelDeletionWithToken(ctx context.Context, token string, now time.Time) error
 }
 
 // Federation is a tenant's single sign-on: its settings, the state a sign-in carries, and the members

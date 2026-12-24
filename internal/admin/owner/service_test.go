@@ -357,3 +357,54 @@ func TestALifecycleThatCannotBeAskedIsNotReportedAsAConflict(t *testing.T) {
 	)
 	assert.Equal(t, http.StatusNotImplemented, statusOf(err))
 }
+
+// refusingStore is the database of a tenant that is refused as soon as the tenant is suspended.
+type refusingStore struct{ *fakeStore }
+
+func (r refusingStore) ActiveAdmins(ctx context.Context, t uuid.UUID) ([]identity.Member, error) {
+	if r.deleted {
+		return nil, errors.New("tenant suspended")
+	}
+	return r.fakeStore.ActiveAdmins(ctx, t)
+}
+
+func (r refusingStore) CancelToken(ctx context.Context, t uuid.UUID, at time.Time) (string, error) {
+	if r.deleted {
+		return "", errors.New("tenant suspended")
+	}
+	return r.fakeStore.CancelToken(ctx, t, at)
+}
+
+func TestADeletionIsMailedThoughTheTenantIsSuspendedByThen(t *testing.T) {
+	w := newWorld()
+	w.store.pwOK = true
+	mails := &deletionMails{}
+	w.svc.repo, w.svc.notify = refusingStore{w.store}, mails
+	out, err := w.svc.RequestWorkspaceDeletion(
+		w.as(w.tenant, w.alice.ID, "admin"),
+		&RequestWorkspaceDeletionRequest{ConfirmName: "Acme", Password: "ok"},
+	)
+	require.NoError(t, err)
+	assert.True(t, w.store.deleted)
+	assert.Empty(t, out.CancelLink)
+	require.Len(t, mails.sent, len(w.store.admins))
+	assert.Contains(t, mails.sent[0].CancelLink, "tok")
+	assert.Equal(t, w.alice.Email, mails.sent[0].RequestedBy)
+}
+
+type deletionMails struct {
+	sent []mail.WorkspaceDeletionNotice
+}
+
+func (*deletionMails) Configured() bool { return true }
+func (*deletionMails) Link(path, token string) string {
+	return path + "?token=" + token
+}
+
+func (m *deletionMails) SendWorkspaceDeletionNotice(
+	_ context.Context,
+	n mail.WorkspaceDeletionNotice,
+) error {
+	m.sent = append(m.sent, n)
+	return nil
+}
