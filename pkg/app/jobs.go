@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +32,9 @@ func startJobs(
 	if err != nil {
 		return nil, fmt.Errorf("building the job handlers: %w", err)
 	}
+	if handlers, err = chosenJobs(handlers, env.String("JOBS_KINDS", "")); err != nil {
+		return nil, fmt.Errorf("JOBS_KINDS: %w", err)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	worker, done := &queue.Worker{
 		Pool:     pool,
@@ -42,4 +48,34 @@ func startJobs(
 		worker.Run(ctx)
 	}()
 	return func() { cancel(); <-done }, nil
+}
+
+// chosenJobs keeps the handlers that JOBS_KINDS names: "a,b" is only these kinds, and "-a,-b" all but
+// these. A kind that the service does not know is an error, because its jobs would wait without a word.
+func chosenJobs(handlers map[string]queue.Handler, kinds string) (map[string]queue.Handler, error) {
+	if strings.TrimSpace(kinds) == "" {
+		return handlers, nil
+	}
+	named, without := map[string]queue.Handler{}, maps.Clone(handlers)
+	excluded := 0
+	names := strings.Split(kinds, ",")
+	for _, name := range names {
+		kind, exclude := strings.CutPrefix(strings.TrimSpace(name), "-")
+		handler, known := handlers[kind]
+		if !known {
+			return nil, fmt.Errorf("%q is no job of this service", kind)
+		}
+		if exclude {
+			excluded++
+		}
+		named[kind] = handler
+		delete(without, kind)
+	}
+	switch excluded {
+	case 0:
+		return named, nil
+	case len(names):
+		return without, nil
+	}
+	return nil, errors.New("name either the kinds to do or, each with a -, those not to do")
 }

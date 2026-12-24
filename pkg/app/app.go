@@ -100,7 +100,8 @@ type Options struct {
 
 	// Jobs, if set, returns the handlers of the long jobs this service does (pkg/jobs/queue), by kind.
 	// JOBS_SLOTS is how many run at once in this process (default 1, 0 = none here, another process of the
-	// service does them). Jobs of a kind that no process handles wait.
+	// service does them). JOBS_KINDS keeps kinds apart: "a,b" does only these here, "-a,-b" all others.
+	// Jobs of a kind that no process handles wait.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
 
 	// Events, if set, makes the sender that takes the events of every tenant's database to a broker: created, updated
