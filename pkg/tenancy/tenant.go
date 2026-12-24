@@ -17,6 +17,8 @@ const (
 	// StatusDeleted is terminal, never reversible. Deliberately does not drop the tenant's physical
 	// data. Only ever changes what Router.Begin does: refuse permanently.
 	StatusDeleted
+	// StatusElsewhere is a tenant that other processes serve (PartialRegistry). No registry stores it.
+	StatusElsewhere
 )
 
 func (s TenantStatus) String() string {
@@ -31,6 +33,8 @@ func (s TenantStatus) String() string {
 		return "suspended"
 	case StatusExpired:
 		return "expired"
+	case StatusElsewhere:
+		return "elsewhere"
 	default:
 		return "deleted"
 	}

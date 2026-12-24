@@ -44,6 +44,9 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	r.Use(state.Metrics.Middleware)
 	r.Use(httpx.SecurityHeaders)
 	r.Use(httpx.RequestContext)
+	if state.Router != nil && state.Router.Partial() {
+		r.Use(misdirected)
+	}
 	r.Use(requestTenant(state))
 	// Recover sits just inside RequestContext on purpose: a handler panic becomes a logged 500 in
 	// the standard envelope that still passes back through RequestContext (so it carries

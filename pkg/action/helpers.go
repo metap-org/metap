@@ -221,6 +221,8 @@ func RouterUnavailable(err error) (*Error, bool) {
 		return NewError(http.StatusServiceUnavailable, errcode.TenantUnavailable, ""), true
 	case tenancy.ErrTenantDeleted:
 		return NewError(http.StatusNotFound, errcode.TenantNotFound, ""), true
+	case tenancy.ErrTenantElsewhere:
+		return NewError(http.StatusMisdirectedRequest, errcode.TenantElsewhere, ""), true
 	default: // ErrInvalidSchemaName: should never occur from real data — fall through as a real error
 		return nil, false
 	}

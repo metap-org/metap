@@ -118,6 +118,8 @@ func apiErr(err error) error {
 			return newAPIError(http.StatusServiceUnavailable, "tenant_unavailable", "", nil)
 		case tenancy.ErrTenantDeleted:
 			return newAPIError(http.StatusNotFound, "tenant_not_found", "", nil)
+		case tenancy.ErrTenantElsewhere:
+			return newAPIError(http.StatusMisdirectedRequest, errcode.TenantElsewhere, "", nil)
 		}
 	}
 	if se, ok := action.AsError(err); ok {
