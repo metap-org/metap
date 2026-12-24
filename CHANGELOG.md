@@ -38,6 +38,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Giới hạn số request khóa người gọi lâu hơn mức đã đặt:** nhiều request bị từ chối cùng lúc vẫn trừ token, nên sau khi dừng lại người gọi vẫn nhận 429. Nay request bị từ chối không tốn gì,
+  và `Retry-After` là lúc có token kế tiếp.
 - **Database không trả lời lúc kiểm tra người gọi là 503 `auth_context_unavailable`,** trước đây là 401. Trình duyệt hiểu 401 là hết phiên, nên một lần database khởi động lại là mọi người bị đăng xuất.
   Lỗi thật được ghi vào log. Tenant đang migrate hoặc đang tạo là 503 `tenant_unavailable`; tenant bị tạm ngưng hay đã xóa vẫn là 401.
 - **Pool của database riêng từng tenant được đóng khi không dùng 10 phút.** Trước đây pool hết hạn chỉ bị bỏ khỏi bộ nhớ đệm mà không đóng, nên kết nối và goroutine của nó còn lại, và pool đang
