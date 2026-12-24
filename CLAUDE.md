@@ -153,7 +153,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   the Fallback auditor (`kernel.WriteAudit`) only serves a service built without a Sink, and logs a failed write instead of dropping it.
   **Audit partitions are kept by every process that drains** (2026-12-11, audit 129 #4): `audit.RunPartitionMaintenance` runs from `app.Run` and
   `cmd/outbox-publisher` as well as `cmd/cron-scheduler` (`AUDIT_PARTITION_INTERVAL_SECONDS`, 0 = off; `AUDIT_PARTITION_MONTHS_AHEAD`, 3), under an
-  advisory lock so only one process creates a month at a time; a product without the scheduler (waap) no longer fills the default partition.
+  advisory lock so only one process creates a month at a time; a product without the scheduler (waap) no longer fills the default partition. `app.Run` does the same for the dedicated databases of tenants in use (`audit.RunTenantPartitionMaintenance`).
 - **Invariants of the platform features** (details and history: `../metap-docs/docs/reference-nen-tang-ghi-chu.md`):
   - *Tenancy.* A database holds one tenant and no table has a `tenant_id`; the tenant is only a routing key (`RequestContext.TenantID`,
     `tenancy.Router`; `tenantctx.From(ctx)` = `X-Tenant-ID` header, else the tenant of the Host (`Options.Lifecycle`), else `State.DefaultTenant`). metap keeps no tenant registry: it is

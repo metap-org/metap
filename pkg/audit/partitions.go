@@ -81,6 +81,66 @@ func RunPartitionMaintenance(
 	}
 }
 
+// tenantPartitionPoll is how often RunTenantPartitionMaintenance looks for databases that came into
+// use.
+const tenantPartitionPoll = time.Minute
+
+// RunTenantPartitionMaintenance does the same for the tenants' own databases, until ctx ends. It
+// covers those that open returns, each once when it comes into use and then every interval. A
+// database that nobody uses gets no entries, so it can wait.
+func RunTenantPartitionMaintenance(
+	ctx context.Context,
+	open func() []*pgxpool.Pool,
+	interval time.Duration,
+	monthsAhead int,
+) {
+	done := map[*pgxpool.Pool]time.Time{}
+	ticker := time.NewTicker(min(tenantPartitionPoll, interval))
+	defer ticker.Stop()
+	for {
+		done = ensureTenantPartitions(ctx, open(), done, interval, monthsAhead)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// ensureTenantPartitions handles the pools that are not in done, or were handled at least interval
+// ago, and returns when each pool was handled last. A pool that failed waits for its next turn too,
+// so that one broken database does not fill the log.
+func ensureTenantPartitions(
+	ctx context.Context,
+	pools []*pgxpool.Pool,
+	done map[*pgxpool.Pool]time.Time,
+	interval time.Duration,
+	monthsAhead int,
+) map[*pgxpool.Pool]time.Time {
+	next := make(map[*pgxpool.Pool]time.Time, len(pools))
+	for _, pool := range pools {
+		if at, ok := done[pool]; ok && time.Since(at) < interval {
+			next[pool] = at
+			continue
+		}
+		next[pool] = time.Now()
+		present, err := PartitioningPresent(ctx, pool)
+		if err == nil && present {
+			_, err = EnsurePartitions(ctx, pool, monthsAhead)
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Error(
+				"audit partition maintenance failed",
+				"database",
+				pool.Config().ConnConfig.Database,
+				standard.LogError,
+				err,
+			)
+		}
+	}
+	return next
+}
+
 // PartitioningPresent reports whether this database has the partitioned audit table (migration
 // 0038 applied), so a periodic caller can stay idle instead of failing every interval.
 func PartitioningPresent(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
