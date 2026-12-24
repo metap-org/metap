@@ -17,13 +17,13 @@ var _ PreferenceRepository = (*memStore)(nil)
 
 func newMemStore() *memStore { return &memStore{locales: map[[2]uuid.UUID]string{}} }
 
-func (m *memStore) Locale(_ context.Context, tenant, user uuid.UUID) (string, error) {
+func (m *memStore) Locale(_ context.Context, tenant, user uuid.UUID) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if l, ok := m.locales[[2]uuid.UUID{tenant, user}]; ok {
-		return l, nil
+		return l, true, nil
 	}
-	return DefaultLocale, nil
+	return "", false, nil
 }
 
 func (m *memStore) SetLocale(_ context.Context, tenant, user uuid.UUID, locale string) error {

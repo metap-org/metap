@@ -14,17 +14,31 @@ import (
 
 const DefaultLocale = "en"
 
+// GetLocale is the user's locale, or DefaultLocale when the user never chose one.
 func GetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) (string, error) {
-	var locale string
-	err := db.QueryRow(ctx, "SELECT locale FROM meta_user_preferences WHERE user_id = $1",
+	locale, chosen, err := ChosenLocale(ctx, db, userID)
+	if err != nil || chosen {
+		return locale, err
+	}
+	return DefaultLocale, nil
+}
+
+// ChosenLocale is the locale the user saved. chosen is false when there is none, so that a UI can
+// follow the browser instead.
+func ChosenLocale(
+	ctx context.Context,
+	db DBTX,
+	userID uuid.UUID,
+) (locale string, chosen bool, err error) {
+	err = db.QueryRow(ctx, "SELECT locale FROM meta_user_preferences WHERE user_id = $1",
 		userID).Scan(&locale)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return DefaultLocale, nil
+			return "", false, nil
 		}
-		return "", err
+		return "", false, err
 	}
-	return locale, nil
+	return locale, true, nil
 }
 
 func SetLocale(ctx context.Context, db DBTX, tenantID, userID uuid.UUID, locale string) error {

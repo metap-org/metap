@@ -13,22 +13,23 @@ import (
 func runStoreContract(t *testing.T, newStore func(t *testing.T) PreferenceRepository) {
 	ctx := context.Background()
 
-	t.Run("nothing saved reads as the default locale", func(t *testing.T) {
+	t.Run("nothing saved is no choice", func(t *testing.T) {
 		s := newStore(t)
-		got, err := s.Locale(ctx, uuid.New(), uuid.New())
+		_, chosen, err := s.Locale(ctx, uuid.New(), uuid.New())
 		require.NoError(t, err)
-		require.Equal(t, DefaultLocale, got)
+		require.False(t, chosen)
 	})
 
 	t.Run("a saved locale reads back and can be changed", func(t *testing.T) {
 		s := newStore(t)
 		tenant, user := uuid.New(), uuid.New()
 		require.NoError(t, s.SetLocale(ctx, tenant, user, "vi"))
-		got, err := s.Locale(ctx, tenant, user)
+		got, chosen, err := s.Locale(ctx, tenant, user)
 		require.NoError(t, err)
+		require.True(t, chosen)
 		require.Equal(t, "vi", got)
 		require.NoError(t, s.SetLocale(ctx, tenant, user, "en"))
-		got, _ = s.Locale(ctx, tenant, user)
+		got, _, _ = s.Locale(ctx, tenant, user)
 		require.Equal(t, "en", got)
 	})
 
@@ -36,9 +37,9 @@ func runStoreContract(t *testing.T, newStore func(t *testing.T) PreferenceReposi
 		s := newStore(t)
 		tenant, a, b := uuid.New(), uuid.New(), uuid.New()
 		require.NoError(t, s.SetLocale(ctx, tenant, a, "vi"))
-		other, err := s.Locale(ctx, tenant, b)
+		_, chosen, err := s.Locale(ctx, tenant, b)
 		require.NoError(t, err)
-		require.Equal(t, DefaultLocale, other)
+		require.False(t, chosen)
 	})
 }
 

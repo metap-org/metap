@@ -7,6 +7,13 @@ type Preferences struct {
 	Locale string `json:"locale" required:"false"`
 }
 
+// CurrentPreferences is what the caller has now.
+type CurrentPreferences struct {
+	Locale string `json:"locale"`
+	// Chosen is false when Locale is only the default: a UI may then follow the browser.
+	Chosen bool `json:"chosen"`
+}
+
 type PreferencesResult struct {
-	Data *Preferences `json:"data"`
+	Data *CurrentPreferences `json:"data"`
 }

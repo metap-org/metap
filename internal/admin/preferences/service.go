@@ -19,8 +19,8 @@ import (
 // PreferenceRepository is where a member's preferences live. The service depends on this, not on a database, so
 // its tests run without one; PgPreferenceRepository is the production implementation.
 type PreferenceRepository interface {
-	// Locale is the member's locale; DefaultLocale when none was ever saved.
-	Locale(ctx context.Context, tenant, user uuid.UUID) (string, error)
+	// Locale is what the member saved; chosen is false when that was nothing.
+	Locale(ctx context.Context, tenant, user uuid.UUID) (locale string, chosen bool, err error)
 	SetLocale(ctx context.Context, tenant, user uuid.UUID, locale string) error
 }
 
@@ -60,11 +60,14 @@ func (s *Service) Get(ctx context.Context) (*PreferencesResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	locale, err := s.repo.Locale(ctx, tenant, user)
+	locale, chosen, err := s.repo.Locale(ctx, tenant, user)
 	if err != nil {
 		return nil, err
 	}
-	return &PreferencesResult{Data: &Preferences{Locale: locale}}, nil
+	if !chosen {
+		locale = DefaultLocale
+	}
+	return &PreferencesResult{Data: &CurrentPreferences{Locale: locale, Chosen: chosen}}, nil
 }
 
 func (s *Service) Update(ctx context.Context, req *Preferences) (*PreferencesResult, error) {
@@ -78,5 +81,5 @@ func (s *Service) Update(ctx context.Context, req *Preferences) (*PreferencesRes
 	if err := s.repo.SetLocale(ctx, tenant, user, req.Locale); err != nil {
 		return nil, err
 	}
-	return &PreferencesResult{Data: &Preferences{Locale: req.Locale}}, nil
+	return &PreferencesResult{Data: &CurrentPreferences{Locale: req.Locale, Chosen: true}}, nil
 }
