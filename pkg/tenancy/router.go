@@ -323,6 +323,30 @@ func (r *Router) PoolFor(ctx context.Context, tenantID uuid.UUID) (*pgxpool.Pool
 	}
 }
 
+// Reachable reports why the data of a tenant cannot be used right now, though it may be soon: it is on its way
+// to another place, or its own database does not answer. nil also for a tenant that is not served at all, as
+// waiting does not help it, and for one in the shared database.
+func (r *Router) Reachable(ctx context.Context, tenantID uuid.UUID) error {
+	strategy, err := r.resolve(ctx, tenantID)
+	if err != nil {
+		if refused, ok := errors.AsType[*RouterError](
+			err,
+		); ok &&
+			refused.Kind == ErrTenantMigrating {
+			return err
+		}
+		return nil
+	}
+	if strategy.Kind != StrategyDedicatedDb {
+		return nil
+	}
+	pool, err := r.dedicatedPool(ctx, strategy.DsnSecretRef)
+	if err != nil {
+		return err
+	}
+	return pool.Ping(ctx)
+}
+
 // singleDatabase is the registry of a deployment that has one database and no tenants (roadmap 128):
 // it has a row for nobody, so every tenant id resolves to the fallback below, the one database.
 type singleDatabase struct{}

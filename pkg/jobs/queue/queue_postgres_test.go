@@ -250,3 +250,54 @@ func TestEveryAttemptIsCounted(t *testing.T) {
 	runOne(t, w, true)
 	require.Equal(t, []string{queue.OutcomeRetry, queue.OutcomeFailed, queue.OutcomeDone}, outcomes)
 }
+
+func TestAJobWaitsForItsTenant(t *testing.T) {
+	db, away, fine := testkit.NewPostgres(t), uuid.New(), uuid.New()
+	ask(t, db, db, away, "one")
+	ask(t, db, db, away, "two")
+	ask(t, db, db, fine, "other")
+	var (
+		asked int
+		done  []uuid.UUID
+		gone  = errors.New("no database")
+	)
+	w := &queue.Worker{
+		Pool: db,
+		Handlers: map[string]queue.Handler{"render": {
+			MaxAttempts: 1,
+			Run: func(_ context.Context, job queue.Job) error {
+				require.Equal(t, 1, job.Attempt, "waiting is no attempt")
+				done = append(done, job.Tenant)
+				return nil
+			},
+		}},
+		Ready: func(ctx context.Context, tenant uuid.UUID) error {
+			_, limited := ctx.Deadline()
+			require.True(t, limited)
+			if tenant == away {
+				asked++
+				return gone
+			}
+			return nil
+		},
+	}
+	for range 3 {
+		runOne(t, w, true)
+	}
+	runOne(t, w, false)
+	require.Equal(t, []uuid.UUID{fine}, done)
+	require.Equal(t, 1, asked, "the second job did not ask again")
+	var waiting int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM meta_queue_jobs
+		WHERE status = 'queued' AND attempts = 0 AND available_at > now() + interval '10 seconds'
+			AND last_error <> ''`).Scan(&waiting))
+	require.Equal(t, 2, waiting)
+
+	// After a day it is the handler's turn to say what is wrong.
+	_, err := db.Exec(t.Context(),
+		`UPDATE meta_queue_jobs SET available_at = now(), created_at = now() - interval '25 hours'`)
+	require.NoError(t, err)
+	runOne(t, w, true)
+	runOne(t, w, true)
+	require.Equal(t, []uuid.UUID{fine, away, away}, done)
+}

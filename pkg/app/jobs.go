@@ -35,6 +35,7 @@ func startJobs(
 		Handlers: handlers,
 		Slots:    slots,
 		Ended:    ended,
+		Ready:    state.Router.Reachable,
 	}, make(chan struct{})
 	go func() {
 		defer close(done)

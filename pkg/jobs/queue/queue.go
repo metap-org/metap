@@ -37,6 +37,8 @@ type Job struct {
 	Attempt int
 
 	lease uuid.UUID
+	// asked is when somebody asked for it.
+	asked time.Time
 }
 
 // Decode reads the payload into out.
