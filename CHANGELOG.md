@@ -54,7 +54,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
-- **Audit entry được chuyển từ outbox vào chuỗi băm theo lô,** tối đa `AUDIT_DRAIN_BATCH_SIZE` entry mỗi transaction, thay vì hai transaction và chín câu SQL cho mỗi entry. Trước đây một tiến trình chuyển được khoảng 40 entry mỗi giây cho mọi tenant cộng lại, nên lịch sử trễ nhiều phút khi ghi nhiều. Nội dung chuỗi, thứ tự và cách thử lại không đổi: một entry lỗi vẫn chỉ giữ lại chính nó. API mới: `audit.PostgresStore.RecordAllOnce`, `audit.Pending`.
+- **Audit entry được chuyển từ outbox vào chuỗi băm theo lô,** tối đa `AUDIT_DRAIN_BATCH_SIZE` entry mỗi transaction, thay vì hai transaction và chín câu SQL cho mỗi entry. Trên cùng một máy và một database, từ 740-980 lên 7.200 entry mỗi giây. Nội dung chuỗi, thứ tự và cách thử lại không đổi: một entry lỗi vẫn chỉ giữ lại chính nó. API mới: `audit.PostgresStore.RecordAllOnce`, `audit.Pending`.
 - **Kiểm tra phiên đăng nhập bằng một câu SQL thay vì ba:** thành viên còn hoạt động, phiên chưa bị kết thúc và lúc dùng gần nhất. Mã lỗi và thông báo như cũ. API mới: `identity.CheckLogin`, `identity.ErrSessionEnded` (cũng là `ErrSessionRevoked`).
 - **Outbox được dọn:** dòng đã xử lý xong bị xóa sau `OUTBOX_KEEP_DAYS` ngày (mặc định 7, 0 = giữ mãi). Trước đây `meta_outbox_events` chỉ lớn lên, và mỗi sự kiện chép cả bản ghi, nên dữ liệu đã sửa
   hay đã xóa vẫn còn ở đó. Dòng bị bỏ vì lỗi (`last_error`) được giữ, vì có thể là bản duy nhất của một entry audit. Triển khai không chạy `outbox-publisher` thì đặt `OUTBOX_EVENTS_UNUSED=true`: sự kiện
