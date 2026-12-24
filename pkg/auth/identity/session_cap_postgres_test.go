@@ -93,3 +93,69 @@ func TestSessionCapZeroIsNoCapAndOneKeepsTheNewest(t *testing.T) {
 	assert.True(t, revoked(t, pool, b))
 	assert.False(t, revoked(t, pool, c))
 }
+
+// CheckLogin says the same as CheckSession and CheckSessionID together.
+func TestOneQueryChecksTheMemberAndTheSession(t *testing.T) {
+	ctx, pool := context.Background(), testkit.NewPostgres(t)
+	add := func(email string) *identity.Member {
+		m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+			TenantID: uuid.New(),
+			Email:    email,
+			Password: "right-password-1",
+		})
+		require.NoError(t, err)
+		return m
+	}
+	m, other := add("login@example.com"), add("other@example.com")
+	now := time.Now().Truncate(time.Second)
+	session := newSessionFor(t, pool, m, 0, now)
+	check := func(member, session uuid.UUID, issued *time.Time, at time.Time) error {
+		return identity.CheckLogin(ctx, pool, member, session, issued, at)
+	}
+	seen := func() (at time.Time) {
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, `SELECT last_seen_at FROM meta_sessions WHERE id = $1`, session).
+				Scan(&at),
+		)
+		return at
+	}
+
+	require.NoError(t, check(m.ID, session, &now, now))
+	assert.True(t, seen().Equal(now), "not noted again so soon")
+	later := now.Add(identity.SessionTouchEvery + time.Second)
+	require.NoError(t, check(m.ID, session, &now, later))
+	assert.True(t, seen().Equal(later))
+
+	require.ErrorIs(t, check(m.ID, uuid.New(), &now, now), identity.ErrSessionEnded)
+	require.ErrorIs(
+		t,
+		check(other.ID, session, &now, now),
+		identity.ErrSessionEnded,
+		"of somebody else",
+	)
+	require.ErrorIs(t, check(uuid.New(), session, &now, now), identity.ErrSessionEnded)
+
+	_, err := pool.Exec(ctx, `UPDATE meta_sessions SET revoked_at = now() WHERE id = $1`, session)
+	require.NoError(t, err)
+	err = check(m.ID, session, &now, now)
+	require.ErrorIs(t, err, identity.ErrSessionEnded)
+	require.ErrorIs(t, err, identity.ErrSessionRevoked)
+
+	fresh := newSessionFor(t, pool, other, 0, now)
+	require.NoError(t, check(other.ID, fresh, &now, now))
+	_, err = pool.Exec(ctx, `UPDATE meta_users SET sessions_revoked_at = $2 WHERE id = $1`,
+		other.ID, now.Add(time.Minute))
+	require.NoError(t, err)
+	err = check(other.ID, fresh, &now, now)
+	require.ErrorIs(t, err, identity.ErrSessionRevoked)
+	require.NotErrorIs(t, err, identity.ErrSessionEnded, "all sessions of the member, not this one")
+	_, err = pool.Exec(
+		ctx,
+		`UPDATE meta_users SET status = $2 WHERE id = $1`,
+		other.ID,
+		identity.StatusDisabled,
+	)
+	require.NoError(t, err)
+	require.ErrorIs(t, check(other.ID, fresh, &now, now), identity.ErrDisabled)
+}

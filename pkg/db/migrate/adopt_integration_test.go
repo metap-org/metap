@@ -29,7 +29,7 @@ DROP TABLE meta_mfa_guard;
 `
 
 // undoAfterSquash takes back the migrations after 0103.
-const undoAfterSquash = `DROP TABLE meta_queue_jobs`
+const undoAfterSquash = `DROP INDEX meta_outbox_events_waiting_idx; DROP TABLE meta_queue_jobs`
 
 // asLegacy turns a database built by the squashed migrations into one that looks migrated by the old
 // files up to last: the tracking table holds their versions and checksums, nothing else.
@@ -103,7 +103,12 @@ func TestAdoptingADatabaseAt0073ReplacesTheLedgerAndTouchesNoSchema(t *testing.T
 	assert.False(t, again.Adopted, "adopting twice does nothing")
 	applied, err := migrate.RunFS(ctx, pool, migrations.FS)
 	require.NoError(t, err)
-	assert.Equal(t, []int64{104}, applied.Applied, "only what came after the squash is pending")
+	assert.Equal(
+		t,
+		[]int64{104, 105},
+		applied.Applied,
+		"only what came after the squash is pending",
+	)
 	assert.True(t, exists(t, pool, `SELECT to_regclass('meta_queue_jobs') IS NOT NULL`))
 }
 
@@ -163,5 +168,5 @@ func TestAdoptLeavesANewDatabaseAlone(t *testing.T) {
 	result, err := migrate.Adopt(context.Background(), pool, migrations.FS)
 	require.NoError(t, err)
 	assert.False(t, result.Adopted)
-	assert.Equal(t, []int64{100, 101, 102, 103, 104}, versions(t, pool))
+	assert.Equal(t, []int64{100, 101, 102, 103, 104, 105}, versions(t, pool))
 }

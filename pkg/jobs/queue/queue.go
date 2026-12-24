@@ -101,6 +101,9 @@ func RunMove(
 			if err != nil {
 				slog.Error("taking jobs from an outbox", standard.LogError, err)
 			}
+			if n > 0 {
+				outbox.Found(from)
+			}
 			busy = busy || n >= batch
 		}
 		if busy {

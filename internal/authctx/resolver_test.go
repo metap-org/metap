@@ -15,16 +15,16 @@ import (
 )
 
 type fakeStore struct {
-	sessionErr   error
-	sessionIDErr error
-	key          *identity.APIKey
-	keyErr       error
-	held         Held
-	rolesErr     error
-	attrs        map[string]any
-	attrsErr     error
+	sessionErr error
+	key        *identity.APIKey
+	keyErr     error
+	held       Held
+	rolesErr   error
+	attrs      map[string]any
+	attrsErr   error
 
 	sessionChecks []*time.Time
+	sessions      []uuid.UUID
 	roleReads     int
 	attrReads     int
 }
@@ -36,14 +36,15 @@ func (f *fakeStore) CheckSession(_ context.Context, _, _ uuid.UUID, issuedAt *ti
 	return f.sessionErr
 }
 
-func (f *fakeStore) CheckSessionID(
-	context.Context,
-	uuid.UUID,
-	uuid.UUID,
-	uuid.UUID,
-	time.Time,
+func (f *fakeStore) CheckLogin(
+	_ context.Context,
+	_, _, session uuid.UUID,
+	issuedAt *time.Time,
+	_ time.Time,
 ) error {
-	return f.sessionIDErr
+	f.sessionChecks = append(f.sessionChecks, issuedAt)
+	f.sessions = append(f.sessions, session)
+	return f.sessionErr
 }
 func (f *fakeStore) ResolveAPIKey(context.Context, string, time.Time) (*identity.APIKey, error) {
 	return f.key, f.keyErr
@@ -200,41 +201,40 @@ func TestAnAPIKeyCountsAsASessionIssuedWhenItWasCreated(t *testing.T) {
 	assert.ErrorIs(t, err, identity.ErrInvalidCredentials)
 }
 
-func TestApplySession(t *testing.T) {
-	st := &fakeStore{}
+func TestTheContextOfALogin(t *testing.T) {
+	st := &fakeStore{held: Held{Roles: []string{"viewer"}}}
 	r := &Resolver{AuthContextRepository: st}
-	ctx := context.Background()
-	rc := &permission.RequestContext{
-		TenantID: uuid.NewString(),
-		UserID:   uuid.NewString(),
+	login := func(session string) (*permission.RequestContext, error) {
+		return r.LoginContext(
+			context.Background(),
+			uuid.New(),
+			uuid.New(),
+			"fn",
+			nil,
+			session,
+			time.Now(),
+		)
 	}
+	sid := uuid.New()
+	rc, err := login(sid.String())
+	require.NoError(t, err)
+	assert.Equal(t, sid.String(), rc.SessionID)
+	assert.Equal(t, []string{"viewer"}, rc.Roles)
+	assert.Equal(t, []uuid.UUID{sid}, st.sessions)
+	assert.Len(t, st.sessionChecks, 1, "one question for the member and the session")
 
-	require.NoError(
-		t,
-		r.ApplySession(ctx, rc, nil, time.Now()),
-		"a token with no sid is not a login session",
-	)
-	assert.Empty(t, rc.SessionID)
+	_, err = login("not-a-uuid")
+	require.ErrorIs(t, err, identity.ErrSessionRevoked)
 
-	sid := uuid.NewString()
-	require.NoError(t, r.ApplySession(ctx, rc, &sid, time.Now()))
-	assert.Equal(t, sid, rc.SessionID)
-
-	bad := "not-a-uuid"
-	assert.ErrorIs(t, r.ApplySession(ctx, &permission.RequestContext{
-		TenantID: rc.TenantID,
-		UserID:   rc.UserID,
-	}, &bad, time.Now()), identity.ErrSessionRevoked)
-	assert.ErrorIs(t, r.ApplySession(ctx, &permission.RequestContext{
-		TenantID: "x",
-		UserID:   rc.UserID,
-	}, &sid, time.Now()), identity.ErrSessionRevoked)
-
-	st.sessionIDErr = identity.ErrSessionRevoked
-	fresh := &permission.RequestContext{
-		TenantID: rc.TenantID,
-		UserID:   rc.UserID,
+	for _, bad := range []error{
+		identity.ErrSessionEnded,
+		identity.ErrDisabled,
+		errors.New("db down"),
+	} {
+		st.sessionErr = bad
+		rc, err = login(sid.String())
+		require.ErrorIs(t, err, bad)
+		assert.Nil(t, rc)
 	}
-	assert.ErrorIs(t, r.ApplySession(ctx, fresh, &sid, time.Now()), identity.ErrSessionRevoked)
-	assert.Empty(t, fresh.SessionID, "a revoked session is not recorded on the context")
+	assert.Equal(t, 1, st.roleReads, "the session is checked before the roles are read")
 }

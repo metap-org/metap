@@ -53,7 +53,7 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	r.Use(rateLimit)
 	r.Use(cors)
 
-	mountHealth(r)
+	mountHealth(r, state)
 	if state.JwksKeys != nil {
 		r.Labelled(LabelPublic).Get("/.well-known/jwks.json", jwks.Handler(state.JwksKeys))
 	}

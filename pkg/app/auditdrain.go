@@ -28,6 +28,9 @@ const tenantListTTL = 30 * time.Second
 // process or from before a restart, so sweepOutboxes looks at each at the start and then every
 // AUDIT_DRAIN_SWEEP_SECONDS (default 300, 0 = never).
 //
+// With OUTBOX_IDLE_POLL_SECONDS a database in use is looked at every AUDIT_DRAIN_POLL_MS only for some seconds after
+// this process wrote to it, and otherwise that often. By default it is looked at each time.
+//
 // Jobs take the same way, to the queue in the shared database.
 //
 // Rows that were handled go after OUTBOX_KEEP_DAYS (default 7, 0 = never). OUTBOX_EVENTS_UNUSED=true is for a
@@ -48,9 +51,17 @@ func startOutboxDrains(
 	inUse := func(context.Context) ([]*pgxpool.Pool, error) {
 		return append([]*pgxpool.Pool{shared}, router.OpenDedicatedPools()...), nil
 	}
-	go queue.RunMove(ctx, inUse, shared, poll, batch)
+	// Each drain has a watch of its own.
+	watched := func() func(context.Context) ([]*pgxpool.Pool, error) {
+		watch := outbox.Watch{Idle: env.Seconds("OUTBOX_IDLE_POLL_SECONDS", 0)}
+		return func(ctx context.Context) ([]*pgxpool.Pool, error) {
+			pools, err := inUse(ctx)
+			return watch.Due(pools), err
+		}
+	}
+	go queue.RunMove(ctx, watched(), shared, poll, batch)
 	if !env.Bool("AUDIT_DRAIN_DISABLED") {
-		go audit.RunDrain(ctx, inUse, store, poll, batch)
+		go audit.RunDrain(ctx, watched(), store, poll, batch)
 	}
 
 	removal := outbox.Removal{

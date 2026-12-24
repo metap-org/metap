@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -38,7 +39,10 @@ func NewTenantPostgresStore(
 }
 
 func (s *PostgresStore) Record(ctx context.Context, tenantID uuid.UUID, entry Entry) error {
-	return s.record(ctx, tenantID, uuid.New(), entry, false)
+	return s.record(ctx, tenantID, []Pending{{
+		ID:    uuid.New(),
+		Entry: entry,
+	}}, false)
 }
 
 // RecordOnce writes entry under id, or does nothing when an entry with that id (and time) is
@@ -46,28 +50,58 @@ func (s *PostgresStore) Record(ctx context.Context, tenantID uuid.UUID, entry En
 // a row delivered twice (a crash between the write and marking the row done) lands once. The check
 // runs under the tenant's chain lock, so two drains of the same row cannot both pass it.
 func (s *PostgresStore) RecordOnce(ctx context.Context, tenantID, id uuid.UUID, entry Entry) error {
-	return s.record(ctx, tenantID, id, entry, true)
+	return s.record(ctx, tenantID, []Pending{{
+		ID:    id,
+		Entry: entry,
+	}}, true)
 }
+
+// RecordAllOnce is RecordOnce for several entries of one tenant, in their order and in one transaction: all of
+// them are in the chain afterwards, or none.
+func (s *PostgresStore) RecordAllOnce(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entries []Pending,
+) error {
+	return s.record(ctx, tenantID, entries, true)
+}
+
+// appendEntry puts one entry at the end of the chain, whose head the transaction has locked.
+const appendEntry = `WITH head AS (SELECT seq + 1 AS seq, hash AS prev FROM meta_audit_chain_heads),
+	added AS (
+		INSERT INTO meta_audit_trail_entries
+		(id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
+		 parent_entity, parent_id, seq, prev_hash, hash)
+		SELECT $1::uuid, $2::varchar, $3::uuid, $4::varchar, $5::varchar, $6::uuid, $7::text, $8::jsonb, $9::integer,
+		 $10::timestamptz, $11::varchar, $12::uuid, seq, prev,
+		 meta_audit_entry_hash(prev, seq, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		FROM head
+		RETURNING seq, hash)
+	UPDATE meta_audit_chain_heads SET seq = added.seq, hash = added.hash FROM added`
 
 func (s *PostgresStore) record(
 	ctx context.Context,
-	tenantID, id uuid.UUID,
-	entry Entry,
+	tenantID uuid.UUID,
+	entries []Pending,
 	once bool,
 ) error {
-	if tenantID != entry.TenantID {
-		return fmt.Errorf(
-			"audit.Store.Record called with tenantID %s but entry.TenantID is %s",
-			tenantID,
-			entry.TenantID,
-		)
+	ids, times := make([]uuid.UUID, len(entries)), make([]time.Time, len(entries))
+	diffs := make([][]byte, len(entries))
+	for i, e := range entries {
+		if tenantID != e.Entry.TenantID {
+			return fmt.Errorf(
+				"audit.Store.Record called with tenantID %s but entry.TenantID is %s",
+				tenantID,
+				e.Entry.TenantID,
+			)
+		}
+		var err error
+		if diffs[i], err = json.Marshal(e.Entry.Diff); err != nil {
+			return err
+		}
+		// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
+		ids[i], times[i] = e.ID, e.Entry.OccurredAt.UTC().Truncate(time.Microsecond)
 	}
-	diffJSON, err := json.Marshal(entry.Diff)
-	if err != nil {
-		return err
-	}
-	// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
-	occurred := entry.OccurredAt.UTC().Truncate(time.Microsecond)
 
 	pool, err := s.poolFor(ctx, tenantID)
 	if err != nil {
@@ -79,50 +113,61 @@ func (s *PostgresStore) record(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Make sure the head exists, then lock it: a database has one chain, written one entry at a
+	// Make sure the head exists, then lock it: a database has one chain, written by one transaction at a
 	// time (see migrations 0050 and 0064).
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO meta_audit_chain_heads (seq, hash) VALUES (0, '\x00')
 		 ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
-	var prevSeq int64
-	var prevHash []byte
-	if err := tx.QueryRow(ctx,
-		`SELECT seq, hash FROM meta_audit_chain_heads FOR UPDATE`).
-		Scan(&prevSeq, &prevHash); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT FROM meta_audit_chain_heads FOR UPDATE`); err != nil {
 		return err
 	}
+	there := map[uuid.UUID]bool{}
 	if once {
-		var exists bool
-		if err := tx.QueryRow(
+		rows, err := tx.Query(
 			ctx,
-			`SELECT EXISTS (SELECT 1 FROM meta_audit_trail_entries WHERE id = $1 AND occurred_at = $2)`,
-			id,
-			occurred,
-		).Scan(&exists); err != nil {
+			`SELECT id FROM meta_audit_trail_entries WHERE id = ANY($1) AND occurred_at = ANY($2)`,
+			ids,
+			times,
+		)
+		if err != nil {
 			return err
 		}
-		if exists {
-			return nil
+		found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range found {
+			there[id] = true
 		}
 	}
-	seq := prevSeq + 1
-	var hash []byte
-	if err := tx.QueryRow(ctx,
-		`INSERT INTO meta_audit_trail_entries
-		 (id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
-		  parent_entity, parent_id, seq, prev_hash, hash)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-		  meta_audit_entry_hash($14, $13, $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12))
-		 RETURNING hash`,
-		id, entry.Entity, entry.RecordID, entry.Action.String(), entry.TransitionAction,
-		entry.ActorUserID, entry.Reason, diffJSON, entry.VersionAfter, occurred,
-		entry.ParentEntity, entry.ParentID, seq, prevHash).Scan(&hash); err != nil {
-		return err
+	added := &pgx.Batch{}
+	for i, e := range entries {
+		if there[e.ID] {
+			continue
+		}
+		there[e.ID] = true
+		added.Queue(
+			appendEntry,
+			e.ID,
+			e.Entry.Entity,
+			e.Entry.RecordID,
+			e.Entry.Action.String(),
+			e.Entry.TransitionAction,
+			e.Entry.ActorUserID,
+			e.Entry.Reason,
+			diffs[i],
+			e.Entry.VersionAfter,
+			times[i],
+			e.Entry.ParentEntity,
+			e.Entry.ParentID,
+		)
 	}
-	if _, err := tx.Exec(ctx,
-		`UPDATE meta_audit_chain_heads SET seq = $1, hash = $2`, seq, hash); err != nil {
+	if added.Len() == 0 {
+		return nil
+	}
+	if err := tx.SendBatch(ctx, added).Close(); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

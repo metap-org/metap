@@ -48,6 +48,11 @@ type State struct {
 	Router *tenancy.Router
 	// Lifecycle is the tenancy service's side of the workspace (deletion, name, hostname); nil means none.
 	Lifecycle tenancy.WorkspaceLifecycle
+	// TenantsWhileAway is for how long a hostname keeps its last known tenant while Lifecycle cannot be
+	// asked. 0 is not at all.
+	TenantsWhileAway time.Duration
+	// Stopping makes GET /ready say no. The service still answers.
+	Stopping atomic.Bool
 	// MetadataBase: code-authored entities only, fixed after boot.
 	MetadataBase *metadata.MetadataRegistry
 	// Metadata is the live, request-serving registry — an atomic.Pointer.

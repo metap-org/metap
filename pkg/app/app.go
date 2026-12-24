@@ -265,6 +265,7 @@ func Run(ctx context.Context, opts Options) error {
 	state.Audit = auditStore
 	startOutboxDrains(ctx, pool, router, opts.Registry, auditStore)
 	state.Lifecycle = opts.Lifecycle
+	state.TenantsWhileAway = tenantsWhileAway()
 	if err := configureState(state, opts, appCfg, authContext, auditStore); err != nil {
 		return err
 	}
@@ -307,10 +308,22 @@ func Run(ctx context.Context, opts Options) error {
 	defer waitForJobs()
 	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
 	slog.Info(opts.Name+" listening", "addr", addr)
-	return httpx.ServeContext(serveCtx, &http.Server{
+	return httpx.ServeContext(untilNoRequests(serveCtx, state), &http.Server{
 		Addr:    addr,
 		Handler: handler,
 	}, httpx.DefaultShutdownTimeout)
+}
+
+// untilNoRequests ends SHUTDOWN_DELAY_SECONDS (default 0) after ctx. In between the service still answers, and
+// GET /ready says no, so whoever spreads the requests has time to send them to others.
+func untilNoRequests(ctx context.Context, state *web.State) context.Context {
+	delay := env.Seconds("SHUTDOWN_DELAY_SECONDS", 0)
+	later, end := context.WithCancel(context.WithoutCancel(ctx))
+	context.AfterFunc(ctx, func() {
+		state.Stopping.Store(true)
+		time.AfterFunc(delay, end)
+	})
+	return later
 }
 
 // loadEntities registers what the service declares, checks the database has what it needs, and
@@ -641,6 +654,10 @@ func tenantSecrets(
 
 // newTenancyRouter is the one place a service's Router is built, so every binary (the service,
 // bootstrap) agrees on where a tenant's data lives.
+// tenantsWhileAway is for how long tenants and hostnames that were known go on working while the list of
+// tenants, or the service that has it, cannot be reached. 0, the default, is not at all.
+func tenantsWhileAway() time.Duration { return env.Seconds("TENANT_REGISTRY_STALE_SECONDS", 0) }
+
 func newTenancyRouter(
 	single bool,
 	registry tenancy.TenantRegistry,
@@ -650,7 +667,11 @@ func newTenancyRouter(
 	if single || registry == nil || os.Getenv("TENANCY_MODE") == "single" {
 		return tenancy.NewSingleDatabaseRouter(pool, secretStore)
 	}
-	router := tenancy.NewRouter(pool, tenancy.NewRegistryCache(registry), secretStore)
+	cache := tenancy.NewRegistryCache(registry)
+	if away := tenantsWhileAway(); away > 0 {
+		cache.KeepWhileAway(away)
+	}
+	router := tenancy.NewRouter(pool, cache, secretStore)
 	// Set it when the tenants come from tenant-manager, which makes the first account of a workspace
 	// in the workspace's own database.
 	if env.Bool("IDENTITY_IN_TENANT_DATABASE") {

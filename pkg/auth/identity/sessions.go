@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -118,6 +119,55 @@ func CheckSessionID(
 	if revoked != nil {
 		return ErrSessionRevoked
 	}
+	_, err = db.Exec(
+		ctx,
+		`UPDATE meta_sessions SET last_seen_at = $2 WHERE id = $1 AND last_seen_at < $3`,
+		sessionID,
+		now,
+		now.Add(-SessionTouchEvery),
+	)
+	return err
+}
+
+// ErrSessionEnded is ErrSessionRevoked for one session: its owner signed out, or ended it from another device.
+var ErrSessionEnded = fmt.Errorf("%w: this session was ended", ErrSessionRevoked)
+
+// CheckLogin is CheckSession and CheckSessionID in one query, as they come with every request. A session that
+// was ended or is unknown fails with ErrSessionEnded.
+func CheckLogin(
+	ctx context.Context,
+	db DBTX,
+	memberID, sessionID uuid.UUID,
+	issuedAt *time.Time,
+	now time.Time,
+) error {
+	var (
+		status                    *string
+		deleted, revoked          *time.Time
+		sessionSeen, sessionEnded *time.Time
+	)
+	err := db.QueryRow(ctx, `SELECT u.status, u.deleted_at, u.sessions_revoked_at, s.last_seen_at, s.revoked_at
+		FROM (SELECT $1::uuid AS member, $2::uuid AS session) t
+		LEFT JOIN meta_users u ON u.id = t.member
+		LEFT JOIN meta_sessions s ON s.id = t.session AND s.member_id = t.member`,
+		memberID, sessionID).
+		Scan(&status, &deleted, &revoked, &sessionSeen, &sessionEnded)
+	if err != nil {
+		return err
+	}
+	// No row in meta_users is not a person, as in CheckSession.
+	if status != nil {
+		if err := mayGoOn(*status, deleted, revoked, issuedAt); err != nil {
+			return err
+		}
+	}
+	if sessionSeen == nil || sessionEnded != nil {
+		return ErrSessionEnded
+	}
+	if !sessionSeen.Before(now.Add(-SessionTouchEvery)) {
+		return nil
+	}
+	// The condition again: other requests of the same session may do this at the same moment.
 	_, err = db.Exec(
 		ctx,
 		`UPDATE meta_sessions SET last_seen_at = $2 WHERE id = $1 AND last_seen_at < $3`,
