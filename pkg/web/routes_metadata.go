@@ -93,7 +93,8 @@ func entityAccess(w http.ResponseWriter, r *http.Request, state *State) {
 	}
 	out := map[string]entityAccessDto{}
 	for _, entity := range registry.Definitions() {
-		snapshot, err := state.Permissions.LoadSnapshot(r.Context(), tenantID, entity.Name)
+		snapshot, err := permission.SnapshotFor(
+			r.Context(), state.Permissions, rc, tenantID, entity.Name)
 		if err != nil {
 			Error(w, err)
 			return

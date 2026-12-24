@@ -62,9 +62,27 @@ func newCreateFixture(t *testing.T, entities ...metadata.EntityDefinition) creat
 func (f createFixture) allowUpToBegin(entity string) {
 	f.perms.EXPECT().ScopedTenant(f.rc).Return(f.tenantID, nil)
 	f.perms.EXPECT().CanCreateEntity(mock.Anything, f.rc, entity).Return(permission.Allowed(), nil)
-	f.perms.EXPECT().
-		LoadSnapshot(mock.Anything, f.tenantID, entity).
-		Return(&permission.PermissionSnapshot{}, nil)
+}
+
+func TestOnlyTheAdminRoleNeedsNoPoliciesFromTheDatabase(t *testing.T) {
+	refused := errors.New("the policies cannot be read")
+	for _, role := range []string{permission.RoleAdmin, "editor"} {
+		f := newCreateFixture(t, widgetEntity())
+		f.rc.Roles = []string{role}
+		f.allowUpToBegin("test.widgets")
+		want := refused
+		if role == permission.RoleAdmin {
+			want = errors.New("no database")
+			f.router.EXPECT().Begin(mock.Anything, f.tenantID).Return(nil, want)
+		} else {
+			f.perms.EXPECT().
+				LoadSnapshot(mock.Anything, f.tenantID, "test.widgets").
+				Return(nil, want)
+		}
+		_, err := f.svc.Create(
+			context.Background(), "test.widgets", vobj(map[string]any{"name": "x"}), f.rc, nil)
+		require.ErrorIs(t, err, want, role)
+	}
 }
 
 func widgetEntity() metadata.EntityDefinition {

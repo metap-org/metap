@@ -79,7 +79,7 @@ func (s *Service) GetMany(
 		return nil, err
 	}
 
-	snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, entity.Name)
 	if err != nil {
 		return nil, err
 	}

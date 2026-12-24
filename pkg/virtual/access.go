@@ -147,7 +147,7 @@ func AccessByEntity() Access {
 				}
 				return scope.All(), nil
 			}
-			snap, err := p.LoadSnapshot(ctx, tenant, def.Name)
+			snap, err := permission.SnapshotFor(ctx, p, rc, tenant, def.Name)
 			if err != nil {
 				return scope.Scope{}, err
 			}

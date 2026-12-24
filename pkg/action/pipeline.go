@@ -155,7 +155,7 @@ func (s *Service) authorizeRecord(
 	verb permission.EntityAction,
 	workflowAction string,
 ) (*permission.PermissionSnapshot, error) {
-	snapshot, err := s.permissions.LoadSnapshot(ctx, c.tenantID, c.entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, c.rc, c.tenantID, c.entity.Name)
 	if err != nil {
 		return nil, err
 	}

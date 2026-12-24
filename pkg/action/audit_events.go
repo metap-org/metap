@@ -151,7 +151,7 @@ func (s *Service) readableAuditChildren(
 		if def.AuditParentEntity() != entityName {
 			continue
 		}
-		snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, def.Name)
+		snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, def.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +214,7 @@ func (s *Service) auditDiffVisibility(
 		}
 	}
 
-	snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, entity.Name)
 	if err != nil {
 		return diffVisibility{}, err
 	}

@@ -40,7 +40,7 @@ func (s *Service) AggregateWithInput(
 		return nil, forbidden(decision)
 	}
 
-	snapshot, err := s.permissions.LoadSnapshot(ctx, tenantID, entity.Name)
+	snapshot, err := permission.SnapshotFor(ctx, s.permissions, rc, tenantID, entity.Name)
 	if err != nil {
 		return nil, err
 	}
