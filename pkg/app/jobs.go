@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/jobs/queue"
 	"github.com/metap-org/metap/pkg/kit/env"
+	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/web"
 )
 
@@ -35,19 +37,42 @@ func startJobs(
 	if handlers, err = chosenJobs(handlers, env.String("JOBS_KINDS", "")); err != nil {
 		return nil, fmt.Errorf("JOBS_KINDS: %w", err)
 	}
+	ready := state.Router.Reachable
+	if opts.KeepJobsOfClosedTenants {
+		ready = openAndReachable(state.Router)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	worker, done := &queue.Worker{
 		Pool:     pool,
 		Handlers: handlers,
 		Slots:    slots,
 		Ended:    ended,
-		Ready:    state.Router.Reachable,
+		Ready:    ready,
 	}, make(chan struct{})
 	go func() {
 		defer close(done)
 		worker.Run(ctx)
 	}()
 	return func() { cancel(); <-done }, nil
+}
+
+// openAndReachable is queue.Worker.Ready for Options.KeepJobsOfClosedTenants.
+func openAndReachable(router *tenancy.Router) func(context.Context, uuid.UUID) error {
+	return func(ctx context.Context, tenant uuid.UUID) error {
+		_, err := router.PoolFor(ctx, tenant)
+		if refused, ok := errors.AsType[*tenancy.RouterError](err); ok {
+			switch refused.Kind {
+			case tenancy.ErrTenantSuspended, tenancy.ErrTenantExpired:
+				return fmt.Errorf("%w: %w", queue.ErrTenantClosed, err)
+			case tenancy.ErrTenantDeleted:
+				return fmt.Errorf("%w: %w", queue.ErrTenantGone, err)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		return router.Reachable(ctx, tenant)
+	}
 }
 
 // chosenJobs keeps the handlers that JOBS_KINDS names: "a,b" is only these kinds, and "-a,-b" all but

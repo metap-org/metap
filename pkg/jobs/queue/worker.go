@@ -36,9 +36,15 @@ type Handler struct {
 var ErrStopped = errors.New("the worker stopped during the job")
 
 var (
-	errLeaseLost = errors.New("another worker has the job by now")
-	errAway      = errors.New("the tenant was not ready a moment ago")
+	// ErrTenantClosed in the answer of Ready is a tenant that somebody closed and may open again: its jobs
+	// wait however long that takes, and are looked at less often the older they are.
+	ErrTenantClosed = errors.New("the tenant is closed")
+	// ErrTenantGone in the answer of Ready is a tenant that does not come back: its jobs end as failed. Failed
+	// is not told, as the record it would write to is gone too.
+	ErrTenantGone = errors.New("the tenant is gone")
 )
+
+var errLeaseLost = errors.New("another worker has the job by now")
 
 type permanentError struct{ error }
 
@@ -68,19 +74,28 @@ type Worker struct {
 	Keep time.Duration
 	// Ready, if set, says whether the data of a tenant can be reached now. If it returns an error the job waits
 	// and that is no attempt, so an outage of the tenant's database, or its move to another server, does not use
-	// up the attempts. A job that is a day old runs all the same.
+	// up the attempts. A job that is a day old runs all the same, unless the error is ErrTenantClosed or
+	// ErrTenantGone.
 	Ready func(ctx context.Context, tenant uuid.UUID) error
 	// Ended, if set, is told about every attempt, to count them: outcome is one of the Outcome constants.
 	Ended func(job Job, outcome string, took time.Duration)
 
 	mu sync.Mutex
-	// away has the tenants that were not ready, and until when nobody asks again.
-	away map[uuid.UUID]time.Time
+	// away has the tenants that were not ready.
+	away map[uuid.UUID]absence
+}
+
+// absence is why a tenant was not ready, and until when nobody asks again.
+type absence struct {
+	cause error
+	until time.Time
 }
 
 const (
 	// awayPause is how long a tenant that is not ready is left alone.
 	awayPause = 15 * time.Second
+	// closedPause is the longest pause of a job whose tenant is closed.
+	closedPause = 15 * time.Minute
 	// readyLimit is how long Ready can take. It keeps a slot from the jobs of others.
 	readyLimit = 5 * time.Second
 	// waitsAtMost is the age at which a job no longer waits for Ready.
@@ -161,6 +176,13 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		job.Attempt,
 	)
 	if err := w.reachable(ctx, *job); err != nil && ctx.Err() == nil {
+		if errors.Is(err, ErrTenantGone) {
+			log.Warn("job dropped", standard.LogError, err)
+			if w.Ended != nil {
+				w.Ended(*job, OutcomeFailed, 0)
+			}
+			return true, w.finish(ctx, *job, "failed", err)
+		}
 		return true, w.postpone(ctx, *job, err)
 	}
 	started := time.Now()
@@ -214,44 +236,62 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 	return true, w.finish(ctx, *job, "failed", cause)
 }
 
-// reachable asks Ready, and remembers a bad answer for a while.
+// reachable is why the job cannot run now, nil if it can or has waited long enough.
 func (w *Worker) reachable(ctx context.Context, job Job) error {
-	if w.Ready == nil || time.Since(job.asked) > waitsAtMost {
+	if w.Ready == nil {
 		return nil
 	}
+	err := w.absent(ctx, job.Tenant)
+	if errors.Is(err, ErrTenantClosed) || errors.Is(err, ErrTenantGone) ||
+		time.Since(job.asked) <= waitsAtMost {
+		return err
+	}
+	return nil
+}
+
+// absent asks Ready, and remembers a bad answer for a while.
+func (w *Worker) absent(ctx context.Context, tenant uuid.UUID) error {
 	w.mu.Lock()
-	until := w.away[job.Tenant]
+	known := w.away[tenant]
 	w.mu.Unlock()
-	if time.Now().Before(until) {
-		return errAway
+	if time.Now().Before(known.until) {
+		return known.cause
 	}
 	ctx, cancel := context.WithTimeout(ctx, readyLimit)
 	defer cancel()
-	err := w.Ready(ctx, job.Tenant)
+	err := w.Ready(ctx, tenant)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err == nil {
-		delete(w.away, job.Tenant)
+		delete(w.away, tenant)
 		return nil
 	}
 	if w.away == nil {
-		w.away = map[uuid.UUID]time.Time{}
+		w.away = map[uuid.UUID]absence{}
 	}
-	w.away[job.Tenant] = time.Now().Add(awayPause)
-	slog.Warn("the jobs of a tenant have to wait",
-		standard.LogTenantID, job.Tenant, standard.LogError, err)
+	w.away[tenant] = absence{
+		cause: err,
+		until: time.Now().Add(awayPause),
+	}
+	slog.Warn("the jobs of a tenant cannot run now",
+		standard.LogTenantID, tenant, standard.LogError, err)
 	return err
 }
 
 // postpone puts a job back whose tenant is not ready: the attempt does not count.
 func (w *Worker) postpone(ctx context.Context, job Job, cause error) error {
+	pause := awayPause
+	if errors.Is(cause, ErrTenantClosed) {
+		// It can stay closed for weeks, with many jobs.
+		pause = min(max(time.Since(job.asked)/10, awayPause), closedPause)
+	}
 	return ignoreLost(w.update(
 		ctx,
 		job,
 		`status = 'queued', last_error = $3, lease_token = NULL, attempts = attempts - 1,
 			available_at = now() + $4 * interval '1 second'`,
 		errorText(cause),
-		awayPause.Seconds(),
+		pause.Seconds(),
 	))
 }
 
