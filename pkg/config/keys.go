@@ -218,6 +218,7 @@ func operatorOnly(json.RawMessage) error {
 const (
 	HTTPRateLimitPerMs             = "http.rateLimitPerMillisecond"
 	HTTPRateLimitBurst             = "http.rateLimitBurst"
+	HTTPTenantRequestsPerSecond    = "http.tenantRequestsPerSecond"
 	HTTPAuthRateLimitPerMs         = "http.authRateLimitPerMillisecond"
 	HTTPAuthRateLimitBurst         = "http.authRateLimitBurst"
 	AuthSessionTTLSeconds          = "auth.sessionTtlSeconds"
@@ -255,6 +256,15 @@ var Registry = []KeyDef{
 		Env:      "RATE_LIMIT_BURST",
 		Default:  func() json.RawMessage { return num(300) },
 		Validate: positiveIntIn(1, 100_000),
+	},
+	// Signed-in requests of a whole tenant to one process, so that one tenant cannot take it from the others.
+	// 0 is no limit. The registry can give a tenant another one (tenancy.LimitRequestsPerSecond).
+	{
+		Key:      HTTPTenantRequestsPerSecond,
+		Level:    LevelOperator,
+		Env:      "TENANT_REQUESTS_PER_SECOND",
+		Default:  func() json.RawMessage { return num(0) },
+		Validate: positiveIntIn(0, 100_000),
 	},
 	// The stricter per-IP bucket for the public routes a guesser would hammer (login, MFA code,
 	// signup, invitation, password reset): one token every 3s, burst 20, shared by all of them.

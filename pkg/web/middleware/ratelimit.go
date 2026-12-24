@@ -31,6 +31,11 @@ const (
 	maxCallers = 100_000
 )
 
+// RetryAfterSeconds is wait as the header Retry-After has it: whole seconds, at least one.
+func RetryAfterSeconds(wait time.Duration) string {
+	return strconv.Itoa(max(1, int(math.Ceil(wait.Seconds()))))
+}
+
 type callerLimiter struct {
 	limiter  *rate.Limiter
 	lastSeen time.Time
@@ -122,7 +127,7 @@ func rateLimitBehind(
 			if !limiter.Allow() {
 				missing := max(0, 1-limiter.Tokens())
 				delay := time.Duration(missing * float64(perMillisecond))
-				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(delay.Seconds())))))
+				w.Header().Set("Retry-After", RetryAfterSeconds(delay))
 				httpx.ServiceErrorResponse(w, http.StatusTooManyRequests, "too_many_requests",
 					"Too many requests. Retry later.", nil)
 				return
