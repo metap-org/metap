@@ -30,6 +30,8 @@ const outboxSampleMax = 10_000
 type serviceMetrics struct {
 	service *pgxpool.Pool
 	tenants func() []*pgxpool.Pool
+	// sendsEvents says that events in an outbox go to a broker, so one that waits is worth knowing.
+	sendsEvents bool
 
 	jobsDone     *prometheus.CounterVec
 	jobsDuration *prometheus.HistogramVec
@@ -214,7 +216,7 @@ func (m *serviceMetrics) sample(ctx context.Context) {
 	}
 	// Zero and not missing, so that an alarm can tell an empty outbox from an unknown one.
 	boxes := map[string]outboxSample{"audit": {}, "job": {}}
-	events := !env.Bool("OUTBOX_EVENTS_UNUSED")
+	events := m.sendsEvents || !env.Bool("OUTBOX_EVENTS_UNUSED")
 	if events {
 		boxes["event"] = outboxSample{}
 	}
