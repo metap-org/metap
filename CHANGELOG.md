@@ -30,6 +30,9 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
   có hiệu lực ngay. API mới: `permission.MatrixStore.CacheSnapshots`.
 - **`JOBS_KINDS` (mặc định trống = mọi loại):** một tiến trình chỉ làm vài loại việc (`a,b`), hoặc làm tất cả trừ vài loại (`-a,-b`), để việc gấp không phải chờ sau việc nặng. Loại mà service không có thì tiến trình không khởi
   động. Loại mà không tiến trình nào làm sẽ nằm chờ, xem `metap_jobs_open`.
+- **`app.Options.KeepJobsOfClosedTenants` (mặc định tắt):** việc của tenant bị tạm ngưng hay hết hạn nằm chờ đến khi tenant mở lại, bao lâu cũng được, và không mất lượt thử. Khi tắt, việc vẫn chạy, dùng hết lượt thử trong khoảng một
+  phút rồi hỏng. Khi bật, việc của tenant đã xóa kết thúc là `failed` mà không gọi `Handler.Failed`, và mọi việc nằm chờ khi không đọc được danh sách tenant (tối đa một ngày). Việc càng cũ càng được hỏi thưa, tối đa 15 phút một lần,
+  nên có thể chạy trễ chừng đó sau khi mở lại. Việc đang chờ vẫn được tính trong `metap_jobs_open`. API mới: `queue.ErrTenantClosed`, `queue.ErrTenantGone`.
 - **`GET /preferences` có `chosen`:** `false` khi người dùng chưa từng chọn ngôn ngữ và `locale` chỉ là mặc định, để giao diện theo ngôn ngữ của trình duyệt. API mới: `identity.ChosenLocale`.
 - **JQL có trường `id`:** `id IN ("…", "…")` đọc nhiều bản ghi đã biết id bằng một request, ví dụ các nhóm mà `aggregate` trả về.
 - **`IDENTITY_IN_TENANT_DATABASE` (mặc định tắt):** khi bật, tài khoản, phiên, API key, thành viên và audit trail của một tenant nằm trong database riêng của tenant đó

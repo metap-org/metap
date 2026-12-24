@@ -104,6 +104,11 @@ type Options struct {
 	// Jobs of a kind that no process handles wait.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
 
+	// KeepJobsOfClosedTenants lets the jobs of a suspended or expired tenant wait until it is open again,
+	// without an attempt. Those of a deleted one end as failed, and all wait while the registry cannot be read.
+	// Without it such jobs run, use up their attempts and fail.
+	KeepJobsOfClosedTenants bool
+
 	// Events, if set, makes the sender that takes the events of every tenant's database to a broker: created, updated
 	// and deleted records, transitions, and the service's own (pkg/messaging/events). nil sends none; a service
 	// with one database and RabbitMQ runs cmd/outbox-publisher for that.

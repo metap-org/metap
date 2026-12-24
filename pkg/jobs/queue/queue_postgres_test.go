@@ -5,6 +5,7 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -300,4 +301,76 @@ func TestAJobWaitsForItsTenant(t *testing.T) {
 	runOne(t, w, true)
 	runOne(t, w, true)
 	require.Equal(t, []uuid.UUID{fine, away, away}, done)
+}
+
+func TestJobsOfAClosedTenantWaitUntilItOpens(t *testing.T) {
+	db, tenant := testkit.NewPostgres(t), uuid.New()
+	ask(t, db, db, tenant, "tee")
+	var (
+		ran    int
+		answer = fmt.Errorf("%w: not paid", queue.ErrTenantClosed)
+	)
+	// A new worker each time, as one remembers the answer for a while.
+	work := func() {
+		runOne(t, &queue.Worker{
+			Pool: db,
+			Handlers: map[string]queue.Handler{"render": {
+				MaxAttempts: 1,
+				Run: func(_ context.Context, job queue.Job) error {
+					require.Equal(t, 1, job.Attempt, "waiting is no attempt")
+					ran++
+					return nil
+				},
+			}},
+			Ready: func(context.Context, uuid.UUID) error { return answer },
+		}, true)
+	}
+	for age, pause := range map[string]float64{
+		"0 seconds":  15,
+		"20 minutes": 120,
+		"30 days":    900,
+	} {
+		_, err := db.Exec(
+			t.Context(),
+			`UPDATE meta_queue_jobs SET available_at = now(), created_at = now() - $1::text::interval`,
+			age,
+		)
+		require.NoError(t, err)
+		work()
+		status, attempts, lastError := stateOf(t, db)
+		require.Equal(t, []any{"queued", 0}, []any{status, attempts}, age)
+		require.Contains(t, lastError, "not paid")
+		var waits float64
+		require.NoError(t, db.QueryRow(
+			t.Context(),
+			`SELECT extract(epoch FROM available_at - now())::float8 FROM meta_queue_jobs`,
+		).Scan(&waits))
+		require.InDelta(t, pause, waits, 5, age)
+	}
+	require.Zero(t, ran)
+	answer = nil
+	ready(t, db)
+	work()
+	require.Equal(t, 1, ran)
+}
+
+func TestJobsOfATenantThatIsGoneEnd(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	var outcomes []string
+	never := func() error { t.Error("nobody can do this job"); return nil }
+	w := &queue.Worker{
+		Pool: db,
+		Handlers: map[string]queue.Handler{"render": {
+			Run:    func(context.Context, queue.Job) error { return never() },
+			Failed: func(context.Context, queue.Job, error) error { return never() },
+		}},
+		Ready: func(context.Context, uuid.UUID) error { return queue.ErrTenantGone },
+		Ended: func(_ queue.Job, outcome string, _ time.Duration) { outcomes = append(outcomes, outcome) },
+	}
+	runOne(t, w, true)
+	runOne(t, w, false)
+	status, _, lastError := stateOf(t, db)
+	require.Equal(t, []string{"failed", queue.ErrTenantGone.Error()}, []string{status, lastError})
+	require.Equal(t, []string{queue.OutcomeFailed}, outcomes)
 }
