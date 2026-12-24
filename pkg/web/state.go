@@ -43,6 +43,8 @@ type State struct {
 	fakes *testhook.Fakes
 
 	Pool *pgxpool.Pool
+	// tenantRequests holds each tenant to its requests per second (config.HTTPTenantRequestsPerSecond).
+	tenantRequests middleware.TenantLimiter
 	// Router is the multi-tenant seam — every tenant-scoped query goes through
 	// Router.Begin(ctx, tenantID), never Pool directly.
 	Router *tenancy.Router

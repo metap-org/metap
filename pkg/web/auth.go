@@ -15,6 +15,7 @@ import (
 	"github.com/metap-org/metap/internal/authctx"
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/auth/jwks"
+	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
@@ -26,6 +27,7 @@ import (
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
+	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
 // msgBadAuthorization says nothing about which part of the header was wrong.
@@ -35,6 +37,8 @@ type authError struct {
 	status  int
 	code    string // "" = derived from status
 	message string
+	// retryAfter is when to try again, 0 to say nothing about it.
+	retryAfter time.Duration
 }
 
 func unauthorized(message string) *authError {
@@ -59,6 +63,9 @@ func (e *authError) respond(w http.ResponseWriter) {
 		}
 	}
 	w.Header().Set(standard.HeaderContentType, standard.MediaTypeJSON)
+	if e.retryAfter > 0 {
+		w.Header().Set("Retry-After", middleware.RetryAfterSeconds(e.retryAfter))
+	}
 	w.WriteHeader(e.status)
 	body, _ := json.Marshal(
 		map[string]any{"error": map[string]string{"code": code, "message": e.message}},
@@ -136,6 +143,23 @@ func csrfPresented(r *http.Request) bool {
 	return httpx.CSRFMatches(value, header, present, header != "")
 }
 
+// tooManyRequests refuses a tenant that is over its requests per second, nil while it is not. The tenant must
+// come from a credential that was checked: a header would let anybody use up the requests of another tenant.
+func tooManyRequests(ctx context.Context, state *State, tenant uuid.UUID) *authError {
+	everybody := state.Config.Current().GetU64(config.HTTPTenantRequestsPerSecond)
+	limit := state.Router.Limit(ctx, tenant, tenancy.LimitRequestsPerSecond, int64(everybody))
+	wait := state.tenantRequests.Take(tenant, limit)
+	if wait <= 0 {
+		return nil
+	}
+	return &authError{
+		status:     http.StatusTooManyRequests,
+		code:       "too_many_requests",
+		message:    "Your workspace sends too many requests. Retry later.",
+		retryAfter: wait,
+	}
+}
+
 // authenticateAPIKey: an API key (roadmap 115 M5) authenticates as its member — no JWT, no OAuth
 // grant.
 func authenticateAPIKey(
@@ -155,6 +179,11 @@ func authenticateAPIKey(
 	}
 	if refused := resolveRefusal(err, "This API key was revoked."); refused != nil {
 		return nil, refused
+	}
+	if tenant, err := uuid.Parse(rc.TenantID); err == nil {
+		if refused := tooManyRequests(ctx, state, tenant); refused != nil {
+			return nil, refused
+		}
 	}
 	rc.ForwardedBearerToken = token
 	return rc, nil
@@ -237,6 +266,11 @@ func authenticateToken(
 	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
 		return nil, unauthorized("Token is missing required claims.")
+	}
+
+	// Before the database of the tenant is asked about the session.
+	if refused := tooManyRequests(ctx, state, tenantID); refused != nil {
+		return nil, refused
 	}
 
 	functionID := ""

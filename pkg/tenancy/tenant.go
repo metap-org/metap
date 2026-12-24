@@ -94,4 +94,12 @@ func DedicatedDbStrategy(dsnSecretRef string) TenantStrategy {
 type TenantRouting struct {
 	Status   TenantStatus
 	Strategy TenantStrategy
+	// Limits are what this tenant may use when that is not what the service gives everybody, by name
+	// (Router.Limit). A name without an entry has the service's own limit. A registry sets them here, or has
+	// them apart as TenantLimits.
+	Limits map[string]int64
 }
+
+// LimitRequestsPerSecond is the limit that metap itself reads: signed-in requests of the whole tenant to one
+// process, 0 for as many as it sends. Other names belong to the product.
+const LimitRequestsPerSecond = "requestsPerSecond"

@@ -7,10 +7,12 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/tenancy/remember"
 )
 
@@ -43,12 +45,33 @@ func (c *RegistryCache) KeepWhileAway(limit time.Duration) {
 	c.answers.Keep = func(r *TenantRouting) bool { return r != nil && r.Status == StatusActive }
 }
 
+func (c *RegistryCache) lookUp(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
+	routing, err := c.registry.Get(ctx, tenantID)
+	// Anybody can name a tenant that does not exist, and nobody is served in one that is not active.
+	if err != nil || routing == nil || routing.Status != StatusActive {
+		return routing, err
+	}
+	source, ok := c.registry.(TenantLimits)
+	if !ok || routing.Limits != nil {
+		return routing, nil
+	}
+	limits, err := source.Limits(ctx, tenantID)
+	if err != nil {
+		slog.Warn("cannot read the limits of a tenant, it has those of the service",
+			standard.LogTenantID, tenantID, standard.LogError, err)
+		return routing, nil
+	}
+	limited := *routing
+	limited.Limits = limits
+	return &limited, nil
+}
+
 // Get is cache-first; on a miss it looks up the registry and caches the result.
 func (c *RegistryCache) Get(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
 	routing, err := c.answers.Get(
 		ctx,
 		tenantID.String(),
-		func(ctx context.Context) (*TenantRouting, error) { return c.registry.Get(ctx, tenantID) },
+		func(ctx context.Context) (*TenantRouting, error) { return c.lookUp(ctx, tenantID) },
 	)
 	if err != nil {
 		return nil, fmt.Errorf("tenant registry lookup failed for %s: %w", tenantID, err)
