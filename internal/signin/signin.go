@@ -277,6 +277,11 @@ func (s *Service) WithMailer(m *mail.Mailer) *Service {
 	return s
 }
 
+// relyingParty is the ceremony for the address the request came in on: a key works on one site only.
+func (s *Service) relyingParty(ctx context.Context) webauthn.Ceremony {
+	return webauthn.At(s.ceremony, tenantctx.Origin(ctx))
+}
+
 // WithWebAuthn checks security keys and passkeys with c and returns s.
 func (s *Service) WithWebAuthn(c webauthn.Ceremony) *Service {
 	s.ceremony = c

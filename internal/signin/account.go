@@ -158,7 +158,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	}
 	if err := s.mailer.SendPasswordReset(ctx, mail.PasswordReset{
 		To:        ident.Email,
-		Link:      s.mailer.Link("/reset-password", token),
+		Link:      mail.LinkAt(ctx, s.mailer, "/reset-password", token),
 		ExpiresAt: now.Add(identity.PasswordResetTTL),
 	}); err != nil {
 		slog.Error("password reset: sending email", "user_id", ident.ID, standard.LogError, err)

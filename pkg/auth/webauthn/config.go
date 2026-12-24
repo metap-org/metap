@@ -30,11 +30,26 @@ type Config struct {
 	RPDisplayName string
 	// Origins are the web origins a ceremony may come from ("https://app.acme.example").
 	Origins []string
+	// Shared: workspaces with an address under RPID use RPID too. Otherwise, and at an address outside
+	// it, the host of the address is the RP ID, so a key belongs to one workspace.
+	Shared bool
+}
+
+// at is the configuration for a workspace at origin.
+func (c Config) at(origin string) Config {
+	host := hostOf(origin)
+	if !c.Shared || !strings.HasSuffix(host, "."+c.RPID) {
+		c.RPID = host
+	}
+	c.Origins = []string{origin}
+	return c
 }
 
 // ConfigFromEnv reads WEBAUTHN_RP_ID, WEBAUTHN_ORIGINS (comma separated) and WEBAUTHN_RP_NAME. What is
 // not set is taken from publicAppURL: its host is the RP ID and its origin the only origin. A product
 // whose tenants have their own hostnames sets WEBAUTHN_RP_ID to the parent domain and lists the origins.
+// Workspaces that the service finds by their hostname need no entry in WEBAUTHN_ORIGINS: see At. They share
+// WEBAUTHN_RP_ID when it is set and is a parent of their address.
 // ErrNotConfigured when there is nothing to derive an RP ID from.
 func ConfigFromEnv(publicAppURL string) (Config, error) {
 	c := Config{
@@ -42,6 +57,7 @@ func ConfigFromEnv(publicAppURL string) (Config, error) {
 		RPDisplayName: env.String("WEBAUTHN_RP_NAME", "Metap"),
 		Origins:       env.List("WEBAUTHN_ORIGINS"),
 	}
+	c.Shared = c.RPID != ""
 	if base, ok := originOf(publicAppURL); ok {
 		if c.RPID == "" {
 			c.RPID = hostOf(base)
@@ -75,7 +91,7 @@ func (c Config) Validate() error {
 		}
 		u, _ := url.Parse(o)
 		host := u.Hostname()
-		if u.Scheme != "https" && host != "localhost" {
+		if u.Scheme != "https" && host != "localhost" && !strings.HasSuffix(host, ".localhost") {
 			return fmt.Errorf("webauthn: origin %q must be https (http is only for localhost)", o)
 		}
 		if host != c.RPID && !strings.HasSuffix(host, "."+c.RPID) {

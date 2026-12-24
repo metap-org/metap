@@ -3,7 +3,10 @@ package web
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,11 +25,14 @@ const HeaderTenantID = "X-Tenant-ID"
 // tenant (a database holds one), so code that builds a token or a request context from a row reads it from here
 // (tenantctx.From). A signed-in request's own tenant is its token's claim, resolved separately by authenticate:
 // neither the header nor the Host grants anything, they say which tenant a sign-in is tried against.
+//
+// A Host that names a tenant, when it is what decides, also gives the origin of that tenant's address (tenantctx.Origin), for links in
+// mails and for security keys.
 func requestTenant(state *State) func(http.Handler) http.Handler {
 	hosts := newHostTenants(state.Lifecycle)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenant := state.DefaultTenant
+			ctx, tenant := r.Context(), state.DefaultTenant
 			if id, err := uuid.Parse(r.Header.Get(HeaderTenantID)); err == nil {
 				tenant = id
 			} else if id, found, err := hosts.find(r); err != nil {
@@ -35,10 +41,25 @@ func requestTenant(state *State) func(http.Handler) http.Handler {
 				tenant = uuid.Nil
 			} else if found {
 				tenant = id
+				ctx = tenantctx.WithOrigin(ctx, id, originAt(state.PublicAppURL, r))
 			}
-			next.ServeHTTP(w, r.WithContext(tenantctx.With(r.Context(), tenant)))
+			next.ServeHTTP(w, r.WithContext(tenantctx.With(ctx, tenant)))
 		})
 	}
+}
+
+// originAt is the origin of the address r came in on. Scheme and port are those of the public app URL, as
+// this service may sit behind a proxy; "" without one.
+func originAt(publicAppURL string, r *http.Request) string {
+	public, err := url.Parse(publicAppURL)
+	host, ok := requestHostname(r)
+	if err != nil || public.Scheme == "" || public.Host == "" || !ok {
+		return ""
+	}
+	if port := public.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return strings.ToLower(public.Scheme) + "://" + host
 }
 
 const (

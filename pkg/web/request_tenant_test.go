@@ -64,6 +64,51 @@ func TestTheTenantOfARequest(t *testing.T) {
 	}
 }
 
+func TestTheOriginOfAWorkspaceIsThatOfItsOwnAddress(t *testing.T) {
+	acme, other := uuid.New(), uuid.New()
+	for name, c := range map[string]struct {
+		host, header, public string
+		signedIn             uuid.UUID
+		want                 string
+	}{
+		"its address": {
+			host: "ACME.example.com:9999", public: "https://example.com", want: "https://acme.example.com",
+		},
+		"the port of the public URL": {
+			host: "acme.example.com", public: "http://example.com:5180", want: "http://acme.example.com:5180",
+		},
+		"a host nobody has":      {host: "evil.example.net", public: "https://example.com"},
+		"no public URL":          {host: "acme.example.com"},
+		"another tenant's token": {host: "acme.example.com", public: "https://example.com", signedIn: other},
+		"another tenant's id":    {host: "acme.example.com", public: "https://example.com", header: other.String()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := &State{
+				PublicAppURL: c.public,
+				Lifecycle:    &fakeHosts{tenants: map[string]uuid.UUID{"acme.example.com": acme}},
+			}
+			got := "not called"
+			handler := requestTenant(
+				state,
+			)(
+				http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					ctx := r.Context()
+					if c.signedIn != uuid.Nil {
+						ctx = tenantctx.With(ctx, c.signedIn)
+					}
+					got = tenantctx.Origin(ctx)
+				}),
+			)
+			r := httptest.NewRequest(http.MethodPost, "/auth/forgot-password", nil)
+			r.Host = c.host
+			r.Header.Set("X-Forwarded-Host", "evil.example.net")
+			r.Header.Set(HeaderTenantID, c.header)
+			handler.ServeHTTP(httptest.NewRecorder(), r)
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
 func TestAHostnameIsLookedUpOnceInAWhile(t *testing.T) {
 	lifecycle := &fakeHosts{tenants: map[string]uuid.UUID{"acme.example.com": uuid.New()}}
 	hosts := newHostTenants(lifecycle)

@@ -4,10 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	wa "github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
 // Errors a caller tells apart. Everything the verification refuses (a wrong challenge, origin or RP ID, a
@@ -83,7 +87,10 @@ type Ceremony interface {
 }
 
 // Ceremonies is the Ceremony over go-webauthn/webauthn.
-type Ceremonies struct{ w *wa.WebAuthn }
+type Ceremonies struct {
+	w   *wa.WebAuthn
+	cfg Config
+}
 
 var _ Ceremony = (*Ceremonies)(nil)
 
@@ -116,7 +123,29 @@ func New(cfg Config) (*Ceremonies, error) {
 	if err != nil {
 		return nil, fmt.Errorf("webauthn: %w", err)
 	}
-	return &Ceremonies{w: w}, nil
+	return &Ceremonies{w: w, cfg: cfg}, nil
+}
+
+// At is c for the web origin of a workspace with an address of its own, which the caller has looked up. "" and
+// an origin c already takes give c itself. Config.at says which RP ID its keys get. When no relying party can
+// be there (http outside localhost), c stays and refuses the origin.
+func At(c Ceremony, origin string) Ceremony {
+	own, ok := c.(*Ceremonies)
+	if !ok || origin == "" || slices.Contains(own.cfg.Origins, origin) {
+		return c
+	}
+	there, err := New(own.cfg.at(origin))
+	if err != nil {
+		slog.Warn(
+			"webauthn: no relying party at a workspace's address",
+			"origin",
+			origin,
+			standard.LogError,
+			err,
+		)
+		return c
+	}
+	return there
 }
 
 // libUser adapts User to the library's interface.

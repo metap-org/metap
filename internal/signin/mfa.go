@@ -116,7 +116,7 @@ func (s *Service) LoginWebAuthnOptions(ctx context.Context, token string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.ceremony.BeginLogin(u)
+	options, session, err := s.relyingParty(ctx).BeginLogin(u)
 	if errors.Is(err, webauthn.ErrNoCredentials) {
 		return nil, webauthnInvalid()
 	}
@@ -167,7 +167,7 @@ func (s *Service) LoginWebAuthn(
 	if err != nil {
 		return nil, err
 	}
-	used, err := s.ceremony.FinishLogin(u, session, credential)
+	used, err := s.relyingParty(ctx).FinishLogin(u, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
 		logCloned(ch.AccountID[:])
 		return fail()
@@ -346,7 +346,7 @@ func (s *Service) WebAuthnSetupStart(ctx context.Context, token string) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	options, session, err := s.ceremony.BeginRegistration(u)
+	options, session, err := s.relyingParty(ctx).BeginRegistration(u)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (s *Service) WebAuthnSetupConfirm(
 	if err != nil {
 		return nil, err
 	}
-	cred, err := s.ceremony.FinishRegistration(u, session, credential)
+	cred, err := s.relyingParty(ctx).FinishRegistration(u, session, credential)
 	if errors.Is(err, webauthn.ErrVerification) {
 		return fail()
 	}

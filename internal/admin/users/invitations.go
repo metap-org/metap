@@ -217,7 +217,7 @@ func (s *Service) sendInvitation(
 	link := (*mail.Mailer)(nil).Link("/accept-invite", token)
 	var sendErr error = mail.ErrNotConfigured
 	if s.notify != nil {
-		link = s.notify.Link("/accept-invite", token)
+		link = mail.LinkAt(ctx, s.notify, "/accept-invite", token)
 		sendErr = s.notify.SendInvitation(ctx, mail.Invitation{
 			To:          m.Email,
 			TenantName:  inv.TenantName,

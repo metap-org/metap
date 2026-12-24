@@ -38,7 +38,7 @@ func (s *Service) PasskeyOptions(ctx context.Context) (uuid.UUID, []byte, error)
 		)
 	}
 	now := s.now()
-	options, session, err := s.ceremony.BeginPasskeyLogin()
+	options, session, err := s.relyingParty(ctx).BeginPasskeyLogin()
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
@@ -82,7 +82,7 @@ func (s *Service) PasskeyLogin(
 		}
 		return s.webauthnUser(ctx, account)
 	}
-	user, used, err := s.ceremony.FinishPasskeyLogin(find, session, credential)
+	user, used, err := s.relyingParty(ctx).FinishPasskeyLogin(find, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
 		logCloned(user.ID)
 		return nil, webauthnInvalid()

@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
 func TestInvitationEmailCarriesTheLinkAndEncodesTheSubject(t *testing.T) {
@@ -84,4 +87,29 @@ func TestSendTakesOneBareAddressOnly(t *testing.T) {
 		assert.ErrorIs(t, m.Send(context.Background(), bad, "Alert", "x"), ErrBadRecipient, bad)
 	}
 	assert.Equal(t, []string{"soc@acme.io"}, sent)
+}
+
+func TestALinkGoesToTheWorkspaceTheRequestCameInOn(t *testing.T) {
+	m := New(Config{PublicURL: "https://example.com"})
+	acme := uuid.New()
+	ctx := tenantctx.With(context.Background(), acme)
+	assert.Equal(
+		t,
+		"https://example.com/reset-password?token=t",
+		LinkAt(ctx, m, "/reset-password", "t"),
+	)
+
+	ctx = tenantctx.WithOrigin(ctx, acme, "https://acme.example.com")
+	assert.Equal(
+		t,
+		"https://acme.example.com/reset-password?token=t",
+		LinkAt(ctx, m, "/reset-password", "t"),
+	)
+
+	ctx = tenantctx.With(ctx, uuid.New())
+	assert.Equal(
+		t,
+		"https://example.com/reset-password?token=t",
+		LinkAt(ctx, m, "/reset-password", "t"),
+	)
 }
