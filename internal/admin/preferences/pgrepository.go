@@ -20,9 +20,9 @@ func NewPgPreferenceRepository(db identity.DBTX) *PgPreferenceRepository {
 
 func (s *PgPreferenceRepository) Locale(
 	ctx context.Context,
-	tenant, user uuid.UUID,
-) (string, error) {
-	return identity.GetLocale(ctx, s.db, tenant, user)
+	_, user uuid.UUID,
+) (string, bool, error) {
+	return identity.ChosenLocale(ctx, s.db, user)
 }
 
 func (s *PgPreferenceRepository) SetLocale(

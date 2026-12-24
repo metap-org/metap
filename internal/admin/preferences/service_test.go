@@ -51,6 +51,7 @@ func TestAMemberReadsBackWhatTheySaved(t *testing.T) {
 	first, err := svc.Get(ctx)
 	require.NoError(t, err)
 	require.Equal(t, DefaultLocale, first.Data.Locale)
+	require.False(t, first.Data.Chosen)
 
 	saved, err := svc.Update(ctx, &Preferences{Locale: "vi"})
 	require.NoError(t, err)
@@ -59,6 +60,7 @@ func TestAMemberReadsBackWhatTheySaved(t *testing.T) {
 	again, err := svc.Get(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "vi", again.Data.Locale)
+	require.True(t, again.Data.Chosen)
 }
 
 func TestAnUnsupportedLocaleIsRefusedAndNothingIsSaved(t *testing.T) {
@@ -71,8 +73,8 @@ func TestAnUnsupportedLocaleIsRefusedAndNothingIsSaved(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, int(se.Status))
 	require.Equal(t, "validation_failed", se.Code)
 
-	got, _ := store.Locale(context.Background(), tenant, user)
-	require.Equal(t, DefaultLocale, got, "a refused update writes nothing")
+	_, chosen, _ := store.Locale(context.Background(), tenant, user)
+	require.False(t, chosen, "a refused update writes nothing")
 }
 
 func TestNoCallerIsUnauthorized(t *testing.T) {

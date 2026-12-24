@@ -382,6 +382,22 @@
         },
         "type": "object"
       },
+      "CurrentPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "chosen": {
+            "type": "boolean"
+          },
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale",
+          "chosen"
+        ],
+        "type": "object"
+      },
       "ExplainPolicyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -910,7 +926,7 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/Preferences"
+            "$ref": "#/components/schemas/CurrentPreferences"
           }
         },
         "required": [
