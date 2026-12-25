@@ -590,7 +590,10 @@ func TestTableNameMayBeBareOrSchemaQualified(t *testing.T) {
 
 func TestIndexesAreChecked(t *testing.T) {
 	good := validEntity(f("shop", KindString), f("state", KindString))
-	good.Indexes = []EntityIndex{{Fields: []string{"shop", "-createdAt"}}, {Fields: []string{"shop", "state", "-updatedAt"}}}
+	good.Indexes = []EntityIndex{
+		{Fields: []string{"shop", "-createdAt"}},
+		{Fields: []string{"shop", "state", "-updatedAt"}},
+	}
 	require.NoError(t, Validate(good))
 
 	for want, indexes := range map[string][]EntityIndex{
