@@ -81,12 +81,12 @@ func TestAroundGivesASmallProgramWhatAServiceHas(t *testing.T) {
 	require.Contains(
 		t,
 		measured,
-		`metap_call_duration_seconds_count{service="other",status="418"} 1`,
+		`metap_call_duration_seconds_count{status="418",to="other"} 1`,
 	)
 	require.Contains(
 		t,
 		measured,
-		`metap_call_duration_seconds_count{service="other",status="none"} 1`,
+		`metap_call_duration_seconds_count{status="none",to="other"} 1`,
 	)
 	require.Contains(t, measured, "metap_build_info{")
 }

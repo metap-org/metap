@@ -16,9 +16,11 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 - **Việc trong hàng đợi giữ id của request đã gọi nó:** migration 0109 thêm `request_id`, `traceparent` và `about` vào `meta_queue_jobs`. Log của việc, và các lần gọi nó gửi đi, mang id của request gốc thay vì id của việc; id của việc nằm ở trường `job`. Việc theo lịch vẫn dùng id của chính nó.
   Nhiều việc chạy chung (`RunMany`) có mỗi việc một dòng "job done".
 - **`metap_db_statement_seconds{pool,does}` trên `/metrics`:** thời gian của câu SQL, theo loại câu, tách database của dịch vụ (`service`) với của tenant (`tenant`). API mới: `db.Trace(cfg, pool)`; `db.LogSlow` vẫn dùng được.
-- **`metap_call_duration_seconds{service,status}`:** thời gian gọi dịch vụ khác. Bọc client bằng `MetricsRegistry.Calls("tên", nil)`; giao thức khác HTTP thì gọi `Called`.
+- **`metap_call_duration_seconds{to,status}`:** thời gian gọi dịch vụ khác. Bọc client bằng `MetricsRegistry.Calls("tên", nil)`; giao thức khác HTTP thì gọi `Called`.
 - **`metap_build_info{version,metap,go}`:** bản nào đang chạy. `version` lấy từ `SERVICE_VERSION`, không có thì là commit lúc build.
 - **`pkg/observe`:** cho chương trình nhỏ không chạy trên `app`: `Init` đặt log, `Around` thêm `/metrics`, id, số đo và dòng log cho mỗi request, `Counts` hiện bộ đếm, `Serve` chạy tới khi được bảo dừng (`SHUTDOWN_DELAY_SECONDS`).
+- **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 10 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu.
+  Dùng thẳng file, hoặc chép vào sản phẩm rồi so với `rules.Files` trong một bài thử. Sản phẩm chỉ viết luật cho nghiệp vụ của mình.
 - **`httpx.ParseTraceContext`:** nối tiếp một `traceparent` không đến qua HTTP.
 
 ## [1.3.0] - 2026-12-25
