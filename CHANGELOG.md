@@ -19,7 +19,7 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 - **`metap_call_duration_seconds{to,status}`:** thời gian gọi dịch vụ khác. Bọc client bằng `MetricsRegistry.Calls("tên", nil)`; giao thức khác HTTP thì gọi `Called`.
 - **`metap_build_info{version,metap,go}`:** bản nào đang chạy. `version` lấy từ `SERVICE_VERSION`, không có thì là commit lúc build.
 - **`pkg/observe`:** cho chương trình nhỏ không chạy trên `app`: `Init` đặt log, `Around` thêm `/metrics`, id, số đo và dòng log cho mỗi request, `Counts` hiện bộ đếm, `Serve` chạy tới khi được bảo dừng (`SHUTDOWN_DELAY_SECONDS`).
-- **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 10 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu.
+- **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 10 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu. Chương trình là target có nhãn `service`; target khác (node, database) không bị tính nhầm.
   Dùng thẳng file, hoặc chép vào sản phẩm rồi so với `rules.Files` trong một bài thử. Sản phẩm chỉ viết luật cho nghiệp vụ của mình.
 - **`httpx.ParseTraceContext`:** nối tiếp một `traceparent` không đến qua HTTP.
 
