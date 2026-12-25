@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/tenancy/remember"
@@ -21,6 +22,8 @@ const (
 	registryCacheTTL = 30 * time.Second
 	// registryTimeout bounds a lookup when there may be an older answer to go on with.
 	registryTimeout = 2 * time.Second
+	// wakeLimit is how long a request waits for a tenant that is asleep.
+	wakeLimit = 20 * time.Second
 )
 
 // RegistryCache remembers "no row" (nil) too, since that lookup is exactly as expensive as a registered one
@@ -28,6 +31,7 @@ const (
 type RegistryCache struct {
 	registry TenantRegistry
 	answers  remember.Answers[*TenantRouting]
+	waking   singleflight.Group
 }
 
 func NewRegistryCache(registry TenantRegistry) *RegistryCache {
@@ -83,4 +87,41 @@ func (c *RegistryCache) Get(ctx context.Context, tenantID uuid.UUID) (*TenantRou
 		return nil, fmt.Errorf("tenant registry lookup failed for %s: %w", tenantID, err)
 	}
 	return routing, nil
+}
+
+// wake waits until the database of a tenant that was asleep is there, and returns its routing. It is still
+// StatusAsleep when that did not work, which is an answer that the caller may ask for again.
+func (c *RegistryCache) wake(ctx context.Context, tenantID uuid.UUID) (*TenantRouting, error) {
+	asleep := &TenantRouting{Status: StatusAsleep}
+	waker, ok := c.registry.(TenantWaker)
+	if !ok {
+		return asleep, nil
+	}
+	key := tenantID.String()
+	// The first one who leaves does not stop it for the others.
+	woken := c.waking.DoChan(key, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeLimit)
+		defer cancel()
+		err := waker.Wake(ctx, tenantID)
+		if err == nil {
+			c.answers.Forget(key)
+		}
+		return nil, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-woken:
+		if result.Err != nil {
+			slog.Error(
+				"a tenant does not wake up",
+				standard.LogTenantID,
+				tenantID,
+				standard.LogError,
+				result.Err,
+			)
+			return asleep, nil
+		}
+	}
+	return c.Get(ctx, tenantID)
 }
