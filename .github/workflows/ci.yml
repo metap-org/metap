@@ -33,6 +33,9 @@ jobs:
       # Unit tests only — integration tests carry `//go:build integration` and aren't compiled
       # without that tag (see e2e-manual.yml, which runs them against real Postgres/Redis).
       - run: go test ./...
+      - run: >
+          docker run --rm -v "$PWD/pkg/observe/rules:/rules:ro" --entrypoint promtool
+          prom/prometheus:v3.5.0 test rules /rules/alerts_test.yml
       # The integration build must at least compile and vet, even though it isn't run here.
       - run: go vet -tags integration ./...
       # Architecture guard (.golangci.yml): pkg/kit must stay standard-library-only.

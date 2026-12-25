@@ -55,7 +55,7 @@ func NewMetricsRegistry() *MetricsRegistry {
 		calls: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name: "metap_call_duration_seconds",
 			Help: "Calls to other services until their answer began, by its status. \"none\" is no answer.",
-		}, []string{"service", "status"}),
+		}, []string{"to", "status"}),
 	}
 	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight, m.reachable, m.calls, buildInfo())
 	return m
