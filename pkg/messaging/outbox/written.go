@@ -14,7 +14,20 @@ import (
 var written = struct {
 	mu   sync.Mutex
 	last map[string]time.Time
-}{last: map[string]time.Time{}}
+	// away has the databases that could not be read. Their rows may wait since long before Watch looks again.
+	away map[string]absence
+}{last: map[string]time.Time{}, away: map[string]absence{}}
+
+type absence struct {
+	pause time.Duration
+	until time.Time
+}
+
+// A database that cannot be read is looked at again after a second, and then less often.
+const (
+	firstPause = time.Second
+	mostPause  = 15 * time.Second
+)
 
 // databaseKey is where a connection keeps its database's name for written, as pgx copies the whole
 // configuration for each question.
@@ -91,7 +104,9 @@ func (w *Watch) Due(pools []*pgxpool.Pool) []*pgxpool.Pool {
 			known = &watched{name: databaseName(pool.Config().ConnConfig)}
 		}
 		seen[pool] = known
-		if now.Sub(known.last) >= w.Idle || now.Sub(written.last[known.name]) < writtenLately {
+		away, failed := written.away[known.name]
+		if now.Sub(known.last) >= w.Idle || now.Sub(written.last[known.name]) < writtenLately ||
+			failed && !now.Before(away.until) {
 			known.last = now
 			due = append(due, pool)
 		}
@@ -100,5 +115,22 @@ func (w *Watch) Due(pools []*pgxpool.Pool) []*pgxpool.Pool {
 	return due
 }
 
-// Found tells that a drain found rows in the pool's database, so there may be more and the next looks come soon.
-func Found(pool *pgxpool.Pool) { note(databaseName(pool.Config().ConnConfig)) }
+// Looked tells how a drain fared in the pool's database, so that Watch knows when to look again: soon if there were
+// rows, as there may be more, and soon if it could not be read, however long nobody wrote to it.
+func Looked(pool *pgxpool.Pool, rows int, err error) {
+	name, now := databaseName(pool.Config().ConnConfig), time.Now()
+	written.mu.Lock()
+	defer written.mu.Unlock()
+	away, failed := written.away[name]
+	switch {
+	case err != nil && now.Before(away.until):
+		// Another drain found it out just now.
+	case err != nil:
+		pause := min(max(2*away.pause, firstPause), mostPause)
+		written.away[name] = absence{pause, now.Add(pause)}
+	case failed || rows > 0:
+		// Also for the other drains, which were as blind.
+		delete(written.away, name)
+		written.last[name] = now
+	}
+}

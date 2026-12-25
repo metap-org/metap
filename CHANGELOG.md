@@ -95,6 +95,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 ### Sửa đổi
 
 - **Việc của tenant có database vừa mất kết nối chạy lại sớm hơn:** hàng đợi hỏi lại sau 1 giây rồi giãn dần tới 15 giây, thay vì luôn 15 giây. Database mất vài giây thì việc trễ vài giây, không còn tới nửa phút.
+- **`OUTBOX_IDLE_POLL_SECONDS` không còn bỏ quên việc sau khi mất kết nối:** outbox nào đọc bị lỗi thì được xem lại sau 1 giây rồi giãn dần tới 15 giây, kể cả khi lần ghi cuối đã lâu. Trước đây việc ghi ngay trước lúc mất kết nối nằm chờ hết khoảng nhàn rỗi.
 - **Lịch sử được ghi theo lô:** cả lô entry vào chuỗi băm bằng một câu SQL thay vì một câu cho mỗi entry, và hàng chờ trong outbox bị xóa ngay trong transaction đó thay vì đánh dấu rồi dọn sau. Hai tiến trình lấy trùng hàng không còn làm việc thừa. Chuỗi băm và cách kiểm tra không đổi. Tenant có lịch sử nằm
   ở database khác với outbox vẫn đi đường cũ. Id của hàng outbox (cũng là id của entry) giờ tăng theo thời gian. API mới: `PostgresStore.Move`, `outbox.NoteWritten`.
 - **Hai tiến trình cùng đánh dấu một loạt dòng outbox không còn khóa chéo nhau** (`deadlock detected` trong log của Postgres; không mất gì vì bên bị hủy làm lại). Việc chuyển sang hàng đợi cũng được đánh dấu cả loạt thay vì

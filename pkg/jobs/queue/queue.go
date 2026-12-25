@@ -115,8 +115,8 @@ func RunMove(
 		if err != nil && ctx.Err() == nil {
 			slog.Error("taking jobs from an outbox", standard.LogError, err)
 		}
-		if n > 0 {
-			outbox.Found(from)
+		if ctx.Err() == nil {
+			outbox.Looked(from, n, err)
 		}
 		return n >= batch
 	})
