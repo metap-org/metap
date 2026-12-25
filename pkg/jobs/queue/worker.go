@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
@@ -189,6 +190,8 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		return true, w.postpone(ctx, *job, err)
 	}
 	started := time.Now()
+	// So that what it does can be found by its id, such as a slow query.
+	ctx = httpx.WithRequestIDs(ctx, httpx.RequestIDs{RequestID: job.ID.String()})
 
 	last := orDefault(handler.MaxAttempts, 3)
 	cause := ErrStopped

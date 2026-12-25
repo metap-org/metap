@@ -22,6 +22,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/webauthn"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -104,6 +105,11 @@ type Options struct {
 	// Jobs of a kind that no process handles wait. JOBS_LEASE_SECONDS is how long the jobs of a process that crashed
 	// stay with it, until another one takes them (default 60). A live one renews them three times in that time.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
+
+	// Dependencies, if set, asks what this service needs besides its database whether it answers, such as a broker
+	// or the storage, by name. metap_dependency_up on GET /metrics has the answers, every METRICS_DATABASE_SECONDS.
+	// /ready does not use them, as one database that is away would take away all processes at once.
+	Dependencies func(state *web.State) (map[string]func(ctx context.Context) error, error)
 
 	// Schedules give every active tenant a job of a kind of Jobs at the times of a cron expression. The processes that
 	// do the jobs of a kind also make them, each time once. A service with a Registry needs one that lists its
@@ -337,8 +343,17 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if every := env.Seconds("METRICS_DATABASE_SECONDS", 0); every > 0 {
 		go metrics.run(serveCtx, every)
+		checks := map[string]func(context.Context) error{"database": pool.Ping}
+		if opts.Dependencies != nil {
+			more, err := opts.Dependencies(state)
+			if err != nil {
+				return fmt.Errorf("building the checks of what the service needs: %w", err)
+			}
+			maps.Copy(checks, more)
+		}
+		state.Metrics.Watch(serveCtx, every, checks)
 	}
-	waitForJobs, err := startJobs(serveCtx, state, opts, pool, metrics.jobEnded)
+	waitForJobs, err := startJobs(serveCtx, state, opts, pool, metrics)
 	if err != nil {
 		return err
 	}

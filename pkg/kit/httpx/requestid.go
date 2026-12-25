@@ -17,6 +17,20 @@ type RequestIDs struct {
 
 type requestIDsKey struct{}
 
+// WithRequestIDs makes ids ambient, for work that no HTTP request started here: a call over another protocol, a job.
+func WithRequestIDs(ctx context.Context, ids RequestIDs) context.Context {
+	return context.WithValue(ctx, requestIDsKey{}, ids)
+}
+
+// AttachRequestIDs puts the ids of the current request on an outbound one, so that the service behind logs the same.
+// It includes AttachTraceContext, and does nothing without ids.
+func AttachRequestIDs(ctx context.Context, req *http.Request) {
+	if ids, ok := CurrentRequestIDs(ctx); ok && ids.RequestID != "" {
+		req.Header.Set(standard.HeaderRequestID, ids.RequestID)
+	}
+	AttachTraceContext(ctx, req)
+}
+
 // CurrentRequestIDs returns the ambient RequestIDs, or false if GenerateRequestIDs never ran.
 func CurrentRequestIDs(ctx context.Context) (RequestIDs, bool) {
 	ids, ok := ctx.Value(requestIDsKey{}).(RequestIDs)

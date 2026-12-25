@@ -11,7 +11,6 @@ package web
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -34,7 +33,11 @@ import (
 const APIDocPath = "/metadata/api"
 
 // apiError is a failure in the standard envelope, as huma writes it.
-type apiError struct{ body httpx.ErrorBody }
+type apiError struct {
+	body httpx.ErrorBody
+	// cause is what the client does not hear. logCause writes it.
+	cause error
+}
 
 func (e *apiError) Error() string  { return e.body.Message }
 func (e *apiError) GetStatus() int { return e.body.Status }
@@ -127,13 +130,23 @@ func apiErr(err error) error {
 		body.Details = se.Details
 		return &apiError{body: body}
 	}
-	slog.Error("internal error", standard.LogError, err)
-	return newAPIError(
+	hidden := newAPIError(
 		http.StatusInternalServerError,
 		errcode.InternalError,
 		"Internal server error.",
 		nil,
 	)
+	hidden.cause = err
+	return hidden
+}
+
+// logCause is where an answer goes by, with the request that apiErr does not know.
+func logCause(ctx huma.Context, _ string, answer any) (any, error) {
+	if failed, ok := answer.(*apiError); ok && failed.cause != nil {
+		ids, _ := httpx.CurrentRequestIDs(ctx.Context())
+		httpx.LogInternalError(ids.RequestID, failed.cause)
+	}
+	return answer, nil
 }
 
 type requestContextKey struct{}
@@ -164,6 +177,7 @@ func authed(state *State) func(huma.Context, func(huma.Context)) {
 // "$schema" link injected into response bodies.
 func newAPI(r *router.Router) huma.API {
 	config := huma.DefaultConfig("metap", "1")
+	config.Transformers = append(config.Transformers, logCause)
 	config.OpenAPIPath = APIDocPath
 	config.DocsPath = ""
 	config.SchemasPath = ""

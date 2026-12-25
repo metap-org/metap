@@ -108,10 +108,30 @@ func WriteErrorBody(w http.ResponseWriter, body ErrorBody) {
 	_, _ = w.Write(body.MarshalEnvelope())
 }
 
+// LogInternalError logs an error that the client only hears of as "internal", with the id of the request that the
+// client has too.
+func LogInternalError(requestID string, err error) {
+	slog.Error("internal error", standard.LogRequestID, requestID, standard.LogError, err)
+}
+
+// requestOf is the id of the request that w answers, if RequestContext is around the handler.
+func requestOf(w http.ResponseWriter) string {
+	for {
+		if found, ok := w.(*requestContextWriter); ok {
+			return found.requestID
+		}
+		inner, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return "unknown"
+		}
+		w = inner.Unwrap()
+	}
+}
+
 // InternalErrorResponse logs the real error and writes a body that hides its details from the
 // client.
 func InternalErrorResponse(w http.ResponseWriter, err error) {
-	slog.Error("internal error", standard.LogError, err)
+	LogInternalError(requestOf(w), err)
 	w.Header().Set(standard.HeaderContentType, standard.MediaTypeJSON)
 	w.WriteHeader(http.StatusInternalServerError)
 	_, _ = w.Write(internalErrorBody)
