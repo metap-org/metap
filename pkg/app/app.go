@@ -345,7 +345,11 @@ func Run(ctx context.Context, opts Options) error {
 // relayPermissionChanges lets the processes that share PERMISSION_CHANGES_DATABASE_URL tell each other of
 // changed roles and policies. Unset, the default, each learns of the changes of others by the TTL of its
 // caches. It must reach Postgres itself, not through a PgBouncer in transaction mode.
-func relayPermissionChanges(ctx context.Context, roles *authctx.RolesCache, policies permission.PolicyStore) {
+func relayPermissionChanges(
+	ctx context.Context,
+	roles *authctx.RolesCache,
+	policies permission.PolicyStore,
+) {
 	url := env.String("PERMISSION_CHANGES_DATABASE_URL", "")
 	if url == "" {
 		return

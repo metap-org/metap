@@ -54,8 +54,11 @@ func (r *Relay) Run(ctx context.Context) {
 		select {
 		case tell <- c:
 		default:
-			slog.Warn("too many permission changes wait to be told to other processes; one applies there after the TTL",
-				"tenant", c.Tenant)
+			slog.Warn(
+				"too many permission changes wait to be told to other processes; one applies there after the TTL",
+				"tenant",
+				c.Tenant,
+			)
 		}
 	}
 	defer rolestore.Subscribe(func(c rolestore.Change) {
@@ -63,8 +66,16 @@ func (r *Relay) Run(ctx context.Context) {
 		time.AfterFunc(r.again, func() { add(c) })
 	})()
 
-	go r.keep(ctx, "telling permission changes", func(conn *pgx.Conn) error { return r.tell(ctx, conn, tell) })
-	r.keep(ctx, "listening to permission changes", func(conn *pgx.Conn) error { return r.listen(ctx, conn) })
+	go r.keep(
+		ctx,
+		"telling permission changes",
+		func(conn *pgx.Conn) error { return r.tell(ctx, conn, tell) },
+	)
+	r.keep(
+		ctx,
+		"listening to permission changes",
+		func(conn *pgx.Conn) error { return r.listen(ctx, conn) },
+	)
 }
 
 // keep runs work with a connection, and with a new one a second after it failed.
@@ -104,7 +115,12 @@ func (r *Relay) tell(ctx context.Context, conn *pgx.Conn, changes <-chan rolesto
 			if err != nil {
 				return err
 			}
-			if _, err := conn.Exec(ctx, "SELECT pg_notify($1, $2)", relayChannel, string(body)); err != nil {
+			if _, err := conn.Exec(
+				ctx,
+				"SELECT pg_notify($1, $2)",
+				relayChannel,
+				string(body),
+			); err != nil {
 				return err
 			}
 		}
@@ -124,7 +140,11 @@ func (r *Relay) listen(ctx context.Context, conn *pgx.Conn) error {
 		case err == nil:
 			var c rolestore.Change
 			if err := json.Unmarshal([]byte(n.Payload), &c); err != nil {
-				slog.Warn("a permission change of another process cannot be read; dropping all that is held", "error", err)
+				slog.Warn(
+					"a permission change of another process cannot be read; dropping all that is held",
+					"error",
+					err,
+				)
 				forgetAll(r.Roles, r.Policies)
 				continue
 			}

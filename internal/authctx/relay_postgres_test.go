@@ -44,8 +44,11 @@ func TestAChangeOfAnotherProcessIsHeard(t *testing.T) {
 	roles := NewRolesCache(time.Hour)
 	tenant, alice, bob := uuid.New(), uuid.New(), uuid.New()
 	loads := 0
-	policies := permission.NewMatrixStore(&permissiontest.Store{},
-		func(context.Context, uuid.UUID) ([]permission.PolicyRow, error) { loads++; return nil, nil }, time.Hour)
+	policies := permission.NewMatrixStore(
+		&permissiontest.Store{},
+		func(context.Context, uuid.UUID) ([]permission.PolicyRow, error) { loads++; return nil, nil },
+		time.Hour,
+	)
 	startRelay(t, &Relay{URL: url, Roles: roles, Policies: policies})
 
 	other, err := pgx.Connect(ctx, url)
@@ -68,7 +71,12 @@ func TestAChangeOfAnotherProcessIsHeard(t *testing.T) {
 	cached(t, roles, tenant, alice)
 	cached(t, roles, tenant, bob)
 	tell(rolestore.Change{Tenant: tenant, User: alice})
-	require.Eventually(t, func() bool { return !has(roles, tenant, alice) }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return !has(roles, tenant, alice) },
+		2*time.Second,
+		10*time.Millisecond,
+	)
 	require.True(t, has(roles, tenant, bob), "nobody changed the roles of bob")
 
 	read := func() int {
@@ -85,11 +93,21 @@ func TestAChangeOfAnotherProcessIsHeard(t *testing.T) {
 	_, err = other.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
 		WHERE datname = current_database() AND query LIKE 'LISTEN%'`)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return !has(roles, tenant, bob) }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return !has(roles, tenant, bob) },
+		5*time.Second,
+		20*time.Millisecond,
+	)
 	cached(t, roles, tenant, bob)
 	time.Sleep(100 * time.Millisecond)
 	tell(rolestore.Change{Tenant: tenant})
-	require.Eventually(t, func() bool { return !has(roles, tenant, bob) }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return !has(roles, tenant, bob) },
+		2*time.Second,
+		10*time.Millisecond,
+	)
 }
 
 func TestAChangeMadeHereIsToldTwice(t *testing.T) {
@@ -101,7 +119,15 @@ func TestAChangeMadeHereIsToldTwice(t *testing.T) {
 	_, err = other.Exec(ctx, "LISTEN "+relayChannel)
 	require.NoError(t, err)
 	// A ping every few milliseconds must not get in the way of a change.
-	startRelay(t, &Relay{URL: url, Roles: NewRolesCache(time.Hour), again: 50 * time.Millisecond, ping: 5 * time.Millisecond})
+	startRelay(
+		t,
+		&Relay{
+			URL:   url,
+			Roles: NewRolesCache(time.Hour),
+			again: 50 * time.Millisecond,
+			ping:  5 * time.Millisecond,
+		},
+	)
 
 	tenant, alice := uuid.New(), uuid.New()
 	time.Sleep(200 * time.Millisecond)
