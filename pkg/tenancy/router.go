@@ -241,6 +241,9 @@ func (r *Router) schemaPool(ctx context.Context, schemaName string) (*pgxpool.Po
 // rather than leaning on this fallback.
 func (r *Router) resolve(ctx context.Context, tenantID uuid.UUID) (TenantStrategy, error) {
 	routing, err := r.registry.Get(ctx, tenantID)
+	if err == nil && routing != nil && routing.Status == StatusAsleep {
+		routing, err = r.registry.wake(ctx, tenantID)
+	}
 	if err != nil {
 		return TenantStrategy{}, err
 	}
@@ -255,7 +258,7 @@ func (r *Router) resolve(ctx context.Context, tenantID uuid.UUID) (TenantStrateg
 	case StatusActive:
 	case StatusSuspended:
 		return TenantStrategy{}, &RouterError{Kind: ErrTenantSuspended}
-	case StatusMigrating:
+	case StatusMigrating, StatusAsleep:
 		return TenantStrategy{}, &RouterError{Kind: ErrTenantMigrating}
 	case StatusProvisioning:
 		return TenantStrategy{}, &RouterError{Kind: ErrTenantProvisioning}

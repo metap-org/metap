@@ -151,6 +151,13 @@ func (a *Answers[V]) put(key string, value answer[V], now time.Time) {
 	a.known[key] = value
 }
 
+// Forget drops the answer for key, for a caller who knows that it changed.
+func (a *Answers[V]) Forget(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.known, key)
+}
+
 // Len is the number of answers held.
 func (a *Answers[V]) Len() int {
 	a.mu.Lock()

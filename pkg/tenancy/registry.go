@@ -29,6 +29,13 @@ type PartialRegistry interface {
 	Partial() bool
 }
 
+// TenantWaker is what a registry may also offer when it answers StatusAsleep: Wake returns when the database of the tenant
+// is there again, also when somebody else woke it. The request that needed the database waits for it, up to wakeLimit. A List
+// should leave out tenants that are asleep, or the work in the background wakes them.
+type TenantWaker interface {
+	Wake(ctx context.Context, tenantID uuid.UUID) error
+}
+
 // TenantLister is what a registry may also offer: every tenant it knows. A caller that has to visit
 // each tenant's database (draining audit entries, bootstrapping accounts) uses it when the registry
 // has it, and otherwise knows only the shared database.

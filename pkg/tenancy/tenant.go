@@ -19,6 +19,8 @@ const (
 	StatusDeleted
 	// StatusElsewhere is a tenant that other processes serve (PartialRegistry). No registry stores it.
 	StatusElsewhere
+	// StatusAsleep is a tenant whose database is away until somebody needs it (TenantWaker).
+	StatusAsleep
 )
 
 func (s TenantStatus) String() string {
@@ -33,6 +35,8 @@ func (s TenantStatus) String() string {
 		return "suspended"
 	case StatusExpired:
 		return "expired"
+	case StatusAsleep:
+		return "asleep"
 	case StatusElsewhere:
 		return "elsewhere"
 	default:
