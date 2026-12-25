@@ -22,7 +22,8 @@ const (
 	tellAgainAfter = time.Second
 	// relayWaits is how many changes may wait to be sent.
 	relayWaits = 1024
-	// relayPing finds a connection that is dead without saying so.
+	// relayPing is how often the listener asks whether its connection still lives, and how long the
+	// teller holds one that it does not use.
 	relayPing = 30 * time.Second
 )
 
@@ -66,11 +67,7 @@ func (r *Relay) Run(ctx context.Context) {
 		time.AfterFunc(r.again, func() { add(c) })
 	})()
 
-	go r.keep(
-		ctx,
-		"telling permission changes",
-		func(conn *pgx.Conn) error { return r.tell(ctx, conn, tell) },
-	)
+	go r.tell(ctx, tell)
 	r.keep(
 		ctx,
 		"listening to permission changes",
@@ -78,7 +75,8 @@ func (r *Relay) Run(ctx context.Context) {
 	)
 }
 
-// keep runs work with a connection, and with a new one a second after it failed.
+// keep runs work with a connection until it ends without an error, and with a new one a second after it
+// failed.
 func (r *Relay) keep(ctx context.Context, what string, work func(*pgx.Conn) error) {
 	for ctx.Err() == nil {
 		conn, err := pgx.Connect(ctx, r.URL)
@@ -88,7 +86,7 @@ func (r *Relay) keep(ctx context.Context, what string, work func(*pgx.Conn) erro
 			_ = conn.Close(closing)
 			cancel()
 		}
-		if ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil {
 			return
 		}
 		slog.Warn(what+" failed, trying again", "error", err)
@@ -99,32 +97,41 @@ func (r *Relay) keep(ctx context.Context, what string, work func(*pgx.Conn) erro
 	}
 }
 
-func (r *Relay) tell(ctx context.Context, conn *pgx.Conn, changes <-chan rolestore.Change) error {
-	alive := time.NewTicker(r.ping)
-	defer alive.Stop()
+// tell sends each change. Most processes never change a role, so it holds a connection only for a while
+// after one.
+func (r *Relay) tell(ctx context.Context, changes <-chan rolestore.Change) {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-alive.C:
-			if err := ping(ctx, conn); err != nil {
-				return err
-			}
+			return
 		case c := <-changes:
-			body, err := json.Marshal(c)
-			if err != nil {
-				return err
-			}
-			if _, err := conn.Exec(
-				ctx,
-				"SELECT pg_notify($1, $2)",
-				relayChannel,
-				string(body),
-			); err != nil {
-				return err
-			}
+			r.keep(ctx, "telling permission changes", func(conn *pgx.Conn) error {
+				for {
+					if err := notifyOthers(ctx, conn, c); err != nil {
+						return err // and tells c again with the next connection
+					}
+					select {
+					case <-ctx.Done():
+						return nil
+					case <-time.After(r.ping):
+						return nil
+					case c = <-changes:
+					}
+				}
+			})
 		}
 	}
+}
+
+func notifyOthers(ctx context.Context, conn *pgx.Conn, c rolestore.Change) error {
+	body, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	soon, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = conn.Exec(soon, "SELECT pg_notify($1, $2)", relayChannel, string(body))
+	return err
 }
 
 func (r *Relay) listen(ctx context.Context, conn *pgx.Conn) error {
