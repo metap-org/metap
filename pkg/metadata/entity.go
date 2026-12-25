@@ -2,7 +2,11 @@
 // MetadataCompiler (validate + hash), MetadataRegistry, the OpenAPI generator.
 package metadata
 
-import "github.com/metap-org/metap/pkg/permission"
+import (
+	"strings"
+
+	"github.com/metap-org/metap/pkg/permission"
+)
 
 // FieldKind is the type of an entity field; it decides the column type and the validation applied.
 type FieldKind string
@@ -68,6 +72,20 @@ const (
 // unique", distinct from EntityField.Unique (one field, unique on its own).
 type EntityUniqueConstraint struct {
 	Fields []string `json:"fields"`
+}
+
+// EntityIndex is an index over several columns, for a list that filters on the first and sorts by the
+// last. Fields are written like a sort: "-createdAt" is newest first; "createdAt" and "updatedAt" are
+// the record's own times. The record id follows them, as in every list. An index that starts with an
+// Indexed or reference field takes the place of that field's own index.
+type EntityIndex struct {
+	Fields []string `json:"fields"`
+}
+
+// IndexField splits an entry of EntityIndex.Fields into the field and its direction.
+func IndexField(entry string) (name string, descending bool) {
+	name, descending = strings.CutPrefix(entry, "-")
+	return name, descending
 }
 
 // ComputedSpec: see EntityField.Computed's doc comment. Expression is a minimal string
@@ -267,6 +285,7 @@ type EntityDefinition struct {
 	ListViews         []EntityListView         `json:"listViews,omitempty"`
 	Workflow          *EntityWorkflow          `json:"workflow,omitempty"`
 	UniqueConstraints []EntityUniqueConstraint `json:"uniqueConstraints,omitempty"`
+	Indexes           []EntityIndex            `json:"indexes,omitempty"`
 	Audit             *EntityAuditConfig       `json:"audit,omitempty"`
 	// Actions are named operations beyond CRUD and workflow transitions (verify DNS, run a scan,
 	// ...). Declared once here, they are served over REST (POST /api/{entity}[/{id}]/actions/{action});
