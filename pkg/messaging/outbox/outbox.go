@@ -59,9 +59,16 @@ func Enqueue(ctx context.Context, executor outboxExecutor, event *Event) error {
 	}
 	// Bare table name, deliberately not schema-qualified — relies on the caller's connection
 	// search_path already including "metadata" (Router.Begin's convention).
-	_, err := executor.Exec(
+	// An id that grows with the time puts rows next to each other in the indexes of this table and of the history. It
+	// also keeps the rows of one transaction in their order, as they have the same created_at.
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	_, err = executor.Exec(
 		ctx,
-		"INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload) VALUES ($1, $2, $3, $4)",
+		"INSERT INTO meta_outbox_events (id, topic, aggregate_type, aggregate_id, payload) VALUES ($1, $2, $3, $4, $5)",
+		id,
 		event.Topic,
 		event.AggregateType,
 		event.AggregateID,

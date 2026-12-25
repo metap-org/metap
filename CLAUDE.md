@@ -146,7 +146,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   `AuditEntry`, `Emit`, `Close`) for operations that are not entity actions. `Emit` is valid only inside a `Step` (`ErrEmitOutsideStep`),
   steps do not nest. An audit entry is no longer written after the commit: `action.Service` writes and `Step`s put it in the outbox in the
   write's own transaction (`audit.Enqueue`, topic `audit.entry`, never sent to the broker), and `audit.Drain`/`RunDrain` move it into the
-  tenant's hash chain, idempotently (`PostgresStore.RecordOnce`, the outbox row id is the entry id). `app.Run` and `cmd/outbox-publisher`
+  tenant's hash chain, idempotently (`PostgresStore.Move` writes a batch in one statement and deletes its outbox rows in that transaction; the outbox row id is the entry id). Several new records that belong together go through `action.Creator` (`CreateAll`), one trip to Postgres. `app.Run` and `cmd/outbox-publisher`
   run the drain (`AUDIT_DRAIN_DISABLED=true` turns it off; of dedicated tenant databases `app.Run` drains those in use, and looks at the
   others every `AUDIT_DRAIN_SWEEP_SECONDS`, 300; handled outbox rows go after `OUTBOX_KEEP_DAYS`, 7); audit is therefore eventually consistent (poll 500 ms), and a test that reads it
   right after a write calls `audit.DrainAll`. Every `internal/admin` slice writes its entry in the change's transaction (`kernel.Change` with the Sink `app.Run` builds);

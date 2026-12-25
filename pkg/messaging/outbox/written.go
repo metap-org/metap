@@ -20,6 +20,10 @@ var written = struct {
 // configuration for each question.
 const databaseKey = "metap.outbox.database"
 
+// NoteWritten is for whoever wrote rows with Enqueue through something that is not the connection, such as a batch.
+// Enqueue does it by itself otherwise.
+func NoteWritten(tx pgx.Tx) { noteWritten(tx) }
+
 // noteWritten remembers that executor's database has a new row. The transaction is still open: whoever looks
 // has to go on for a while (writtenLately). An executor that does not tell its connection is
 // left to the rare look.

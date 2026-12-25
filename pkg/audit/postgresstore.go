@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -77,20 +76,62 @@ func (s *PostgresStore) TryRecordAllOnce(
 
 const lockHead = `SELECT FROM meta_audit_chain_heads FOR UPDATE`
 
-// appendEntry puts one entry at the end of the chain, whose head the transaction has locked. One that is there already
-// changes nothing.
-const appendEntry = `WITH head AS (SELECT seq + 1 AS seq, hash AS prev FROM meta_audit_chain_heads),
-	added AS (
+// appendEntries puts entries at the end of the chain, whose head the transaction has locked, and leaves out those that
+// are there already. One statement for all of them costs a fraction of one for each.
+const appendEntries = `WITH RECURSIVE %s given AS (
+		SELECT * FROM unnest($1::uuid[], $2::text[], $3::uuid[], $4::text[], $5::text[], $6::uuid[], $7::text[],
+		 $8::text[], $9::integer[], $10::timestamptz[], $11::text[], $12::uuid[]) WITH ORDINALITY AS g(id, entity,
+		 record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at, parent_entity,
+		 parent_id, place)
+	), new AS (
+		SELECT row_number() OVER (ORDER BY place) AS n, id, entity::varchar, record_id, action::varchar,
+		 transition_action::varchar, actor_user_id, reason, diff::jsonb, version_after, occurred_at,
+		 parent_entity::varchar, parent_id
+		FROM given g
+		WHERE NOT EXISTS (SELECT FROM meta_audit_trail_entries e WHERE e.id = g.id AND e.occurred_at = g.occurred_at) %s
+	), chain AS (
+		SELECT 0::bigint AS n, seq, hash AS prev, hash FROM meta_audit_chain_heads
+		UNION ALL
+		SELECT new.n, c.seq + 1, c.hash, meta_audit_entry_hash(c.hash, c.seq + 1, new.id, new.entity, new.record_id,
+		 new.action, new.transition_action, new.actor_user_id, new.reason, new.diff, new.version_after, new.occurred_at,
+		 new.parent_entity, new.parent_id)
+		FROM chain c JOIN new ON new.n = c.n + 1
+	), added AS (
 		INSERT INTO meta_audit_trail_entries
 		(id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
 		 parent_entity, parent_id, seq, prev_hash, hash)
-		SELECT $1::uuid, $2::varchar, $3::uuid, $4::varchar, $5::varchar, $6::uuid, $7::text, $8::jsonb, $9::integer,
-		 $10::timestamptz, $11::varchar, $12::uuid, seq, prev,
-		 meta_audit_entry_hash(prev, seq, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		FROM head
-		ON CONFLICT (id, occurred_at) DO NOTHING
-		RETURNING seq, hash)
-	UPDATE meta_audit_chain_heads SET seq = added.seq, hash = added.hash FROM added`
+		SELECT id, entity, record_id, action, transition_action, actor_user_id, reason, diff, version_after, occurred_at,
+		 parent_entity, parent_id, seq, prev, hash
+		FROM new JOIN chain USING (n))
+	UPDATE meta_audit_chain_heads SET seq = last.seq, hash = last.hash
+	FROM (SELECT n, seq, hash FROM chain ORDER BY n DESC LIMIT 1) AS last WHERE last.n > 0`
+
+var (
+	appendGiven = fmt.Sprintf(appendEntries, "", "")
+	// appendPending also removes the rows of the outbox that the entries wait in, and leaves out those that somebody else
+	// has removed or marked. Nobody needs a row whose entry is in the chain, and to mark it first would be another write.
+	appendPending = fmt.Sprintf(appendEntries, `mine AS (
+		DELETE FROM meta_outbox_events
+		WHERE id = ANY($1::uuid[]) AND published_at IS NULL RETURNING id AS mine_id
+	), `, "AND id IN (SELECT mine_id FROM mine)")
+)
+
+// Move takes entries of one tenant out of the outbox in from into the chain, all of them or none, and removes them there
+// in the same transaction. It reports false, and has done nothing, when the tenant's trail is not in that database.
+// With wait false it returns ErrChainBusy when another transaction writes to the chain.
+func (s *PostgresStore) Move(
+	ctx context.Context,
+	from *pgxpool.Pool,
+	tenantID uuid.UUID,
+	entries []Pending,
+	wait bool,
+) (bool, error) {
+	pool, err := s.poolFor(ctx, tenantID)
+	if err != nil || pool != from {
+		return false, err
+	}
+	return true, s.append(ctx, tenantID, entries, wait, appendPending)
+}
 
 func (s *PostgresStore) record(
 	ctx context.Context,
@@ -98,8 +139,18 @@ func (s *PostgresStore) record(
 	entries []Pending,
 	wait bool,
 ) error {
-	times, diffs := make([]time.Time, len(entries)), make([][]byte, len(entries))
-	for i, e := range entries {
+	return s.append(ctx, tenantID, entries, wait, appendGiven)
+}
+
+func (s *PostgresStore) append(
+	ctx context.Context,
+	tenantID uuid.UUID,
+	entries []Pending,
+	wait bool,
+	statement string,
+) error {
+	columns := newColumns(len(entries))
+	for _, e := range entries {
 		if tenantID != e.Entry.TenantID {
 			return fmt.Errorf(
 				"audit.Store.Record called with tenantID %s but entry.TenantID is %s",
@@ -107,12 +158,9 @@ func (s *PostgresStore) record(
 				e.Entry.TenantID,
 			)
 		}
-		var err error
-		if diffs[i], err = json.Marshal(e.Entry.Diff); err != nil {
+		if err := columns.add(e); err != nil {
 			return err
 		}
-		// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
-		times[i] = e.Entry.OccurredAt.UTC().Truncate(time.Microsecond)
 	}
 
 	pool, err := s.poolFor(ctx, tenantID)
@@ -150,28 +198,81 @@ func (s *PostgresStore) record(
 			return err
 		}
 	}
-	added := &pgx.Batch{}
-	for i, e := range entries {
-		added.Queue(
-			appendEntry,
-			e.ID,
-			e.Entry.Entity,
-			e.Entry.RecordID,
-			e.Entry.Action.String(),
-			e.Entry.TransitionAction,
-			e.Entry.ActorUserID,
-			e.Entry.Reason,
-			diffs[i],
-			e.Entry.VersionAfter,
-			times[i],
-			e.Entry.ParentEntity,
-			e.Entry.ParentID,
-		)
-	}
-	if err := tx.SendBatch(ctx, added).Close(); err != nil {
+	if _, err := tx.Exec(ctx, statement, columns.args()...); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// columns has entries as one list for each column.
+type columns struct {
+	ids         []uuid.UUID
+	entities    []string
+	records     []uuid.UUID
+	actions     []string
+	transitions []*string
+	actors      []*uuid.UUID
+	reasons     []*string
+	diffs       []string
+	versions    []*int32
+	times       []time.Time
+	parents     []*string
+	parentIDs   []*uuid.UUID
+}
+
+func newColumns(n int) *columns {
+	return &columns{
+		ids:         make([]uuid.UUID, 0, n),
+		entities:    make([]string, 0, n),
+		records:     make([]uuid.UUID, 0, n),
+		actions:     make([]string, 0, n),
+		transitions: make([]*string, 0, n),
+		actors:      make([]*uuid.UUID, 0, n),
+		reasons:     make([]*string, 0, n),
+		diffs:       make([]string, 0, n),
+		versions:    make([]*int32, 0, n),
+		times:       make([]time.Time, 0, n),
+		parents:     make([]*string, 0, n),
+		parentIDs:   make([]*uuid.UUID, 0, n),
+	}
+}
+
+func (c *columns) add(e Pending) error {
+	diff, err := json.Marshal(e.Entry.Diff)
+	if err != nil {
+		return err
+	}
+	c.ids = append(c.ids, e.ID)
+	c.entities = append(c.entities, e.Entry.Entity)
+	c.records = append(c.records, e.Entry.RecordID)
+	c.actions = append(c.actions, e.Entry.Action.String())
+	c.transitions = append(c.transitions, e.Entry.TransitionAction)
+	c.actors = append(c.actors, e.Entry.ActorUserID)
+	c.reasons = append(c.reasons, e.Entry.Reason)
+	c.diffs = append(c.diffs, string(diff))
+	c.versions = append(c.versions, e.Entry.VersionAfter)
+	// Postgres stores microseconds; hash what is stored, not the nanoseconds Go carries.
+	c.times = append(c.times, e.Entry.OccurredAt.UTC().Truncate(time.Microsecond))
+	c.parents = append(c.parents, e.Entry.ParentEntity)
+	c.parentIDs = append(c.parentIDs, e.Entry.ParentID)
+	return nil
+}
+
+func (c *columns) args() []any {
+	return []any{
+		c.ids,
+		c.entities,
+		c.records,
+		c.actions,
+		c.transitions,
+		c.actors,
+		c.reasons,
+		c.diffs,
+		c.versions,
+		c.times,
+		c.parents,
+		c.parentIDs,
+	}
 }
 
 func (s *PostgresStore) Query(ctx context.Context, tenantID uuid.UUID, q Query) ([]Row, error) {

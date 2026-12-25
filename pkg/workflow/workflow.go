@@ -386,7 +386,7 @@ func EmitTransitioned(
 // to know which tenant's jobs to match.
 func EmitCreated(
 	ctx context.Context,
-	db DBTX,
+	db events.Tx,
 	entity metadata.EntityDefinition,
 	tenantID, recordID uuid.UUID,
 	data JSONObject,

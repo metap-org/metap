@@ -311,6 +311,28 @@ func (r *Records) Create(
 	}, 0)
 }
 
+// CreateAll implements action.Creator.
+func (r *Records) CreateAll(
+	_ context.Context,
+	records []action.New,
+	_ *permission.RequestContext,
+	_ *string,
+) error {
+	undo := r.savepoint()
+	for _, n := range records {
+		if _, err := r.write(Write{
+			Op:     "create",
+			Entity: n.Entity,
+			ID:     n.ID,
+			Data:   n.Data,
+		}, 0); err != nil {
+			undo()
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Records) Update(
 	_ context.Context,
 	entity string,
