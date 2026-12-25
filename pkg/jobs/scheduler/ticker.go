@@ -34,13 +34,13 @@ func RunTicker(
 	defer direct.wait()
 	for {
 		if ctx.Err() != nil {
-			slog.Info("shutdown signal received, exiting ticker")
+			slog.InfoContext(ctx, "shutdown signal received, exiting ticker")
 			return nil
 		}
 
 		if err := tick(ctx, pool, direct, config.BatchSize); err != nil {
 			if ctx.Err() != nil {
-				slog.Info("shutdown signal received, exiting ticker")
+				slog.InfoContext(ctx, "shutdown signal received, exiting ticker")
 				return nil
 			}
 			return err
@@ -48,7 +48,7 @@ func RunTicker(
 
 		select {
 		case <-ctx.Done():
-			slog.Info("shutdown signal received, exiting ticker")
+			slog.InfoContext(ctx, "shutdown signal received, exiting ticker")
 			return nil
 		case <-time.After(config.Interval):
 		}
@@ -61,7 +61,8 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 		return err
 	}
 	if due.Claimed > 0 {
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron ticker claimed due jobs",
 			"claimed",
 			due.Claimed,
@@ -78,7 +79,8 @@ func tick(ctx context.Context, pool *pgxpool.Pool, direct *background, batchSize
 		return err
 	}
 	if retries.Claimed > 0 {
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron ticker claimed due retries",
 			"claimed",
 			retries.Claimed,
@@ -116,7 +118,8 @@ func runDirectJobs(
 			TriggerEntity:       dj.TriggerEntity,
 		}
 		if !direct.run(ctx, func() { Execute(ctx, pool, direct.config, &payload) }) {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"shutting down before a direct job could start",
 				standard.LogRunID,
 				payload.RunID,

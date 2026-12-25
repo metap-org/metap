@@ -159,7 +159,8 @@ func ApplyBootstrap(ctx context.Context, run BootstrapRun) error {
 		if err != nil {
 			return fmt.Errorf("tenant %s: %w", tenantID, err)
 		}
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			name+" applied",
 			"tenant",
 			tenantID,

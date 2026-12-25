@@ -67,7 +67,7 @@ func (c *RegistryCache) lookUp(ctx context.Context, tenantID uuid.UUID) (*Tenant
 	}
 	limits, err := source.Limits(ctx, tenantID)
 	if err != nil {
-		slog.Warn("cannot read the limits of a tenant, it has those of the service",
+		slog.WarnContext(ctx, "cannot read the limits of a tenant, it has those of the service",
 			standard.LogTenantID, tenantID, standard.LogError, err)
 		return routing, nil
 	}
@@ -113,7 +113,8 @@ func (c *RegistryCache) wake(ctx context.Context, tenantID uuid.UUID) (*TenantRo
 		return nil, ctx.Err()
 	case result := <-woken:
 		if result.Err != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"a tenant does not wake up",
 				standard.LogTenantID,
 				tenantID,

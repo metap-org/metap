@@ -134,7 +134,8 @@ func WatchKeyDir(ctx context.Context, dir string, shared *SharedKeyStore, interv
 			case <-ticker.C:
 				store, err := LoadKeyDir(dir)
 				if err != nil {
-					slog.Warn(
+					slog.WarnContext(
+						ctx,
 						"JWKS key dir reload failed; keeping the current key set",
 						"dir",
 						dir,
@@ -146,7 +147,7 @@ func WatchKeyDir(ctx context.Context, dir string, shared *SharedKeyStore, interv
 				before := shared.SigningKey().Kid
 				shared.Replace(store)
 				if after := store.SigningKey().Kid; after != before {
-					slog.Info("JWKS signing key rotated", "from", before, "to", after)
+					slog.InfoContext(ctx, "JWKS signing key rotated", "from", before, "to", after)
 				}
 			}
 		}

@@ -41,7 +41,8 @@ func (s *PermissionService) checkAction(
 	// Before the admin bypass on purpose: an OAuth2 scope narrows even an admin user's own
 	// access.
 	if !ctx.ScopePermits(entityName, action) {
-		slog.Warn(
+		slog.WarnContext(
+			goCtx,
 			"denied: OAuth2 scope does not cover this entity/action",
 			"entity",
 			entityName,
@@ -54,7 +55,8 @@ func (s *PermissionService) checkAction(
 	}
 
 	if ctx.IsAdmin() {
-		slog.Debug(
+		slog.DebugContext(
+			goCtx,
 			"allowed: admin role",
 			"entity",
 			entityName,
@@ -81,7 +83,8 @@ func (s *PermissionService) checkAction(
 	groups := ctx.RoleGroups()
 	switch EvaluatePolicies(rows, ctx, nil, false) {
 	case VerdictAllow:
-		slog.Debug(
+		slog.DebugContext(
+			goCtx,
 			"allowed: policy matched",
 			"entity",
 			entityName,
@@ -93,7 +96,8 @@ func (s *PermissionService) checkAction(
 		return Allowed(), nil
 	case VerdictDeny:
 		if len(groups) == 1 {
-			slog.Warn(
+			slog.WarnContext(
+				goCtx,
 				"denied: an explicit deny policy matched",
 				"entity",
 				entityName,
@@ -108,7 +112,8 @@ func (s *PermissionService) checkAction(
 	for _, g := range groups[1:] {
 		gctx := ctx.WithRoles(g.Roles)
 		if gctx.IsAdmin() || EvaluatePolicies(rows, gctx, nil, false) == VerdictAllow {
-			slog.Debug(
+			slog.DebugContext(
+				goCtx,
 				"allowed: policy matched in a scoped role group",
 				"entity",
 				entityName,
@@ -120,7 +125,8 @@ func (s *PermissionService) checkAction(
 			return Allowed(), nil
 		}
 	}
-	slog.Warn(
+	slog.WarnContext(
+		goCtx,
 		"denied: no policy matched (default-deny for non-admin)",
 		"entity",
 		entityName,

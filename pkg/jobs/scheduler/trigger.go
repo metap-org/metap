@@ -55,11 +55,11 @@ func RunTriggerListener(
 			case events.KindTransitioned:
 				p, err := events.Decode[events.Transitioned](event.Payload)
 				if err != nil || p.TenantID == uuid.Nil || p.RecordID == uuid.Nil {
-					rejectMalformed(event, "missing/invalid `tenantId`/`recordId`")
+					rejectMalformed(ctx, event, "missing/invalid `tenantId`/`recordId`")
 					return
 				}
 				if p.Action == "" {
-					rejectMalformed(event, "missing/invalid `action`")
+					rejectMalformed(ctx, event, "missing/invalid `action`")
 					return
 				}
 				dispatchTransition(
@@ -78,7 +78,7 @@ func RunTriggerListener(
 			case events.KindRecord:
 				p, err := events.Decode[events.Envelope](event.Payload)
 				if err != nil || p.TenantID == uuid.Nil || p.RecordID == uuid.Nil {
-					rejectMalformed(event, "missing/invalid `tenantId`/`recordId`")
+					rejectMalformed(ctx, event, "missing/invalid `tenantId`/`recordId`")
 					return
 				}
 				dispatchRecordEvent(
@@ -113,8 +113,9 @@ func eventIDOf(event *eventbus.ConsumedEvent) uuid.UUID {
 	return id
 }
 
-func rejectMalformed(event *eventbus.ConsumedEvent, reason string) {
-	slog.Warn(
+func rejectMalformed(ctx context.Context, event *eventbus.ConsumedEvent, reason string) {
+	slog.WarnContext(
+		ctx,
 		"malformed trigger-worthy payload, routed to dead-letter queue",
 		standard.LogRoutingKey,
 		event.RoutingKey,
@@ -256,7 +257,8 @@ func finishDispatch(
 	pool, direct, policy := l.pool, l.direct, l.policy
 	triggerKind, tenantID, entity, detail := from.kind, from.tenantID, from.entity, from.detail
 	if fireErr != nil {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"failed to dispatch trigger matches, retrying with backoff",
 			standard.LogTenantID,
 			tenantID,
@@ -279,7 +281,8 @@ func finishDispatch(
 	// later event, not be woken by the one that started it.
 	resumed, err := resumeQuery()
 	if err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to resume wait_event chains for this event — any matching chain stays waiting",
 			standard.LogTenantID,
 			tenantID,
@@ -296,8 +299,14 @@ func finishDispatch(
 		for i := range resumed {
 			// The match already took the chain out of "waiting", so it runs here or not at all.
 			if !direct.run(ctx, func() { ResumeSteps(ctx, pool, direct.config, &resumed[i]) }) {
-				slog.Error("shutting down before a resumed chain could start, it stays running",
-					standard.LogRunID, resumed[i].CronJobRunID, standard.LogJobID, resumed[i].JobID)
+				slog.ErrorContext(
+					ctx,
+					"shutting down before a resumed chain could start, it stays running",
+					standard.LogRunID,
+					resumed[i].CronJobRunID,
+					standard.LogJobID,
+					resumed[i].JobID,
+				)
 			}
 		}
 	}

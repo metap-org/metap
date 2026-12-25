@@ -23,7 +23,8 @@ func Recover(next http.Handler) http.Handler {
 			if rec == http.ErrAbortHandler {
 				panic(rec)
 			}
-			slog.Error(
+			slog.ErrorContext(
+				r.Context(),
 				"panic in handler",
 				"panic",
 				rec,

@@ -654,7 +654,8 @@ func (s *Service) StepUp(ctx context.Context, req *WebauthnAssertion) (*Webauthn
 		s.now(),
 	)
 	if errors.Is(err, webauthn.ErrCloned) {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"webauthn: signature counter went backwards, the key may be cloned",
 			standard.LogUserID, id,
 		)

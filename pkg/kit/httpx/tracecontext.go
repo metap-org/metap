@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
@@ -68,16 +70,26 @@ func parseTraceparent(header string) (traceID, parentID string, sampled bool, ok
 	return traceID, parentID, flagsByte[0]&0x01 != 0, true
 }
 
+// ParseTraceContext is a new hop of the call chain that a traceparent names, and false when it is none. It is for a chain
+// that did not come over HTTP, such as that of a job.
+func ParseTraceContext(traceparent string) (TraceContext, bool) {
+	traceID, parentID, sampled, ok := parseTraceparent(traceparent)
+	if !ok {
+		return TraceContext{}, false
+	}
+	return TraceContext{
+		TraceID:      traceID,
+		ParentSpanID: parentID,
+		SpanID:       newSpanID(),
+		Sampled:      sampled,
+	}, true
+}
+
 // TraceContextFromHeaders parses the incoming traceparent header if present and well-formed;
 // otherwise starts a new root trace.
 func TraceContextFromHeaders(h http.Header) TraceContext {
-	if traceID, parentID, sampled, ok := parseTraceparent(h.Get(standard.HeaderTraceparent)); ok {
-		return TraceContext{
-			TraceID:      traceID,
-			ParentSpanID: parentID,
-			SpanID:       newSpanID(),
-			Sampled:      sampled,
-		}
+	if tc, ok := ParseTraceContext(h.Get(standard.HeaderTraceparent)); ok {
+		return tc
 	}
 	return TraceContext{
 		TraceID: newTraceID(),
@@ -99,7 +111,8 @@ type traceContextKey struct{}
 
 // WithTraceContext makes ctx ambient for current()-style lookups via CurrentTrace.
 func WithTraceContext(ctx context.Context, tc TraceContext) context.Context {
-	return context.WithValue(ctx, traceContextKey{}, tc)
+	ctx = context.WithValue(ctx, traceContextKey{}, tc)
+	return logs.With(ctx, slog.String(standard.LogTraceID, tc.TraceID))
 }
 
 // CurrentTrace returns the ambient TraceContext, or false outside of WithTraceContext.

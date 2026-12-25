@@ -141,7 +141,7 @@ func requireSchema(
 		return err
 	}
 	for _, w := range r.warnings {
-		slog.Warn("database schema: " + w)
+		slog.WarnContext(ctx, "database schema: "+w)
 	}
 	if len(r.problems) == 0 {
 		return nil

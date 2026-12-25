@@ -174,7 +174,12 @@ func TestCancelByLinkReachesTheDatabaseOfASuspendedTenant(t *testing.T) {
 
 	token := issue(tenant)
 	_, secret, _ := strings.Cut(token, ".")
-	assert.Equal(t, 400, cancel(other.String()+"."+secret), "a link for one tenant is none for another")
+	assert.Equal(
+		t,
+		400,
+		cancel(other.String()+"."+secret),
+		"a link for one tenant is none for another",
+	)
 	assert.Equal(t, 400, cancel(uuid.NewString()+"."+secret))
 	assert.True(t, scheduled(other))
 

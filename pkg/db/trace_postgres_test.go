@@ -5,14 +5,17 @@ package db_test
 import (
 	"bytes"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/metap-org/metap/pkg/db"
 	"github.com/metap-org/metap/pkg/kit/httpx"
+	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/testkit"
 )
 
@@ -20,11 +23,12 @@ func TestASlowQueryIsLoggedWithItsRequest(t *testing.T) {
 	t.Setenv("LOG_SLOW_QUERIES_MS", "50")
 	var lines bytes.Buffer
 	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&lines, nil)))
+	slog.SetDefault(logs.New(&lines))
 	t.Cleanup(func() { slog.SetDefault(before) })
 
 	cfg := testkit.NewPostgres(t).Config().Copy()
-	db.LogSlow(cfg)
+	db.StatementSeconds.Reset()
+	db.Trace(cfg, "tenant")
 	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	require.NoError(t, err)
 	defer pool.Close()
@@ -46,4 +50,21 @@ func TestASlowQueryIsLoggedWithItsRequest(t *testing.T) {
 	batch.Queue("SELECT pg_sleep(0.1)")
 	require.NoError(t, pool.SendBatch(ctx, batch).Close())
 	require.Contains(t, lines.String(), `sql="SELECT 2; SELECT pg_sleep(0.1)"`)
+	require.Equal(t, 1, strings.Count(lines.String(), "request_id="))
+
+	require.Equal(t, 2, measured(t), "select and batch")
+	_, err = pool.Exec(ctx, " /* a comment first */ SELECT 1")
+	require.NoError(t, err)
+	require.Equal(t, 3, measured(t), "and other")
+}
+
+// measured is how many kinds of statements have a measure.
+func measured(t *testing.T) int {
+	t.Helper()
+	registry := prometheus.NewRegistry()
+	require.NoError(t, registry.Register(db.StatementSeconds))
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	require.Len(t, families, 1)
+	return len(families[0].GetMetric())
 }

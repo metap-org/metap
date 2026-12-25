@@ -72,7 +72,8 @@ func (s *Service) FinishSSO(
 		)
 	}
 	if err := s.syncSSORoles(ctx, tenant, member, p.Mapping, who.Roles); err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"sso: syncing roles from the identity provider",
 			"tenant_id",
 			tenant,

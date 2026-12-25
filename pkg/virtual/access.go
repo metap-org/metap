@@ -154,7 +154,14 @@ func AccessByEntity() Access {
 			plan, _ := snap.PlanAccess(rc, def.Name, verb)
 			s, err := ScopeFromPlan(plan, def.Scopes)
 			if err != nil {
-				slog.Warn("virtual entity access refused", "entity", def.Name, "reason", err)
+				slog.WarnContext(
+					ctx,
+					"virtual entity access refused",
+					"entity",
+					def.Name,
+					"reason",
+					err,
+				)
 				return scope.Scope{}, forbidden()
 			}
 			return s, nil

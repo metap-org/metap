@@ -63,7 +63,8 @@ func holdLease(
 				renewed = time.Now()
 				continue
 			case err != nil && time.Since(renewed) < ttl:
-				slog.Warn(
+				slog.WarnContext(
+					ctx,
 					"failed to renew cron job run lease, trying again",
 					standard.LogRunID,
 					runID,
@@ -72,7 +73,8 @@ func holdLease(
 				)
 				continue
 			}
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"lost the lease on a cron job run, stopping it",
 				standard.LogRunID,
 				runID,

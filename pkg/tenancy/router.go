@@ -152,7 +152,7 @@ func (r *Router) dedicatedPool(ctx context.Context, dsnSecretRef string) (*pgxpo
 			if err != nil {
 				return nil, err
 			}
-			db.LogSlow(cfg)
+			db.Trace(cfg, "tenant")
 			return pgxpool.NewWithConfig(ctx, cfg)
 		},
 	)

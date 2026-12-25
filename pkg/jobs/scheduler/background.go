@@ -39,7 +39,7 @@ func (b *background) run(ctx context.Context, fn func()) bool {
 	select {
 	case slots <- struct{}{}:
 	default:
-		slog.Warn("every direct-job slot is busy, waiting for one", "slots", cap(slots))
+		slog.WarnContext(ctx, "every direct-job slot is busy, waiting for one", "slots", cap(slots))
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():

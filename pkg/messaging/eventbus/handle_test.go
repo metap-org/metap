@@ -9,7 +9,7 @@ import (
 
 func TestSettleAcksNacksAndDrops(t *testing.T) {
 	run := func(err error) (acked bool, requeue *bool) {
-		settle(err, "k", func() { acked = true }, func(r bool) { requeue = &r })
+		settle(t.Context(), err, "k", func() { acked = true }, func(r bool) { requeue = &r })
 		return
 	}
 	acked, nack := run(nil)

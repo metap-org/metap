@@ -93,12 +93,18 @@ func claimJob(
 	result *ClaimResult,
 ) error {
 	if job.CronExpr == nil {
-		slog.Error("disabling cron job: schedule job with no cron_expr", standard.LogJobID, job.ID)
+		slog.ErrorContext(
+			ctx,
+			"disabling cron job: schedule job with no cron_expr",
+			standard.LogJobID,
+			job.ID,
+		)
 		return disableJob(ctx, tx, job.ID)
 	}
 	next, err := NextRunAt(*job.CronExpr, job.Timezone, now)
 	if err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"disabling cron job: cannot compute next run",
 			standard.LogJobID,
 			job.ID,
@@ -134,7 +140,8 @@ func claimJob(
 	}, result); err != nil {
 		return err
 	}
-	slog.Info(
+	slog.InfoContext(
+		ctx,
 		"cron job claimed",
 		standard.LogJobID,
 		job.ID,
@@ -317,7 +324,8 @@ func fireMatchedJobs(
 			return nil, err
 		}
 		if tag.RowsAffected() == 0 {
-			slog.Info(
+			slog.InfoContext(
+				ctx,
 				"cron job already fired for this event, skipping (redelivered event)",
 				standard.LogJobID,
 				job.ID,
@@ -351,7 +359,8 @@ func fireMatchedJobs(
 			return nil, err
 		}
 
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job triggered",
 			standard.LogJobID,
 			job.ID,
@@ -472,7 +481,8 @@ func ClaimDueRetries(
 			return nil, err
 		}
 		if retry.reclaimed {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"cron job retry reclaimed (previous claim never finished — stale outbox or crashed executor)",
 				standard.LogJobID,
 				retry.job.ID,
@@ -482,7 +492,8 @@ func ClaimDueRetries(
 				retry.attempt,
 			)
 		} else {
-			slog.Info(
+			slog.InfoContext(
+				ctx,
 				"cron job retry claimed",
 				standard.LogJobID,
 				retry.job.ID,

@@ -122,7 +122,8 @@ func Apply(
 					u.SecretRef,
 				)
 			}
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"bootstrap: skipping user without a password",
 				"email",
 				u.Email,

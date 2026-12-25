@@ -56,7 +56,8 @@ func RunPartitionMaintenance(
 	present, err := PartitioningPresent(ctx, pool)
 	switch {
 	case err != nil:
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"could not check for partitioned audit table, partition maintenance disabled",
 			standard.LogError,
 			err,
@@ -69,9 +70,9 @@ func RunPartitionMaintenance(
 	defer ticker.Stop()
 	for {
 		if created, err := EnsurePartitions(ctx, pool, monthsAhead); err != nil {
-			slog.Error("audit partition maintenance failed", standard.LogError, err)
+			slog.ErrorContext(ctx, "audit partition maintenance failed", standard.LogError, err)
 		} else if created > 0 {
-			slog.Info("audit partitions created", "count", created)
+			slog.InfoContext(ctx, "audit partitions created", "count", created)
 		}
 		select {
 		case <-ctx.Done():
@@ -129,7 +130,8 @@ func ensureTenantPartitions(
 			_, err = EnsurePartitions(ctx, pool, monthsAhead)
 		}
 		if err != nil && ctx.Err() == nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"audit partition maintenance failed",
 				"database",
 				pool.Config().ConnConfig.Database,

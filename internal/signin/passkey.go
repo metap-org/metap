@@ -84,7 +84,7 @@ func (s *Service) PasskeyLogin(
 	}
 	user, used, err := s.relyingParty(ctx).FinishPasskeyLogin(find, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
-		logCloned(user.ID)
+		logCloned(ctx, user.ID)
 		return nil, webauthnInvalid()
 	}
 	if errors.Is(err, webauthn.ErrVerification) ||
@@ -100,7 +100,7 @@ func (s *Service) PasskeyLogin(
 	}
 	err = s.repo.UseWebAuthnKey(ctx, account, used.ID, used.SignCount, used.BackupState, now)
 	if errors.Is(err, identity.ErrStaleSignCount) {
-		logCloned(user.ID)
+		logCloned(ctx, user.ID)
 		return nil, webauthnInvalid()
 	}
 	if err != nil {
@@ -157,12 +157,13 @@ func (s *Service) passkeyIssue(
 // logCloned records that a key's signature counter went backwards, which means the key may have been
 // copied. The sign-in is refused with the same answer as any bad assertion, so this log line (the user
 // handle is the account id's bytes) is the only place an operator can see it.
-func logCloned(userHandle []byte) {
+func logCloned(ctx context.Context, userHandle []byte) {
 	account, err := uuid.FromBytes(userHandle)
 	if err != nil {
 		return
 	}
-	slog.Warn(
+	slog.WarnContext(
+		ctx,
 		"webauthn: signature counter went backwards, the key may be cloned",
 		standard.LogUserID, account,
 	)

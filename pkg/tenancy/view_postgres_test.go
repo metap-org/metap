@@ -15,7 +15,10 @@ import (
 
 func probeTable(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	_, err := pool.Exec(context.Background(), "CREATE TABLE IF NOT EXISTS public.unit_probe (n int)")
+	_, err := pool.Exec(
+		context.Background(),
+		"CREATE TABLE IF NOT EXISTS public.unit_probe (n int)",
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { pool.Exec(context.Background(), "DROP TABLE IF EXISTS public.unit_probe") })
 }
@@ -81,7 +84,10 @@ func TestAViewInAUnitSeesWhatTheUnitWrote(t *testing.T) {
 			view, err := router.View(ctx, tenant)
 			require.NoError(t, err)
 			var n int
-			require.NoError(t, view.QueryRow(ctx, "SELECT count(*) FROM public.unit_probe").Scan(&n))
+			require.NoError(
+				t,
+				view.QueryRow(ctx, "SELECT count(*) FROM public.unit_probe").Scan(&n),
+			)
 			require.Equal(t, 1, n)
 			// Whoever found nothing gives up its view, and that is no failure of the unit.
 			require.NoError(t, view.Rollback(ctx))
@@ -110,7 +116,12 @@ func TestAUnitWithoutSavepointsKeepsAllOrNothing(t *testing.T) {
 	require.NoError(t, write(ctx, 1).Commit(ctx))
 	last := write(ctx, 2)
 	require.NoError(t, last.Commit(ctx))
-	require.ErrorIs(t, last.Rollback(ctx), pgx.ErrTxClosed, "a deferred rollback after the commit spoils nothing")
+	require.ErrorIs(
+		t,
+		last.Rollback(ctx),
+		pgx.ErrTxClosed,
+		"a deferred rollback after the commit spoils nothing",
+	)
 	require.Zero(t, probeCount(t, pool))
 	require.NoError(t, unit.Commit(ctx))
 	require.Equal(t, 2, probeCount(t, pool))

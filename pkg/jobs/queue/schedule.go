@@ -97,7 +97,14 @@ func RunSchedules(
 		for _, s := range schedules {
 			next, err := s.fire(ctx, pool, time.Now(), tenants)
 			if err != nil && ctx.Err() == nil {
-				slog.Error("making the jobs of a schedule", "kind", s.Kind, standard.LogError, err)
+				slog.ErrorContext(
+					ctx,
+					"making the jobs of a schedule",
+					"kind",
+					s.Kind,
+					standard.LogError,
+					err,
+				)
 			}
 			if err == nil && next.Before(wake) {
 				wake = next
@@ -187,7 +194,8 @@ func (s Schedule) enqueue(
 		if err != nil {
 			return err
 		}
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"made the jobs of a schedule",
 			"kind",
 			s.Kind,
