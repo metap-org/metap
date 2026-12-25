@@ -5,6 +5,7 @@ package middleware
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
@@ -20,6 +21,7 @@ type MetricsRegistry struct {
 	requestsTotal *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
 	inFlight      prometheus.Gauge
+	reachable     *prometheus.GaugeVec
 }
 
 // UnmatchedRoute is the route label of a request that matched no route (404, 405).
@@ -46,15 +48,20 @@ func NewMetricsRegistry() *MetricsRegistry {
 			Name: "http_requests_in_flight",
 			Help: "HTTP requests currently being handled.",
 		}),
+		reachable: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "metap_dependency_up",
+			Help: "1 while something that this process needs answers it, such as its database.",
+		}, []string{"name"}),
 	}
-	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight)
+	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight, m.reachable)
 	return m
 }
 
 // Middleware records request count/duration per (method, matched route pattern, status) plus a
 // single in-flight gauge. Must sit inside the router (router.Router.Use) — reads
 // router.Pattern(r) back off the request once next.ServeHTTP returns, the pattern the router stored
-// in a holder shared by every copy of the request. Falls back to UnmatchedRoute (never empty,
+// in a holder shared by every copy of the request. A service with a plain http.ServeMux puts it right around that
+// one, whose pattern counts then. Falls back to UnmatchedRoute (never empty,
 // never the raw path) when nothing matched.
 func (m *MetricsRegistry) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +81,12 @@ func (m *MetricsRegistry) Middleware(next http.Handler) http.Handler {
 		route := UnmatchedRoute
 		if pattern := router.Pattern(r); pattern != "" {
 			route = pattern
+		} else if r.Pattern != "" {
+			// "GET /shops/{shop}", and the method is a label already.
+			_, path, found := strings.Cut(r.Pattern, " ")
+			if route = path; !found {
+				route = r.Pattern
+			}
 		}
 		status := strconv.Itoa(sw.status)
 		m.requestsTotal.WithLabelValues(r.Method, route, status).Inc()
@@ -97,3 +110,6 @@ func (w *statusCapturingWriter) WriteHeader(status int) {
 	w.status = status
 	w.ResponseWriter.WriteHeader(status)
 }
+
+// Unwrap is for http.ResponseController, and lets httpx find the request behind the writer.
+func (w *statusCapturingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

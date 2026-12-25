@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/metap-org/metap/pkg/db"
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
@@ -147,7 +148,12 @@ func (r *Router) dedicatedPool(ctx context.Context, dsnSecretRef string) (*pgxpo
 			if err != nil {
 				return nil, err
 			}
-			return pgxpool.New(ctx, creds.DSN)
+			cfg, err := pgxpool.ParseConfig(creds.DSN)
+			if err != nil {
+				return nil, err
+			}
+			db.LogSlow(cfg)
+			return pgxpool.NewWithConfig(ctx, cfg)
 		},
 	)
 	if err != nil {

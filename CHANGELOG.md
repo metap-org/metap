@@ -10,6 +10,10 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`metap_dependency_up{name}` trên `/metrics` và `app.Options.Dependencies`:** cứ mỗi `METRICS_DATABASE_SECONDS`, tiến trình hỏi thật những thứ nó cần (database của nó, và những gì sản phẩm khai báo như broker, kho file): 1 là trả lời, 0 là mất. Thứ bị treo sau 5 giây cũng tính là mất. `/ready` không dùng số này. Dịch vụ không chạy trên `app` dùng thẳng `MetricsRegistry.Watch`.
+- **`LOG_SLOW_QUERIES_MS` (mặc định 0 = tắt):** ghi log câu SQL chạy lâu hơn chừng này, kèm `request_id` của request hay id của việc đã gọi nó. Chỉ ghi câu lệnh, không ghi tham số.
+- **`httpx.AttachRequestIDs` và `httpx.WithRequestIDs`:** chuyển `x-request-id` cùng `traceparent` sang dịch vụ phía sau, và đặt id cho việc không bắt đầu từ HTTP.
+- **`MetricsRegistry.Middleware` dùng được với `http.ServeMux`:** nhãn `route` lấy từ mẫu đường dẫn của mux.
 - **`JOBS_LEASE_SECONDS` (mặc định 60 như cũ):** tiến trình chết đột ngột thì việc nó đang làm nằm chờ chừng này giây rồi tiến trình khác nhận lại. Sản phẩm có việc ngắn mà gấp thì đặt thấp hơn. Tiến trình còn sống gia hạn ba lần trong khoảng đó.
 - **`queue.WaitIfAway(err)`:** việc trong hàng đợi gặp database hay kho file của chính mình đang mất kết nối thì đợi rồi chạy lại mà không tính vào số lần thử, tối đa một ngày. Nơi viết handler tự gọi; không gọi thì như cũ. Đừng dùng cho máy chủ của người khác.
 - **Tạo nhiều bản ghi một lượt, `action.Creator` và `Service.CreateAll`:** ghi các bản ghi đi cùng nhau, có thể của nhiều entity, trong một lần gửi tới Postgres: được hết hoặc không được gì. Mỗi bản ghi vẫn qua đủ kiểm tra quyền, dữ liệu, sự kiện và lịch sử như `Create`. Nơi gọi tự đặt id bằng
@@ -95,6 +99,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Dòng log `internal error` có `request_id`**, trùng với `requestId` mà client nhận được. Trước đây không biết lỗi thuộc request nào.
 - **Việc của tenant có database vừa mất kết nối chạy lại sớm hơn:** hàng đợi hỏi lại sau 1 giây rồi giãn dần tới 15 giây, thay vì luôn 15 giây. Database mất vài giây thì việc trễ vài giây, không còn tới nửa phút.
 - **`OUTBOX_IDLE_POLL_SECONDS` không còn bỏ quên việc sau khi mất kết nối:** outbox nào đọc bị lỗi thì được xem lại sau 1 giây rồi giãn dần tới 5 giây, kể cả khi lần ghi cuối đã lâu. Trước đây việc ghi ngay trước lúc mất kết nối nằm chờ hết khoảng nhàn rỗi.
 - **Lịch sử được ghi theo lô:** cả lô entry vào chuỗi băm bằng một câu SQL thay vì một câu cho mỗi entry, và hàng chờ trong outbox bị xóa ngay trong transaction đó thay vì đánh dấu rồi dọn sau. Hai tiến trình lấy trùng hàng không còn làm việc thừa. Chuỗi băm và cách kiểm tra không đổi. Tenant có lịch sử nằm
