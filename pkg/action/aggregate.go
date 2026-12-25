@@ -85,7 +85,7 @@ func (s *Service) AggregateWithInput(
 		}
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, planned.SQL, query.ArgsOf(planned.Params)...)
+	rows, err := tx.Query(ctx, planned.SQL, query.ArgsFor(planned.SQL, planned.Params)...)
 	if err != nil {
 		tx.Rollback(ctx) //nolint:errcheck
 		return nil, err
