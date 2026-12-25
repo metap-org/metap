@@ -117,7 +117,9 @@ func (s *PostgresStore) Search(
 type ChainReport struct {
 	// Checked is how many chained entries were walked.
 	Checked int64
-	OK      bool
+	// Archived is how many entries before those are in the storage. VerifyArchive checks them.
+	Archived int64
+	OK       bool
 	// BrokenSeq is the first position that does not verify (0 when OK).
 	BrokenSeq int64
 	// Reason says what was wrong there: "gap", "prev_hash", "hash" or "head".
@@ -131,8 +133,8 @@ type ChainReport struct {
 
 const verifyBatch = 5000
 
-// VerifyChain walks the tenant's whole chain in order and recomputes every hash. It reads every
-// chained entry, so it is an audit job, not a request-path call.
+// VerifyChain walks the tenant's whole chain in order and recomputes every hash, from where the archive ends. It
+// reads every chained entry, so it is an audit job, not a request-path call.
 func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (ChainReport, error) {
 	var rep ChainReport
 	var headHash []byte
@@ -147,9 +149,14 @@ func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (Ch
 	}
 	rep.HeadHash = fmt.Sprintf("%x", headHash)
 
+	archived, prev, err := archivedTo(ctx, pool)
+	if err != nil {
+		return rep, err
+	}
+	rep.Archived = archived
 	walk := chainWalk{
-		prev: []byte{0},
-		next: 1,
+		prev: prev,
+		next: archived + 1,
 	}
 	for {
 		n, broken, err := s.verifyFrom(ctx, pool, &walk)
@@ -165,8 +172,8 @@ func (s *PostgresStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) (Ch
 			break
 		}
 	}
-	prev, next := walk.prev, walk.next
-	if rep.HeadSeq != next-1 || (rep.HeadSeq > 0 && !bytes.Equal(headHash, prev)) {
+	next := walk.next
+	if rep.HeadSeq != next-1 || (rep.HeadSeq > 0 && !bytes.Equal(headHash, walk.prev)) {
 		rep.OK, rep.BrokenSeq, rep.Reason = false, next, "head"
 		return rep, nil
 	}

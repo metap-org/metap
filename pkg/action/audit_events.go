@@ -31,6 +31,13 @@ type AuditQuery struct {
 type AuditPage struct {
 	Data       []audit.Row
 	NextCursor *string
+	// ArchivedBefore is set on the last page when older entries are only in the storage (audit.Archive).
+	ArchivedBefore *time.Time
+}
+
+// archivedStore is an audit.Store whose old entries can be elsewhere.
+type archivedStore interface {
+	ArchivedBefore(ctx context.Context, tenantID uuid.UUID) (*time.Time, error)
 }
 
 // DefaultAuditPageSize is the page size when AuditQuery.Limit is unset.
@@ -114,6 +121,12 @@ func (s *Service) ListAuditEvents(
 			ID:         last.ID,
 		})
 		page.NextCursor = &next
+	}
+
+	if old, ok := s.auditStore.(archivedStore); ok && page.NextCursor == nil {
+		if page.ArchivedBefore, err = old.ArchivedBefore(ctx, tenantID); err != nil {
+			return AuditPage{}, err
+		}
 	}
 
 	// One visibility lookup per distinct record on the page, not per entry.

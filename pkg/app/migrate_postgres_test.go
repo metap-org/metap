@@ -389,14 +389,14 @@ func TestThePlatformCanBeRolledBackToNothingAndBuiltAgain(t *testing.T) {
 	ctx := context.Background()
 	done, err := migrate.Rollback(ctx, pool, platformFiles(), 0, nil)
 	require.NoError(t, err)
-	require.Len(t, done, 8)
+	require.Len(t, done, 9)
 	var users *string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('meta_users')::text`).Scan(&users))
 	require.Nil(t, users, "the rollback dropped the platform tables")
 
 	result, err := migrate.RunFS(ctx, pool, platformFiles())
 	require.NoError(t, err)
-	require.Len(t, result.Applied, 8)
+	require.Len(t, result.Applied, 9)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('meta_users')::text`).Scan(&users))
 	require.NotNil(t, users)
 }

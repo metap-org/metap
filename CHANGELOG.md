@@ -5,11 +5,16 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.2.x. Có bốn migration nền mới (0104 và 0106 thêm bảng, 0107 thêm một bảng và trigger đếm lần đổi quyền, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
+Cộng thêm, tương thích với 1.2.x. Có năm migration nền mới (0104, 0106 và 0108 thêm bảng, 0107 thêm một bảng và trigger đếm lần đổi quyền, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
 thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **Nhật ký cũ ra kho file, `audit.Archive` / `DropArchived` / `RestoreArchived` / `VerifyArchive` (mặc định không chạy):** `Archive` ghi các dòng trước một mốc thời gian ra kho theo từng đoạn liền nhau của chuỗi hash, đọc lại file đó và tính lại chuỗi rồi mới ghi nhận vào `meta_audit_archives` (migration 0108). Nó không xoá gì.
+  `DropArchived` bỏ partition của tháng đã nằm trọn trong kho; việc này cần quyền chủ bảng nên thường do tiến trình khác chạy. `RestoreArchived` đưa một khoảng thời gian trở lại tới một hạn. `VerifyChain` kiểm tra từ chỗ kho kết thúc và báo `archived`; trang cuối của lịch sử có `archivedBefore`.
+  Dòng từ trước khi có chuỗi hash không có `seq`, nên tháng của chúng ở lại database.
+- **`REQUESTS_AT_ONCE` (mặc định 0 = không giới hạn) và `httpx.AtOnce`:** số request một tiến trình xử lý cùng lúc; request vượt quá nhận ngay 503 `too_busy` kèm `Retry-After`. Khi database bị treo, request đứng chờ dồn lại tới lúc tiến trình hết bộ nhớ và mất tất cả; có giới hạn thì tiến trình sống sót.
+  `/health`, `/ready` và `/metrics` không bị tính.
 - **`metap_dependency_up{name}` trên `/metrics` và `app.Options.Dependencies`:** cứ mỗi `METRICS_DATABASE_SECONDS`, tiến trình hỏi thật những thứ nó cần (database của nó, và những gì sản phẩm khai báo như broker, kho file): 1 là trả lời, 0 là mất. Thứ bị treo sau 5 giây cũng tính là mất. `/ready` không dùng số này. Dịch vụ không chạy trên `app` dùng thẳng `MetricsRegistry.Watch`. `S3ObjectStore.Ping` hỏi bucket.
 - **`LOG_SLOW_QUERIES_MS` (mặc định 0 = tắt):** ghi log câu SQL chạy lâu hơn chừng này, kèm `request_id` của request hay id của việc đã gọi nó. Chỉ ghi câu lệnh, không ghi tham số.
 - **`httpx.AttachRequestIDs` và `httpx.WithRequestIDs`:** chuyển `x-request-id` cùng `traceparent` sang dịch vụ phía sau, và đặt id cho việc không bắt đầu từ HTTP.

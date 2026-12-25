@@ -41,7 +41,10 @@ func listRecordAuditEvents(records *action.Service) http.HandlerFunc {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"data": result.Data,
-			"page": map[string]any{"nextCursor": result.NextCursor},
+			"page": map[string]any{
+				"nextCursor":     result.NextCursor,
+				"archivedBefore": result.ArchivedBefore,
+			},
 		})
 	}
 }
