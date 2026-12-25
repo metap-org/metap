@@ -26,7 +26,7 @@ type absence struct {
 // A database that cannot be read is looked at again after a second, and then less often.
 const (
 	firstPause = time.Second
-	mostPause  = 15 * time.Second
+	mostPause  = 5 * time.Second
 )
 
 // databaseKey is where a connection keeps its database's name for written, as pgx copies the whole
