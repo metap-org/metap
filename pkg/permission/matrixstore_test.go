@@ -392,3 +392,21 @@ func TestCachedSnapshotsDoNotKeepAFailure(t *testing.T) {
 	_, err = m.LoadAllPolicies(ctx, tenant, "waf.zones")
 	require.NoError(t, err)
 }
+
+func TestALoadThatBeganBeforeAChangeIsNotKept(t *testing.T) {
+	tenant := uuid.New()
+	loads := 0
+	var store *MatrixStore
+	store = NewMatrixStore(&loaderStore{}, func(context.Context, uuid.UUID) ([]PolicyRow, error) {
+		loads++
+		if loads == 1 {
+			store.InvalidateTenant(tenant) // somebody changes a policy while it is read
+		}
+		return nil, nil
+	}, time.Hour).(*MatrixStore)
+	for range 3 {
+		_, err := store.FindContextPolicies(context.Background(), tenant, "a", "read")
+		require.NoError(t, err)
+	}
+	require.Equal(t, 2, loads)
+}

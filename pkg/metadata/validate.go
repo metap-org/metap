@@ -493,7 +493,7 @@ func (v *validation) uniqueConstraints() {
 func (v *validation) indexes() {
 	seen := map[string]bool{}
 	for _, index := range v.entity.Indexes {
-		if len(index.Fields) < 2 {
+		if len(index.Fields) == 0 || len(index.Fields) == 1 && !recordTime(index.Fields[0]) {
 			v.add(
 				"indexes entry %v needs >= 2 fields — a single field is \"indexed\" or \"sortable\" itself",
 				index.Fields,
@@ -504,7 +504,7 @@ func (v *validation) indexes() {
 		inIndex := map[string]bool{}
 		for i, entry := range index.Fields {
 			name, _ := IndexField(entry)
-			if name != "createdAt" && name != "updatedAt" && !v.declared(name) {
+			if !recordTime(name) && !v.declared(name) {
 				v.add("indexes entry %v references unknown field %q", index.Fields, name)
 			}
 			if inIndex[name] {
@@ -519,6 +519,12 @@ func (v *validation) indexes() {
 		}
 		seen[key] = true
 	}
+}
+
+// recordTime: entry names one of the times that every record has without declaring them.
+func recordTime(entry string) bool {
+	name, _ := IndexField(entry)
+	return name == "createdAt" || name == "updatedAt"
 }
 
 func (v *validation) constraintFields(fields []string) {

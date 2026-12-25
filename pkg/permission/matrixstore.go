@@ -2,6 +2,7 @@ package permission
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -23,7 +24,8 @@ type ContextPolicyLoader func(ctx context.Context, tenantID uuid.UUID) ([]Policy
 //
 // A policy written through this store (CreatePolicy, DeletePolicy, SyncBasicPolicies) drops the
 // tenant's entry at once, so a change applies immediately in this process. A change written any
-// other way, or in another process, applies within the TTL. A failed load is an error, never an
+// other way, or in another process, applies within the TTL, or with the next signed-in request where
+// PERMISSION_CHANGES_AT_ONCE is set. A failed load is an error, never an
 // empty set, so the check fails closed.
 //
 // Every other PolicyStore method goes straight to the wrapped store: record- and field-level
@@ -138,7 +140,11 @@ func (m *MatrixStore) entry(ctx context.Context, tenantID uuid.UUID) (*matrixEnt
 	if e := m.fresh(tenantID); e != nil {
 		return e, nil
 	}
-	v, err, _ := m.group.Do(tenantID.String(), func() (any, error) {
+	m.mu.Lock()
+	changes := m.changes
+	m.mu.Unlock()
+	// Nobody who asks after a change waits for a load that began before it.
+	v, err, _ := m.group.Do(fmt.Sprintf("%s/%d", tenantID, changes), func() (any, error) {
 		if e := m.fresh(tenantID); e != nil {
 			return e, nil
 		}
@@ -155,7 +161,9 @@ func (m *MatrixStore) entry(ctx context.Context, tenantID uuid.UUID) (*matrixEnt
 			e.byKey[k] = append(e.byKey[k], r)
 		}
 		m.mu.Lock()
-		m.tenants[tenantID] = e
+		if m.changes == changes {
+			m.tenants[tenantID] = e
+		}
 		m.mu.Unlock()
 		return e, nil
 	})

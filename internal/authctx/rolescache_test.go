@@ -120,3 +120,29 @@ func TestACallerEditingItsRolesDoesNotChangeTheNextRequest(t *testing.T) {
 	second, _ := c.get(context.Background(), tenant, user, counting(&calls, "unused"))
 	require.Equal(t, []string{"viewer"}, second.roles)
 }
+
+func TestAReadThatBeganBeforeAChangeIsNotKept(t *testing.T) {
+	c := NewRolesCache(time.Minute)
+	tenant, user := uuid.New(), uuid.New()
+	old, err := c.get(
+		context.Background(),
+		tenant,
+		user,
+		func(context.Context) (callerRoles, error) {
+			c.InvalidateTenant(tenant) // the role is taken away while it is read
+			// Who asks from now on does not wait for this read.
+			calls := 0
+			got, err := c.get(context.Background(), tenant, user, counting(&calls, "viewer"))
+			require.NoError(t, err)
+			require.Equal(t, []string{"viewer"}, got.roles)
+			return callerRoles{roles: []string{"admin"}}, nil
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, []string{"admin"}, old.roles)
+	calls := 0
+	got, err := c.get(context.Background(), tenant, user, counting(&calls, "unused"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"viewer"}, got.roles)
+	require.Zero(t, calls)
+}

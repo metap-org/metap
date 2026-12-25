@@ -282,6 +282,16 @@ func Run(ctx context.Context, opts Options) error {
 	// checked on every request regardless. 0 turns the cache off.
 	state.RolesCache = authctx.NewRolesCache(env.Seconds("ROLE_CACHE_TTL_SECONDS", 45*time.Second))
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
+	if env.Bool("PERMISSION_CHANGES_AT_ONCE") {
+		// The session is read in the database of the accounts, and that one must have the permissions too.
+		if !env.Bool("IDENTITY_IN_TENANT_DATABASE") && !opts.SingleDatabase {
+			return errors.New(
+				"PERMISSION_CHANGES_AT_ONCE needs the accounts of a tenant in its own database: " +
+					"set IDENTITY_IN_TENANT_DATABASE too",
+			)
+		}
+		state.PermissionVersions = authctx.NewVersions(state.RolesCache, policyStore)
+	}
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
 	outbox.Only(opts.EventsWanted)
