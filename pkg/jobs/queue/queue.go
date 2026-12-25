@@ -143,8 +143,9 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// What was moved is marked together. If that fails they are moved again, which changes nothing.
-	moved := make([]uuid.UUID, 0, len(found))
+	var ids, tenants []uuid.UUID
+	var kinds, payloads []string
+	var starts []*time.Time
 	for _, p := range found {
 		var r request
 		err := json.Unmarshal(p.Payload, &r)
@@ -162,27 +163,36 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 				p.ID,
 				"not a job",
 			); err != nil {
-				return len(moved), err
+				return 0, err
 			}
 			continue
 		}
-		if _, err := to.Exec(
-			ctx,
-			// The age of a job counts from the time that it could start.
-			`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at)
-			SELECT $1, $2, $3, $4, at, at FROM (SELECT greatest(now(), $5::timestamptz) AS at) AS start
-			ON CONFLICT (id) DO NOTHING`,
-			p.ID,
-			r.Tenant,
-			r.Kind,
-			r.Payload,
-			r.NotBefore,
-		); err != nil {
-			return len(moved), errors.Join(err, outbox.MarkDone(ctx, from, moved))
-		}
-		moved = append(moved, p.ID)
+		ids, tenants = append(ids, p.ID), append(tenants, r.Tenant)
+		kinds, payloads = append(kinds, r.Kind), append(payloads, string(r.Payload))
+		starts = append(starts, r.NotBefore)
 	}
-	return len(found), outbox.MarkDone(ctx, from, moved)
+	if len(ids) == 0 {
+		return len(found), nil
+	}
+	if _, err := to.Exec(
+		ctx,
+		// The age of a job counts from the time that it could start.
+		`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at)
+		SELECT id, tenant, kind, payload::jsonb, greatest(now(), start), greatest(now(), start)
+		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[])
+			WITH ORDINALITY AS asked (id, tenant, kind, payload, start, position)
+		ORDER BY position
+		ON CONFLICT (id) DO NOTHING`,
+		ids,
+		tenants,
+		kinds,
+		payloads,
+		starts,
+	); err != nil {
+		return 0, err
+	}
+	// If this fails they are moved again, which changes nothing.
+	return len(found), outbox.MarkDone(ctx, from, ids)
 }
 
 // HasPending reports whether the outbox behind db holds jobs for Move.

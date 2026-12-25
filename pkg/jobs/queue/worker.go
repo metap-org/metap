@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +24,12 @@ type Handler struct {
 	// Run does the job. An error lets it run again later, unless it is Permanent, and see WaitIfAway. ctx names the tenant
 	// (tenantctx) and ends when another worker has taken the job or Timeout is over.
 	Run func(ctx context.Context, job Job) error
+	// RunMany, if set, does several waiting jobs of one tenant together, up to Most, where one of them costs much
+	// less than alone. It must do all of them or none, in one transaction. When it returns an error, each of them runs
+	// alone with Run, so one that is wrong does not hold up the others. It gets first attempts only.
+	RunMany func(ctx context.Context, jobs []Job) error
+	// Most is how many jobs RunMany gets at once (0 = 20).
+	Most int
 	// Failed, if set, is told when a job will not run again, to write that on its record. cause is what
 	// Run last returned, or ErrStopped. When Failed returns an error it is called again later.
 	Failed func(ctx context.Context, job Job, cause error) error
@@ -189,6 +196,78 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		}
 		return true, w.postpone(ctx, *job, err)
 	}
+	if handler.RunMany != nil && job.Attempt == 1 {
+		more, err := w.claimMore(ctx, *job, orDefault(handler.Most, 20)-1)
+		if err != nil {
+			// The first one is ours all the same.
+			slog.Error("taking more jobs", standard.LogError, err)
+		}
+		if len(more) > 0 {
+			return true, w.runMany(ctx, append([]Job{*job}, more...), handler)
+		}
+	}
+	return true, w.runAlone(ctx, *job, handler)
+}
+
+// runMany does jobs together, and each alone when that fails.
+func (w *Worker) runMany(ctx context.Context, jobs []Job, handler Handler) error {
+	first := jobs[0]
+	log := slog.With("kind", first.Kind, standard.LogTenantID, first.Tenant, "jobs", len(jobs))
+	started := time.Now()
+	together := httpx.WithRequestIDs(ctx, httpx.RequestIDs{RequestID: first.ID.String()})
+	cause := w.leased(together, jobs, handler, func(ctx context.Context) error {
+		return handler.RunMany(ctx, jobs)
+	})
+	took := time.Since(started)
+	ended := func(outcome string) {
+		if w.Ended != nil {
+			for _, job := range jobs {
+				w.Ended(job, outcome, took)
+			}
+		}
+	}
+	_, away := errors.AsType[awayError](cause)
+	switch {
+	case cause == nil:
+		log.Info("jobs done", "ms", took.Milliseconds())
+		ended(OutcomeDone)
+		return ignoreLost(w.updateAll(ctx, jobs, setFinished, "done", nil))
+	case errors.Is(cause, errLeaseLost):
+		// Those that we still have are free again when their lease is over.
+		log.Warn("jobs were taken over")
+		ended(OutcomeLost)
+		return nil
+	case ctx.Err() != nil:
+		return w.giveBack(context.WithoutCancel(ctx), jobs...)
+	case away && time.Since(first.asked) <= waitsAtMost:
+		log.Warn("jobs wait for something that is away", standard.LogError, cause)
+		ended(OutcomeRetry)
+		return ignoreLost(w.updateAll(ctx, jobs, setWaiting, errorText(cause), w.awayFor(first).Seconds()))
+	}
+	log.Warn("jobs failed together, each runs alone now", standard.LogError, cause)
+	for i, job := range jobs {
+		// The jobs before it may have taken longer than the lease.
+		if err := w.extend(ctx, jobs[i:i+1]); errors.Is(err, errLeaseLost) {
+			continue
+		}
+		if err := w.runAlone(ctx, job, handler); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *Worker) runAlone(ctx context.Context, job Job, handler Handler) error {
+	log := slog.With(
+		"job",
+		job.ID,
+		"kind",
+		job.Kind,
+		standard.LogTenantID,
+		job.Tenant,
+		standard.LogAttempt,
+		job.Attempt,
+	)
 	started := time.Now()
 	// So that what it does can be found by its id, such as a slow query.
 	ctx = httpx.WithRequestIDs(ctx, httpx.RequestIDs{RequestID: job.ID.String()})
@@ -198,16 +277,16 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 	if job.Attempt <= last {
 		cause = w.leased(
 			ctx,
-			*job,
+			[]Job{job},
 			handler,
-			func(ctx context.Context) error { return handler.Run(ctx, *job) },
+			func(ctx context.Context) error { return handler.Run(ctx, job) },
 		)
 	}
 	took := time.Since(started)
 	log = log.With("ms", took.Milliseconds())
 	ended := func(outcome string) {
 		if w.Ended != nil {
-			w.Ended(*job, outcome, took)
+			w.Ended(job, outcome, took)
 		}
 	}
 	var permanent permanentError
@@ -216,40 +295,48 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 	case cause == nil:
 		log.Info("job done")
 		ended(OutcomeDone)
-		return true, w.finish(ctx, *job, "done", nil)
+		return w.finish(ctx, job, "done", nil)
 	case errors.Is(cause, errLeaseLost):
 		log.Warn("job was taken over")
 		ended(OutcomeLost)
-		return true, nil
+		return nil
 	case ctx.Err() != nil:
-		return true, w.giveBack(context.WithoutCancel(ctx), *job)
+		return w.giveBack(context.WithoutCancel(ctx), job)
 	case away && time.Since(job.asked) <= waitsAtMost:
 		log.Warn("job waits for something that is away", standard.LogError, cause)
 		ended(OutcomeRetry)
-		return true, w.wait(
+		return w.wait(
 			ctx,
-			*job,
+			job,
 			cause,
-			min(max(time.Since(job.asked)/10, orDefault(w.RetryPause, 5*time.Second)), time.Minute),
+			w.awayFor(job),
 		)
 	case job.Attempt < last && !errors.As(cause, &permanent):
 		log.Warn("job failed, it runs again later", standard.LogError, cause)
 		ended(OutcomeRetry)
-		return true, w.retry(ctx, *job, cause)
+		return w.retry(ctx, job, cause)
 	}
 	log.Error("job failed", standard.LogError, cause)
 	ended(OutcomeFailed)
 	if handler.Failed != nil {
-		if err := w.leased(ctx, *job, handler, func(ctx context.Context) error {
-			return handler.Failed(ctx, *job, cause)
+		if err := w.leased(ctx, []Job{job}, handler, func(ctx context.Context) error {
+			return handler.Failed(ctx, job, cause)
 		}); err != nil {
 			log.Error("cannot tell that a job failed, trying again later", standard.LogError, err)
 			// Past its last attempt, so the next claim only calls Failed.
 			job.Attempt = max(job.Attempt, last)
-			return true, w.retry(ctx, *job, cause)
+			return w.retry(ctx, job, cause)
 		}
 	}
-	return true, w.finish(ctx, *job, "failed", cause)
+	return w.finish(ctx, job, "failed", cause)
+}
+
+// awayFor is the pause of a job that waits for something that is away.
+func (w *Worker) awayFor(job Job) time.Duration {
+	return min(
+		max(time.Since(job.asked)/10, orDefault(w.RetryPause, 5*time.Second)),
+		time.Minute,
+	)
 }
 
 // reachable is why the job cannot run now, nil if it can or has waited long enough.
@@ -314,34 +401,35 @@ func (w *Worker) wait(ctx context.Context, job Job, cause error, pause time.Dura
 	return ignoreLost(w.update(
 		ctx,
 		job,
-		`status = 'queued', last_error = $3, lease_token = NULL, attempts = attempts - 1,
-			available_at = now() + $4 * interval '1 second'`,
+		setWaiting,
 		errorText(cause),
 		pause.Seconds(),
 	))
 }
 
-// leased runs fn for the job and keeps the lease meanwhile.
+// leased runs fn for jobs of one tenant and keeps their lease meanwhile.
 func (w *Worker) leased(
-	ctx context.Context, job Job, handler Handler, fn func(context.Context) error,
+	ctx context.Context, jobs []Job, handler Handler, fn func(context.Context) error,
 ) (err error) {
 	ctx, cancelTimeout := context.WithTimeout(
-		tenantctx.With(ctx, job.Tenant),
+		tenantctx.With(ctx, jobs[0].Tenant),
 		orDefault(handler.Timeout, 5*time.Minute),
 	)
 	defer cancelTimeout()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go w.renew(ctx, job, cancel)
+	go w.renew(ctx, jobs, cancel)
 	// One bad input must not stop the process.
 	defer func() {
 		if cause := recover(); cause != nil {
 			slog.Error(
 				"a job panicked",
 				"job",
-				job.ID,
+				jobs[0].ID,
 				"kind",
-				job.Kind,
+				jobs[0].Kind,
+				"jobs",
+				len(jobs),
 				"panic",
 				cause,
 				"stack",
@@ -357,20 +445,24 @@ func (w *Worker) leased(
 	return err
 }
 
-func (w *Worker) renew(ctx context.Context, job Job, cancel context.CancelCauseFunc) {
+func (w *Worker) renew(ctx context.Context, jobs []Job, cancel context.CancelCauseFunc) {
 	lease := orDefault(w.Lease, time.Minute)
 	for sleep(ctx, lease/3) {
-		err := w.update(
-			ctx,
-			job,
-			`available_at = now() + $3 * interval '1 second'`,
-			lease.Seconds(),
-		)
-		if errors.Is(err, errLeaseLost) {
+		if err := w.extend(ctx, jobs); errors.Is(err, errLeaseLost) {
 			cancel(errLeaseLost)
 			return
 		}
 	}
+}
+
+// extend keeps jobs for another lease.
+func (w *Worker) extend(ctx context.Context, jobs []Job) error {
+	return w.updateAll(
+		ctx,
+		jobs,
+		`available_at = now() + $3 * interval '1 second'`,
+		orDefault(w.Lease, time.Minute).Seconds(),
+	)
 }
 
 const readySQL = `status IN ('queued', 'running') AND available_at <= now() AND kind = ANY($1)`
@@ -416,11 +508,7 @@ func (w *Worker) claim(ctx context.Context) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	job, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (Job, error) {
-		var j Job
-		err := row.Scan(&j.ID, &j.Tenant, &j.Kind, &j.Payload, &j.Attempt, &j.lease, &j.asked)
-		return j, err
-	})
+	job, err := pgx.CollectExactlyOneRow(rows, scanJob)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -430,11 +518,51 @@ func (w *Worker) claim(ctx context.Context) (*Job, error) {
 	return &job, nil
 }
 
+// claimMoreSQL takes jobs like one that this worker has, with the same lease. Only those that never ran: after a failure
+// a job runs alone.
+const claimMoreSQL = `
+	WITH more AS MATERIALIZED (
+		SELECT id FROM meta_queue_jobs
+		WHERE status = 'queued' AND available_at <= now() AND kind = $1 AND tenant_id = $2 AND attempts = 0
+		ORDER BY available_at, created_at, id LIMIT $5 FOR UPDATE SKIP LOCKED
+	)
+	UPDATE meta_queue_jobs AS job SET status = 'running', attempts = 1, lease_token = $3,
+		started_at = clock_timestamp(), available_at = now() + $4 * interval '1 second'
+	FROM more WHERE job.id = more.id
+	RETURNING job.id, job.tenant_id, job.kind, job.payload, job.attempts, job.lease_token, job.created_at`
+
+func (w *Worker) claimMore(ctx context.Context, like Job, most int) ([]Job, error) {
+	if most <= 0 {
+		return nil, nil
+	}
+	rows, err := w.Pool.Query(ctx, claimMoreSQL,
+		like.Kind, like.Tenant, like.lease, orDefault(w.Lease, time.Minute).Seconds(), most)
+	if err != nil {
+		return nil, err
+	}
+	more, err := pgx.CollectRows(rows, scanJob)
+	slices.SortFunc(more, func(a, b Job) int { return a.asked.Compare(b.asked) })
+	return more, err
+}
+
+func scanJob(row pgx.CollectableRow) (Job, error) {
+	var j Job
+	err := row.Scan(&j.ID, &j.Tenant, &j.Kind, &j.Payload, &j.Attempt, &j.lease, &j.asked)
+	return j, err
+}
+
+const (
+	setFinished = `status = $3, last_error = $4, lease_token = NULL, finished_at = now()`
+	// setWaiting puts a job back, and the attempt does not count.
+	setWaiting = `status = 'queued', last_error = $3, lease_token = NULL, attempts = attempts - 1,
+		available_at = now() + $4 * interval '1 second'`
+)
+
 func (w *Worker) finish(ctx context.Context, job Job, status string, cause error) error {
 	return ignoreLost(w.update(
 		ctx,
 		job,
-		`status = $3, last_error = $4, lease_token = NULL, finished_at = now()`,
+		setFinished,
 		status,
 		errorText(cause),
 	))
@@ -454,24 +582,33 @@ func (w *Worker) retry(ctx context.Context, job Job, cause error) error {
 }
 
 // giveBack is for a worker that stops: the attempt does not count.
-func (w *Worker) giveBack(ctx context.Context, job Job) error {
+func (w *Worker) giveBack(ctx context.Context, jobs ...Job) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return ignoreLost(w.update(
+	return ignoreLost(w.updateAll(
 		ctx,
-		job,
+		jobs,
 		`status = 'queued', lease_token = NULL, attempts = attempts - 1, available_at = now()`,
 	))
 }
 
 // update changes a job that is still this worker's.
 func (w *Worker) update(ctx context.Context, job Job, set string, args ...any) error {
+	return w.updateAll(ctx, []Job{job}, set, args...)
+}
+
+// updateAll changes those jobs of one claim that are still this worker's. It is errLeaseLost when some are not.
+func (w *Worker) updateAll(ctx context.Context, jobs []Job, set string, args ...any) error {
+	ids := make([]uuid.UUID, 0, len(jobs))
+	for _, job := range jobs {
+		ids = append(ids, job.ID)
+	}
 	tag, err := w.Pool.Exec(
 		ctx,
-		`UPDATE meta_queue_jobs SET `+set+` WHERE id = $1 AND lease_token = $2`,
-		append([]any{job.ID, job.lease}, args...)...,
+		`UPDATE meta_queue_jobs SET `+set+` WHERE id = ANY($1) AND lease_token = $2`,
+		append([]any{ids, jobs[0].lease}, args...)...,
 	)
-	if err == nil && tag.RowsAffected() == 0 {
+	if err == nil && tag.RowsAffected() < int64(len(jobs)) {
 		return errLeaseLost
 	}
 	return err

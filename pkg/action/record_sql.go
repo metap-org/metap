@@ -118,22 +118,12 @@ func plainStatusValue(entity metadata.EntityDefinition, data Object) *string {
 // buildInsertSQL: parameters are $1 code, $2 status, $3 created_by, $4 updated_by,
 // $5 the payload as JSON.
 func buildInsertSQL(entity metadata.EntityDefinition) string {
-	return insertSQL(entity, "", "") + " RETURNING " + recordSelectList(entity)
-}
-
-// buildInsertWithIDSQL is buildInsertSQL with $6 the id, and it returns no row.
-func buildInsertWithIDSQL(entity metadata.EntityDefinition) string {
-	return insertSQL(entity, "id, ", "$6::uuid, ")
-}
-
-func insertSQL(entity metadata.EntityDefinition, column, value string) string {
 	fields := nativeFields(entity)
 	if len(fields) == 0 {
 		return fmt.Sprintf(
-			"INSERT INTO %s AS t (%scode, status, created_by, updated_by) SELECT %s$1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL",
+			"INSERT INTO %s AS t (code, status, created_by, updated_by) SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL RETURNING %s",
 			entity.TableName,
-			column,
-			value,
+			recordSelectList(entity),
 		)
 	}
 	cols := make([]string, len(fields))
@@ -143,14 +133,56 @@ func insertSQL(entity metadata.EntityDefinition, column, value string) string {
 		vals[i] = "r." + quoteCol(f.Name)
 	}
 	return fmt.Sprintf(
-		"INSERT INTO %s AS t (%scode, status, created_by, updated_by, %s) "+
-			"SELECT %s$1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s)",
+		"INSERT INTO %s AS t (code, status, created_by, updated_by, %s) "+
+			"SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s) "+
+			"RETURNING %s",
 		entity.TableName,
-		column,
 		strings.Join(cols, ", "),
-		value,
 		strings.Join(vals, ", "),
 		recordTypeList(fields),
+		recordSelectList(entity),
+	)
+}
+
+// manyRecords are the rows of a statement for several records: $1 ids, $2 codes, $3 statuses, $4 the payloads as JSON.
+const manyRecords = "$1::uuid[], $2::varchar[], $3::varchar[], $4::text[]"
+
+// buildInsertManySQL creates records with their ids: manyRecords, and $5 who does it. It returns no rows.
+func buildInsertManySQL(entity metadata.EntityDefinition) string {
+	fields := nativeFields(entity)
+	cols, vals, from := "", "", ""
+	for _, f := range fields {
+		cols += ", " + quoteCol(f.Name)
+		vals += ", r." + quoteCol(f.Name)
+	}
+	if len(fields) > 0 {
+		from = fmt.Sprintf(" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)", recordTypeList(fields))
+	}
+	return fmt.Sprintf(
+		"INSERT INTO %s (id, code, status, created_by, updated_by%s) "+
+			"SELECT a.id, a.code, a.status, $5::uuid, $5::uuid%s "+
+			"FROM unnest(%s) AS a(id, code, status, data)%s",
+		entity.TableName, cols, vals, manyRecords, from,
+	)
+}
+
+// buildUpdateManySQL is buildUpdateSQL for several records: manyRecords, $5 who does it and $6 the expected versions.
+// A status of NULL stays as it is.
+func buildUpdateManySQL(entity metadata.EntityDefinition) string {
+	fields := writableFields(entity)
+	sets, from := "", ""
+	for _, f := range fields {
+		sets += quoteCol(f.Name) + " = r." + quoteCol(f.Name) + ", "
+	}
+	if len(fields) > 0 {
+		from = fmt.Sprintf(" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)", recordTypeList(fields))
+	}
+	return fmt.Sprintf(
+		"UPDATE %s AS t SET %scode = a.code, status = COALESCE(a.status, t.status), "+
+			"version = t.version + 1, updated_at = now(), updated_by = $5::uuid "+
+			"FROM unnest(%s, $6::int[]) AS a(id, code, status, data, version)%s "+
+			"WHERE t.id = a.id AND t.version = a.version AND t.deleted = false",
+		entity.TableName, sets, manyRecords, from,
 	)
 }
 

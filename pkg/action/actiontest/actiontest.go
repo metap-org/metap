@@ -313,19 +313,41 @@ func (r *Records) Create(
 
 // CreateAll implements action.Creator.
 func (r *Records) CreateAll(
-	_ context.Context,
+	ctx context.Context,
 	records []action.New,
+	rc *permission.RequestContext,
+	reason *string,
+) error {
+	return r.ChangeAll(ctx, records, nil, rc, reason)
+}
+
+// ChangeAll implements action.Changer.
+func (r *Records) ChangeAll(
+	_ context.Context,
+	made []action.New,
+	changed []action.Change,
 	_ *permission.RequestContext,
 	_ *string,
 ) error {
 	undo := r.savepoint()
-	for _, n := range records {
+	for _, n := range made {
 		if _, err := r.write(Write{
 			Op:     "create",
 			Entity: n.Entity,
 			ID:     n.ID,
 			Data:   n.Data,
 		}, 0); err != nil {
+			undo()
+			return err
+		}
+	}
+	for _, c := range changed {
+		if _, err := r.write(Write{
+			Op:     "update",
+			Entity: c.Entity,
+			ID:     c.ID,
+			Data:   c.Data,
+		}, c.Version); err != nil {
 			undo()
 			return err
 		}

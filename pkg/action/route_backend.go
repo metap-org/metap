@@ -3,6 +3,7 @@ package action
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -132,15 +133,9 @@ func (b *routedBackend) CreateAll(
 	if len(records) == 0 {
 		return nil
 	}
-	first := b.forEntity(records[0].Entity)
-	for _, r := range records[1:] {
-		if b.forEntity(r.Entity) != first {
-			return fmt.Errorf(
-				"action: %s and %s are not in one place, so they cannot be created together",
-				records[0].Entity,
-				r.Entity,
-			)
-		}
+	first, err := b.forAll(records, nil)
+	if err != nil {
+		return err
 	}
 	creator, ok := first.(Creator)
 	if !ok {
@@ -150,4 +145,47 @@ func (b *routedBackend) CreateAll(
 		)
 	}
 	return creator.CreateAll(ctx, records, rc, reason)
+}
+
+// ChangeAll implements Changer as CreateAll implements Creator.
+func (b *routedBackend) ChangeAll(
+	ctx context.Context,
+	made []New,
+	changed []Change,
+	rc *permission.RequestContext,
+	reason *string,
+) error {
+	if len(made)+len(changed) == 0 {
+		return nil
+	}
+	first, err := b.forAll(made, changed)
+	if err != nil {
+		return err
+	}
+	changer, ok := first.(Changer)
+	if !ok {
+		return errors.New("action: the backend of these records cannot change several at once")
+	}
+	return changer.ChangeAll(ctx, made, changed, rc, reason)
+}
+
+func (b *routedBackend) forAll(made []New, changed []Change) (Backend, error) {
+	entities := make([]string, 0, len(made)+len(changed))
+	for _, r := range made {
+		entities = append(entities, r.Entity)
+	}
+	for _, r := range changed {
+		entities = append(entities, r.Entity)
+	}
+	first := b.forEntity(entities[0])
+	for _, entity := range entities[1:] {
+		if b.forEntity(entity) != first {
+			return nil, fmt.Errorf(
+				"action: %s and %s are not in one place, so they cannot be written together",
+				entities[0],
+				entity,
+			)
+		}
+	}
+	return first, nil
 }
