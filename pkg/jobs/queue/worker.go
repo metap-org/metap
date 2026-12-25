@@ -19,7 +19,7 @@ import (
 
 // Handler does the jobs of one kind.
 type Handler struct {
-	// Run does the job. An error lets it run again later, unless it is Permanent. ctx names the tenant
+	// Run does the job. An error lets it run again later, unless it is Permanent, and see WaitIfAway. ctx names the tenant
 	// (tenantctx) and ends when another worker has taken the job or Timeout is over.
 	Run func(ctx context.Context, job Job) error
 	// Failed, if set, is told when a job will not run again, to write that on its record. cause is what
@@ -208,6 +208,7 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		}
 	}
 	var permanent permanentError
+	_, away := errors.AsType[awayError](cause)
 	switch {
 	case cause == nil:
 		log.Info("job done")
@@ -219,6 +220,15 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		return true, nil
 	case ctx.Err() != nil:
 		return true, w.giveBack(context.WithoutCancel(ctx), *job)
+	case away && time.Since(job.asked) <= waitsAtMost:
+		log.Warn("job waits for something that is away", standard.LogError, cause)
+		ended(OutcomeRetry)
+		return true, w.wait(
+			ctx,
+			*job,
+			cause,
+			min(max(time.Since(job.asked)/10, orDefault(w.RetryPause, 5*time.Second)), time.Minute),
+		)
 	case job.Attempt < last && !errors.As(cause, &permanent):
 		log.Warn("job failed, it runs again later", standard.LogError, cause)
 		ended(OutcomeRetry)
@@ -293,6 +303,11 @@ func (w *Worker) postpone(ctx context.Context, job Job, cause error) error {
 		// It can stay closed for weeks, with many jobs.
 		pause = min(max(time.Since(job.asked)/10, awayPause), closedPause)
 	}
+	return w.wait(ctx, job, cause, pause)
+}
+
+// wait puts a job back, and the attempt does not count.
+func (w *Worker) wait(ctx context.Context, job Job, cause error, pause time.Duration) error {
 	return ignoreLost(w.update(
 		ctx,
 		job,

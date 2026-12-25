@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -346,6 +347,37 @@ func TestAJobWaitsForItsTenant(t *testing.T) {
 	runOne(t, w, true)
 	runOne(t, w, true)
 	require.Equal(t, []uuid.UUID{fine, away, away}, done)
+}
+
+func TestAJobWaitsForWhatIsAway(t *testing.T) {
+	db := testkit.NewPostgres(t)
+	ask(t, db, db, uuid.New(), "tee")
+	var ran int
+	w := &queue.Worker{
+		Pool: db,
+		Handlers: map[string]queue.Handler{"render": {
+			MaxAttempts: 1,
+			Run: func(_ context.Context, job queue.Job) error {
+				ran++
+				require.Equal(t, 1, job.Attempt, "waiting is no attempt")
+				return queue.WaitIfAway(io.ErrUnexpectedEOF)
+			},
+		}},
+	}
+	for range 3 {
+		ready(t, db)
+		runOne(t, w, true)
+		status, attempts, _ := stateOf(t, db)
+		require.Equal(t, []any{"queued", 0}, []any{status, attempts})
+	}
+	// Not for ever.
+	_, err := db.Exec(t.Context(),
+		`UPDATE meta_queue_jobs SET available_at = now(), created_at = now() - interval '25 hours'`)
+	require.NoError(t, err)
+	runOne(t, w, true)
+	status, _, _ := stateOf(t, db)
+	require.Equal(t, "failed", status)
+	require.Equal(t, 4, ran)
 }
 
 func TestJobsOfAClosedTenantWaitUntilItOpens(t *testing.T) {

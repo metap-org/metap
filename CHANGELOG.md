@@ -11,6 +11,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 ### Thêm
 
 - **`JOBS_LEASE_SECONDS` (mặc định 60 như cũ):** tiến trình chết đột ngột thì việc nó đang làm nằm chờ chừng này giây rồi tiến trình khác nhận lại. Sản phẩm có việc ngắn mà gấp thì đặt thấp hơn. Tiến trình còn sống gia hạn ba lần trong khoảng đó.
+- **`queue.WaitIfAway(err)`:** việc trong hàng đợi gặp database hay kho file của chính mình đang mất kết nối thì đợi rồi chạy lại mà không tính vào số lần thử, tối đa một ngày. Nơi viết handler tự gọi; không gọi thì như cũ. Đừng dùng cho máy chủ của người khác.
 - **Tạo nhiều bản ghi một lượt, `action.Creator` và `Service.CreateAll`:** ghi các bản ghi đi cùng nhau, có thể của nhiều entity, trong một lần gửi tới Postgres: được hết hoặc không được gì. Mỗi bản ghi vẫn qua đủ kiểm tra quyền, dữ liệu, sự kiện và lịch sử như `Create`. Nơi gọi tự đặt id bằng
   `action.NewID()` (tăng theo thời gian, nên index ghi nối đuôi) để bản ghi này trỏ tới bản ghi kia, và không nhận lại bản ghi. Đây là interface riêng, không thuộc `Backend`: lớp bọc `Backend` để chặn `Create` sẽ không vô tình cho lọt đường này.
 - **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. `{"-createdAt"}` đứng một mình cũng được, cho danh sách không lọc. Trước đây không index nào có cả hai, nên
