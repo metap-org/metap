@@ -38,6 +38,18 @@ type tryRecorder interface {
 	TryRecordAllOnce(ctx context.Context, tenantID uuid.UUID, entries []Pending) error
 }
 
+// mover is a Recorder that may keep a tenant's trail in the database whose outbox is drained. It then writes entries and
+// removes them there in one transaction, so two drains with the same rows write each once and neither does it for nothing.
+type mover interface {
+	Move(
+		ctx context.Context,
+		from *pgxpool.Pool,
+		tenantID uuid.UUID,
+		entries []Pending,
+		wait bool,
+	) (bool, error)
+}
+
 // ErrChainBusy is the answer of TryRecordAllOnce when somebody else writes to the chain. Nothing was written.
 var ErrChainBusy = errors.New("audit: another process writes to the chain")
 
@@ -136,6 +148,19 @@ func tryGroup(
 	rec Recorder,
 	entries []Pending,
 ) (int, error) {
+	if to, ok := rec.(mover); ok {
+		moved, err := to.Move(ctx, pool, entries[0].Entry.TenantID, entries, false)
+		switch {
+		case errors.Is(err, ErrChainBusy):
+			return 0, nil
+		case ctx.Err() != nil:
+			return 0, ctx.Err()
+		case err != nil:
+			return recordGroup(ctx, pool, rec, entries)
+		case moved:
+			return len(entries), nil
+		}
+	}
 	if try, ok := rec.(tryRecorder); ok {
 		err := try.TryRecordAllOnce(ctx, entries[0].Entry.TenantID, entries)
 		if err == nil {
@@ -159,6 +184,16 @@ func recordGroup(
 	rec Recorder,
 	entries []Pending,
 ) (int, error) {
+	if to, ok := rec.(mover); ok {
+		moved, err := to.Move(ctx, pool, entries[0].Entry.TenantID, entries, true)
+		if moved && err == nil {
+			return len(entries), nil
+		}
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		// What cannot be written is found below.
+	}
 	if all, ok := rec.(batchRecorder); ok && len(entries) > 1 {
 		err := all.RecordAllOnce(ctx, entries[0].Entry.TenantID, entries)
 		if err == nil {

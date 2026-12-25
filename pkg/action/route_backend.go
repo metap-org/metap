@@ -3,6 +3,7 @@ package action
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -119,4 +120,34 @@ func (b *routedBackend) Aggregate(
 	rc *permission.RequestContext,
 ) ([]json.RawMessage, error) {
 	return b.forEntity(entity).Aggregate(ctx, entity, spec, rc)
+}
+
+// CreateAll implements Creator when one backend has all of the entities, as nothing else can write all or nothing.
+func (b *routedBackend) CreateAll(
+	ctx context.Context,
+	records []New,
+	rc *permission.RequestContext,
+	reason *string,
+) error {
+	if len(records) == 0 {
+		return nil
+	}
+	first := b.forEntity(records[0].Entity)
+	for _, r := range records[1:] {
+		if b.forEntity(r.Entity) != first {
+			return fmt.Errorf(
+				"action: %s and %s are not in one place, so they cannot be created together",
+				records[0].Entity,
+				r.Entity,
+			)
+		}
+	}
+	creator, ok := first.(Creator)
+	if !ok {
+		return fmt.Errorf(
+			"action: the backend of %s cannot create several records at once",
+			records[0].Entity,
+		)
+	}
+	return creator.CreateAll(ctx, records, rc, reason)
 }

@@ -118,12 +118,22 @@ func plainStatusValue(entity metadata.EntityDefinition, data Object) *string {
 // buildInsertSQL: parameters are $1 code, $2 status, $3 created_by, $4 updated_by,
 // $5 the payload as JSON.
 func buildInsertSQL(entity metadata.EntityDefinition) string {
+	return insertSQL(entity, "", "") + " RETURNING " + recordSelectList(entity)
+}
+
+// buildInsertWithIDSQL is buildInsertSQL with $6 the id, and it returns no row.
+func buildInsertWithIDSQL(entity metadata.EntityDefinition) string {
+	return insertSQL(entity, "id, ", "$6::uuid, ")
+}
+
+func insertSQL(entity metadata.EntityDefinition, column, value string) string {
 	fields := nativeFields(entity)
 	if len(fields) == 0 {
 		return fmt.Sprintf(
-			"INSERT INTO %s AS t (code, status, created_by, updated_by) SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL RETURNING %s",
+			"INSERT INTO %s AS t (%scode, status, created_by, updated_by) SELECT %s$1::varchar, $2::varchar, $3::uuid, $4::uuid WHERE $5::jsonb IS NOT NULL",
 			entity.TableName,
-			recordSelectList(entity),
+			column,
+			value,
 		)
 	}
 	cols := make([]string, len(fields))
@@ -133,13 +143,14 @@ func buildInsertSQL(entity metadata.EntityDefinition) string {
 		vals[i] = "r." + quoteCol(f.Name)
 	}
 	return fmt.Sprintf(
-		"INSERT INTO %s AS t (code, status, created_by, updated_by, %s) "+
-			"SELECT $1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s) RETURNING %s",
+		"INSERT INTO %s AS t (%scode, status, created_by, updated_by, %s) "+
+			"SELECT %s$1::varchar, $2::varchar, $3::uuid, $4::uuid, %s FROM jsonb_to_record($5::jsonb) AS r(%s)",
 		entity.TableName,
+		column,
 		strings.Join(cols, ", "),
+		value,
 		strings.Join(vals, ", "),
 		recordTypeList(fields),
-		recordSelectList(entity),
 	)
 }
 

@@ -230,3 +230,83 @@ func TestADrainDoesNotWaitForTheChain(t *testing.T) {
 	require.True(t, report.OK, "%+v", report)
 	require.EqualValues(t, 2, report.Checked)
 }
+
+// One statement writes a whole batch, so what it hashes and stores has to be what one entry at a time gives.
+func TestABatchKeepsEveryFieldAndItsOrder(t *testing.T) {
+	pool := testPool(t)
+	s := NewPostgresStore(pool)
+	ctx := context.Background()
+	tenant, actor, parent := uuid.New(), uuid.New(), uuid.New()
+	name, reason, above, version := "approve", "a 'quoted', {odd} \\ reason\nNULL", "waf.zones", int32(
+		7,
+	)
+	full := sampleEntry(tenant, ActionCustom)
+	full.TransitionAction, full.Reason, full.ActorUserID = &name, &reason, &actor
+	full.ParentEntity, full.ParentID, full.VersionAfter = &above, &parent, &version
+	full.Diff = JsonObject{"note": json.RawMessage(`{"before":null,"after":"NULL, \"x\" 1.50"}`)}
+	empty := sampleEntry(tenant, ActionDelete)
+	empty.Diff, empty.ActorUserID, empty.VersionAfter, empty.Reason = nil, nil, nil, nil
+	for _, e := range []Entry{full, empty, sampleEntry(tenant, ActionCreate)} {
+		require.NoError(t, Enqueue(ctx, pool, e))
+	}
+
+	n, err := Drain(ctx, pool, s, 100)
+	require.NoError(t, err)
+	assert.Equal(t, 3, n)
+	assert.Zero(t, pendingCount(t, s))
+	rep, err := s.VerifyChain(ctx, tenant)
+	require.NoError(t, err)
+	assert.True(t, rep.OK, "%+v", rep)
+	assert.EqualValues(t, 3, rep.HeadSeq)
+
+	rows, err := s.Search(ctx, tenant, SearchQuery{})
+	require.NoError(t, err)
+	bySeq := map[int64]Row{}
+	for _, row := range rows {
+		bySeq[*row.Seq] = row
+	}
+	got := bySeq[1]
+	assert.Equal(t, "action", got.Action)
+	assert.Equal(t, []any{name, reason, actor, above, parent, version}, []any{
+		*got.TransitionAction,
+		*got.Reason,
+		*got.ActorUserID,
+		*got.ParentEntity,
+		*got.ParentID,
+		*got.VersionAfter,
+	})
+	assert.JSONEq(t, string(full.Diff["note"]), string(diffField(t, got, "note")))
+	assert.Equal(t, "delete", bySeq[2].Action)
+	assert.Nil(t, bySeq[2].ActorUserID)
+	assert.Equal(t, "create", bySeq[3].Action)
+}
+
+func diffField(t *testing.T, row Row, field string) json.RawMessage {
+	t.Helper()
+	var diff JsonObject
+	require.NoError(t, json.Unmarshal(row.Diff, &diff))
+	return diff[field]
+}
+
+// Two drains that took the same rows: whoever comes second finds them marked.
+func TestMovingEntriesThatSomebodyElseMovedChangesNothing(t *testing.T) {
+	pool := testPool(t)
+	s := NewPostgresStore(pool)
+	ctx := context.Background()
+	tenant := uuid.New()
+	for range 3 {
+		require.NoError(t, Enqueue(ctx, pool, sampleEntry(tenant, ActionUpdate)))
+	}
+	taken, err := takePending(ctx, pool, 10)
+	require.NoError(t, err)
+	require.Len(t, taken, 3)
+	for range 2 {
+		moved, err := s.Move(ctx, pool, tenant, taken, true)
+		require.NoError(t, err)
+		assert.True(t, moved)
+	}
+	rep, err := s.VerifyChain(ctx, tenant)
+	require.NoError(t, err)
+	assert.True(t, rep.OK, "%+v", rep)
+	assert.EqualValues(t, 3, rep.HeadSeq)
+}

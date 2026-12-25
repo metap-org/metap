@@ -10,6 +10,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **Tạo nhiều bản ghi một lượt, `action.Creator` và `Service.CreateAll`:** ghi các bản ghi đi cùng nhau, có thể của nhiều entity, trong một lần gửi tới Postgres: được hết hoặc không được gì. Mỗi bản ghi vẫn qua đủ kiểm tra quyền, dữ liệu, sự kiện và lịch sử như `Create`. Nơi gọi tự đặt id bằng
+  `action.NewID()` (tăng theo thời gian, nên index ghi nối đuôi) để bản ghi này trỏ tới bản ghi kia, và không nhận lại bản ghi. Đây là interface riêng, không thuộc `Backend`: lớp bọc `Backend` để chặn `Create` sẽ không vô tình cho lọt đường này.
 - **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. `{"-createdAt"}` đứng một mình cũng được, cho danh sách không lọc. Trước đây không index nào có cả hai, nên
   Postgres đọc và sắp xếp mọi bản ghi của một shop chỉ để hiện 20 dòng. Index này thay cho index riêng của cột đầu. Entity không khai báo thì không có migration mới. API mới: `metadata.EntityIndex`, `IndexField`.
 - **`PERMISSION_CHANGES_AT_ONCE` (mặc định tắt):** role hay policy đổi ở tiến trình nào thì cũng có hiệu lực ngay từ request đăng nhập kế tiếp ở mọi tiến trình, thay vì hết `ROLE_CACHE_TTL_SECONDS` hay
@@ -91,6 +93,8 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Lịch sử được ghi theo lô:** cả lô entry vào chuỗi băm bằng một câu SQL thay vì một câu cho mỗi entry, và hàng chờ trong outbox bị xóa ngay trong transaction đó thay vì đánh dấu rồi dọn sau. Hai tiến trình lấy trùng hàng không còn làm việc thừa. Chuỗi băm và cách kiểm tra không đổi. Tenant có lịch sử nằm
+  ở database khác với outbox vẫn đi đường cũ. Id của hàng outbox (cũng là id của entry) giờ tăng theo thời gian. API mới: `PostgresStore.Move`, `outbox.NoteWritten`.
 - **Hai tiến trình cùng đánh dấu một loạt dòng outbox không còn khóa chéo nhau** (`deadlock detected` trong log của Postgres; không mất gì vì bên bị hủy làm lại). Việc chuyển sang hàng đợi cũng được đánh dấu cả loạt thay vì
   từng dòng. API mới: `outbox.MarkDone`.
 - **Chuyển entry lịch sử từ outbox sang chuỗi hash tốn ít hơn:** không còn tìm trước xem entry đã có chưa. Câu đó phải lập kế hoạch trên phân vùng của mọi tháng, mỗi lần một lượt. Entry gửi hai lần vẫn chỉ được ghi một lần.
