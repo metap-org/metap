@@ -88,7 +88,7 @@ func (s *Service) List(
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	page, err := queryRecords(ctx, tx, entity.Name, sql, query.ArgsOf(planned.Params))
+	page, err := queryRecords(ctx, tx, entity.Name, sql, query.ArgsFor(sql, planned.Params))
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -101,7 +101,8 @@ func (s *Service) List(
 			entity.TableName,
 			planned.CountWhereSQL,
 		)
-		if err := tx.QueryRow(ctx, countSQL, query.ArgsOf(planned.Params)...).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, countSQL, query.ArgsFor(countSQL, planned.Params)...).
+			Scan(&n); err != nil {
 			return ListResult{}, err
 		}
 		total = &n

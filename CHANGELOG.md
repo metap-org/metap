@@ -105,6 +105,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Tìm kiếm chậm trên bảng lớn:** danh sách và thống kê có tìm theo chữ (`search`, lọc trường tìm được, `~` của JQL) giờ được Postgres lập kế hoạch lại cho từng chữ. Trước đây câu lệnh chuẩn bị sẵn dùng một kế hoạch chung, nên tìm một chữ hiếm đọc cả bảng dù đã có index: 1 giây với một triệu dòng, nay vài mili giây.
 - **`metap_jobs_total` hiện 0 ngay từ đầu** cho mỗi loại việc tiến trình nhận làm, nên lỗi đầu tiên cũng là một lần tăng đối với cảnh báo.
 - **Dòng log `internal error` có `request_id`**, trùng với `requestId` mà client nhận được. Trước đây không biết lỗi thuộc request nào.
 - **Việc của tenant có database vừa mất kết nối chạy lại sớm hơn:** hàng đợi hỏi lại sau 1 giây rồi giãn dần tới 15 giây, thay vì luôn 15 giây. Database mất vài giây thì việc trễ vài giây, không còn tới nửa phút.

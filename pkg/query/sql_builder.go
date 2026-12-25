@@ -5,8 +5,11 @@ package query
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/metap-org/metap/pkg/metadata"
 )
 
@@ -86,6 +89,17 @@ func (v BindValue) Arg() any {
 // IsUUID reports whether this param was bound via UUIDBind — used by tests to confirm a
 // comparison picked the native UUID binding rather than a text one.
 func (v BindValue) IsUUID() bool { return v.kind == bindUUID }
+
+// ArgsFor is ArgsOf for a statement of this package. When it looks for a piece of text, Postgres plans it anew for each text.
+// A prepared statement gets one plan for all texts, which for a text that is rare reads the whole table and not the
+// index for the search.
+func ArgsFor(sql string, params []BindValue) []any {
+	args := ArgsOf(params)
+	if strings.Contains(sql, " ILIKE $") || strings.Contains(sql, "plainto_tsquery(") {
+		return append([]any{pgx.QueryExecModeCacheDescribe}, args...)
+	}
+	return args
+}
 
 // ArgsOf converts an ordered []BindValue into the []any pgx expects for Query/QueryRow/Exec.
 func ArgsOf(params []BindValue) []any {
