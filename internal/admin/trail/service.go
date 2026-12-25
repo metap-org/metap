@@ -7,6 +7,7 @@ package trail
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -22,6 +23,11 @@ import (
 type TrailRepository interface {
 	Search(ctx context.Context, tenant uuid.UUID, q audit.SearchQuery) ([]audit.Row, error)
 	VerifyChain(ctx context.Context, tenant uuid.UUID) (audit.ChainReport, error)
+}
+
+// archivedTrail is a repository whose old entries can be elsewhere.
+type archivedTrail interface {
+	ArchivedBefore(ctx context.Context, tenant uuid.UUID) (*time.Time, error)
 }
 
 type Service struct{ repo TrailRepository }
@@ -56,6 +62,15 @@ func (s *Service) Search(
 	}
 	rows, next := page(rows, q.Limit)
 	resp := &SearchAuditResponse{NextCursor: next}
+	if old, ok := s.repo.(archivedTrail); ok && next == "" {
+		at, err := old.ArchivedBefore(ctx, c.Tenant)
+		if err != nil {
+			return nil, err
+		}
+		if at != nil {
+			resp.ArchivedBefore = at.UTC().Format(time.RFC3339)
+		}
+	}
 	for _, r := range rows {
 		resp.Entries = append(resp.Entries, View(r))
 	}
@@ -78,6 +93,7 @@ func (s *Service) Verify(ctx context.Context) (*AuditChainReport, error) {
 	return &AuditChainReport{
 		Ok:        rep.OK,
 		Checked:   rep.Checked,
+		Archived:  rep.Archived,
 		BrokenSeq: rep.BrokenSeq,
 		Reason:    rep.Reason,
 		HeadSeq:   rep.HeadSeq,

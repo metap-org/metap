@@ -32,11 +32,15 @@ type AuditEntry struct {
 type SearchAuditResponse struct {
 	Entries    []*AuditEntry `json:"entries"    required:"false"`
 	NextCursor string        `json:"nextCursor" required:"false"`
+	// On the last page: entries up to this time may be missing, as old ones are only in the archive.
+	ArchivedBefore string `json:"archivedBefore" required:"false"`
 }
 
 type AuditChainReport struct {
 	Ok      bool  `json:"ok"      required:"false"`
 	Checked int64 `json:"checked" required:"false"`
+	// Entries before those that are in the archive and were not checked here.
+	Archived int64 `json:"archived" required:"false"`
 	// The first position that does not verify, and why: "gap", "prev_hash", "hash" or "head".
 	BrokenSeq int64  `json:"brokenSeq" required:"false"`
 	Reason    string `json:"reason"    required:"false"`

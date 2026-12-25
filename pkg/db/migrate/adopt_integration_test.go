@@ -106,7 +106,7 @@ func TestAdoptingADatabaseAt0073ReplacesTheLedgerAndTouchesNoSchema(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(
 		t,
-		[]int64{104, 105, 106, 107},
+		[]int64{104, 105, 106, 107, 108},
 		applied.Applied,
 		"only what came after the squash is pending",
 	)
@@ -169,5 +169,5 @@ func TestAdoptLeavesANewDatabaseAlone(t *testing.T) {
 	result, err := migrate.Adopt(context.Background(), pool, migrations.FS)
 	require.NoError(t, err)
 	assert.False(t, result.Adopted)
-	assert.Equal(t, []int64{100, 101, 102, 103, 104, 105, 106, 107}, versions(t, pool))
+	assert.Equal(t, []int64{100, 101, 102, 103, 104, 105, 106, 107, 108}, versions(t, pool))
 }
