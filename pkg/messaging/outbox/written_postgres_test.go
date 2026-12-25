@@ -4,6 +4,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -52,8 +53,26 @@ func TestOnlyDatabasesWithNewRowsAreLookedAtOften(t *testing.T) {
 	}
 	written.mu.Unlock()
 	require.Empty(t, w.Due(pools))
-	Found(two)
+	Looked(two, 1, nil)
 	require.Equal(t, []*pgxpool.Pool{two}, w.Due(pools))
+
+	// One that cannot be read is looked at again soon, also by the other drains.
+	written.mu.Lock()
+	clear(written.last)
+	written.mu.Unlock()
+	other := Watch{Idle: time.Hour}
+	other.Due(pools)
+	Looked(two, 0, errors.New("no database"))
+	require.Empty(t, w.Due(pools))
+	time.Sleep(firstPause)
+	require.Equal(t, []*pgxpool.Pool{two}, w.Due(pools))
+	Looked(two, 0, errors.New("no database"))
+	time.Sleep(firstPause)
+	require.Empty(t, w.Due(pools), "the pause grows")
+	time.Sleep(firstPause)
+	require.Equal(t, []*pgxpool.Pool{two}, w.Due(pools))
+	Looked(two, 0, nil)
+	require.Equal(t, []*pgxpool.Pool{two}, other.Due(pools))
 
 	// A pool that was closed and opened again is looked at once.
 	written.mu.Lock()

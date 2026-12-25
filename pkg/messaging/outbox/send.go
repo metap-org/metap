@@ -142,9 +142,7 @@ func RunSend(
 		if sent > 0 {
 			broker.worked()
 		}
-		if err != nil || sent > 0 {
-			Found(pool)
-		}
+		Looked(pool, sent, err)
 		return err == nil && sent >= batch
 	})
 }

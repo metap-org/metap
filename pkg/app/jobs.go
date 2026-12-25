@@ -68,6 +68,7 @@ func startJobs(
 		Slots:    slots,
 		Ended:    ended,
 		Ready:    ready,
+		Lease:    time.Duration(env.Int("JOBS_LEASE_SECONDS", 60)) * time.Second,
 	}, make(chan struct{})
 	if len(schedules) > 0 {
 		go queue.RunSchedules(ctx, pool, schedules, tenants)

@@ -283,15 +283,13 @@ func RunDrain(
 ) {
 	outbox.Rounds(ctx, pools, poll, func(limited context.Context, p *pgxpool.Pool) bool {
 		n, err := drain(limited, p, rec, batch, tryGroup)
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.Error("draining audit entries", standard.LogError, err)
-			}
+		if ctx.Err() != nil {
 			return false
 		}
-		if n > 0 {
-			outbox.Found(p)
+		if err != nil {
+			slog.Error("draining audit entries", standard.LogError, err)
 		}
-		return n >= batch
+		outbox.Looked(p, n, err)
+		return err == nil && n >= batch
 	})
 }
