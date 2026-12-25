@@ -320,11 +320,24 @@ func TestAJobWaitsForItsTenant(t *testing.T) {
 	runOne(t, w, false)
 	require.Equal(t, []uuid.UUID{fine}, done)
 	require.Equal(t, 1, asked, "the second job did not ask again")
-	var waiting int
-	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM meta_queue_jobs
-		WHERE status = 'queued' AND attempts = 0 AND available_at > now() + interval '10 seconds'
-			AND last_error <> ''`).Scan(&waiting))
+	waits := func() (count int, longest float64) {
+		require.NoError(
+			t,
+			db.QueryRow(t.Context(), `SELECT count(*), extract(epoch FROM max(available_at) - now())::float8
+			FROM meta_queue_jobs WHERE status = 'queued' AND attempts = 0 AND last_error <> ''`).
+				Scan(&count, &longest),
+		)
+		return count, longest
+	}
+	waiting, longest := waits()
 	require.Equal(t, 2, waiting)
+	require.LessOrEqual(t, longest, 1.0, "a short outage is over soon")
+	time.Sleep(1100 * time.Millisecond)
+	runOne(t, w, true)
+	runOne(t, w, true)
+	require.Equal(t, 2, asked)
+	_, longest = waits()
+	require.Greater(t, longest, 1.0, "the pause grows")
 
 	// After a day it is the handler's turn to say what is wrong.
 	_, err := db.Exec(t.Context(),

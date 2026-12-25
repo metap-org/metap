@@ -10,6 +10,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **`JOBS_LEASE_SECONDS` (mặc định 60 như cũ):** tiến trình chết đột ngột thì việc nó đang làm nằm chờ chừng này giây rồi tiến trình khác nhận lại. Sản phẩm có việc ngắn mà gấp thì đặt thấp hơn. Tiến trình còn sống gia hạn ba lần trong khoảng đó.
 - **Tạo nhiều bản ghi một lượt, `action.Creator` và `Service.CreateAll`:** ghi các bản ghi đi cùng nhau, có thể của nhiều entity, trong một lần gửi tới Postgres: được hết hoặc không được gì. Mỗi bản ghi vẫn qua đủ kiểm tra quyền, dữ liệu, sự kiện và lịch sử như `Create`. Nơi gọi tự đặt id bằng
   `action.NewID()` (tăng theo thời gian, nên index ghi nối đuôi) để bản ghi này trỏ tới bản ghi kia, và không nhận lại bản ghi. Đây là interface riêng, không thuộc `Backend`: lớp bọc `Backend` để chặn `Create` sẽ không vô tình cho lọt đường này.
 - **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. `{"-createdAt"}` đứng một mình cũng được, cho danh sách không lọc. Trước đây không index nào có cả hai, nên
@@ -93,6 +94,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **Việc của tenant có database vừa mất kết nối chạy lại sớm hơn:** hàng đợi hỏi lại sau 1 giây rồi giãn dần tới 15 giây, thay vì luôn 15 giây. Database mất vài giây thì việc trễ vài giây, không còn tới nửa phút.
 - **Lịch sử được ghi theo lô:** cả lô entry vào chuỗi băm bằng một câu SQL thay vì một câu cho mỗi entry, và hàng chờ trong outbox bị xóa ngay trong transaction đó thay vì đánh dấu rồi dọn sau. Hai tiến trình lấy trùng hàng không còn làm việc thừa. Chuỗi băm và cách kiểm tra không đổi. Tenant có lịch sử nằm
   ở database khác với outbox vẫn đi đường cũ. Id của hàng outbox (cũng là id của entry) giờ tăng theo thời gian. API mới: `PostgresStore.Move`, `outbox.NoteWritten`.
 - **Hai tiến trình cùng đánh dấu một loạt dòng outbox không còn khóa chéo nhau** (`deadlock detected` trong log của Postgres; không mất gì vì bên bị hủy làm lại). Việc chuyển sang hàng đợi cũng được đánh dấu cả loạt thay vì

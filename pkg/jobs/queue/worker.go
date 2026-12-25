@@ -88,12 +88,15 @@ type Worker struct {
 // absence is why a tenant was not ready, and until when nobody asks again.
 type absence struct {
 	cause error
+	pause time.Duration
 	until time.Time
 }
 
 const (
-	// awayPause is how long a tenant that is not ready is left alone.
-	awayPause = 15 * time.Second
+	// awayPause is the longest that a tenant that is not ready is left alone. It is firstPause at first and then
+	// doubles, so that a short outage is over soon for its jobs too.
+	awayPause  = 15 * time.Second
+	firstPause = time.Second
 	// closedPause is the longest pause of a job whose tenant is closed.
 	closedPause = 15 * time.Minute
 	// readyLimit is how long Ready can take. It keeps a slot from the jobs of others.
@@ -254,7 +257,8 @@ func (w *Worker) absent(ctx context.Context, tenant uuid.UUID) error {
 	w.mu.Lock()
 	known := w.away[tenant]
 	w.mu.Unlock()
-	if time.Now().Before(known.until) {
+	asked := time.Now()
+	if asked.Before(known.until) {
 		return known.cause
 	}
 	ctx, cancel := context.WithTimeout(ctx, readyLimit)
@@ -269,10 +273,12 @@ func (w *Worker) absent(ctx context.Context, tenant uuid.UUID) error {
 	if w.away == nil {
 		w.away = map[uuid.UUID]absence{}
 	}
-	w.away[tenant] = absence{
-		cause: err,
-		until: time.Now().Add(awayPause),
+	// Another slot may have asked at the same time, and that is one answer.
+	if now := w.away[tenant]; now.until.After(asked) {
+		return err
 	}
+	pause := min(max(2*known.pause, firstPause), awayPause)
+	w.away[tenant] = absence{cause: err, pause: pause, until: time.Now().Add(pause)}
 	slog.Warn("the jobs of a tenant cannot run now",
 		standard.LogTenantID, tenant, standard.LogError, err)
 	return err
@@ -280,7 +286,9 @@ func (w *Worker) absent(ctx context.Context, tenant uuid.UUID) error {
 
 // postpone puts a job back whose tenant is not ready: the attempt does not count.
 func (w *Worker) postpone(ctx context.Context, job Job, cause error) error {
-	pause := awayPause
+	w.mu.Lock()
+	pause := max(time.Until(w.away[job.Tenant].until), 100*time.Millisecond)
+	w.mu.Unlock()
 	if errors.Is(cause, ErrTenantClosed) {
 		// It can stay closed for weeks, with many jobs.
 		pause = min(max(time.Since(job.asked)/10, awayPause), closedPause)

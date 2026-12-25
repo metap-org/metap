@@ -101,7 +101,8 @@ type Options struct {
 	// Jobs, if set, returns the handlers of the long jobs this service does (pkg/jobs/queue), by kind.
 	// JOBS_SLOTS is how many run at once in this process (default 1, 0 = none here, another process of the
 	// service does them). JOBS_KINDS keeps kinds apart: "a,b" does only these here, "-a,-b" all others.
-	// Jobs of a kind that no process handles wait.
+	// Jobs of a kind that no process handles wait. JOBS_LEASE_SECONDS is how long the jobs of a process that crashed
+	// stay with it, until another one takes them (default 60). A live one renews them three times in that time.
 	Jobs func(state *web.State) (map[string]queue.Handler, error)
 
 	// Schedules give every active tenant a job of a kind of Jobs at the times of a cron expression. The processes that
