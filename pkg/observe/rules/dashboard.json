@@ -895,7 +895,7 @@
     {
       "id": 21,
       "type": "timeseries",
-      "title": "Statements take",
+      "title": "Slowest statements",
       "description": "99 of 100 are faster than this. \"service\" is the database of the program, \"tenant\" those of tenants.",
       "datasource": {
         "type": "prometheus",
@@ -910,7 +910,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.99, sum by (service, pool, does, le) (rate(metap_db_statement_seconds_bucket[1m])))",
+          "expr": "topk(5, histogram_quantile(0.99, sum by (service, pool, does, le) (rate(metap_db_statement_seconds_bucket[5m]))))",
           "legendFormat": "{{service}} {{pool}} {{does}}"
         }
       ],
