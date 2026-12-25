@@ -400,7 +400,7 @@ func TestALoadThatBeganBeforeAChangeIsNotKept(t *testing.T) {
 	store = NewMatrixStore(&loaderStore{}, func(context.Context, uuid.UUID) ([]PolicyRow, error) {
 		loads++
 		if loads == 1 {
-			store.InvalidateAll() // somebody changes a policy while it is read
+			store.InvalidateTenant(tenant) // somebody changes a policy while it is read
 		}
 		return nil, nil
 	}, time.Hour).(*MatrixStore)
@@ -409,17 +409,4 @@ func TestALoadThatBeganBeforeAChangeIsNotKept(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, 2, loads)
-}
-
-func TestAWriteThroughTheMatrixIsTold(t *testing.T) {
-	tenant := uuid.New()
-	store := NewMatrixStore(&loaderStore{}, func(context.Context, uuid.UUID) ([]PolicyRow, error) { return nil, nil },
-		time.Hour).(*MatrixStore)
-	var told []uuid.UUID
-	store.OnWrite(func(id uuid.UUID) { told = append(told, id) })
-	_, err := store.CreatePolicy(context.Background(), tenant, NewPolicy{})
-	require.NoError(t, err)
-	require.NoError(t, store.DeletePolicy(context.Background(), tenant, uuid.New()))
-	store.InvalidateTenant(tenant)
-	require.Equal(t, []uuid.UUID{tenant, tenant}, told, "only writes are told, not what is heard")
 }

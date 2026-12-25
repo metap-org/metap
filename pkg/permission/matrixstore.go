@@ -2,6 +2,7 @@ package permission
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -23,8 +24,8 @@ type ContextPolicyLoader func(ctx context.Context, tenantID uuid.UUID) ([]Policy
 //
 // A policy written through this store (CreatePolicy, DeletePolicy, SyncBasicPolicies) drops the
 // tenant's entry at once, so a change applies immediately in this process. A change written any
-// other way, or in another process, applies within the TTL, or in about a second where
-// PERMISSION_CHANGES_DATABASE_URL lets processes tell each other. A failed load is an error, never an
+// other way, or in another process, applies within the TTL, or with the next signed-in request where
+// PERMISSION_CHANGES_AT_ONCE is set. A failed load is an error, never an
 // empty set, so the check fails closed.
 //
 // Every other PolicyStore method goes straight to the wrapped store: record- and field-level
@@ -44,8 +45,6 @@ type MatrixStore struct {
 	snapshots map[uuid.UUID]map[string]snapshotEntry
 	// changes counts the invalidations, so that a read that began before one is not kept after it.
 	changes uint64
-	// onWrite is told of each tenant whose policies were written through this store.
-	onWrite func(tenantID uuid.UUID)
 }
 
 type snapshotEntry struct {
@@ -96,26 +95,6 @@ func (m *MatrixStore) InvalidateTenant(tenantID uuid.UUID) {
 	m.mu.Unlock()
 }
 
-// InvalidateAll drops the matrix of every tenant.
-func (m *MatrixStore) InvalidateAll() {
-	m.mu.Lock()
-	clear(m.tenants)
-	clear(m.snapshots)
-	m.changes++
-	m.mu.Unlock()
-}
-
-// OnWrite has fn told of each write of policies through this store, for other processes that hold them.
-// Call it before the store is used.
-func (m *MatrixStore) OnWrite(fn func(tenantID uuid.UUID)) { m.onWrite = fn }
-
-func (m *MatrixStore) written(tenantID uuid.UUID) {
-	m.InvalidateTenant(tenantID)
-	if m.onWrite != nil {
-		m.onWrite(tenantID)
-	}
-}
-
 // CacheSnapshots makes LoadAllPolicies answer from memory for the same TTL. Without it every read and
 // write of a record asks the database for the policies of its entity. With it a record- or field-level
 // policy that another process changed applies here within the TTL, no longer at once, so it is for a
@@ -161,13 +140,14 @@ func (m *MatrixStore) entry(ctx context.Context, tenantID uuid.UUID) (*matrixEnt
 	if e := m.fresh(tenantID); e != nil {
 		return e, nil
 	}
-	v, err, _ := m.group.Do(tenantID.String(), func() (any, error) {
+	m.mu.Lock()
+	changes := m.changes
+	m.mu.Unlock()
+	// Nobody who asks after a change waits for a load that began before it.
+	v, err, _ := m.group.Do(fmt.Sprintf("%s/%d", tenantID, changes), func() (any, error) {
 		if e := m.fresh(tenantID); e != nil {
 			return e, nil
 		}
-		m.mu.Lock()
-		changes := m.changes
-		m.mu.Unlock()
 		rows, err := m.load(ctx, tenantID)
 		if err != nil {
 			return nil, err
@@ -224,13 +204,13 @@ func (m *MatrixStore) CreatePolicy(
 			Effect:    effect,
 		},
 	)
-	m.written(tenantID)
+	m.InvalidateTenant(tenantID)
 	return row, err
 }
 
 func (m *MatrixStore) DeletePolicy(ctx context.Context, tenantID, id uuid.UUID) error {
 	err := m.PolicyStore.DeletePolicy(ctx, tenantID, id)
-	m.written(tenantID)
+	m.InvalidateTenant(tenantID)
 	return err
 }
 
@@ -242,6 +222,6 @@ func (m *MatrixStore) SyncBasicPolicies(
 	createdBy *uuid.UUID,
 ) ([]PolicyRow, error) {
 	rows, err := m.PolicyStore.SyncBasicPolicies(ctx, tenantID, entity, grants, createdBy)
-	m.written(tenantID)
+	m.InvalidateTenant(tenantID)
 	return rows, err
 }

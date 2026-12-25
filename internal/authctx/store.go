@@ -49,7 +49,11 @@ type Held struct {
 }
 
 // PgAuthContextRepository reads the shared identity database and, through the router, the tenant's own.
-type PgAuthContextRepository struct{ router *tenancy.Router }
+type PgAuthContextRepository struct {
+	router *tenancy.Router
+	// versions is nil unless the caches follow the changes in the database.
+	versions *Versions
+}
 
 // PgAuthContextRepository is checked against the interface at compile time.
 var _ AuthContextRepository = (*PgAuthContextRepository)(nil)
@@ -78,14 +82,16 @@ func (s *PgAuthContextRepository) CheckLogin(
 	issuedAt *time.Time,
 	now time.Time,
 ) error {
-	return identity.CheckLogin(
-		tenantctx.With(ctx, tenant),
-		s.router.IdentityDB(),
-		member,
-		session,
-		issuedAt,
-		now,
-	)
+	ctx, db := tenantctx.With(ctx, tenant), s.router.IdentityDB()
+	if s.versions == nil {
+		return identity.CheckLogin(ctx, db, member, session, issuedAt, now)
+	}
+	version, err := identity.CheckLoginAndVersion(ctx, db, member, session, issuedAt, now)
+	if err != nil {
+		return err
+	}
+	s.versions.seen(tenant, version)
+	return nil
 }
 
 func (s *PgAuthContextRepository) ResolveAPIKey(

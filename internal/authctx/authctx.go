@@ -6,7 +6,9 @@ package authctx
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,6 +97,11 @@ type callerRoles struct {
 type RolesCache struct {
 	cache *gocache.Cache
 	group singleflight.Group
+
+	// changes counts the invalidations: a read that began before one is not kept, and nobody who asks
+	// after it waits for such a read.
+	mu      sync.Mutex
+	changes uint64
 }
 
 // NewRolesCache returns a cache holding roles for ttl; a ttl of zero or less returns nil, which
@@ -118,7 +125,10 @@ func (c *RolesCache) get(
 	if v, ok := c.cache.Get(key); ok {
 		return v.(callerRoles).clone(), nil
 	}
-	v, err, _ := c.group.Do(key, func() (any, error) {
+	c.mu.Lock()
+	changes := c.changes
+	c.mu.Unlock()
+	v, err, _ := c.group.Do(fmt.Sprintf("%s/%d", key, changes), func() (any, error) {
 		if v, ok := c.cache.Get(key); ok {
 			return v.(callerRoles), nil
 		}
@@ -126,7 +136,11 @@ func (c *RolesCache) get(
 		if err != nil {
 			return callerRoles{}, err
 		}
-		c.cache.SetDefault(key, r)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.changes == changes {
+			c.cache.SetDefault(key, r)
+		}
 		return r, nil
 	})
 	if err != nil {
@@ -140,14 +154,10 @@ func (c *RolesCache) Invalidate(tenantID, userID uuid.UUID) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changes++
 	c.cache.Delete(tenantID.String() + "/" + userID.String())
-}
-
-// InvalidateAll drops everything that is cached.
-func (c *RolesCache) InvalidateAll() {
-	if c != nil {
-		c.cache.Flush()
-	}
 }
 
 // InvalidateTenant drops every cached member of one tenant (a scope went away, so any member's scoped
@@ -156,6 +166,9 @@ func (c *RolesCache) InvalidateTenant(tenantID uuid.UUID) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changes++
 	prefix := tenantID.String() + "/"
 	for key := range c.cache.Items() {
 		if strings.HasPrefix(key, prefix) {

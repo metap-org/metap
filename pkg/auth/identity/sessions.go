@@ -141,31 +141,68 @@ func CheckLogin(
 	issuedAt *time.Time,
 	now time.Time,
 ) error {
+	_, err := checkLogin(
+		ctx,
+		db,
+		memberID,
+		sessionID,
+		issuedAt,
+		now,
+		loginColumns+`, 0::bigint`+loginTables,
+	)
+	return err
+}
+
+// CheckLoginAndVersion is CheckLogin that also reads how often the roles and policies in this database
+// changed (meta_permission_version, platform migration 0107).
+func CheckLoginAndVersion(
+	ctx context.Context,
+	db DBTX,
+	memberID, sessionID uuid.UUID,
+	issuedAt *time.Time,
+	now time.Time,
+) (int64, error) {
+	return checkLogin(ctx, db, memberID, sessionID, issuedAt, now,
+		loginColumns+`, coalesce((SELECT version FROM meta_permission_version), 0)`+loginTables)
+}
+
+const (
+	loginColumns = `SELECT u.status, u.deleted_at, u.sessions_revoked_at, s.last_seen_at, s.revoked_at`
+	loginTables  = ` FROM (SELECT $1::uuid AS member, $2::uuid AS session) t
+		LEFT JOIN meta_users u ON u.id = t.member
+		LEFT JOIN meta_sessions s ON s.id = t.session AND s.member_id = t.member`
+)
+
+func checkLogin(
+	ctx context.Context,
+	db DBTX,
+	memberID, sessionID uuid.UUID,
+	issuedAt *time.Time,
+	now time.Time,
+	sql string,
+) (int64, error) {
 	var (
+		changes                   int64
 		status                    *string
 		deleted, revoked          *time.Time
 		sessionSeen, sessionEnded *time.Time
 	)
-	err := db.QueryRow(ctx, `SELECT u.status, u.deleted_at, u.sessions_revoked_at, s.last_seen_at, s.revoked_at
-		FROM (SELECT $1::uuid AS member, $2::uuid AS session) t
-		LEFT JOIN meta_users u ON u.id = t.member
-		LEFT JOIN meta_sessions s ON s.id = t.session AND s.member_id = t.member`,
-		memberID, sessionID).
-		Scan(&status, &deleted, &revoked, &sessionSeen, &sessionEnded)
+	err := db.QueryRow(ctx, sql, memberID, sessionID).
+		Scan(&status, &deleted, &revoked, &sessionSeen, &sessionEnded, &changes)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// No row in meta_users is not a person, as in CheckSession.
 	if status != nil {
 		if err := mayGoOn(*status, deleted, revoked, issuedAt); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if sessionSeen == nil || sessionEnded != nil {
-		return ErrSessionEnded
+		return 0, ErrSessionEnded
 	}
 	if !sessionSeen.Before(now.Add(-SessionTouchEvery)) {
-		return nil
+		return changes, nil
 	}
 	// The condition again: other requests of the same session may do this at the same moment.
 	_, err = db.Exec(
@@ -175,7 +212,7 @@ func CheckLogin(
 		now,
 		now.Add(-SessionTouchEvery),
 	)
-	return err
+	return changes, err
 }
 
 // ExtendSession moves a session's expiry when its token was renewed.

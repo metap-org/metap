@@ -230,9 +230,10 @@ func pgResolver(
 	registry *atomic.Pointer[metadata.MetadataRegistry],
 	attrs *ContextAttributesCache,
 	roles *RolesCache,
+	versions *Versions,
 ) *Resolver {
 	return &Resolver{
-		AuthContextRepository: NewPgAuthContextRepository(router),
+		AuthContextRepository: &PgAuthContextRepository{router: router, versions: versions},
 		AuthContextEntity:     authContextEntity,
 		Registry:              registry,
 		Attributes:            attrs,
@@ -246,6 +247,8 @@ type Sources struct {
 	Metadata          *atomic.Pointer[metadata.MetadataRegistry]
 	Attributes        *ContextAttributesCache
 	Roles             *RolesCache
+	// Versions, when set, ends what Roles and the policy store hold with the request after a change.
+	Versions *Versions
 }
 
 // ResolveRequestContext is Resolver.Context over the Postgres store, or Resolver.LoginContext when the token
@@ -267,6 +270,7 @@ func ResolveRequestContext(
 		metadataRegistry,
 		contextAttributesCache,
 		rolesCache,
+		from.Versions,
 	)
 	if sessionID == nil {
 		return resolver.Context(ctx, tenantID, userID, functionID, issuedAt)
@@ -297,5 +301,6 @@ func ResolveAPIKeyContext(
 		metadataRegistry,
 		contextAttributesCache,
 		rolesCache,
+		from.Versions,
 	).APIKey(ctx, token, now)
 }

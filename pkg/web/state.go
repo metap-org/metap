@@ -104,6 +104,9 @@ type State struct {
 	// request. The session check is never cached. NewState leaves it nil; pkg/app sets it from
 	// ROLE_CACHE_TTL_SECONDS (default 45).
 	RolesCache *authctx.RolesCache
+	// PermissionVersions ends what RolesCache and the policy store hold with the next request after a
+	// change. Nil: after their TTL. pkg/app sets it for PERMISSION_CHANGES_AT_ONCE.
+	PermissionVersions *authctx.Versions
 
 	Config *config.Store
 	// Mailer sends invitation and password-reset emails (roadmap 113 P2); nil sends none.
