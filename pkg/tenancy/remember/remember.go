@@ -106,8 +106,16 @@ func (a *Answers[V]) refresh(
 			return none, err
 		}
 		if !got.away {
-			slog.Warn("going on with the last known answer", "key", key, "until", got.end,
-				standard.LogError, err)
+			slog.WarnContext(
+				ctx,
+				"going on with the last known answer",
+				"key",
+				key,
+				"until",
+				got.end,
+				standard.LogError,
+				err,
+			)
 		}
 		got.away, got.fresh = true, now.Add(askAgain)
 		if got.fresh.After(got.end) {

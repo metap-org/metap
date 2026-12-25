@@ -84,7 +84,7 @@ func ServeContext(ctx context.Context, server *http.Server, shutdownTimeout time
 	ApplyServerDefaults(server)
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", server.Addr)
+		slog.InfoContext(ctx, "listening", "addr", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

@@ -57,7 +57,7 @@ func (b *RabbitEventBus) Publish(ctx context.Context, topic string, payload json
 	if err != nil {
 		return err
 	}
-	slog.Debug("published event", "topic", topic)
+	slog.DebugContext(ctx, "published event", "topic", topic)
 	return nil
 }
 
@@ -89,7 +89,14 @@ func (b *RabbitEventBus) Subscribe(
 	if err != nil {
 		return nil, err
 	}
-	slog.Info("subscribed", standard.LogQueue, queue, standard.LogRoutingKey, routingKey)
+	slog.InfoContext(
+		ctx,
+		"subscribed",
+		standard.LogQueue,
+		queue,
+		standard.LogRoutingKey,
+		routingKey,
+	)
 
 	out := make(chan *ConsumedEvent)
 	go forward(ctx, ch, queue, deliveries, out)
@@ -149,7 +156,8 @@ func forward(
 	for delivery := range deliveries {
 		var payload json.RawMessage
 		if err := json.Unmarshal(delivery.Body, &payload); err != nil {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"dropping malformed message, routed to dead-letter queue",
 				standard.LogQueue,
 				queue,

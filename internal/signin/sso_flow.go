@@ -173,7 +173,14 @@ func (s *Service) OIDCCallback(
 	cfg.RedirectURI = s.oidcRedirectURI()
 	who, err := sso.OidcVerifyCallback(ctx, cfg, secret, req.Code, st.Nonce, st.PKCEVerifier)
 	if err != nil {
-		slog.Warn("sso callback verification failed", "tenant_id", st.Tenant, "error", err)
+		slog.WarnContext(
+			ctx,
+			"sso callback verification failed",
+			"tenant_id",
+			st.Tenant,
+			"error",
+			err,
+		)
 		return nil, errSSOUnverified()
 	}
 	g, err := s.FinishSSO(ctx, st.Tenant, SSOPolicy{
@@ -205,7 +212,14 @@ func (s *Service) samlProvider(
 	}
 	sp, err := cfg.ServiceProvider(sso.SamlURLsFor(s.publicURL, tenant))
 	if err != nil {
-		slog.Error("saml: building the service provider", "tenant_id", tenant, "error", err)
+		slog.ErrorContext(
+			ctx,
+			"saml: building the service provider",
+			"tenant_id",
+			tenant,
+			"error",
+			err,
+		)
 		return nil, nil, errSSOUnavailable()
 	}
 	return cfg, sp, nil
@@ -232,7 +246,14 @@ func (s *Service) SAMLStart(ctx context.Context, tenant uuid.UUID) (*SSOStart, e
 	relay := sso.NewStateToken()
 	target, requestID, err := sso.StartRedirect(sp, relay)
 	if err != nil {
-		slog.Error("saml: building the sign-in request", "tenant_id", tenant, "error", err)
+		slog.ErrorContext(
+			ctx,
+			"saml: building the sign-in request",
+			"tenant_id",
+			tenant,
+			"error",
+			err,
+		)
 		return nil, errSSOUnreachable()
 	}
 	if err := s.repo.CreateSSOState(ctx, tenant, relay, requestID, "", s.now()); err != nil {
@@ -272,7 +293,14 @@ func (s *Service) SAMLACS(
 	}
 	who, err := cfg.VerifyResponse(sp, samlResponse, st.Nonce)
 	if err != nil {
-		slog.Warn("saml response verification failed", "tenant_id", tenant, "error", err)
+		slog.WarnContext(
+			ctx,
+			"saml response verification failed",
+			"tenant_id",
+			tenant,
+			"error",
+			err,
+		)
 		return nil, errSSOUnverified()
 	}
 	g, err := s.FinishSSO(ctx, tenant, SSOPolicy{

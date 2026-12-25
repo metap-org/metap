@@ -169,7 +169,7 @@ func (s *Service) LoginWebAuthn(
 	}
 	used, err := s.relyingParty(ctx).FinishLogin(u, session, credential)
 	if errors.Is(err, webauthn.ErrCloned) {
-		logCloned(ch.AccountID[:])
+		logCloned(ctx, ch.AccountID[:])
 		return fail()
 	}
 	if errors.Is(err, webauthn.ErrVerification) ||
@@ -183,7 +183,7 @@ func (s *Service) LoginWebAuthn(
 		ctx, ch.AccountID, used.ID, used.SignCount, used.BackupState, now,
 	)
 	if errors.Is(err, identity.ErrStaleSignCount) {
-		logCloned(ch.AccountID[:])
+		logCloned(ctx, ch.AccountID[:])
 		return fail()
 	}
 	if err != nil {

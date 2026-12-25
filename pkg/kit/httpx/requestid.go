@@ -2,9 +2,11 @@ package httpx
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"regexp"
 
+	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/kit/standard"
 )
 
@@ -19,7 +21,8 @@ type requestIDsKey struct{}
 
 // WithRequestIDs makes ids ambient, for work that no HTTP request started here: a call over another protocol, a job.
 func WithRequestIDs(ctx context.Context, ids RequestIDs) context.Context {
-	return context.WithValue(ctx, requestIDsKey{}, ids)
+	ctx = context.WithValue(ctx, requestIDsKey{}, ids)
+	return logs.With(ctx, slog.String(standard.LogRequestID, ids.RequestID))
 }
 
 // AttachRequestIDs puts the ids of the current request on an outbound one, so that the service behind logs the same.
@@ -62,7 +65,7 @@ func GenerateRequestIDs(next http.Handler) http.Handler {
 
 		traceCtx := TraceContextFromHeaders(r.Header)
 
-		ctx := context.WithValue(r.Context(), requestIDsKey{}, RequestIDs{
+		ctx := WithRequestIDs(r.Context(), RequestIDs{
 			RequestID: requestID,
 			TraceID:   traceID,
 		})

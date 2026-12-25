@@ -45,7 +45,8 @@ func RunResilientConsumer(ctx context.Context, queue, routingKey string, retryPo
 	for ctx.Err() == nil {
 		bus, events, err := subscribe(ctx, queue, routingKey, retryPolicy, connect)
 		if err != nil {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"event bus not ready, retrying",
 				standard.LogError,
 				err,
@@ -61,7 +62,8 @@ func RunResilientConsumer(ctx context.Context, queue, routingKey string, retryPo
 			continue
 		}
 		if attempt > 0 {
-			slog.Info(
+			slog.InfoContext(
+				ctx,
 				"reconnected to event bus",
 				standard.LogAttempt,
 				attempt,
@@ -100,11 +102,12 @@ func consume(ctx context.Context, queue string, events <-chan *ConsumedEvent, ha
 	for {
 		select {
 		case <-ctx.Done():
-			slog.Info("shutdown signal received, exiting", standard.LogQueue, queue)
+			slog.InfoContext(ctx, "shutdown signal received, exiting", standard.LogQueue, queue)
 			return
 		case event, ok := <-events:
 			if !ok {
-				slog.Warn(
+				slog.WarnContext(
+					ctx,
 					"event stream closed unexpectedly (bus disconnected?), reconnecting",
 					standard.LogQueue,
 					queue,

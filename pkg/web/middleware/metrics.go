@@ -21,6 +21,7 @@ type MetricsRegistry struct {
 	duration      *prometheus.HistogramVec
 	inFlight      prometheus.Gauge
 	reachable     *prometheus.GaugeVec
+	calls         *prometheus.HistogramVec
 }
 
 // UnmatchedRoute is the route label of a request that matched no route (404, 405).
@@ -51,8 +52,12 @@ func NewMetricsRegistry() *MetricsRegistry {
 			Name: "metap_dependency_up",
 			Help: "1 while something that this process needs answers it, such as its database.",
 		}, []string{"name"}),
+		calls: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "metap_call_duration_seconds",
+			Help: "Calls to other services until their answer began, by its status. \"none\" is no answer.",
+		}, []string{"service", "status"}),
 	}
-	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight, m.reachable)
+	reg.MustRegister(m.requestsTotal, m.duration, m.inFlight, m.reachable, m.calls, buildInfo())
 	return m
 }
 

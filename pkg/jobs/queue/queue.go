@@ -11,6 +11,7 @@
 package queue
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/metap-org/metap/pkg/kit/httpx"
+	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/events"
 	"github.com/metap-org/metap/pkg/messaging/outbox"
@@ -39,6 +42,30 @@ type Job struct {
 	lease uuid.UUID
 	// asked is when somebody asked for it.
 	asked time.Time
+	// requestID and traceparent are those of the request that asked for it, empty without one.
+	requestID, traceparent string
+	// about is the record that the job was asked for with, if any.
+	about *uuid.UUID
+}
+
+// around is ctx for the work on the job. Its lines in the log and the calls it makes have the ids of the request that asked for
+// it, or without one the id of the job as that of the request.
+func (j Job) around(ctx context.Context) context.Context {
+	ctx = httpx.WithRequestIDs(ctx, httpx.RequestIDs{RequestID: cmp.Or(j.requestID, j.ID.String())})
+	if trace, ok := httpx.ParseTraceContext(j.traceparent); ok {
+		ctx = httpx.WithTraceContext(ctx, trace)
+	}
+	about := ""
+	if j.about != nil {
+		about = j.about.String()
+	}
+	return logs.With(
+		ctx,
+		slog.String("about", about),
+		slog.String("job", j.ID.String()),
+		slog.String("kind", j.Kind),
+		slog.String(standard.LogTenantID, j.Tenant.String()),
+	)
 }
 
 // Decode reads the payload into out.
@@ -56,6 +83,20 @@ type request struct {
 	Payload json.RawMessage `json:"payload"`
 	// NotBefore is nil for a job that may start at once.
 	NotBefore *time.Time `json:"notBefore,omitempty"`
+	// RequestID and Traceparent are those of the request that asks.
+	RequestID   string `json:"requestId,omitempty"`
+	Traceparent string `json:"traceparent,omitempty"`
+}
+
+// FromContext is for events.Emit, which knows the request.
+func (r request) FromContext(ctx context.Context) any {
+	if ids, ok := httpx.CurrentRequestIDs(ctx); ok {
+		r.RequestID = ids.RequestID
+	}
+	if trace, ok := httpx.CurrentTrace(ctx); ok {
+		r.Traceparent = trace.ToTraceparentHeader()
+	}
+	return r
 }
 
 // EventAt is Event for a job that starts at the given time or soon after it, such as cleaning up what
@@ -113,7 +154,7 @@ func RunMove(
 	outbox.Rounds(ctx, pools, poll, func(limited context.Context, from *pgxpool.Pool) bool {
 		n, err := Move(limited, from, to, batch)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("taking jobs from an outbox", standard.LogError, err)
+			slog.ErrorContext(limited, "taking jobs from an outbox", standard.LogError, err)
 		}
 		if ctx.Err() == nil {
 			outbox.Looked(from, n, err)
@@ -128,7 +169,7 @@ func RunMove(
 func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 	rows, err := from.Query(
 		ctx,
-		`SELECT id, payload FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
+		`SELECT id, payload, aggregate_id FROM meta_outbox_events WHERE published_at IS NULL AND topic = $1 ORDER BY created_at, id LIMIT $2`,
 		outbox.JobTopic,
 		batch,
 	)
@@ -138,19 +179,22 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 	type pending struct {
 		ID      uuid.UUID
 		Payload json.RawMessage
+		About   *uuid.UUID
 	}
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pending])
 	if err != nil {
 		return 0, err
 	}
 	var ids, tenants []uuid.UUID
-	var kinds, payloads []string
+	var about []*uuid.UUID
+	var kinds, payloads, requests, traces []string
 	var starts []*time.Time
 	for _, p := range found {
 		var r request
 		err := json.Unmarshal(p.Payload, &r)
 		if err != nil || r.Tenant == uuid.Nil || r.Kind == "" {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"dropping a job that cannot be read",
 				"outbox_id",
 				p.ID,
@@ -169,7 +213,8 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 		}
 		ids, tenants = append(ids, p.ID), append(tenants, r.Tenant)
 		kinds, payloads = append(kinds, r.Kind), append(payloads, string(r.Payload))
-		starts = append(starts, r.NotBefore)
+		starts, about = append(starts, r.NotBefore), append(about, p.About)
+		requests, traces = append(requests, r.RequestID), append(traces, r.Traceparent)
 	}
 	if len(ids) == 0 {
 		return len(found), nil
@@ -177,10 +222,12 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 	if _, err := to.Exec(
 		ctx,
 		// The age of a job counts from the time that it could start.
-		`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at)
-		SELECT id, tenant, kind, payload::jsonb, greatest(now(), start), greatest(now(), start)
-		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[])
-			WITH ORDINALITY AS asked (id, tenant, kind, payload, start, position)
+		`INSERT INTO meta_queue_jobs (id, tenant_id, kind, payload, created_at, available_at, request_id, traceparent, about)
+		SELECT id, tenant, kind, payload::jsonb, greatest(now(), start), greatest(now(), start),
+			nullif(request, ''), nullif(trace, ''), about
+		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::text[], $7::text[],
+			$8::uuid[])
+			WITH ORDINALITY AS asked (id, tenant, kind, payload, start, request, trace, about, position)
 		ORDER BY position
 		ON CONFLICT (id) DO NOTHING`,
 		ids,
@@ -188,6 +235,9 @@ func Move(ctx context.Context, from, to *pgxpool.Pool, batch int) (int, error) {
 		kinds,
 		payloads,
 		starts,
+		requests,
+		traces,
+		about,
 	); err != nil {
 		return 0, err
 	}

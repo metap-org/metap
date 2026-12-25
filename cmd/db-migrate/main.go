@@ -73,7 +73,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		slog.Info("adopt", "adopted", result.Adopted, "delta_applied", result.Delta)
+		slog.InfoContext(ctx, "adopt", "adopted", result.Adopted, "delta_applied", result.Delta)
 	case "status":
 		if err := migrate.Require(ctx, pool, files); err != nil {
 			return err
@@ -90,7 +90,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return fmt.Errorf("migration failed: %w", err)
 		}
-		slog.Info("done", "applied", result.Applied)
+		slog.InfoContext(ctx, "done", "applied", result.Applied)
 	}
 	return nil
 }
@@ -119,6 +119,6 @@ func rollback(
 	if err != nil {
 		return err
 	}
-	slog.Info("rolled back", "versions", done)
+	slog.InfoContext(ctx, "rolled back", "versions", done)
 	return nil
 }

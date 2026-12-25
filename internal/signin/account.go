@@ -140,7 +140,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	ident, err := s.repo.FindAccountByEmail(ctx, strings.TrimSpace(email))
 	if err != nil {
 		if !errors.Is(err, identity.ErrNotFound) {
-			slog.Error("password reset: looking up identity", standard.LogError, err)
+			slog.ErrorContext(ctx, "password reset: looking up identity", standard.LogError, err)
 		}
 		return
 	}
@@ -149,11 +149,11 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 	}
 	token, err := s.repo.CreatePasswordReset(ctx, ident.ID, now)
 	if err != nil {
-		slog.Error("password reset: issuing link", standard.LogError, err)
+		slog.ErrorContext(ctx, "password reset: issuing link", standard.LogError, err)
 		return
 	}
 	if token == "" {
-		slog.Warn("password reset: hourly limit reached", "user_id", ident.ID)
+		slog.WarnContext(ctx, "password reset: hourly limit reached", "user_id", ident.ID)
 		return
 	}
 	if err := s.mailer.SendPasswordReset(ctx, mail.PasswordReset{
@@ -161,7 +161,14 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
 		Link:      mail.LinkAt(ctx, s.mailer, "/reset-password", token),
 		ExpiresAt: now.Add(identity.PasswordResetTTL),
 	}); err != nil {
-		slog.Error("password reset: sending email", "user_id", ident.ID, standard.LogError, err)
+		slog.ErrorContext(
+			ctx,
+			"password reset: sending email",
+			"user_id",
+			ident.ID,
+			standard.LogError,
+			err,
+		)
 	}
 }
 
@@ -198,7 +205,7 @@ func (s *Service) CancelWorkspaceDeletion(ctx context.Context, token string) err
 			nil,
 		)
 	default:
-		slog.Error("cancel workspace deletion", standard.LogError, err)
+		slog.ErrorContext(ctx, "cancel workspace deletion", standard.LogError, err)
 		return serviceErr(
 			http.StatusInternalServerError,
 			errcode.InternalError,

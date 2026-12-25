@@ -47,7 +47,7 @@ func Run(
 	for {
 		select {
 		case <-ctx.Done():
-			slog.Info("shutdown signal received, exiting")
+			slog.InfoContext(ctx, "shutdown signal received, exiting")
 			_ = bus.Close()
 			return nil
 		default:
@@ -61,7 +61,7 @@ func Run(
 		}
 
 		if !allPublished {
-			slog.Warn("publish failure detected, reconnecting to event bus")
+			slog.WarnContext(ctx, "publish failure detected, reconnecting to event bus")
 			_ = bus.Close()
 			attempt = 0
 			bus, err = connectWithBackoff(ctx, connect, &attempt)
@@ -90,7 +90,8 @@ func connectWithBackoff(
 		if err == nil {
 			return bus, nil
 		}
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"failed to connect to event bus, retrying",
 			standard.LogError,
 			err,
@@ -155,7 +156,8 @@ func publishPending(
 				return false, err
 			}
 		} else {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"failed to publish outbox event, will retry next poll",
 				"outbox_id",
 				row.id,

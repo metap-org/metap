@@ -215,7 +215,8 @@ func (b *Backend) log(
 	})
 	if err != nil {
 		// The store has already changed; undoing it is not possible, so say what was lost.
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"virtual entity write left no audit entry or event",
 			"entity",
 			e.Def.Name,

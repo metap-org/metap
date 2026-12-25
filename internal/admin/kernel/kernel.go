@@ -301,7 +301,8 @@ func WriteAudit(
 	); err != nil {
 		// Best effort by design (this is the path without a Sink), but never silent: a lost
 		// entry shows in the log with what it was about.
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"administrative change was not audited",
 			standard.LogError,
 			err,

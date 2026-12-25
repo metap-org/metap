@@ -420,7 +420,8 @@ func deleteAttachment(w http.ResponseWriter, r *http.Request, state *web.State) 
 	// failed delete here leaves an orphaned object in storage, not a dangling metadata
 	// reference, so it's logged rather than turned into a failed request.
 	if err := state.ObjectStore.Delete(r.Context(), tenantID, record.Key); err != nil {
-		slog.Warn(
+		slog.WarnContext(
+			r.Context(),
 			"failed to delete attachment blob from object storage",
 			"key",
 			record.Key,

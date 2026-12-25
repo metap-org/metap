@@ -13,7 +13,7 @@ func Connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	LogSlow(cfg)
+	Trace(cfg, "service")
 	// pool_max_conns in the URL (pgx's own parameter) sizes the pool; without it the default applies.
 	// The default stays small on purpose, but a service that has to carry real load can no longer be
 	// stuck at it: every request costs several short queries, so the pool is the throughput ceiling.

@@ -57,16 +57,23 @@ func Handle(h MessageHandler) Handler {
 			ID:         event.MessageID(),
 			Retries:    event.RetryCount(),
 		})
-		settle(err, event.RoutingKey, event.AckLogged, event.NackLogged)
+		settle(ctx, err, event.RoutingKey, event.AckLogged, event.NackLogged)
 	}
 }
 
-func settle(err error, routingKey string, ack func(), nack func(requeue bool)) {
+func settle(
+	ctx context.Context,
+	err error,
+	routingKey string,
+	ack func(),
+	nack func(requeue bool),
+) {
 	switch {
 	case err == nil:
 		ack()
 	case IsPermanent(err):
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"event dropped: it can never be handled",
 			standard.LogRoutingKey,
 			routingKey,
@@ -75,7 +82,8 @@ func settle(err error, routingKey string, ack func(), nack func(requeue bool)) {
 		)
 		nack(false)
 	default:
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"event not handled, requeueing",
 			standard.LogRoutingKey,
 			routingKey,

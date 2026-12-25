@@ -37,7 +37,12 @@ func requestTenant(state *State) func(http.Handler) http.Handler {
 				tenant = id
 			} else if id, found, err := hosts.find(r); err != nil {
 				// Not the default: the request may belong to a tenant that could not be looked up.
-				slog.Error("looking up the tenant of a hostname", standard.LogError, err)
+				slog.ErrorContext(
+					r.Context(),
+					"looking up the tenant of a hostname",
+					standard.LogError,
+					err,
+				)
 				tenant = uuid.Nil
 			} else if found {
 				tenant = id

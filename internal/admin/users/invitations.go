@@ -96,7 +96,8 @@ func (s *Service) undoMember(ctx context.Context, c kernel.Caller, m *identity.M
 		},
 	)
 	if err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"could not undo a member this request added",
 			"member_id",
 			m.ID,
@@ -228,7 +229,14 @@ func (s *Service) sendInvitation(
 		})
 	}
 	if sendErr != nil && !errors.Is(sendErr, mail.ErrNotConfigured) {
-		slog.Warn("invitation email not sent", "member_id", m.ID, standard.LogError, sendErr)
+		slog.WarnContext(
+			ctx,
+			"invitation email not sent",
+			"member_id",
+			m.ID,
+			standard.LogError,
+			sendErr,
+		)
 	}
 	u, err := s.userOr(ctx, c.Tenant, m.ID)
 	if err != nil {

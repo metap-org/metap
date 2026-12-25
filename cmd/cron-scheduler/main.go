@@ -125,7 +125,8 @@ func serviceTokenSource(ctx context.Context, targetBaseURL string) *httpx.Servic
 	email, hasEmail := env.Lookup("CRON_SERVICE_EMAIL")
 	password, hasPassword := env.Lookup("CRON_SERVICE_PASSWORD")
 	if !hasEmail || !hasPassword {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD are unset — workflow_transition/bulk_query_action jobs will fail; webhook jobs are unaffected. Provision one with `dev-tools create-user`/`dev-tools seed-admin` and grant it whatever role the jobs it runs need.",
 		)
 		return httpx.NewStaticServiceTokenSource("")
@@ -138,7 +139,8 @@ func serviceTokenSource(ctx context.Context, targetBaseURL string) *httpx.Servic
 		password,
 	)
 	if err != nil {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"failed to log in with CRON_SERVICE_EMAIL/CRON_SERVICE_PASSWORD — workflow_transition/bulk_query_action jobs will fail until this is fixed; webhook jobs are unaffected",
 			standard.LogError,
 			err,
@@ -166,7 +168,8 @@ func targetBackend(token *httpx.ServiceTokenSource) action.Backend {
 func secretBackend(ctx context.Context, cfg *config.App, pool *pgxpool.Pool) secrets.Store {
 	manager, err := backend.NewManager(ctx, backend.ConfigFromAppConfig(cfg), pool)
 	if err != nil {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"no secret backend available — webhook jobs requesting their tenant's stored credential will fail; every other job type is unaffected",
 			standard.LogError,
 			err,

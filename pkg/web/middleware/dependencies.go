@@ -37,7 +37,8 @@ func (m *MetricsRegistry) Watch(
 				}
 				// Once for each time, and not for each question.
 				if err != nil && before {
-					slog.Error(
+					slog.ErrorContext(
+						ctx,
 						"something that this service needs is away",
 						"name",
 						name,
@@ -45,7 +46,7 @@ func (m *MetricsRegistry) Watch(
 						err,
 					)
 				} else if err == nil && !before {
-					slog.Info("something that was away is back", "name", name)
+					slog.InfoContext(ctx, "something that was away is back", "name", name)
 				}
 				before = err == nil
 				select {

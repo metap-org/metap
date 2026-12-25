@@ -98,7 +98,8 @@ func (e *ConsumedEvent) RetryCount() uint32 {
 func (e *ConsumedEvent) RetryOrGiveUp(ctx context.Context, policy *RetryPolicy) error {
 	attempt := int(e.RetryCount())
 	if attempt >= len(policy.Delays) {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"retry attempts exhausted, routed to dead-letter queue",
 			standard.LogQueue,
 			e.queue,
@@ -116,7 +117,8 @@ func (e *ConsumedEvent) RetryOrGiveUp(ctx context.Context, policy *RetryPolicy) 
 // failure must not vanish, because it is the sign of a retry loop that is not making progress.
 func (e *ConsumedEvent) RetryOrGiveUpLogged(ctx context.Context, policy *RetryPolicy) {
 	if err := e.RetryOrGiveUp(ctx, policy); err != nil {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"event retry or give-up failed; the broker will redeliver it",
 			standard.LogRoutingKey,
 			e.RoutingKey,

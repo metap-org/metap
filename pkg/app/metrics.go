@@ -222,7 +222,7 @@ func (m *serviceMetrics) run(ctx context.Context, every time.Duration) {
 func (m *serviceMetrics) sample(ctx context.Context) {
 	jobs, err := sampleJobs(ctx, m.service)
 	if err != nil && ctx.Err() == nil {
-		slog.Warn("reading the job queue for the metrics", standard.LogError, err)
+		slog.WarnContext(ctx, "reading the job queue for the metrics", standard.LogError, err)
 	}
 	// Zero and not missing, so that an alarm can tell an empty outbox from an unknown one.
 	boxes := map[string]outboxSample{"audit": {}, "job": {}}
@@ -237,7 +237,7 @@ func (m *serviceMetrics) sample(ctx context.Context) {
 			continue
 		}
 		if err := sampleOutbox(ctx, pool, events, boxes); err != nil && ctx.Err() == nil {
-			slog.Warn("reading an outbox for the metrics", standard.LogError, err)
+			slog.WarnContext(ctx, "reading an outbox for the metrics", standard.LogError, err)
 			// The others of this server would take the whole limit each.
 			silent[server] = errors.Is(err, context.DeadlineExceeded)
 		}

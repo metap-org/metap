@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/tenancy"
@@ -331,6 +332,7 @@ func RC(r *http.Request) *permission.RequestContext {
 func withCaller(r *http.Request, rc *permission.RequestContext) *http.Request {
 	// From here on the request belongs to the token's tenant, whatever X-Tenant-ID says.
 	ctx := tenantctx.WithID(r.Context(), rc.TenantID)
+	ctx = logs.With(ctx, slog.String(standard.LogUserID, rc.UserID))
 	return r.WithContext(context.WithValue(ctx, callerKey{}, rc))
 }
 

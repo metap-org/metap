@@ -78,7 +78,14 @@ func Enqueue(ctx context.Context, executor outboxExecutor, event *Event) error {
 		return err
 	}
 	noteWritten(executor)
-	slog.Debug("outbox event enqueued", "topic", event.Topic, "aggregate_id", event.AggregateID)
+	slog.DebugContext(
+		ctx,
+		"outbox event enqueued",
+		"topic",
+		event.Topic,
+		"aggregate_id",
+		event.AggregateID,
+	)
 	return nil
 }
 

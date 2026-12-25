@@ -75,7 +75,8 @@ func StartServiceTokenSource(
 				return nil, fmt.Errorf("logging into %s as %s (gave up after %s of retries): %w",
 					loginURL, email, serviceTokenInitialRetryBudget, outcome.err)
 			}
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"upstream not reachable yet, retrying",
 				"login_url",
 				loginURL,
@@ -109,7 +110,8 @@ func StartServiceTokenSource(
 				tok := outcome.token
 				s.current.Store(&tok)
 				nextDelay = serviceTokenRefreshInterval
-				slog.Info(
+				slog.InfoContext(
+					ctx,
 					"refreshed service account token",
 					"login_url",
 					loginURL,
@@ -118,7 +120,8 @@ func StartServiceTokenSource(
 				)
 			default:
 				nextDelay = serviceTokenRetryBackoff
-				slog.Error(
+				slog.ErrorContext(
+					ctx,
 					"failed to refresh service account token, keeping previous one",
 					"login_url",
 					loginURL,

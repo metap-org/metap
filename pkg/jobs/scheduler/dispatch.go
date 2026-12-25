@@ -43,7 +43,8 @@ func RunExecutor(
 		func(ctx context.Context, event *eventbus.ConsumedEvent) {
 			var payload cron.CronJobDuePayload
 			if err := json.Unmarshal(event.Payload, &payload); err != nil {
-				slog.Warn(
+				slog.WarnContext(
+					ctx,
 					"malformed cron.job.due payload, routed to dead-letter queue",
 					standard.LogError,
 					err,
@@ -56,7 +57,8 @@ func RunExecutor(
 				return
 			}
 			if err := event.Defer(ctx, policy); err != nil {
-				slog.Warn(
+				slog.WarnContext(
+					ctx,
 					"failed to defer cron.job.due, leaving it to be redelivered",
 					standard.LogRunID,
 					payload.RunID,
@@ -110,7 +112,8 @@ func Execute(
 	token, claim, err := cron.ClaimRun(ctx, pool, payload.RunID, config.runLease())
 	switch {
 	case err != nil:
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to claim cron job run",
 			standard.LogRunID,
 			payload.RunID,
@@ -119,7 +122,8 @@ func Execute(
 		)
 		return ExecuteDeferred
 	case claim == cron.ClaimSettled:
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"cron job run already completed or waiting, skipping duplicate dispatch (redelivered message)",
 			standard.LogRunID,
 			payload.RunID,
@@ -128,7 +132,8 @@ func Execute(
 		)
 		return ExecuteSkipped
 	case claim == cron.ClaimHeld:
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job run is held by another worker",
 			standard.LogRunID,
 			payload.RunID,
@@ -147,7 +152,8 @@ func Execute(
 		// run_steps already wrote cron_job_runs.status = "waiting" (via PauseWorkflowRun) before
 		// returning this — nothing left to record here, and finishing the run would
 		// incorrectly mark it finished while it's still durably paused.
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job chain paused on wait_event",
 			standard.LogJobID,
 			payload.JobID,
@@ -164,7 +170,8 @@ func Execute(
 		status = cron.RunFailed
 		msg := dispatchErr.Error()
 		errMsg = &msg
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"cron job execution failed",
 			standard.LogJobID,
 			payload.JobID,
@@ -175,7 +182,8 @@ func Execute(
 		)
 	} else {
 		responseSummary = summary
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job executed",
 			standard.LogJobID,
 			payload.JobID,
@@ -196,7 +204,8 @@ func Execute(
 		responseSummary,
 	)
 	if err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to record cron job run result",
 			standard.LogRunID,
 			payload.RunID,
@@ -206,7 +215,8 @@ func Execute(
 		return ExecuteDeferred
 	}
 	if !recorded {
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"cron job run was taken over before its result was recorded",
 			standard.LogRunID,
 			payload.RunID,

@@ -126,12 +126,13 @@ func RunSend(
 			return true
 		}
 		if errors.Is(err, errBroker) {
-			slog.Error("events wait in the outbox", standard.LogError, err)
+			slog.ErrorContext(ctx, "events wait in the outbox", standard.LogError, err)
 			broker.failed()
 			return true
 		}
 		if err != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"reading events",
 				"database",
 				pool.Config().ConnConfig.Database,

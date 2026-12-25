@@ -100,7 +100,8 @@ func runStepRange(
 			); err != nil {
 				return nil, false, err
 			}
-			slog.Info(
+			slog.InfoContext(
+				ctx,
 				"workflow chain paused at wait_event step",
 				standard.LogRunID,
 				workflowRunID,
@@ -122,7 +123,8 @@ func runStepRange(
 				stepIndex,
 				message,
 			); recordErr != nil {
-				slog.Error(
+				slog.ErrorContext(
+					ctx,
 					"failed to record workflow run step failure",
 					standard.LogRunID,
 					workflowRunID,
@@ -135,7 +137,8 @@ func runStepRange(
 			return nil, false, errors.New(message)
 		}
 		if err := cron.AdvanceWorkflowRun(ctx, pool, workflowRunID, stepIndex, value); err != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"failed to record workflow run step progress",
 				standard.LogRunID,
 				workflowRunID,
@@ -149,7 +152,8 @@ func runStepRange(
 	}
 
 	if err := cron.FinishWorkflowRun(ctx, pool, workflowRunID); err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to mark workflow run finished",
 			standard.LogRunID,
 			workflowRunID,
@@ -195,7 +199,8 @@ func ResumeSteps(
 
 	var cfg stepsConfig
 	if err := json.Unmarshal(payload.TargetConfig, &cfg); err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to parse steps target_config on resume",
 			standard.LogRunID,
 			resumed.CronJobRunID,
@@ -211,7 +216,8 @@ func ResumeSteps(
 			&msg,
 			nil,
 		); recordErr != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"failed to record resumed cron job run result",
 				standard.LogRunID,
 				payload.RunID,
@@ -233,7 +239,8 @@ func ResumeSteps(
 	)
 	switch {
 	case err != nil:
-		slog.Warn(
+		slog.WarnContext(
+			ctx,
 			"resumed cron job chain failed",
 			standard.LogJobID,
 			payload.JobID,
@@ -251,7 +258,8 @@ func ResumeSteps(
 			&msg,
 			nil,
 		); recordErr != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"failed to record resumed cron job run result",
 				standard.LogRunID,
 				payload.RunID,
@@ -262,7 +270,8 @@ func ResumeSteps(
 	// Another wait_event step later in the same chain — already paused again by runStepRange/
 	// PauseWorkflowRun, nothing left to do here.
 	case waiting:
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job chain paused again on a later wait_event",
 			standard.LogJobID,
 			payload.JobID,
@@ -270,7 +279,8 @@ func ResumeSteps(
 			payload.RunID,
 		)
 	default:
-		slog.Info(
+		slog.InfoContext(
+			ctx,
 			"cron job chain resumed and completed",
 			standard.LogJobID,
 			payload.JobID,
@@ -285,7 +295,8 @@ func ResumeSteps(
 			nil,
 			summary,
 		); recordErr != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"failed to record resumed cron job run result",
 				standard.LogRunID,
 				payload.RunID,

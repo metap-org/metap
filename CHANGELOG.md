@@ -5,6 +5,22 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109, thêm ba cột vào bảng việc): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+
+### Thêm
+
+- **Dòng log tự có id, `pkg/kit/logs`:** dòng nào ghi bằng `slog.*Context(ctx, …)` cũng có `request_id`, `trace_id`, `tenant_id`, `user_id`, và với việc trong hàng đợi là `job`, `kind`, `about` (bản ghi mà việc đó nói tới), lấy từ `ctx`. Nơi biết thêm điều gì thì gọi `logs.With(ctx, …)`. Khoá mà dòng log đã tự ghi thì giữ nguyên, không bị lặp.
+  Các dòng log có sẵn của metap đã chuyển sang dạng này; luật `sloglint` trong `.golangci.yml` giữ như vậy.
+- **`LOG_FORMAT=json` (mặc định `text` như cũ):** mỗi dòng log là một JSON, cho kho log tìm theo trường.
+- **`LOG_REQUESTS` (mặc định `all` như cũ):** dòng "request completed" được ghi cho mọi request, chỉ request có mã từ 500 (`failed`), hoặc không ghi (`none`). Dòng này nay có cả tenant và người gọi, dù chỉ biết được chúng sau khi đăng nhập được kiểm tra.
+- **Việc trong hàng đợi giữ id của request đã gọi nó:** migration 0109 thêm `request_id`, `traceparent` và `about` vào `meta_queue_jobs`. Log của việc, và các lần gọi nó gửi đi, mang id của request gốc thay vì id của việc; id của việc nằm ở trường `job`. Việc theo lịch vẫn dùng id của chính nó.
+  Nhiều việc chạy chung (`RunMany`) có mỗi việc một dòng "job done".
+- **`metap_db_statement_seconds{pool,does}` trên `/metrics`:** thời gian của câu SQL, theo loại câu, tách database của dịch vụ (`service`) với của tenant (`tenant`). API mới: `db.Trace(cfg, pool)`; `db.LogSlow` vẫn dùng được.
+- **`metap_call_duration_seconds{service,status}`:** thời gian gọi dịch vụ khác. Bọc client bằng `MetricsRegistry.Calls("tên", nil)`; giao thức khác HTTP thì gọi `Called`.
+- **`metap_build_info{version,metap,go}`:** bản nào đang chạy. `version` lấy từ `SERVICE_VERSION`, không có thì là commit lúc build.
+- **`pkg/observe`:** cho chương trình nhỏ không chạy trên `app`: `Init` đặt log, `Around` thêm `/metrics`, id, số đo và dòng log cho mỗi request, `Counts` hiện bộ đếm, `Serve` chạy tới khi được bảo dừng (`SHUTDOWN_DELAY_SECONDS`).
+- **`httpx.ParseTraceContext`:** nối tiếp một `traceparent` không đến qua HTTP.
+
 ## [1.3.0] - 2026-12-25
 
 Cộng thêm, tương thích với 1.2.x. Có năm migration nền mới (0104, 0106 và 0108 thêm bảng, 0107 thêm một bảng và trigger đếm lần đổi quyền, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database

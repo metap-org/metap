@@ -1,0 +1,2 @@
+ALTER TABLE meta_queue_jobs
+	DROP COLUMN IF EXISTS request_id, DROP COLUMN IF EXISTS traceparent, DROP COLUMN IF EXISTS about;

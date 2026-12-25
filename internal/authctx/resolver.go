@@ -158,7 +158,8 @@ func (r *Resolver) attributes(
 		},
 	)
 	if err != nil {
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"failed to resolve context attributes, refusing the request",
 			standard.LogTenantID,
 			tenantID,

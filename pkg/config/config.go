@@ -388,9 +388,15 @@ func (s *Store) LoadTenant(
 		def := Lookup(key)
 		switch {
 		case def == nil:
-			slog.Warn("ignoring tenant config row for a key not in the registry", "key", key)
+			slog.WarnContext(
+				ctx,
+				"ignoring tenant config row for a key not in the registry",
+				"key",
+				key,
+			)
 		case def.Level != LevelTenant:
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"ignoring tenant config row for a key that is no longer tenant-writable",
 				"key",
 				key,
@@ -460,7 +466,7 @@ func (s *Store) SetTenant(
 	}
 	tenancy.OnCommit(ctx, func() {
 		s.tenants.Delete(tenantID.String())
-		slog.Info("tenant config updated", standard.LogTenantID, tenantID, "key", key)
+		slog.InfoContext(ctx, "tenant config updated", standard.LogTenantID, tenantID, "key", key)
 	})
 	return nil
 }
@@ -519,7 +525,7 @@ func (s *Store) SetTenantSecretMarker(
 		return dbErr(err)
 	}
 	s.tenants.Delete(tenantID.String())
-	slog.Info("tenant credential stored", standard.LogTenantID, tenantID, "key", key)
+	slog.InfoContext(ctx, "tenant credential stored", standard.LogTenantID, tenantID, "key", key)
 	return nil
 }
 

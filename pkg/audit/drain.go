@@ -122,7 +122,8 @@ func takePending(ctx context.Context, pool *pgxpool.Pool, batch int) ([]Pending,
 			})
 			continue
 		}
-		slog.Error(
+		slog.ErrorContext(
+			ctx,
 			"dropping an audit entry that cannot be decoded",
 			"outbox_id",
 			r.ID,
@@ -202,13 +203,14 @@ func recordGroup(
 		if ctx.Err() != nil {
 			return 0, err
 		}
-		slog.Warn("failed to record audit entries together, trying each",
+		slog.WarnContext(ctx, "failed to record audit entries together, trying each",
 			"count", len(entries), standard.LogError, err)
 	}
 	handled := 0
 	for i, e := range entries {
 		if err := rec.RecordOnce(ctx, e.Entry.TenantID, e.ID, e.Entry); err != nil {
-			slog.Error(
+			slog.ErrorContext(
+				ctx,
 				"failed to record audit entry, will retry",
 				"outbox_id",
 				e.ID,
@@ -287,7 +289,7 @@ func RunDrain(
 			return false
 		}
 		if err != nil {
-			slog.Error("draining audit entries", standard.LogError, err)
+			slog.ErrorContext(limited, "draining audit entries", standard.LogError, err)
 		}
 		outbox.Looked(p, n, err)
 		return err == nil && n >= batch

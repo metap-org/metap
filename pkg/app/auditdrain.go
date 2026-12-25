@@ -81,7 +81,12 @@ func startOutboxDrains(
 				sendsEvents,
 			); err != nil &&
 				ctx.Err() == nil {
-				slog.Error("looking into the outboxes of idle tenants", standard.LogError, err)
+				slog.ErrorContext(
+					ctx,
+					"looking into the outboxes of idle tenants",
+					standard.LogError,
+					err,
+				)
 			}
 			select {
 			case <-ctx.Done():
@@ -176,7 +181,8 @@ func sweepOutboxes(
 			_, err = router.PoolFor(ctx, t.ID)
 		}
 		if err != nil {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"cannot look into a tenant's outbox",
 				"tenant_id",
 				t.ID,
@@ -202,7 +208,7 @@ func cleanOutboxes(
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			slog.Error("removing old outbox rows", standard.LogError, err)
+			slog.ErrorContext(ctx, "removing old outbox rows", standard.LogError, err)
 		}
 		select {
 		case <-ctx.Done():
@@ -296,7 +302,8 @@ func DrainPools(
 			}
 			p, err := router.PoolFor(ctx, t.ID)
 			if err != nil {
-				slog.Warn(
+				slog.WarnContext(
+					ctx,
 					"cannot open a tenant's database to drain audit entries",
 					"tenant_id",
 					t.ID,

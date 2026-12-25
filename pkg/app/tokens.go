@@ -88,7 +88,8 @@ func BuildTokenAuth(ctx context.Context, cfg *config.App) (*TokenAuth, error) {
 			time.Duration(env.Int("JWKS_KEY_DIR_RELOAD_SECONDS", 30))*time.Second,
 		)
 		if cfg.AuthJWTPrivateKeyPath != "" {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"AUTH_JWT_PRIVATE_KEY_PATH is ignored: this service is the JWKS issuer and signs EdDSA only",
 			)
 		}
@@ -108,7 +109,8 @@ func BuildTokenAuth(ctx context.Context, cfg *config.App) (*TokenAuth, error) {
 			Leeway:    tokenLeeway,
 		}
 		if cfg.AuthJWTPrivateKeyPath != "" {
-			slog.Warn(
+			slog.WarnContext(
+				ctx,
 				"AUTH_JWT_PRIVATE_KEY_PATH is ignored: with JWKS_URL this service only verifies; the issuer signs",
 			)
 		}

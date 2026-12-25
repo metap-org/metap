@@ -76,7 +76,7 @@ func Rounds(
 	for ctx.Err() == nil {
 		list, err := pools(ctx)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("listing the databases with an outbox", standard.LogError, err)
+			slog.ErrorContext(ctx, "listing the databases with an outbox", standard.LogError, err)
 		}
 		for _, pool := range list {
 			server := Server(pool.Config().ConnConfig)

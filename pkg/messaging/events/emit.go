@@ -41,6 +41,11 @@ func Emit(ctx context.Context, tx Tx, event Event) error {
 	return EmitRaw(ctx, tx, event.Topic, event.AggregateType, event.AggregateID, event.Payload)
 }
 
+// fromContext is a payload that also says who asked for it, such as the request of a job.
+type fromContext interface {
+	FromContext(ctx context.Context) any
+}
+
 // EmitRaw enqueues without checking the topic: for the platform's own emitters, which use reserved
 // topics Emit refuses (workflow and record events, the cron dispatcher).
 func EmitRaw(
@@ -52,6 +57,9 @@ func EmitRaw(
 ) error {
 	if !outbox.Wanted(topic) {
 		return nil
+	}
+	if p, ok := payload.(fromContext); ok {
+		payload = p.FromContext(ctx)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

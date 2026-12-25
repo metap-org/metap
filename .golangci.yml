@@ -7,13 +7,21 @@ linters:
   enable:
     - depguard
     - forbidigo
+    - sloglint
   exclusions:
     rules:
       # Tests stand up fake servers (an IdP, a mounted handler) with a plain ServeMux.
       - path: _test\.go
         linters:
           - forbidigo
+      - path: _test\.go
+        linters:
+          - sloglint
   settings:
+    # A line knows its request, tenant and job from the context (pkg/kit/logs), so it has to be given where there is one.
+    sloglint:
+      no-mixed-args: false
+      context: scope
     # One router (roadmap 118): depguard can deny a package but not a call, so the standard library's
     # bare ServeMux is refused here. pkg/kit/httpx/router builds on it; SCIM keeps its own error shape.
     forbidigo:

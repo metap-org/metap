@@ -33,6 +33,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/metap-org/metap/pkg/permission/policypg"
 
@@ -256,7 +257,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("configuring token auth: %w", err)
 	}
-	slog.Info("token auth", "mode", tokens.Mode())
+	slog.InfoContext(ctx, "token auth", "mode", tokens.Mode())
 
 	registry, authContext, err := loadEntities(ctx, pool, opts, appCfg)
 	if err != nil {
@@ -338,8 +339,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	metrics := newServiceMetrics(pool, router)
 	metrics.sendsEvents = opts.Events != nil
-	if err := state.Metrics.Registry.Register(metrics); err != nil {
-		return fmt.Errorf("registering the metrics: %w", err)
+	for _, collector := range []prometheus.Collector{metrics, db.StatementSeconds} {
+		if err := state.Metrics.Registry.Register(collector); err != nil {
+			return fmt.Errorf("registering the metrics: %w", err)
+		}
 	}
 	if every := env.Seconds("METRICS_DATABASE_SECONDS", 0); every > 0 {
 		go metrics.run(serveCtx, every)
@@ -359,7 +362,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	defer waitForJobs()
 	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
-	slog.Info(opts.Name+" listening", "addr", addr)
+	slog.InfoContext(ctx, opts.Name+" listening", "addr", addr)
 	return httpx.ServeContext(untilNoRequests(serveCtx, state), &http.Server{
 		Addr:    addr,
 		Handler: handler,
