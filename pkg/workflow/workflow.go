@@ -414,7 +414,7 @@ func EmitDeleted(
 
 func EmitUpdated(
 	ctx context.Context,
-	db DBTX,
+	db events.Tx,
 	entity metadata.EntityDefinition,
 	tenantID, recordID uuid.UUID,
 	data JSONObject,

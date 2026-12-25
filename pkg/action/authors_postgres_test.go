@@ -21,13 +21,31 @@ func TestARecordNamesWhoCreatedAndChangedIt(t *testing.T) {
 		t.Helper()
 		require.NotNil(t, r.CreatedBy)
 		require.NotNil(t, r.UpdatedBy)
-		require.Equal(t, []string{creator, changer}, []string{r.CreatedBy.String(), r.UpdatedBy.String()})
+		require.Equal(
+			t,
+			[]string{creator, changer},
+			[]string{r.CreatedBy.String(), r.UpdatedBy.String()},
+		)
 	}
 
-	created, err := crud.Create(ctx, "test.orders", Object{"name": raw("First"), "amount": raw(100)}, author, nil)
+	created, err := crud.Create(
+		ctx,
+		"test.orders",
+		Object{"name": raw("First"), "amount": raw(100)},
+		author,
+		nil,
+	)
 	require.NoError(t, err)
 	named(created, author.UserID, author.UserID)
-	changed, err := crud.Update(ctx, "test.orders", created.ID, 1, Object{"name": raw("Second")}, editor, nil)
+	changed, err := crud.Update(
+		ctx,
+		"test.orders",
+		created.ID,
+		1,
+		Object{"name": raw("Second")},
+		editor,
+		nil,
+	)
 	require.NoError(t, err)
 	named(changed, author.UserID, editor.UserID)
 	got, err := crud.Get(ctx, "test.orders", created.ID, author)
@@ -49,7 +67,10 @@ func TestARecordNamesWhoCreatedAndChangedIt(t *testing.T) {
 func TestAggregateOfNothingIsAnEmptyList(t *testing.T) {
 	pool := testPool(t)
 	status := "status"
-	rows, err := newCrudService(pool, testOrderEntity()).Aggregate(context.Background(), "test.orders",
+	rows, err := newCrudService(
+		pool,
+		testOrderEntity(),
+	).Aggregate(context.Background(), "test.orders",
 		query.AggregateSpec{Metrics: []string{"count"}, GroupBy: &status}, adminContext(uuid.New()))
 	require.NoError(t, err)
 	require.JSONEq(t, "[]", string(raw(rows)))
