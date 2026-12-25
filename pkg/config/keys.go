@@ -219,6 +219,7 @@ const (
 	HTTPRateLimitPerMs             = "http.rateLimitPerMillisecond"
 	HTTPRateLimitBurst             = "http.rateLimitBurst"
 	HTTPTenantRequestsPerSecond    = "http.tenantRequestsPerSecond"
+	HTTPRequestsAtOnce             = "http.requestsAtOnce"
 	HTTPAuthRateLimitPerMs         = "http.authRateLimitPerMillisecond"
 	HTTPAuthRateLimitBurst         = "http.authRateLimitBurst"
 	AuthSessionTTLSeconds          = "auth.sessionTtlSeconds"
@@ -263,6 +264,14 @@ var Registry = []KeyDef{
 		Key:      HTTPTenantRequestsPerSecond,
 		Level:    LevelOperator,
 		Env:      "TENANT_REQUESTS_PER_SECOND",
+		Default:  func() json.RawMessage { return num(0) },
+		Validate: positiveIntIn(0, 100_000),
+	},
+	// Requests that one process works on at the same time. More get a 503 at once. 0 is no limit.
+	{
+		Key:      HTTPRequestsAtOnce,
+		Level:    LevelOperator,
+		Env:      "REQUESTS_AT_ONCE",
 		Default:  func() json.RawMessage { return num(0) },
 		Validate: positiveIntIn(0, 100_000),
 	},

@@ -13,6 +13,7 @@ const (
 	UniqueViolation  = "unique_violation"  // 409: a unique field or constraint collided
 	RecordReferenced = "record_referenced" // 409: delete blocked, other records still reference it
 	PayloadTooLarge  = "payload_too_large" // 413: request body over the limit
+	TooBusy          = "too_busy"          // 503: the process has as many requests as it takes at once, retry soon
 	InternalError    = "internal_error"    // 500: unexpected failure, details are in the server log
 
 	EntityNotFound    = "entity_not_found"   // 404: no such entity in the metadata registry

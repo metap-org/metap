@@ -38,6 +38,10 @@
       "AuditChainReport": {
         "additionalProperties": false,
         "properties": {
+          "archived": {
+            "format": "int64",
+            "type": "integer"
+          },
           "brokenSeq": {
             "format": "int64",
             "type": "integer"
@@ -1212,6 +1216,9 @@
       "SearchAuditResponse": {
         "additionalProperties": false,
         "properties": {
+          "archivedBefore": {
+            "type": "string"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/AuditEntry"

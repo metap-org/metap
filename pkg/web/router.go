@@ -44,6 +44,7 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	r.Use(state.Metrics.Middleware)
 	r.Use(httpx.SecurityHeaders)
 	r.Use(httpx.RequestContext)
+	r.Use(httpx.AtOnce(int(cfg.GetU64(config.HTTPRequestsAtOnce))))
 	if state.Router != nil && state.Router.Partial() {
 		r.Use(misdirected)
 	}

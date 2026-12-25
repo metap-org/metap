@@ -30,7 +30,8 @@ DROP TABLE meta_mfa_guard;
 
 // undoAfterSquash takes back the migrations after 0103.
 const undoAfterSquash = `DROP INDEX meta_outbox_events_waiting_idx; DROP TABLE meta_queue_schedules, meta_queue_jobs;
-DROP FUNCTION meta_permission_changed() CASCADE; DROP TABLE meta_permission_version;`
+DROP FUNCTION meta_permission_changed() CASCADE; DROP TABLE meta_permission_version;
+DROP TABLE meta_audit_archives;`
 
 // asLegacy turns a database built by the squashed migrations into one that looks migrated by the old
 // files up to last: the tracking table holds their versions and checksums, nothing else.
