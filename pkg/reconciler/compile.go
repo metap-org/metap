@@ -349,12 +349,12 @@ func compileIndexes(schema *PhysicalSchema, entity metadata.EntityDefinition) {
 			columns = append(columns, column)
 		}
 		columns = append(columns, "id")
+		// Whatever the first field's own index answers, this one answers too.
+		delete(schema.Indexes, indexName(entity.Name, names[0], "idx"))
 		schema.Indexes[compositeIndexName("idx", entity.Name, names)] = IndexSpec{
 			Expression: strings.Join(columns, ", "),
 			Valid:      true,
 		}
-		// Whatever the first field's own index answers, this one answers too.
-		delete(schema.Indexes, indexName(entity.Name, names[0], "idx"))
 	}
 }
 
