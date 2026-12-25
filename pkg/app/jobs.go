@@ -25,7 +25,7 @@ func startJobs(
 	state *web.State,
 	opts Options,
 	pool *pgxpool.Pool,
-	ended func(job queue.Job, outcome string, took time.Duration),
+	metrics *serviceMetrics,
 ) (wait func(), err error) {
 	slots := env.Int("JOBS_SLOTS", 1)
 	if err := queue.CheckSchedules(opts.Schedules); err != nil {
@@ -49,6 +49,7 @@ func startJobs(
 	if handlers, err = chosenJobs(handlers, env.String("JOBS_KINDS", "")); err != nil {
 		return nil, fmt.Errorf("JOBS_KINDS: %w", err)
 	}
+	metrics.expectJobs(slices.Collect(maps.Keys(handlers)))
 	schedules := slices.DeleteFunc(slices.Clone(opts.Schedules), func(s queue.Schedule) bool {
 		_, here := handlers[s.Kind]
 		return !here
@@ -66,7 +67,7 @@ func startJobs(
 		Pool:     pool,
 		Handlers: handlers,
 		Slots:    slots,
-		Ended:    ended,
+		Ended:    metrics.jobEnded,
 		Ready:    ready,
 		Lease:    time.Duration(env.Int("JOBS_LEASE_SECONDS", 60)) * time.Second,
 	}, make(chan struct{})

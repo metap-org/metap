@@ -5,7 +5,6 @@ package middleware
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
@@ -82,11 +81,7 @@ func (m *MetricsRegistry) Middleware(next http.Handler) http.Handler {
 		if pattern := router.Pattern(r); pattern != "" {
 			route = pattern
 		} else if r.Pattern != "" {
-			// "GET /shops/{shop}", and the method is a label already.
-			_, path, found := strings.Cut(r.Pattern, " ")
-			if route = path; !found {
-				route = r.Pattern
-			}
+			route = r.Pattern
 		}
 		status := strconv.Itoa(sw.status)
 		m.requestsTotal.WithLabelValues(r.Method, route, status).Inc()

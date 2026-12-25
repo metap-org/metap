@@ -353,7 +353,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		state.Metrics.Watch(serveCtx, every, checks)
 	}
-	waitForJobs, err := startJobs(serveCtx, state, opts, pool, metrics.jobEnded)
+	waitForJobs, err := startJobs(serveCtx, state, opts, pool, metrics)
 	if err != nil {
 		return err
 	}

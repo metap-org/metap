@@ -31,7 +31,7 @@ func TestAPlainMuxNamesItsRoutes(t *testing.T) {
 	require.Contains(
 		t,
 		text,
-		`http_requests_total{method="GET",route="/shops/{shop}",status="200"} 2`,
+		`http_requests_total{method="GET",route="GET /shops/{shop}",status="200"} 2`,
 	)
 	require.Contains(t, text, `http_requests_total{method="GET",route="/any",status="200"} 1`)
 	require.Contains(t, text, `http_requests_total{method="GET",route="unmatched",status="404"} 1`)

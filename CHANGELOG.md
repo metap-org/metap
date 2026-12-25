@@ -10,7 +10,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
-- **`metap_dependency_up{name}` trên `/metrics` và `app.Options.Dependencies`:** cứ mỗi `METRICS_DATABASE_SECONDS`, tiến trình hỏi thật những thứ nó cần (database của nó, và những gì sản phẩm khai báo như broker, kho file): 1 là trả lời, 0 là mất. Thứ bị treo sau 5 giây cũng tính là mất. `/ready` không dùng số này. Dịch vụ không chạy trên `app` dùng thẳng `MetricsRegistry.Watch`.
+- **`metap_dependency_up{name}` trên `/metrics` và `app.Options.Dependencies`:** cứ mỗi `METRICS_DATABASE_SECONDS`, tiến trình hỏi thật những thứ nó cần (database của nó, và những gì sản phẩm khai báo như broker, kho file): 1 là trả lời, 0 là mất. Thứ bị treo sau 5 giây cũng tính là mất. `/ready` không dùng số này. Dịch vụ không chạy trên `app` dùng thẳng `MetricsRegistry.Watch`. `S3ObjectStore.Ping` hỏi bucket.
 - **`LOG_SLOW_QUERIES_MS` (mặc định 0 = tắt):** ghi log câu SQL chạy lâu hơn chừng này, kèm `request_id` của request hay id của việc đã gọi nó. Chỉ ghi câu lệnh, không ghi tham số.
 - **`httpx.AttachRequestIDs` và `httpx.WithRequestIDs`:** chuyển `x-request-id` cùng `traceparent` sang dịch vụ phía sau, và đặt id cho việc không bắt đầu từ HTTP.
 - **`MetricsRegistry.Middleware` dùng được với `http.ServeMux`:** nhãn `route` lấy từ mẫu đường dẫn của mux.
@@ -99,6 +99,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Sửa đổi
 
+- **`metap_jobs_total` hiện 0 ngay từ đầu** cho mỗi loại việc tiến trình nhận làm, nên lỗi đầu tiên cũng là một lần tăng đối với cảnh báo.
 - **Dòng log `internal error` có `request_id`**, trùng với `requestId` mà client nhận được. Trước đây không biết lỗi thuộc request nào.
 - **Việc của tenant có database vừa mất kết nối chạy lại sớm hơn:** hàng đợi hỏi lại sau 1 giây rồi giãn dần tới 15 giây, thay vì luôn 15 giây. Database mất vài giây thì việc trễ vài giây, không còn tới nửa phút.
 - **`OUTBOX_IDLE_POLL_SECONDS` không còn bỏ quên việc sau khi mất kết nối:** outbox nào đọc bị lỗi thì được xem lại sau 1 giây rồi giãn dần tới 5 giây, kể cả khi lần ghi cuối đã lâu. Trước đây việc ghi ngay trước lúc mất kết nối nằm chờ hết khoảng nhàn rỗi.

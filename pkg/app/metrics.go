@@ -121,6 +121,15 @@ func newServiceMetrics(service *pgxpool.Pool, router *tenancy.Router) *serviceMe
 	}
 }
 
+// expectJobs shows 0 for what did not happen yet. Otherwise the first failure would be no rise to an alarm.
+func (m *serviceMetrics) expectJobs(kinds []string) {
+	for _, kind := range kinds {
+		for _, outcome := range []string{queue.OutcomeDone, queue.OutcomeRetry, queue.OutcomeFailed, queue.OutcomeLost} {
+			m.jobsDone.WithLabelValues(kind, outcome)
+		}
+	}
+}
+
 func (m *serviceMetrics) jobEnded(job queue.Job, outcome string, took time.Duration) {
 	m.jobsDone.WithLabelValues(job.Kind, outcome).Inc()
 	m.jobsDuration.WithLabelValues(job.Kind).Observe(took.Seconds())

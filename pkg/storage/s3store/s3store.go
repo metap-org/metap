@@ -211,6 +211,12 @@ func (s *S3ObjectStore) EnsureBucket(ctx context.Context) error {
 	return err
 }
 
+// Ping asks whether the bucket answers, for app.Options.Dependencies.
+func (s *S3ObjectStore) Ping(ctx context.Context) error {
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)})
+	return err
+}
+
 // UploadURL implements storage.Linker.
 func (s *S3ObjectStore) UploadURL(
 	ctx context.Context,
