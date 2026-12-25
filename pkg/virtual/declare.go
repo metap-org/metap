@@ -46,6 +46,9 @@ func Declare(def metadata.EntityDefinition, repo Repository, access Access) (*En
 			def.Name,
 		)
 	}
+	if len(def.Indexes) > 0 {
+		return nil, fmt.Errorf("virtual entity %q: indexes are the store's to keep", def.Name)
+	}
 	if def.Audit != nil {
 		return nil, fmt.Errorf(
 			"virtual entity %q: audit is written by CrudService, which does not serve this entity",

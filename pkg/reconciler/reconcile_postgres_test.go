@@ -6,12 +6,14 @@ package reconciler
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/metap-org/metap/pkg/testkit"
 	"github.com/stretchr/testify/require"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -592,4 +594,39 @@ func TestAReferenceInTheSameScopeConverges(t *testing.T) {
 	ops, err := apply(product, line)
 	require.NoError(t, err)
 	require.Zero(t, ops)
+}
+
+// A page of a list comes out of the index in its order: without a sort, which would read every record
+// of the shop for each page.
+func TestAListReadsItsPageFromADeclaredIndex(t *testing.T) {
+	pool := reconcilerTestPool(t)
+	ctx := context.Background()
+	shop := plainField("shop", metadata.KindString)
+	shop.Indexed = boolp(true)
+	def := testEntity("test.listed", []metadata.EntityField{shop})
+	_, err := Reconcile(ctx, pool, uuid.New(), def, nil)
+	require.NoError(t, err)
+
+	def.Indexes = []metadata.EntityIndex{{Fields: []string{"shop", "-createdAt"}}}
+	changed, err := Reconcile(ctx, pool, uuid.New(), def, nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, changed.OpsApplied, "the new index, and the one it replaces")
+	again, err := Reconcile(ctx, pool, uuid.New(), def, nil)
+	require.NoError(t, err)
+	require.Zero(t, again.OpsApplied)
+
+	_, err = pool.Exec(ctx, `INSERT INTO entities.test_listed (id, shop, created_at, updated_at)
+		SELECT gen_random_uuid(), 'shop' || i % 2, now() - i * interval '1 second', now() FROM generate_series(1, 5000) i`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "ANALYZE entities.test_listed")
+	require.NoError(t, err)
+
+	rows, err := pool.Query(ctx, `EXPLAIN SELECT id FROM entities.test_listed
+		WHERE deleted = false AND shop = 'shop1' ORDER BY created_at DESC NULLS FIRST, id ASC LIMIT 20`)
+	require.NoError(t, err)
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	plan := strings.Join(lines, "\n")
+	require.Contains(t, plan, "idx_test_listed_shop_createdAt")
+	require.NotContains(t, plan, "Sort")
 }

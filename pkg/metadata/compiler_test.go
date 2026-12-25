@@ -587,3 +587,23 @@ func TestTableNameMayBeBareOrSchemaQualified(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexesAreChecked(t *testing.T) {
+	good := validEntity(f("shop", KindString), f("state", KindString))
+	good.Indexes = []EntityIndex{
+		{Fields: []string{"shop", "-createdAt"}},
+		{Fields: []string{"shop", "state", "-updatedAt"}},
+	}
+	require.NoError(t, Validate(good))
+
+	for want, indexes := range map[string][]EntityIndex{
+		">= 2 fields":              {{Fields: []string{"shop"}}},
+		"unknown field":            {{Fields: []string{"shop", "ghost"}}},
+		"field \"shop\" more than": {{Fields: []string{"shop", "-shop"}}},
+		"over the same fields":     {{Fields: []string{"shop", "state"}}, {Fields: []string{"shop", "-state"}}},
+	} {
+		e := validEntity(f("shop", KindString), f("state", KindString))
+		e.Indexes = indexes
+		mustHaveIssueContaining(t, Validate(e), want)
+	}
+}

@@ -117,7 +117,11 @@ func fnv1a(data []byte) uint32 {
 // field in the group with "_". Truncates deterministically with a short hash suffix rather than
 // rejecting the entity outright when the name would exceed 63 bytes.
 func compositeUniqueIndexName(entityName string, fields []string) string {
-	full := "uniq_" + TableNameFor(entityName) + "_" + strings.Join(fields, "_")
+	return compositeIndexName("uniq", entityName, fields)
+}
+
+func compositeIndexName(kind, entityName string, fields []string) string {
+	full := kind + "_" + TableNameFor(entityName) + "_" + strings.Join(fields, "_")
 	if len(full) <= 63 {
 		return full
 	}
@@ -195,6 +199,7 @@ func Compile(entity metadata.EntityDefinition) (PhysicalSchema, error) {
 		}
 	}
 	compileUniqueConstraints(&schema, entity)
+	compileIndexes(&schema, entity)
 	for _, scope := range entity.Scopes {
 		if scope.Key {
 			// A foreign key needs a whole unique constraint to point at, a partial index will not do.
@@ -323,6 +328,44 @@ func compileUniqueConstraints(schema *PhysicalSchema, entity metadata.EntityDefi
 			Valid:       true,
 			WhereClause: "deleted = false",
 		}
+	}
+}
+
+// compileIndexes gives each EntityIndex a btree over its columns and the record id: what a list
+// orders by, so that a page is read from the index and never sorted. It is not partial: with
+// "deleted" as a bind parameter Postgres could not use it in a generic plan. Postgres's default place
+// of NULLs (last ascending, first descending) is the one that lists ask for.
+func compileIndexes(schema *PhysicalSchema, entity metadata.EntityDefinition) {
+	for _, index := range entity.Indexes {
+		names := make([]string, len(index.Fields))
+		columns := make([]string, 0, len(index.Fields)+1)
+		for i, entry := range index.Fields {
+			name, descending := metadata.IndexField(entry)
+			names[i] = name
+			column := indexColumn(name)
+			if descending {
+				column += " DESC"
+			}
+			columns = append(columns, column)
+		}
+		columns = append(columns, "id")
+		schema.Indexes[compositeIndexName("idx", entity.Name, names)] = IndexSpec{
+			Expression: strings.Join(columns, ", "),
+			Valid:      true,
+		}
+		// Whatever the first field's own index answers, this one answers too.
+		delete(schema.Indexes, indexName(entity.Name, names[0], "idx"))
+	}
+}
+
+func indexColumn(name string) string {
+	switch name {
+	case "createdAt":
+		return "created_at"
+	case "updatedAt":
+		return "updated_at"
+	default:
+		return fmt.Sprintf(`"%s"`, name)
 	}
 }
 

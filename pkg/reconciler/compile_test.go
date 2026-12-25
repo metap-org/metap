@@ -309,3 +309,17 @@ func TestNonUniqueFkColumnKeepsSingleColumnIndex(t *testing.T) {
 	got := schema.Indexes[indexName("t.e", "projectId", "idx")].Expression
 	require.Equal(t, `"projectId"`, got, "got %q", got)
 }
+
+func TestADeclaredIndexTakesThePlaceOfItsFirstFieldsOwn(t *testing.T) {
+	shop, state := plainField("shop", metadata.KindString), plainField("state", metadata.KindString)
+	shop.Indexed, state.Indexed = boolp(true), boolp(true)
+	e := testEntity("t.e", []metadata.EntityField{shop, state})
+	e.Indexes = []metadata.EntityIndex{{Fields: []string{"shop", "-createdAt"}}}
+
+	schema, err := Compile(e)
+	require.NoError(t, err)
+	require.Equal(t, map[string]IndexSpec{
+		"idx_t_e_shop_createdAt": {Expression: `"shop", created_at DESC, id`, Valid: true},
+		"idx_t_e_state":          {Expression: `"state"`, Valid: true},
+	}, fieldIdx(schema))
+}

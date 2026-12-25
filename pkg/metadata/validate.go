@@ -50,6 +50,7 @@ func Validate(entity EntityDefinition) error {
 	v.actions()
 	v.scopes()
 	v.uniqueConstraints()
+	v.indexes()
 	if entity.Audit != nil {
 		v.audit(entity.Audit)
 	}
@@ -484,6 +485,37 @@ func (v *validation) uniqueConstraints() {
 				"uniqueConstraints has more than one entry over the same field set %v",
 				constraint.Fields,
 			)
+		}
+		seen[key] = true
+	}
+}
+
+func (v *validation) indexes() {
+	seen := map[string]bool{}
+	for _, index := range v.entity.Indexes {
+		if len(index.Fields) < 2 {
+			v.add(
+				"indexes entry %v needs >= 2 fields — a single field is \"indexed\" or \"sortable\" itself",
+				index.Fields,
+			)
+			continue
+		}
+		names := make([]string, len(index.Fields))
+		inIndex := map[string]bool{}
+		for i, entry := range index.Fields {
+			name, _ := IndexField(entry)
+			if name != "createdAt" && name != "updatedAt" && !v.declared(name) {
+				v.add("indexes entry %v references unknown field %q", index.Fields, name)
+			}
+			if inIndex[name] {
+				v.add("indexes entry %v lists field %q more than once", index.Fields, name)
+			}
+			inIndex[name] = true
+			names[i] = name
+		}
+		key := strings.Join(names, "\x00")
+		if seen[key] {
+			v.add("indexes has more than one entry over the same fields %v", index.Fields)
 		}
 		seen[key] = true
 	}
