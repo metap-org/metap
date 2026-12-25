@@ -591,6 +591,7 @@ func TestTableNameMayBeBareOrSchemaQualified(t *testing.T) {
 func TestIndexesAreChecked(t *testing.T) {
 	good := validEntity(f("shop", KindString), f("state", KindString))
 	good.Indexes = []EntityIndex{
+		{Fields: []string{"-createdAt"}},
 		{Fields: []string{"shop", "-createdAt"}},
 		{Fields: []string{"shop", "state", "-updatedAt"}},
 	}

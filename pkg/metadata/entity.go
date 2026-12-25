@@ -76,7 +76,7 @@ type EntityUniqueConstraint struct {
 
 // EntityIndex is an index over several columns, for a list that filters on the first and sorts by the
 // last. Fields are written like a sort: "-createdAt" is newest first; "createdAt" and "updatedAt" are
-// the record's own times. The record id follows them, as in every list. An index that starts with an
+// the record's own times, and one of them may stand alone. The record id follows them, as in every list. An index that starts with an
 // Indexed or reference field takes the place of that field's own index.
 type EntityIndex struct {
 	Fields []string `json:"fields"`

@@ -10,7 +10,7 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
-- **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. Trước đây không index nào có cả hai, nên
+- **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. `{"-createdAt"}` đứng một mình cũng được, cho danh sách không lọc. Trước đây không index nào có cả hai, nên
   Postgres đọc và sắp xếp mọi bản ghi của một shop chỉ để hiện 20 dòng. Index này thay cho index riêng của cột đầu. Entity không khai báo thì không có migration mới. API mới: `metadata.EntityIndex`, `IndexField`.
 - **`PERMISSION_CHANGES_DATABASE_URL` (mặc định trống = tắt):** các tiến trình cùng trỏ tới một database báo nhau khi role hay policy đổi (`LISTEN`/`NOTIFY`), nên quyền bị thu hồi hết hiệu lực ở mọi tiến trình sau khoảng một
   giây, thay vì hết `ROLE_CACHE_TTL_SECONDS` hay `POLICY_CACHE_TTL_SECONDS`. Nên bật cùng `POLICY_CACHE_SNAPSHOTS`. Mất kết nối thì thời hạn đó vẫn áp dụng, và khi nối lại mọi thứ đang giữ bị bỏ. Mỗi tiến trình tốn hai kết nối
