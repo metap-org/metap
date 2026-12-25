@@ -146,7 +146,14 @@ func (s *Service) addNew(
 		w.tenantID = c.tenantID
 		g := w.group(c.entity, false)
 		g.add(r.ID, p.code, p.status, p.dataJSON)
-		if err := workflow.EmitCreated(ctx, queued{&w.after}, c.entity, c.tenantID, r.ID, p.data); err != nil {
+		if err := workflow.EmitCreated(
+			ctx,
+			queued{&w.after},
+			c.entity,
+			c.tenantID,
+			r.ID,
+			p.data,
+		); err != nil {
 			return err
 		}
 		if err := s.follow(ctx, w, c, r.ID, audit.ActionCreate, nil, p.data, 1); err != nil {
@@ -191,7 +198,13 @@ func (s *Service) addChanges(
 		if before == nil {
 			return NotFound("")
 		}
-		snapshot, err := s.authorizeRecord(ctx, c, &current{record: before}, permission.ActionUpdate, "")
+		snapshot, err := s.authorizeRecord(
+			ctx,
+			c,
+			&current{record: before},
+			permission.ActionUpdate,
+			"",
+		)
 		if err != nil {
 			return err
 		}
@@ -208,7 +221,16 @@ func (s *Service) addChanges(
 		); err != nil {
 			return err
 		}
-		if err := s.follow(ctx, w, c, r.ID, audit.ActionUpdate, before.Data, p.data, version); err != nil {
+		if err := s.follow(
+			ctx,
+			w,
+			c,
+			r.ID,
+			audit.ActionUpdate,
+			before.Data,
+			p.data,
+			version,
+		); err != nil {
 			return err
 		}
 	}
@@ -319,7 +341,10 @@ func (g *sameWrites) add(id uuid.UUID, code, status *string, data []byte) {
 
 // group is the last one if it takes this record too: the order of the entities stays.
 func (w *writes) group(entity metadata.EntityDefinition, change bool) *sameWrites {
-	if n := len(w.groups); n > 0 && w.groups[n-1].entity.Name == entity.Name && w.groups[n-1].change == change {
+	if n := len(
+		w.groups,
+	); n > 0 && w.groups[n-1].entity.Name == entity.Name &&
+		w.groups[n-1].change == change {
 		return w.groups[n-1]
 	}
 	g := &sameWrites{entity: entity, change: change}
@@ -332,7 +357,15 @@ func (w *writes) send(ctx context.Context, tx pgx.Tx) error {
 	all := &pgx.Batch{}
 	for _, g := range w.groups {
 		if g.change {
-			all.Queue(buildUpdateManySQL(g.entity), g.ids, g.codes, g.statuses, g.data, w.userID, g.versions)
+			all.Queue(
+				buildUpdateManySQL(g.entity),
+				g.ids,
+				g.codes,
+				g.statuses,
+				g.data,
+				w.userID,
+				g.versions,
+			)
 			continue
 		}
 		all.Queue(buildInsertManySQL(g.entity), g.ids, g.codes, g.statuses, g.data, w.userID)

@@ -156,7 +156,10 @@ func buildInsertManySQL(entity metadata.EntityDefinition) string {
 		vals += ", r." + quoteCol(f.Name)
 	}
 	if len(fields) > 0 {
-		from = fmt.Sprintf(" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)", recordTypeList(fields))
+		from = fmt.Sprintf(
+			" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)",
+			recordTypeList(fields),
+		)
 	}
 	return fmt.Sprintf(
 		"INSERT INTO %s (id, code, status, created_by, updated_by%s) "+
@@ -175,7 +178,10 @@ func buildUpdateManySQL(entity metadata.EntityDefinition) string {
 		sets += quoteCol(f.Name) + " = r." + quoteCol(f.Name) + ", "
 	}
 	if len(fields) > 0 {
-		from = fmt.Sprintf(" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)", recordTypeList(fields))
+		from = fmt.Sprintf(
+			" CROSS JOIN LATERAL jsonb_to_record(a.data::jsonb) AS r(%s)",
+			recordTypeList(fields),
+		)
 	}
 	return fmt.Sprintf(
 		"UPDATE %s AS t SET %scode = a.code, status = COALESCE(a.status, t.status), "+

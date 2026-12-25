@@ -30,7 +30,11 @@ func several(n int) []uuid.UUID {
 
 func countJobs(t *testing.T, db *pgxpool.Pool, where string) (n int) {
 	t.Helper()
-	require.NoError(t, db.QueryRow(context.Background(), `SELECT count(*) FROM meta_queue_jobs WHERE `+where).Scan(&n))
+	require.NoError(
+		t,
+		db.QueryRow(context.Background(), `SELECT count(*) FROM meta_queue_jobs WHERE `+where).
+			Scan(&n),
+	)
 	return n
 }
 
@@ -59,10 +63,19 @@ func TestEachTenantGetsOneJobForATime(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, 50, countJobs(t, db, `payload->>'at' = '2030-01-04T02:00:00Z'`))
-	require.Equal(t, 50, countJobs(t, db, "true"), "of the times that nobody saw only the last one counts")
+	require.Equal(
+		t,
+		50,
+		countJobs(t, db, "true"),
+		"of the times that nobody saw only the last one counts",
+	)
 
 	// One tenant has not done its job by the next day.
-	_, err = db.Exec(ctx, `UPDATE meta_queue_jobs SET status = 'done', finished_at = now() WHERE tenant_id <> $1`, tenants[0])
+	_, err = db.Exec(
+		ctx,
+		`UPDATE meta_queue_jobs SET status = 'done', finished_at = now() WHERE tenant_id <> $1`,
+		tenants[0],
+	)
 	require.NoError(t, err)
 	_, err = s.fire(ctx, db, start.AddDate(0, 0, 4), list(tenants...))
 	require.NoError(t, err)
@@ -92,9 +105,20 @@ func TestStartsAreSpread(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.fire(ctx, db, now.Add(time.Minute), list(several(1000)...))
 	require.NoError(t, err)
-	require.Zero(t, countJobs(t, db, "available_at > now() + interval '1 hour' OR available_at < now() - interval '1 minute'"))
+	require.Zero(
+		t,
+		countJobs(
+			t,
+			db,
+			"available_at > now() + interval '1 hour' OR available_at < now() - interval '1 minute'",
+		),
+	)
 	for _, quarter := range []string{"0", "15", "30", "45"} {
-		n := countJobs(t, db, "available_at - now() BETWEEN interval '"+quarter+" min' AND interval '"+quarter+" min' + interval '15 min'")
+		n := countJobs(
+			t,
+			db,
+			"available_at - now() BETWEEN interval '"+quarter+" min' AND interval '"+quarter+" min' + interval '15 min'",
+		)
 		require.InDelta(t, 250, n, 70, quarter)
 	}
 }
@@ -102,14 +126,22 @@ func TestStartsAreSpread(t *testing.T) {
 func TestRunSchedulesWakesInTime(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	db := testkit.NewPostgres(t)
-	_, err := db.Exec(ctx, `INSERT INTO meta_queue_schedules VALUES ('k', now() - interval '2 minutes')`)
+	_, err := db.Exec(
+		ctx,
+		`INSERT INTO meta_queue_schedules VALUES ('k', now() - interval '2 minutes')`,
+	)
 	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		RunSchedules(ctx, db, []Schedule{{Kind: "k", Cron: "* * * * *"}}, list(uuid.New()))
 	}()
-	require.Eventually(t, func() bool { return countJobs(t, db, "true") == 1 }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return countJobs(t, db, "true") == 1 },
+		5*time.Second,
+		20*time.Millisecond,
+	)
 	cancel()
 	<-done
 }

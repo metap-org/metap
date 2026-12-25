@@ -242,7 +242,9 @@ func (w *Worker) runMany(ctx context.Context, jobs []Job, handler Handler) error
 	case away && time.Since(first.asked) <= waitsAtMost:
 		log.Warn("jobs wait for something that is away", standard.LogError, cause)
 		ended(OutcomeRetry)
-		return ignoreLost(w.updateAll(ctx, jobs, setWaiting, errorText(cause), w.awayFor(first).Seconds()))
+		return ignoreLost(
+			w.updateAll(ctx, jobs, setWaiting, errorText(cause), w.awayFor(first).Seconds()),
+		)
 	}
 	log.Warn("jobs failed together, each runs alone now", standard.LogError, cause)
 	for i, job := range jobs {

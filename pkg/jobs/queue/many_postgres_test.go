@@ -32,7 +32,12 @@ func names(jobs ...queue.Job) []string {
 	return out
 }
 
-func together(db *pgxpool.Pool, calls *seen, many func([]queue.Job) error, one func(queue.Job) error) *queue.Worker {
+func together(
+	db *pgxpool.Pool,
+	calls *seen,
+	many func([]queue.Job) error,
+	one func(queue.Job) error,
+) *queue.Worker {
 	return &queue.Worker{Pool: db, Handlers: map[string]queue.Handler{"render": {
 		Most: 3, MaxAttempts: 2,
 		RunMany: func(_ context.Context, jobs []queue.Job) error {
@@ -48,7 +53,10 @@ func together(db *pgxpool.Pool, calls *seen, many func([]queue.Job) error, one f
 
 func count(t *testing.T, db *pgxpool.Pool, where string) (n int) {
 	t.Helper()
-	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM meta_queue_jobs WHERE `+where).Scan(&n))
+	require.NoError(
+		t,
+		db.QueryRow(t.Context(), `SELECT count(*) FROM meta_queue_jobs WHERE `+where).Scan(&n),
+	)
 	return n
 }
 
@@ -59,7 +67,12 @@ func TestJobsOfOneTenantRunTogether(t *testing.T) {
 	}
 	ask(t, db, db, b, "b0")
 	calls := &seen{}
-	w := together(db, calls, func([]queue.Job) error { return nil }, func(queue.Job) error { return nil })
+	w := together(
+		db,
+		calls,
+		func([]queue.Job) error { return nil },
+		func(queue.Job) error { return nil },
+	)
 	for range 3 {
 		runOne(t, w, true)
 	}
@@ -91,7 +104,11 @@ func TestOneWrongJobDoesNotHoldUpTheOthers(t *testing.T) {
 	runOne(t, w, true)
 	require.Equal(t, [][]string{{"good"}, {"wrong"}, {"fine"}}, calls.alone)
 	require.Equal(t, 2, count(t, db, `status = 'done'`))
-	require.Equal(t, 1, count(t, db, `status = 'queued' AND attempts = 1 AND last_error = 'no such picture'`))
+	require.Equal(
+		t,
+		1,
+		count(t, db, `status = 'queued' AND attempts = 1 AND last_error = 'no such picture'`),
+	)
 
 	// It gets no company any more.
 	ask(t, db, db, tenant, "new")
@@ -124,7 +141,11 @@ func TestJobsTogetherGoBackWhenTheWorkerStops(t *testing.T) {
 	w := together(db, &seen{}, func([]queue.Job) error { stop(); return ctx.Err() }, nil)
 	_, err := w.RunOne(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, count(t, db, `status = 'queued' AND attempts = 0 AND available_at <= now()`))
+	require.Equal(
+		t,
+		2,
+		count(t, db, `status = 'queued' AND attempts = 0 AND available_at <= now()`),
+	)
 }
 
 func TestAWorkerThatLostOneOfItsJobsSaysNothingAboutIt(t *testing.T) {
@@ -132,7 +153,11 @@ func TestAWorkerThatLostOneOfItsJobsSaysNothingAboutIt(t *testing.T) {
 	ask(t, db, db, tenant, "a")
 	ask(t, db, db, tenant, "b")
 	w := together(db, &seen{}, func(jobs []queue.Job) error {
-		_, err := db.Exec(t.Context(), `UPDATE meta_queue_jobs SET lease_token = gen_random_uuid() WHERE id = $1`, jobs[1].ID)
+		_, err := db.Exec(
+			t.Context(),
+			`UPDATE meta_queue_jobs SET lease_token = gen_random_uuid() WHERE id = $1`,
+			jobs[1].ID,
+		)
 		return err
 	}, nil)
 	runOne(t, w, true)
