@@ -67,12 +67,12 @@ func Enqueue(ctx context.Context, executor outboxExecutor, event *Event) error {
 	}
 	_, err = executor.Exec(
 		ctx,
-		"INSERT INTO meta_outbox_events (id, topic, aggregate_type, aggregate_id, payload) VALUES ($1, $2, $3, $4, $5)",
-		id,
+		"INSERT INTO meta_outbox_events (topic, aggregate_type, aggregate_id, payload, id) VALUES ($1, $2, $3, $4, $5)",
 		event.Topic,
 		event.AggregateType,
 		event.AggregateID,
 		event.Payload,
+		id,
 	)
 	if err != nil {
 		return err
