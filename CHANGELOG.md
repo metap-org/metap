@@ -5,8 +5,10 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.3.0] - 2026-12-25
+
 Cộng thêm, tương thích với 1.2.x. Có năm migration nền mới (0104, 0106 và 0108 thêm bảng, 0107 thêm một bảng và trigger đếm lần đổi quyền, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database
-thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
+thì migrate cả database của các tenant (`tenant-manager migrate-tenants`). Trước khi nâng cấp, xem lại các biến `RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*` và `AUTH_SESSION_ABSOLUTE_MAX_SECONDS`: trước đây chúng không có tác dụng, nay có.
 
 ### Thêm
 
