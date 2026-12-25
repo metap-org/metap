@@ -494,7 +494,10 @@ func (v *validation) indexes() {
 	seen := map[string]bool{}
 	for _, index := range v.entity.Indexes {
 		if len(index.Fields) < 2 {
-			v.add("indexes entry %v needs >= 2 fields — a single field is \"indexed\" or \"sortable\" itself", index.Fields)
+			v.add(
+				"indexes entry %v needs >= 2 fields — a single field is \"indexed\" or \"sortable\" itself",
+				index.Fields,
+			)
 			continue
 		}
 		names := make([]string, len(index.Fields))
