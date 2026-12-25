@@ -45,7 +45,15 @@ func genBaseline(args []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := pgDump(url, "--data-only", "--column-inserts", "-t", "meta_roles", "-t", "meta_permission_version")
+	data, err := pgDump(
+		url,
+		"--data-only",
+		"--column-inserts",
+		"-t",
+		"meta_roles",
+		"-t",
+		"meta_permission_version",
+	)
 	if err != nil {
 		return err
 	}
