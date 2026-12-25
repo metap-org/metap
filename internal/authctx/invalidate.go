@@ -7,21 +7,29 @@ import (
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
-// SubscribeChanges makes a role or policy change made through rolestore in this process show at once in
-// the caches that hold a copy of it (the roles of a member, the tenant's policy matrix), instead of
-// after their time to live. A change made by another process still takes up to the time to live to
-// arrive. The returned function unsubscribes.
+// SubscribeChanges makes a role or policy change made in this process show at once in the caches that
+// hold a copy of it (the roles of a member, the tenant's policy matrix), instead of after their time to
+// live. A change made by another process takes up to the time to live to arrive, unless a Relay runs.
+// The returned function unsubscribes.
 func SubscribeChanges(roles *RolesCache, policies permission.PolicyStore) func() {
-	matrix, _ := policies.(*permission.MatrixStore)
-	return rolestore.Subscribe(func(c rolestore.Change) {
-		switch {
-		case c.User != uuid.Nil:
-			roles.Invalidate(c.Tenant, c.User)
-		case !c.Policies:
-			roles.InvalidateTenant(c.Tenant)
-		}
-		if c.Policies && matrix != nil {
-			matrix.InvalidateTenant(c.Tenant)
-		}
-	})
+	return rolestore.Subscribe(func(c rolestore.Change) { forget(roles, policies, c) })
+}
+
+func forget(roles *RolesCache, policies permission.PolicyStore, c rolestore.Change) {
+	switch {
+	case c.User != uuid.Nil:
+		roles.Invalidate(c.Tenant, c.User)
+	case !c.Policies:
+		roles.InvalidateTenant(c.Tenant)
+	}
+	if matrix, ok := policies.(*permission.MatrixStore); ok && c.Policies {
+		matrix.InvalidateTenant(c.Tenant)
+	}
+}
+
+func forgetAll(roles *RolesCache, policies permission.PolicyStore) {
+	roles.InvalidateAll()
+	if matrix, ok := policies.(*permission.MatrixStore); ok {
+		matrix.InvalidateAll()
+	}
 }

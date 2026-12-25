@@ -43,6 +43,9 @@ func Subscribe(fn func(Change)) (unsubscribe func()) {
 	}
 }
 
+// Announce tells every subscriber of a change of roles or policies that was made outside this package.
+func Announce(c Change) { notify(c) }
+
 func notify(c Change) {
 	listenersMu.RLock()
 	fns := make([]func(Change), 0, len(listeners))

@@ -10,6 +10,11 @@ thì migrate cả database của các tenant (`tenant-manager migrate-tenants`).
 
 ### Thêm
 
+- **Index nhiều cột, `EntityDefinition.Indexes` (mặc định không có):** `{Fields: []string{"storeId", "-createdAt"}}` là cột mà danh sách lọc theo, rồi cột nó sắp xếp theo; `id` tự nối vào sau. Trước đây không index nào có cả hai, nên
+  Postgres đọc và sắp xếp mọi bản ghi của một shop chỉ để hiện 20 dòng. Index này thay cho index riêng của cột đầu. Entity không khai báo thì không có migration mới. API mới: `metadata.EntityIndex`, `IndexField`.
+- **`PERMISSION_CHANGES_DATABASE_URL` (mặc định trống = tắt):** các tiến trình cùng trỏ tới một database báo nhau khi role hay policy đổi (`LISTEN`/`NOTIFY`), nên quyền bị thu hồi hết hiệu lực ở mọi tiến trình sau khoảng một
+  giây, thay vì hết `ROLE_CACHE_TTL_SECONDS` hay `POLICY_CACHE_TTL_SECONDS`. Nên bật cùng `POLICY_CACHE_SNAPSHOTS`. Mất kết nối thì thời hạn đó vẫn áp dụng, và khi nối lại mọi thứ đang giữ bị bỏ. Mỗi tiến trình tốn hai kết nối
+  thẳng tới Postgres: PgBouncer ở chế độ transaction không chuyển `LISTEN`. Sửa bằng SQL tay thì không báo. API mới: `rolestore.Announce`, `MatrixStore.OnWrite`, `InvalidateAll`.
 - **Chia tenant cho từng nhóm tiến trình, `tenancy.PartialRegistry` (mặc định không có):** registry chỉ biết một phần tenant thì tiến trình chỉ phục vụ, quét và hẹn việc cho phần đó. Request cho tenant ở nhóm khác nhận 421 kèm header
   `X-Tenant-Elsewhere` có id của tenant, kể cả khi handler định trả 401 hay 500, để proxy phía trước gửi lại đúng nơi. Việc của tenant đó nằm chờ, không bị tính là lỗi. Sản phẩm có registry đủ tenant thì không đổi gì. API mới:
   `tenancy.StatusElsewhere`, `ErrTenantElsewhere`, `WatchElsewhere`, `Router.Partial`, `errcode.TenantElsewhere`.

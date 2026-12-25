@@ -143,6 +143,13 @@ func (c *RolesCache) Invalidate(tenantID, userID uuid.UUID) {
 	c.cache.Delete(tenantID.String() + "/" + userID.String())
 }
 
+// InvalidateAll drops everything that is cached.
+func (c *RolesCache) InvalidateAll() {
+	if c != nil {
+		c.cache.Flush()
+	}
+}
+
 // InvalidateTenant drops every cached member of one tenant (a scope went away, so any member's scoped
 // roles may have changed); a no-op when nothing is cached.
 func (c *RolesCache) InvalidateTenant(tenantID uuid.UUID) {

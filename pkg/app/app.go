@@ -34,6 +34,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/permission/policypg"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -282,6 +283,7 @@ func Run(ctx context.Context, opts Options) error {
 	// checked on every request regardless. 0 turns the cache off.
 	state.RolesCache = authctx.NewRolesCache(env.Seconds("ROLE_CACHE_TTL_SECONDS", 45*time.Second))
 	defer authctx.SubscribeChanges(state.RolesCache, policyStore)()
+	relayPermissionChanges(ctx, state.RolesCache, policyStore)
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore
 	outbox.Only(opts.EventsWanted)
@@ -338,6 +340,22 @@ func Run(ctx context.Context, opts Options) error {
 		Addr:    addr,
 		Handler: handler,
 	}, httpx.DefaultShutdownTimeout)
+}
+
+// relayPermissionChanges lets the processes that share PERMISSION_CHANGES_DATABASE_URL tell each other of
+// changed roles and policies. Unset, the default, each learns of the changes of others by the TTL of its
+// caches. It must reach Postgres itself, not through a PgBouncer in transaction mode.
+func relayPermissionChanges(ctx context.Context, roles *authctx.RolesCache, policies permission.PolicyStore) {
+	url := env.String("PERMISSION_CHANGES_DATABASE_URL", "")
+	if url == "" {
+		return
+	}
+	if matrix, ok := policies.(*permission.MatrixStore); ok {
+		matrix.OnWrite(func(tenantID uuid.UUID) {
+			rolestore.Announce(rolestore.Change{Tenant: tenantID, Policies: true})
+		})
+	}
+	go (&authctx.Relay{URL: url, Roles: roles, Policies: policies}).Run(ctx)
 }
 
 // untilNoRequests ends SHUTDOWN_DELAY_SECONDS (default 0) after ctx. In between the service still answers, and
