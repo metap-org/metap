@@ -36,6 +36,7 @@ type serviceMetrics struct {
 
 	jobsDone     *prometheus.CounterVec
 	jobsDuration *prometheus.HistogramVec
+	jobsAge      *prometheus.HistogramVec
 
 	mu sync.Mutex
 	// totals outlive the pools they came from, as a counter must not go down when a pool closes.
@@ -116,6 +117,11 @@ func newServiceMetrics(service *pgxpool.Pool, router *tenancy.Router) *serviceMe
 			Help:    "How long an attempt at a job took.",
 			Buckets: []float64{.1, .25, .5, 1, 2.5, 5, 10, 30, 60, 120, 300},
 		}, []string{"kind"}),
+		jobsAge: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "metap_job_age_seconds",
+			Help:    "How long after it was asked for a job was done, with its waiting and all attempts.",
+			Buckets: []float64{.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 900, 3600},
+		}, []string{"kind"}),
 		totals: map[string]*poolTotals{"service": {}, "tenant": {}},
 		seen:   map[*pgxpool.Pool]poolTotals{},
 	}
@@ -127,12 +133,16 @@ func (m *serviceMetrics) expectJobs(kinds []string) {
 		for _, outcome := range []string{queue.OutcomeDone, queue.OutcomeRetry, queue.OutcomeFailed, queue.OutcomeLost} {
 			m.jobsDone.WithLabelValues(kind, outcome)
 		}
+		m.jobsAge.WithLabelValues(kind)
 	}
 }
 
 func (m *serviceMetrics) jobEnded(job queue.Job, outcome string, took time.Duration) {
 	m.jobsDone.WithLabelValues(job.Kind, outcome).Inc()
 	m.jobsDuration.WithLabelValues(job.Kind).Observe(took.Seconds())
+	if outcome == queue.OutcomeDone {
+		m.jobsAge.WithLabelValues(job.Kind).Observe(job.Age().Seconds())
+	}
 }
 
 // Describe sends nothing on purpose: which of the metrics there are depends on what was read.
@@ -141,6 +151,7 @@ func (m *serviceMetrics) Describe(chan<- *prometheus.Desc) {}
 func (m *serviceMetrics) Collect(out chan<- prometheus.Metric) {
 	m.jobsDone.Collect(out)
 	m.jobsDuration.Collect(out)
+	m.jobsAge.Collect(out)
 	gauge := func(d *prometheus.Desc, value float64, labels ...string) {
 		out <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, value, labels...)
 	}

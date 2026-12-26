@@ -63,6 +63,7 @@ func TestTheMetricsShowPoolsJobsAndOutboxes(t *testing.T) {
 		`metap_jobs_open{kind="render",status="running"} 0`,
 		`metap_jobs_oldest_wait_seconds{kind="render"} 360`,
 		`metap_jobs_total{kind="render",outcome="done"} 1`,
+		`metap_job_age_seconds_count{kind="render"} 1`,
 		`metap_outbox_waiting{kind="job"} 1`,
 		`metap_outbox_waiting{kind="audit"} 0`,
 		`metap_outbox_waiting{kind="event"} 0`,

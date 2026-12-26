@@ -369,10 +369,10 @@ func Run(ctx context.Context, opts Options) error {
 	defer waitForJobs()
 	addr := fmt.Sprintf("%s:%d", appCfg.Host, appCfg.Port)
 	slog.InfoContext(ctx, opts.Name+" listening", "addr", addr)
-	return httpx.ServeContext(untilNoRequests(serveCtx, state), &http.Server{
+	return httpx.ServeApart(untilNoRequests(serveCtx, state), &http.Server{
 		Addr:    addr,
 		Handler: handler,
-	}, httpx.DefaultShutdownTimeout)
+	}, env.Int("INTERNAL_PORT", 0), httpx.DefaultShutdownTimeout)
 }
 
 // untilNoRequests ends SHUTDOWN_DELAY_SECONDS (default 0) after ctx. In between the service still answers, and

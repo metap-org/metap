@@ -48,6 +48,10 @@ type Job struct {
 	about *uuid.UUID
 }
 
+// Age is how long ago the job came into the queue, or could first start if it was asked for later. Attempts before do not
+// make it younger.
+func (j Job) Age() time.Duration { return time.Since(j.asked) }
+
 // around is ctx for the work on the job. Its lines in the log and the calls it makes have the ids of the request that asked for
 // it, or without one the id of the job as that of the request.
 func (j Job) around(ctx context.Context) context.Context {
