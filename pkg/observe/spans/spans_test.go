@@ -163,3 +163,46 @@ func TestACallTellsTheOtherProgramItsSpan(t *testing.T) {
 	require.Equal(t, "call other", all[1].Name)
 	require.Equal(t, int64(502), all[1].Fields["http.response.status_code"])
 }
+
+// Statements of a request that was quick and went well are not worth sending.
+func TestPartsAreOnlySentOfWorkThatFailedOrWasSlow(t *testing.T) {
+	// Empty is the default.
+	t.Setenv("TRACE_PARTS_MS", "")
+	sent := spanstest.Record(t, "shop")
+	long := time.Now().Add(-2 * time.Minute)
+	for name, problem := range map[string]string{"quick": "", "failed": "500"} {
+		ctx, span := spans.Enter(t.Context(), spans.Server, name)
+		in, call := spans.Start(ctx, spans.Client, "call of "+name)
+		spans.Past(in, spans.Client, "select of "+name, long)
+		call.End("")
+		span.End(problem)
+		spans.Past(ctx, spans.Client, "late one of "+name, long)
+	}
+	ids, arrived := map[string]string{}, map[string]spanstest.Span{}
+	for _, one := range sent() {
+		ids[one.ID], arrived[one.Name] = one.Name, one
+	}
+	for _, name := range []string{"quick", "call of quick", "failed", "call of failed", "select of failed"} {
+		if _, ok := arrived[name]; !ok {
+			t.Errorf("%q did not arrive", name)
+		}
+	}
+	if _, ok := arrived["select of quick"]; ok {
+		t.Error("the statement of quick work arrived")
+	}
+	if parent := ids[arrived["select of failed"].Parent]; parent != "call of failed" {
+		t.Errorf("the statement is part of %q", parent)
+	}
+}
+
+func TestPartsOfLongWorkAreSentBeforeItEnds(t *testing.T) {
+	t.Setenv("TRACE_PARTS_MS", "20")
+	sent := spanstest.Record(t, "shop")
+	ctx, _ := spans.Enter(t.Context(), spans.Server, "a job")
+	spans.Past(ctx, spans.Client, "first", time.Now())
+	time.Sleep(30 * time.Millisecond)
+	spans.Past(ctx, spans.Client, "second", time.Now())
+	if got := sent(); len(got) != 2 {
+		t.Errorf("%d arrived, want both", len(got))
+	}
+}

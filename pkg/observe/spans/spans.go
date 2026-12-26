@@ -5,6 +5,10 @@
 // makes spans of requests, calls, statements and jobs itself. A program with a protocol of its own does the same with Enter
 // for what comes in, and Start for what goes out.
 //
+// The small parts of work, such as statements, are most of the spans, and nobody reads those of a request that was quick. So
+// Past keeps them here, and they are only sent when the request, job or message that they belong to failed, or took
+// TRACE_PARTS_MS (default 100) or longer.
+//
 // No span has a value of a statement, a path or a body.
 package spans
 
@@ -15,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,10 +53,15 @@ const (
 	flushLimit = 3 * time.Second
 	// waiting is how many spans wait for the next sending. More than that are lost, and no request ever waits for them.
 	waiting = 8192
+	// defaultParts is TRACE_PARTS_MS without a setting.
+	defaultParts = 100 * time.Millisecond
 )
 
 // tracer is nil while there are no spans.
 var tracer atomic.Pointer[trace.Tracer]
+
+// partsFrom is TRACE_PARTS_MS.
+var partsFrom atomic.Int64
 
 // Init starts the sending of spans, when OTEL_EXPORTER_OTLP_ENDPOINT names who takes them (OTLP over HTTP), and flush sends
 // the last ones. service is the name of the program, unless OTEL_SERVICE_NAME has another one. OTEL_TRACES_SAMPLER and the
@@ -96,6 +106,7 @@ func use(
 	provider := sdk.NewTracerProvider(
 		sdk.WithSpanProcessor(processor), sdk.WithResource(about), sdk.WithIDGenerator(ids{}),
 	)
+	partsFrom.Store(int64(env.Millis("TRACE_PARTS_MS", defaultParts)))
 	made := provider.Tracer("github.com/metap-org/metap")
 	tracer.Store(&made)
 	return func() {
@@ -154,6 +165,102 @@ type Span struct {
 	name  string
 	kind  Kind
 	began time.Time
+	// parts is nil in a span that Start made: its parts are those of the work around it.
+	parts *parts
+}
+
+type (
+	// place is where in a trace a context is.
+	place struct {
+		of    trace.Span
+		parts *parts
+	}
+	// part is a span that is over and not yet sent.
+	part struct {
+		of           trace.Span
+		kind         Kind
+		name         string
+		began, ended time.Time
+		fields       []slog.Attr
+	}
+	// parts are those of one request, job or message.
+	parts struct {
+		began time.Time
+		mu    sync.Mutex
+		held  *[]part
+		// over is set once the work ended and was not worth its parts.
+		over bool
+	}
+)
+
+// room has lists for the parts of the next work, as growing a new one each time costs more than all else here.
+var room = sync.Pool{New: func() any { list := make([]part, 0, 16); return &list }}
+
+// giveBack empties a list for the next work. A long one is left to the garbage collector.
+func giveBack(list *[]part) {
+	if list == nil || cap(*list) > 256 {
+		return
+	}
+	clear(*list)
+	*list = (*list)[:0]
+	room.Put(list)
+}
+
+func (p part) send(with trace.Tracer) {
+	_, of := with.Start(
+		trace.ContextWithSpan(context.Background(), p.of), p.name,
+		trace.WithSpanKind(p.kind), trace.WithTimestamp(p.began),
+		trace.WithAttributes(attributes(p.fields)...),
+	)
+	of.End(trace.WithTimestamp(p.ended))
+}
+
+// add keeps one, or sends all as soon as the work is a long one. So few wait here, also in a job of an hour.
+func (p *parts) add(with trace.Tracer, one part) {
+	p.mu.Lock()
+	if p.over {
+		p.mu.Unlock()
+		return
+	}
+	if p.held == nil {
+		p.held = room.Get().(*[]part)
+	}
+	*p.held = append(*p.held, one)
+	p.mu.Unlock()
+	if p.long(one.ended) {
+		p.send(with)
+	}
+}
+
+func (p *parts) long(now time.Time) bool {
+	return now.Sub(p.began) >= time.Duration(partsFrom.Load())
+}
+
+func (p *parts) send(with trace.Tracer) {
+	p.mu.Lock()
+	all := p.held
+	p.held = nil
+	p.mu.Unlock()
+	if all == nil {
+		return
+	}
+	for _, one := range *all {
+		one.send(with)
+	}
+	giveBack(all)
+}
+
+// end is for the end of the work.
+func (p *parts) end(failed bool) {
+	if with := tracer.Load(); with != nil && (failed || p.long(time.Now())) {
+		p.send(*with)
+		return
+	}
+	p.mu.Lock()
+	quick := p.held
+	p.held, p.over = nil, true
+	p.mu.Unlock()
+	giveBack(quick)
 }
 
 // Enter is for work that came from outside, such as a request, a job or a message: the hop that ctx names
@@ -201,7 +308,10 @@ func enter(
 			)
 		}
 	}
-	return begin(ctx, from, with, kind, name, began, options...)
+	own := &parts{began: began}
+	ctx, span := begin(ctx, from, with, kind, name, began, own, options...)
+	span.parts = own
+	return ctx, span
 }
 
 // Start is for a part of the work that ctx is in, such as a call to another program. It does nothing outside of such work.
@@ -212,16 +322,17 @@ func Start(
 	fields ...slog.Attr,
 ) (context.Context, *Span) {
 	with, around := tracer.Load(), current(ctx)
-	if with == nil || around == nil {
+	if with == nil || around.of == nil {
 		return ctx, nil
 	}
 	return begin(
 		ctx,
-		trace.ContextWithSpan(context.Background(), around),
+		trace.ContextWithSpan(context.Background(), around.of),
 		*with,
 		kind,
 		name,
 		time.Now(),
+		around.parts,
 		trace.WithAttributes(attributes(fields)...),
 	)
 }
@@ -229,7 +340,7 @@ func Start(
 // begin starts a span as from says, and returns ctx with it.
 func begin(
 	ctx, from context.Context, with trace.Tracer, kind Kind, name string, began time.Time,
-	options ...trace.SpanStartOption,
+	held *parts, options ...trace.SpanStartOption,
 ) (context.Context, *Span) {
 	_, of := with.Start(
 		from,
@@ -247,44 +358,31 @@ func begin(
 		SpanID:       own.SpanID().String(),
 		Sampled:      own.IsSampled(),
 	})
-	return context.WithValue(
-			ctx,
-			insideKey{},
-			of,
-		), &Span{
-			of:    of,
-			name:  name,
-			kind:  kind,
-			began: began,
-		}
+	return context.WithValue(ctx, insideKey{}, place{of: of, parts: held}),
+		&Span{of: of, name: name, kind: kind, began: began}
 }
 
-func current(ctx context.Context) trace.Span {
-	of, _ := ctx.Value(insideKey{}).(trace.Span)
-	return of
+func current(ctx context.Context) place {
+	at, _ := ctx.Value(insideKey{}).(place)
+	return at
 }
 
-// Past is Start for work that is over: it began at that time and ends now. It costs nothing where nobody looks.
+// Past is Start for a part that is over: it began at that time and ends now. Whether it is sent is known when the work around
+// it ends, see TRACE_PARTS_MS. It costs nothing where nobody looks.
 func Past(ctx context.Context, kind Kind, name string, began time.Time, fields ...slog.Attr) {
 	with := tracer.Load()
 	if with == nil || !Inside(ctx) {
 		return
 	}
-	_, of := (*with).Start(
-		trace.ContextWithSpan(context.Background(), current(ctx)),
-		name,
-		trace.WithSpanKind(
-			kind,
-		),
-		trace.WithTimestamp(began),
-		trace.WithAttributes(attributes(fields)...),
-	)
-	of.End()
+	at := current(ctx)
+	at.parts.add(*with, part{
+		of: at.of, kind: kind, name: name, began: began, ended: time.Now(), fields: fields,
+	})
 }
 
 // Inside reports whether ctx is in work whose spans are kept, for whoever has to do something for a span.
 func Inside(ctx context.Context) bool {
-	of := current(ctx)
+	of := current(ctx).of
 	return of != nil && of.IsRecording()
 }
 
@@ -293,7 +391,7 @@ func Recorded(ctx context.Context) string {
 	if !Inside(ctx) {
 		return ""
 	}
-	return current(ctx).SpanContext().TraceID().String()
+	return current(ctx).of.SpanContext().TraceID().String()
 }
 
 // Set adds fields.
@@ -318,6 +416,9 @@ func (s *Span) End(problem string) {
 	}
 	if problem != "" {
 		s.of.SetStatus(codes.Error, problem)
+	}
+	if s.parts != nil {
+		s.parts.end(problem != "")
 	}
 	s.of.End()
 }

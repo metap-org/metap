@@ -31,6 +31,11 @@ func BenchmarkRequest(b *testing.B) {
 		}
 	}
 	b.Run("off", request)
+	b.Run("quick", func(b *testing.B) {
+		b.Setenv("TRACE_PARTS_MS", "100")
+		spanstest.Record(b, "shop")
+		request(b)
+	})
 	b.Run("on", func(b *testing.B) {
 		spanstest.Record(b, "shop")
 		request(b)

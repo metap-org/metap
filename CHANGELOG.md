@@ -26,6 +26,7 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
   Id lấy từ `httpx.TraceContext`, nên `trace_id` trong log và trong trace là một. Việc nằm trong trace của request đã gọi nó, kể cả khi nhiều việc chạy chung. Span có câu lệnh SQL nhưng không có tham số, có route nhưng không có đường dẫn thật. `/health`, `/ready` và `/metrics` không có span. Kho trace bị mất thì span mất theo, request không phải chờ.
   Các biến khác của OpenTelemetry vẫn dùng được, như `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`. Giao thức riêng (gRPC) thì gọi `spans.Enter` cho phần đến và `spans.Start` cho phần đi. `spans/spanstest` cho bài thử xem span được gửi.
 - **`TRACE_SLOW_MS` (mặc định 500):** khi trace đang bật, `http_request_duration_seconds` kèm `trace_id` (exemplar) cho request lỗi hoặc chậm từ mức này. Nên bằng mức mà kho trace giữ lại.
+- **`TRACE_PARTS_MS` (mặc định 100):** câu SQL và lần chờ kết nối chỉ được gửi khi request, job hoặc message chứa chúng bị lỗi hoặc lâu từ mức này. Gửi hết thì tốn gấp ba mà gần như không ai đọc. Đặt `0` để gửi tất cả, ví dụ khi dev.
 - **`recordclient` gửi kèm id của request và `traceparent`**, nên log của dịch vụ phía sau có cùng `request_id`.
 
 ## [1.3.0] - 2026-12-25

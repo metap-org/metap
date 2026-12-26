@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 
@@ -29,7 +30,7 @@ type Span struct {
 }
 
 // Record sends the spans of this process to the test. sent stops that, and returns those that arrived, by the time they
-// ended.
+// ended. Those of quick work arrive too, unless the test sets TRACE_PARTS_MS.
 func Record(t testing.TB, service string) (sent func() []Span) {
 	t.Helper()
 	var (
@@ -63,6 +64,9 @@ func Record(t testing.TB, service string) (sent func() []Span) {
 		}
 	}))
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", store.URL)
+	if _, set := os.LookupEnv("TRACE_PARTS_MS"); !set {
+		t.Setenv("TRACE_PARTS_MS", "0")
+	}
 	flush, err := spans.Init(t.Context(), service)
 	if err != nil {
 		t.Fatal(err)
