@@ -58,3 +58,17 @@ func TestAConfigurationMustBeCoherent(t *testing.T) {
 		assert.Error(t, c.Validate(), name)
 	}
 }
+
+func TestAPublicURLWithoutTLSLeavesThemOff(t *testing.T) {
+	t.Setenv("WEBAUTHN_RP_ID", "")
+	t.Setenv("WEBAUTHN_ORIGINS", "")
+	_, err := ConfigFromEnv("http://staging.example.com")
+	require.ErrorIs(t, err, ErrPlainHTTP)
+
+	_, err = ConfigFromEnv("http://app.localhost:8090")
+	require.NoError(t, err)
+
+	t.Setenv("WEBAUTHN_RP_ID", "example.com")
+	_, err = ConfigFromEnv("http://staging.example.com")
+	require.ErrorContains(t, err, "must be https", "who asks for keys hears why there are none")
+}
