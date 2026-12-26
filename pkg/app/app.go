@@ -742,11 +742,15 @@ func newTenancyRouter(
 }
 
 // configureWebAuthn turns security keys on when there is a relying party to bind them to (WEBAUTHN_RP_ID
-// or the public app URL). Nothing to derive one from leaves them off; a configuration that is there
-// but wrong stops the boot, since a key registered under a wrong RP ID could never be used.
+// or the public app URL). Nothing to derive one from, or a public app URL without TLS, leaves them off; a
+// configuration that is there but wrong stops the boot, since a key registered under a wrong RP ID could never be used.
 func configureWebAuthn(state *web.State, publicAppURL string) error {
 	cfg, err := webauthn.ConfigFromEnv(publicAppURL)
 	if errors.Is(err, webauthn.ErrNotConfigured) {
+		return nil
+	}
+	if errors.Is(err, webauthn.ErrPlainHTTP) {
+		slog.Warn("security keys and passkeys are off: they need https", "url", publicAppURL)
 		return nil
 	}
 	if err != nil {

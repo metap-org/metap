@@ -32,6 +32,10 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 - **Lời hứa với người dùng (SLO):** sản phẩm ghi ba số cho mỗi lời hứa (`promise:asked:rate5m`, `promise:broken:rate5m`, `promise:allowed`), `pkg/observe/rules` lo phần còn lại: `PromiseBreaks` khi mức lỗi của 30 ngày sẽ hết trong 2 ngày, `PromiseSlips` khi hết trong 5 ngày, và ô "còn bao nhiêu" trên dashboard. Không ghi thì không có gì chạy.
 - **`recordclient` gửi kèm id của request và `traceparent`**, nên log của dịch vụ phía sau có cùng `request_id`.
 
+### Sửa
+
+- **Dịch vụ không khởi động được khi `PUBLIC_APP_URL` là `http`:** với địa chỉ không phải localhost và không đặt `WEBAUTHN_*`, giờ khoá bảo mật và passkey tự tắt kèm một dòng cảnh báo, vì trình duyệt chỉ cho dùng chúng qua https. Có đặt `WEBAUTHN_RP_ID` hoặc `WEBAUTHN_ORIGINS` mà sai thì vẫn dừng như cũ.
+
 ## [1.3.0] - 2026-12-25
 
 Cộng thêm, tương thích với 1.2.x. Có năm migration nền mới (0104, 0106 và 0108 thêm bảng, 0107 thêm một bảng và trigger đếm lần đổi quyền, 0105 thêm một index cho outbox và chặn ghi vào outbox trong lúc tạo, thường dưới một giây): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database

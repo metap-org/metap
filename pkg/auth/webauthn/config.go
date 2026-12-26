@@ -14,6 +14,9 @@ import (
 	"github.com/metap-org/metap/pkg/kit/env"
 )
 
+// ErrPlainHTTP: the public application URL has no TLS, and nobody asked for security keys.
+var ErrPlainHTTP = errors.New("webauthn: the public app URL is http, where browsers offer no keys")
+
 // ErrNotConfigured: neither WEBAUTHN_RP_ID nor a public application URL says where the relying party
 // is, so WebAuthn is off for this deployment.
 var ErrNotConfigured = errors.New(
@@ -50,7 +53,8 @@ func (c Config) at(origin string) Config {
 // whose tenants have their own hostnames sets WEBAUTHN_RP_ID to the parent domain and lists the origins.
 // Workspaces that the service finds by their hostname need no entry in WEBAUTHN_ORIGINS: see At. They share
 // WEBAUTHN_RP_ID when it is set and is a parent of their address.
-// ErrNotConfigured when there is nothing to derive an RP ID from.
+// ErrNotConfigured when there is nothing to derive an RP ID from, and ErrPlainHTTP when there is only a public URL
+// without TLS, where no browser offers keys.
 func ConfigFromEnv(publicAppURL string) (Config, error) {
 	c := Config{
 		RPID:          strings.ToLower(strings.TrimSpace(env.String("WEBAUTHN_RP_ID", ""))),
@@ -58,6 +62,7 @@ func ConfigFromEnv(publicAppURL string) (Config, error) {
 		Origins:       env.List("WEBAUTHN_ORIGINS"),
 	}
 	c.Shared = c.RPID != ""
+	asked := c.Shared || len(c.Origins) > 0
 	if base, ok := originOf(publicAppURL); ok {
 		if c.RPID == "" {
 			c.RPID = hostOf(base)
@@ -69,7 +74,20 @@ func ConfigFromEnv(publicAppURL string) (Config, error) {
 	if c.RPID == "" {
 		return Config{}, ErrNotConfigured
 	}
+	if !asked && !secure(c.Origins[0]) {
+		return Config{}, ErrPlainHTTP
+	}
 	return c, c.Validate()
+}
+
+// secure says whether browsers offer keys at origin: with https, and at localhost.
+func secure(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return u.Scheme == "https" || host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
 
 // Validate checks the configuration is coherent: an RP ID that is a bare domain, at least one origin,
@@ -91,7 +109,7 @@ func (c Config) Validate() error {
 		}
 		u, _ := url.Parse(o)
 		host := u.Hostname()
-		if u.Scheme != "https" && host != "localhost" && !strings.HasSuffix(host, ".localhost") {
+		if !secure(o) {
 			return fmt.Errorf("webauthn: origin %q must be https (http is only for localhost)", o)
 		}
 		if host != c.RPID && !strings.HasSuffix(host, "."+c.RPID) {
