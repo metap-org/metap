@@ -15,6 +15,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/logs"
 	"github.com/metap-org/metap/pkg/kit/shutdown"
+	"github.com/metap-org/metap/pkg/observe/spans"
 	"github.com/metap-org/metap/pkg/web/middleware"
 )
 
@@ -58,6 +59,8 @@ func Around(mux *http.ServeMux, on *middleware.MetricsRegistry, atOnce int) http
 
 // Program is what Serve runs.
 type Program struct {
+	// Name is what its spans say, unless OTEL_SERVICE_NAME does. See package spans.
+	Name    string
 	Addr    string
 	Handler http.Handler
 	Metrics *middleware.MetricsRegistry
@@ -73,6 +76,11 @@ func Init() { logs.Init() }
 
 // Serve runs p until ctx ends, or the process is told to stop.
 func Serve(ctx context.Context, p Program) error {
+	flush, err := spans.Init(ctx, p.Name)
+	if err != nil {
+		return err
+	}
+	defer flush()
 	delay := env.Seconds("SHUTDOWN_DELAY_SECONDS", 0)
 	told, stop := shutdown.Context(ctx)
 	defer stop()

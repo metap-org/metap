@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/observe/spans"
 )
 
 // Message is what a consumer's handler sees of one delivery: the routing key, the JSON payload and
@@ -51,13 +52,20 @@ func IsPermanent(err error) bool {
 // anything else requeues. A failed ack or nack is logged, never lost.
 func Handle(h MessageHandler) Handler {
 	return func(ctx context.Context, event *ConsumedEvent) {
-		err := h(ctx, Message{
+		around, span := spans.Enter(ctx, spans.Consumer, "event "+event.RoutingKey,
+			slog.String("event", event.MessageID()))
+		err := h(around, Message{
 			RoutingKey: event.RoutingKey,
 			Payload:    event.Payload,
 			ID:         event.MessageID(),
 			Retries:    event.RetryCount(),
 		})
-		settle(ctx, err, event.RoutingKey, event.AckLogged, event.NackLogged)
+		problem := ""
+		if err != nil {
+			problem = "not handled"
+		}
+		span.End(problem)
+		settle(around, err, event.RoutingKey, event.AckLogged, event.NackLogged)
 	}
 }
 

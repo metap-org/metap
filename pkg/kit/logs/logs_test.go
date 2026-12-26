@@ -62,3 +62,11 @@ func TestCollectHearsWhatIsFoundLater(t *testing.T) {
 	require.Len(t, logs.Fields(ctx), 1, "the context itself does not change")
 	require.Empty(t, logs.Fields(context.Background()))
 }
+
+func TestWhoeverCollectsFurtherUpHearsItToo(t *testing.T) {
+	ctx, above := logs.Collect(t.Context())
+	ctx, below := logs.Collect(ctx)
+	logs.With(ctx, slog.String("tenant_id", "one"))
+	require.Equal(t, above(), below())
+	require.Len(t, above(), 1)
+}
