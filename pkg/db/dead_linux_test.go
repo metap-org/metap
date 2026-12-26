@@ -16,7 +16,9 @@ func TestLeaveDead(t *testing.T) {
 	defer server.Close() //nolint:errcheck // Only for this test.
 
 	for given, want := range map[string]time.Duration{"": silence, "&connect_timeout=3": 3 * time.Second} {
-		config, err := pgxpool.ParseConfig("postgres://a@" + server.Addr().String() + "/a?sslmode=disable" + given)
+		config, err := pgxpool.ParseConfig(
+			"postgres://a@" + server.Addr().String() + "/a?sslmode=disable" + given,
+		)
 		require.NoError(t, err)
 		LeaveDead(&config.ConnConfig.Config)
 		require.Equal(t, want, config.ConnConfig.ConnectTimeout)
