@@ -74,7 +74,8 @@ type Program struct {
 // Init sets up the log. Call it first, so that also the errors of the start have the form of the others.
 func Init() { logs.Init() }
 
-// Serve runs p until ctx ends, or the process is told to stop.
+// Serve runs p until ctx ends, or the process is told to stop. With INTERNAL_PORT, /metrics, /health and /ready are only on
+// that port (httpx.ServeApart).
 func Serve(ctx context.Context, p Program) error {
 	flush, err := spans.Init(ctx, p.Name)
 	if err != nil {
@@ -93,9 +94,10 @@ func Serve(ctx context.Context, p Program) error {
 		time.AfterFunc(delay, end)
 	})
 	p.Metrics.Watch(serving, every, p.Checks)
-	return httpx.ServeContext(
+	return httpx.ServeApart(
 		serving,
 		httpx.NewServer(p.Addr, p.Handler),
+		env.Int("INTERNAL_PORT", 0),
 		httpx.DefaultShutdownTimeout,
 	)
 }

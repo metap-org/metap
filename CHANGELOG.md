@@ -27,6 +27,9 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
   Các biến khác của OpenTelemetry vẫn dùng được, như `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`. Giao thức riêng (gRPC) thì gọi `spans.Enter` cho phần đến và `spans.Start` cho phần đi. `spans/spanstest` cho bài thử xem span được gửi.
 - **`TRACE_SLOW_MS` (mặc định 500):** khi trace đang bật, `http_request_duration_seconds` kèm `trace_id` (exemplar) cho request lỗi hoặc chậm từ mức này. Nên bằng mức mà kho trace giữ lại.
 - **`TRACE_PARTS_MS` (mặc định 100):** câu SQL và lần chờ kết nối chỉ được gửi khi request, job hoặc message chứa chúng bị lỗi hoặc lâu từ mức này. Gửi hết thì tốn gấp ba mà gần như không ai đọc. Đặt `0` để gửi tất cả, ví dụ khi dev.
+- **`INTERNAL_PORT` (mặc định không có):** `/metrics`, `/health` và `/ready` chuyển sang cổng riêng này, cổng của dịch vụ trả 404 cho chúng, nên dù cấu hình route sai cũng không lộ ra ngoài. Đặt biến này thì probe và Prometheus phải hỏi cổng mới. Chương trình khác dùng `httpx.ServeApart`.
+- **`metap_job_age_seconds{kind}`:** từ lúc việc vào hàng đợi đến lúc xong, gồm thời gian chờ và mọi lần thử lại. Dùng để đo lời hứa như "99,9 % đơn xong trong một phút".
+- **Lời hứa với người dùng (SLO):** sản phẩm ghi ba số cho mỗi lời hứa (`promise:asked:rate5m`, `promise:broken:rate5m`, `promise:allowed`), `pkg/observe/rules` lo phần còn lại: `PromiseBreaks` khi mức lỗi của 30 ngày sẽ hết trong 2 ngày, `PromiseSlips` khi hết trong 5 ngày, và ô "còn bao nhiêu" trên dashboard. Không ghi thì không có gì chạy.
 - **`recordclient` gửi kèm id của request và `traceparent`**, nên log của dịch vụ phía sau có cùng `request_id`.
 
 ## [1.3.0] - 2026-12-25
