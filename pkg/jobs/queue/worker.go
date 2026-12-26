@@ -16,6 +16,7 @@ import (
 
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/observe/spans"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 )
 
@@ -216,10 +217,23 @@ func (w *Worker) runMany(ctx context.Context, jobs []Job, handler Handler) error
 	started := time.Now()
 	// Several requests asked for them, so none of these is named.
 	together := httpx.WithRequestIDs(ctx, httpx.RequestIDs{RequestID: first.ID.String()})
+	together, span := spans.Enter(together, spans.Consumer, first.span(),
+		slog.Int("jobs", len(jobs)), slog.String(standard.LogTenantID, first.Tenant.String()))
 	cause := w.leased(together, jobs, handler, func(ctx context.Context) error {
 		return handler.RunMany(ctx, jobs)
 	})
 	took := time.Since(started)
+	problem := problemOf(cause)
+	span.End(problem)
+	if span != nil {
+		// The trace of a request has its job, whether that ran alone or not.
+		for _, job := range jobs {
+			span.For(
+				job.around(ctx),
+				problem,
+				append(job.fields(), slog.Int("together", len(jobs)))...)
+		}
+	}
 	ended := func(outcome string) {
 		if w.Ended != nil {
 			for _, job := range jobs {
@@ -284,9 +298,12 @@ func (w *Worker) runAlone(ctx context.Context, job Job, handler Handler) error {
 	started := time.Now()
 	// So that what it does can be found, such as a slow query.
 	ctx = job.around(ctx)
+	ctx, span := spans.Enter(ctx, spans.Consumer, job.span(), job.fields()...)
+	cause := ErrStopped
+	// Late, so that it also has the statement that ends the job.
+	defer func() { span.End(problemOf(cause)) }()
 
 	last := orDefault(handler.MaxAttempts, 3)
-	cause := ErrStopped
 	if job.Attempt <= last {
 		cause = w.leased(
 			ctx,
@@ -347,6 +364,20 @@ func (w *Worker) runAlone(ctx context.Context, job Job, handler Handler) error {
 		}
 	}
 	return w.finish(ctx, job, "failed", cause)
+}
+
+// problemOf is what a span says about an attempt. The error itself is in the log.
+func problemOf(cause error) string {
+	switch {
+	case cause == nil:
+		return ""
+	case errors.Is(cause, errLeaseLost):
+		return "another worker has it"
+	}
+	if _, away := errors.AsType[awayError](cause); away {
+		return "something is away"
+	}
+	return "failed"
 }
 
 // awayFor is the pause of a job that waits for something that is away.

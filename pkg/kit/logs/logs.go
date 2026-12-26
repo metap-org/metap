@@ -30,6 +30,8 @@ type known struct {
 type collected struct {
 	mu     sync.Mutex
 	fields []slog.Attr
+	// around is who collects further up.
+	around *collected
 }
 
 // With returns ctx with fields for each line that is written with it. A field with the key of an older one replaces it, and
@@ -37,10 +39,10 @@ type collected struct {
 func With(ctx context.Context, fields ...slog.Attr) context.Context {
 	before, _ := ctx.Value(key{}).(known)
 	now := known{fields: merge(before.fields, fields), told: before.told}
-	if now.told != nil {
-		now.told.mu.Lock()
-		now.told.fields = merge(now.told.fields, fields)
-		now.told.mu.Unlock()
+	for told := now.told; told != nil; told = told.around {
+		told.mu.Lock()
+		told.fields = merge(told.fields, fields)
+		told.mu.Unlock()
 	}
 	return context.WithValue(ctx, key{}, now)
 }
@@ -55,7 +57,7 @@ func Fields(ctx context.Context) []slog.Attr {
 // a context made from the returned one, for example the tenant that only the sign-in knew.
 func Collect(ctx context.Context) (_ context.Context, found func() []slog.Attr) {
 	before, _ := ctx.Value(key{}).(known)
-	told := &collected{fields: before.fields}
+	told := &collected{fields: before.fields, around: before.told}
 	ctx = context.WithValue(ctx, key{}, known{fields: before.fields, told: told})
 	return ctx, func() []slog.Attr {
 		told.mu.Lock()

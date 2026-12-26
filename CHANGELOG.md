@@ -22,6 +22,11 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 - **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 10 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu. Chương trình là target có nhãn `service`; target khác (node, database) không bị tính nhầm.
   Dùng thẳng file, hoặc chép vào sản phẩm rồi so với `rules.Files` trong một bài thử. Sản phẩm chỉ viết luật cho nghiệp vụ của mình.
 - **`httpx.ParseTraceContext`:** nối tiếp một `traceparent` không đến qua HTTP.
+- **Trace, `pkg/observe/spans` (mặc định tắt):** đặt `OTEL_EXPORTER_OTLP_ENDPOINT` thì mỗi request, lần gọi dịch vụ khác, câu SQL, lần chờ kết nối, việc trong hàng đợi và lần gửi sự kiện là một span, gửi đi bằng OTLP qua HTTP. Không đặt thì không có gì chạy thêm và `/metrics` giữ nguyên định dạng.
+  Id lấy từ `httpx.TraceContext`, nên `trace_id` trong log và trong trace là một. Việc nằm trong trace của request đã gọi nó, kể cả khi nhiều việc chạy chung. Span có câu lệnh SQL nhưng không có tham số, có route nhưng không có đường dẫn thật. `/health`, `/ready` và `/metrics` không có span. Kho trace bị mất thì span mất theo, request không phải chờ.
+  Các biến khác của OpenTelemetry vẫn dùng được, như `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`. Giao thức riêng (gRPC) thì gọi `spans.Enter` cho phần đến và `spans.Start` cho phần đi. `spans/spanstest` cho bài thử xem span được gửi.
+- **`TRACE_SLOW_MS` (mặc định 500):** khi trace đang bật, `http_request_duration_seconds` kèm `trace_id` (exemplar) cho request lỗi hoặc chậm từ mức này. Nên bằng mức mà kho trace giữ lại.
+- **`recordclient` gửi kèm id của request và `traceparent`**, nên log của dịch vụ phía sau có cùng `request_id`.
 
 ## [1.3.0] - 2026-12-25
 

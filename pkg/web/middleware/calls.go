@@ -9,18 +9,16 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/metap-org/metap/pkg/kit/env"
+	"github.com/metap-org/metap/pkg/observe/spans"
 )
 
 // Calls measures the requests that a client with it sends to service, in metap_call_duration_seconds. next is nil for
 // http.DefaultTransport.
 func (m *MetricsRegistry) Calls(service string, next http.RoundTripper) http.RoundTripper {
-	if next == nil {
-		next = http.DefaultTransport
-	}
 	return calls{
 		on:      m,
 		service: service,
-		next:    next,
+		next:    spans.Calls(service, next),
 	}
 }
 

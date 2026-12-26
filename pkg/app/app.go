@@ -60,6 +60,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/outbox"
 	"github.com/metap-org/metap/pkg/metadata"
+	"github.com/metap-org/metap/pkg/observe/spans"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/secrets/backend"
@@ -213,6 +214,11 @@ type ExternalEntity struct {
 // Run boots the service and serves until ctx is cancelled, SIGINT/SIGTERM, or a listener failure.
 func Run(ctx context.Context, opts Options) error {
 	config.InitLogging()
+	flush, err := spans.Init(ctx, opts.Name)
+	if err != nil {
+		return err
+	}
+	defer flush()
 	appCfg, err := config.LoadApp()
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)

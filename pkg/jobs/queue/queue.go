@@ -68,6 +68,18 @@ func (j Job) around(ctx context.Context) context.Context {
 	)
 }
 
+// span is the name of the job in a trace.
+func (j Job) span() string { return "job " + j.Kind }
+
+func (j Job) fields() []slog.Attr {
+	return []slog.Attr{
+		slog.String("job", j.ID.String()),
+		slog.String(standard.LogTenantID, j.Tenant.String()),
+		slog.Int(standard.LogAttempt, j.Attempt),
+		slog.Int64("waited_ms", time.Since(j.asked).Milliseconds()),
+	}
+}
+
 // Decode reads the payload into out.
 func (j Job) Decode(out any) error {
 	if err := json.Unmarshal(j.Payload, out); err != nil {

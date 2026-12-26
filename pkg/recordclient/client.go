@@ -23,6 +23,7 @@ import (
 	"github.com/metap-org/metap/pkg/action"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/observe/spans"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/query"
 )
@@ -46,8 +47,11 @@ func New(baseURL string, serviceToken *httpx.ServiceTokenSource) *Client {
 		serviceToken = httpx.NewStaticServiceTokenSource("")
 	}
 	return &Client{
-		base:         strings.TrimRight(baseURL, "/"),
-		http:         &http.Client{Timeout: 30 * time.Second},
+		base: strings.TrimRight(baseURL, "/"),
+		http: &http.Client{
+			Timeout:   30 * time.Second,
+			Transport: spans.Calls("records", nil),
+		},
 		serviceToken: serviceToken,
 	}
 }
@@ -104,6 +108,7 @@ func (c *Client) do(
 	if token := c.token(rc); token != "" {
 		req.Header.Set(standard.HeaderAuthorization, standard.BearerPrefix+token)
 	}
+	httpx.AttachRequestIDs(ctx, req)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return action.NewError(

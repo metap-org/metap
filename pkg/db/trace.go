@@ -2,18 +2,21 @@ package db
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/observe/spans"
 )
 
 // longestLogged is how much of a statement a log line has.
@@ -33,8 +36,9 @@ var StatementSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 func Trace(cfg *pgxpool.Config, pool string) {
 	if cfg.ConnConfig.Tracer == nil {
 		cfg.ConnConfig.Tracer = tracer{
-			slow: env.Millis("LOG_SLOW_QUERIES_MS", 0),
-			took: StatementSeconds.MustCurryWith(prometheus.Labels{"pool": pool}),
+			slow:     env.Millis("LOG_SLOW_QUERIES_MS", 0),
+			took:     StatementSeconds.MustCurryWith(prometheus.Labels{"pool": pool}),
+			database: cfg.ConnConfig.Database,
 		}
 	}
 }
@@ -45,6 +49,39 @@ func LogSlow(cfg *pgxpool.Config) { Trace(cfg, "service") }
 type tracer struct {
 	slow time.Duration
 	took prometheus.ObserverVec
+	// database is for the spans.
+	database string
+}
+
+// noticed is from when on the wait for a connection has a span.
+const noticed = time.Millisecond
+
+type askedKey struct{}
+
+// TraceAcquireStart and TraceAcquireEnd show who waited for a connection of the pool.
+func (t tracer) TraceAcquireStart(
+	ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData,
+) context.Context {
+	if !spans.Inside(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, askedKey{}, time.Now())
+}
+
+func (t tracer) TraceAcquireEnd(
+	ctx context.Context,
+	_ *pgxpool.Pool,
+	_ pgxpool.TraceAcquireEndData,
+) {
+	if asked, ok := ctx.Value(askedKey{}).(time.Time); ok && time.Since(asked) >= noticed {
+		spans.Past(
+			ctx,
+			spans.Client,
+			"wait for a connection",
+			asked,
+			slog.String("db.namespace", t.database),
+		)
+	}
 }
 
 // does is the first word of a statement, when it is one of few, so that a metric has few values.
@@ -92,7 +129,7 @@ func (t tracer) TraceBatchStart(
 	d pgx.TraceBatchStartData,
 ) context.Context {
 	sql := ""
-	if t.slow > 0 {
+	if t.slow > 0 || spans.Inside(ctx) {
 		all := make([]string, 0, d.Batch.Len())
 		for _, one := range d.Batch.QueuedQueries {
 			all = append(all, one.SQL)
@@ -108,6 +145,28 @@ func (t tracer) TraceBatchEnd(ctx context.Context, conn *pgx.Conn, d pgx.TraceBa
 	t.end(ctx, conn, d.Err)
 }
 
+// span writes the statement into the trace of ctx, if there is one. A failed one does not make the trace a failed one: a
+// request may well expect that a row is there already.
+func (t tracer) span(ctx context.Context, from started, err error) {
+	if !spans.Inside(ctx) {
+		return
+	}
+	problem := ""
+	if err != nil {
+		// Not the text, which can have a value in it.
+		problem = "failed"
+		if refused, ok := errors.AsType[*pgconn.PgError](err); ok {
+			problem = refused.Code
+		}
+	}
+	spans.Past(ctx, spans.Client, from.does, from.at,
+		slog.String("db.system.name", "postgresql"),
+		slog.String("db.namespace", t.database),
+		slog.String("db.query.text", from.sql[:min(len(from.sql), longestLogged)]),
+		slog.String(standard.LogError, problem),
+	)
+}
+
 func (t tracer) end(ctx context.Context, conn *pgx.Conn, err error) {
 	from, ok := ctx.Value(startedKey{}).(started)
 	if !ok {
@@ -115,6 +174,7 @@ func (t tracer) end(ctx context.Context, conn *pgx.Conn, err error) {
 	}
 	took := time.Since(from.at)
 	t.took.WithLabelValues(from.does).Observe(took.Seconds())
+	t.span(ctx, from, err)
 	if t.slow <= 0 || took < t.slow {
 		return
 	}

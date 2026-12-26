@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/observe/spans"
 )
 
 // Message is an event of the outbox on its way to a broker.
@@ -74,7 +75,7 @@ func Send(ctx context.Context, pool *pgxpool.Pool, sender Sender, batch int) (in
 		if err != nil || len(waiting) == 0 {
 			return err
 		}
-		if err := sender.Send(ctx, waiting); err != nil {
+		if err := give(ctx, sender, waiting); err != nil {
 			return fmt.Errorf("%w: %w", errBroker, err)
 		}
 		ids := make([]uuid.UUID, len(waiting))
@@ -88,6 +89,21 @@ func Send(ctx context.Context, pool *pgxpool.Pool, sender Sender, batch int) (in
 		return 0, err
 	}
 	return sent, nil
+}
+
+// give sends events, in a trace of their own: they are of many requests.
+func give(ctx context.Context, sender Sender, waiting []Message) error {
+	ctx, span := spans.Enter(ctx, spans.Producer, "send events",
+		slog.Int("events", len(waiting)),
+		slog.Int64("waited_ms", time.Since(waiting[0].CreatedAt).Milliseconds()),
+	)
+	err := sender.Send(ctx, waiting)
+	problem := ""
+	if err != nil {
+		problem = errBroker.Error()
+	}
+	span.End(problem)
+	return err
 }
 
 // ownTopics are of rows that the service takes itself.
