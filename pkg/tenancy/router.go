@@ -153,6 +153,7 @@ func (r *Router) dedicatedPool(ctx context.Context, dsnSecretRef string) (*pgxpo
 				return nil, err
 			}
 			db.Trace(cfg, "tenant")
+			db.LeaveDead(&cfg.ConnConfig.Config)
 			return pgxpool.NewWithConfig(ctx, cfg)
 		},
 	)
@@ -198,6 +199,7 @@ func (r *Router) DedicatedConfig(
 	if err != nil {
 		return nil, err
 	}
+	db.LeaveDead(&cfg.ConnConfig.Config)
 	return cfg.ConnConfig, nil
 }
 

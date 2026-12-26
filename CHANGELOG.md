@@ -34,6 +34,8 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 
 ### Sửa
 
+- **Máy chạy Postgres chết hẳn thì dịch vụ không còn chờ theo nó:** máy mất điện hay mất mạng không báo gì, nên kết nối cũ tới nó treo nhiều phút, và request nào lấy phải kết nối đó cũng chờ hết giờ dù bản dự phòng đã lên thay. Giờ kết nối tự đóng khi máy bên kia không trả lời 10 giây ở tầng TCP; câu SQL chậm hay server bận không bị tính. Kết nối mới chờ tối đa 10 giây (trước là 2 phút), trừ khi địa chỉ có `connect_timeout`.
+  Áp dụng cho pool của `db.Connect` và database của tenant. Tự mở pool thì gọi `db.LeaveDead(&cfg.ConnConfig.Config)`.
 - **Dịch vụ không khởi động được khi `PUBLIC_APP_URL` là `http`:** với địa chỉ không phải localhost và không đặt `WEBAUTHN_*`, giờ khoá bảo mật và passkey tự tắt kèm một dòng cảnh báo, vì trình duyệt chỉ cho dùng chúng qua https. Có đặt `WEBAUTHN_RP_ID` hoặc `WEBAUTHN_ORIGINS` mà sai thì vẫn dừng như cũ.
 
 ## [1.3.0] - 2026-12-25
