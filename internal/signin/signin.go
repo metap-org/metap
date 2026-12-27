@@ -196,45 +196,54 @@ type Joining interface {
 	CancelDeletionWithToken(ctx context.Context, token string, now time.Time) error
 }
 
-// Federation is a tenant's single sign-on: its settings, the state a sign-in carries, and the members
-// an identity provider's subject maps to.
+// Federation is a tenant's single sign-on: its connections (one per identity provider), the state a
+// sign-in carries, and the members a connection's subject maps to.
 type Federation interface {
 	SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error)
-	TenantsForEmailDomain(ctx context.Context, domain string) ([]uuid.UUID, error)
-	ProviderOf(ctx context.Context, tenant uuid.UUID) (string, error)
-	OidcConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, error)
-	SamlConfigFor(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, error)
+	// ConnectionForDomain is the enabled connection that has proved it owns domain (nil: none).
+	ConnectionForDomain(ctx context.Context, domain string) (*sso.Connection, error)
+	// Connection is the connection with that id, enabled or not (nil: none).
+	Connection(ctx context.Context, id uuid.UUID) (*sso.Connection, error)
+	// DefaultConnection is the oldest tenant-wide connection of protocol (nil: none): what the routes
+	// from before connections sign in through.
+	DefaultConnection(ctx context.Context, protocol string) (*sso.Connection, error)
 	// ClientSecret is the OIDC client secret a configuration's reference points at.
 	ClientSecret(ctx context.Context, ref string) (string, error)
 	CreateSSOState(
 		ctx context.Context,
-		tenant uuid.UUID,
+		connection uuid.UUID,
 		state, nonce, verifier string,
 		now time.Time,
 	) error
 	ConsumeSSOState(ctx context.Context, state string, now time.Time) (*sso.SSOState, error)
-	DomainVerifiedFor(ctx context.Context, tenant uuid.UUID, address string) (bool, error)
+	DomainVerifiedFor(ctx context.Context, connection uuid.UUID, address string) (bool, error)
 
-	FindExternalMember(
+	FindLinkedMember(
 		ctx context.Context,
-		tenant uuid.UUID,
-		provider, subject string,
+		tenant, connection uuid.UUID,
+		subject string,
 	) (*identity.Member, error)
 	MemberByEmail(ctx context.Context, tenant uuid.UUID, email string) (*identity.Member, error)
-	LinkExternalSubject(
-		ctx context.Context,
-		tenant, member uuid.UUID,
-		provider, subject string,
-	) error
-	// AddExternalMember provisions a member for a provider's subject, with defaultRole when not empty.
+	LinkIdentity(ctx context.Context, member, connection uuid.UUID, subject string) error
+	// AddExternalMember provisions a member for a connection's subject, with defaultRole when not empty.
 	AddExternalMember(
 		ctx context.Context,
 		tenant uuid.UUID,
-		email, provider, subject, defaultRole string,
+		in ExternalMember,
 	) (*identity.Member, error)
 	RolesOf(ctx context.Context, tenant, member uuid.UUID) ([]string, error)
 	AssignRole(ctx context.Context, tenant, member uuid.UUID, role string) error
 	RevokeRole(ctx context.Context, tenant, member uuid.UUID, role string) error
+}
+
+// ExternalMember is a person an identity provider signs in for the first time.
+type ExternalMember struct {
+	Email string
+	// Provider is the protocol ("oidc" or "saml"), kept as the member's auth provider.
+	Provider    string
+	Connection  uuid.UUID
+	Subject     string
+	DefaultRole string
 }
 
 // ErrNotTokenIssuer: this service verifies tokens but holds no signing key.

@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -20,7 +19,6 @@ import (
 	dsig "github.com/russellhaering/goxmldsig"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	xrv "github.com/mattermost/xml-roundtrip-validator"
 )
 
@@ -53,6 +51,9 @@ type SamlConfig struct {
 	Enforced      bool              `json:"enforced,omitempty"`
 	// PostLoginRedirect: where the browser lands after a successful sign-in (same origin as the app).
 	PostLoginRedirect string `json:"postLoginRedirect,omitempty"`
+	// TenantURLs keeps the tenant's endpoints (SamlURLsFor) for a connection made from the settings
+	// saved before connections existed: its provider is registered with them.
+	TenantURLs bool `json:"tenantUrls,omitempty"`
 }
 
 // The NameID formats a tenant can choose. Email keeps working with providers that cannot send a
@@ -433,62 +434,6 @@ func (c *SamlConfig) identityFromAssertion(a *types.Assertion) (*VerifiedIdentit
 }
 
 // --- storage ---------------------------------------------------------------------------------
-
-// SaveSamlConfig inserts or replaces the tenant's SAML settings.
-func SaveSamlConfig(
-	ctx context.Context,
-	db DBTX,
-	tenant uuid.UUID,
-	cfg *SamlConfig,
-	enabled bool,
-) error {
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(
-		ctx,
-		`INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config) VALUES ('saml', $1, $2)
-		ON CONFLICT (provider_kind) DO UPDATE SET enabled = EXCLUDED.enabled, config = EXCLUDED.config`,
-		enabled,
-		raw,
-	)
-	return err
-}
-
-// StoredSamlConfig reads the settings whether or not they are enabled; (nil, false, nil) when there are none.
-func StoredSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig, bool, error) {
-	var raw []byte
-	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`).
-		Scan(&raw, &enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	var cfg SamlConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, false, err
-	}
-	return &cfg, enabled, nil
-}
-
-// SamlConfigFor is the tenant's enabled SAML settings, or (nil, nil).
-func SamlConfigFor(ctx context.Context, db DBTX, tenant uuid.UUID) (*SamlConfig, error) {
-	cfg, enabled, err := StoredSamlConfig(ctx, db, tenant)
-	if err != nil || cfg == nil || !enabled {
-		return nil, err
-	}
-	return cfg, nil
-}
-
-// DeleteSamlConfig removes the tenant's SAML settings.
-func DeleteSamlConfig(ctx context.Context, db DBTX, tenant uuid.UUID) error {
-	_, err := db.Exec(ctx, `DELETE FROM meta_tenant_auth_configs WHERE provider_kind = 'saml'`)
-	return err
-}
 
 // SecureProviderURL reports whether an identity provider may be reached at raw: https, or http on
 // this machine for development.

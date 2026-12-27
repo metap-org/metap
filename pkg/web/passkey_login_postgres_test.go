@@ -46,7 +46,7 @@ func newPasskeyWorld(t *testing.T) passkeyWorld {
 	t.Cleanup(func() {
 		for _, q := range []string{
 			"DELETE FROM meta_tenant_configs",
-			"DELETE FROM meta_tenant_auth_configs",
+			"DELETE FROM meta_sso_connections",
 			"DELETE FROM meta_webauthn_ceremonies",
 			"DELETE FROM meta_webauthn_credentials",
 			"DELETE FROM meta_mfa_recovery_codes",
@@ -270,12 +270,12 @@ func TestAPasskeyIsBothFactorsSoATenantThatRequiresMFAAsksForNoSecondStep(t *tes
 func TestAPasskeyIsRefusedWhereSSOIsEnforced(t *testing.T) {
 	w := newPasskeyWorld(t)
 	w.register(t, w.key, true)
-	require.NoError(t, sso.SaveOidcConfig(context.Background(), w.pool, w.tenant, &sso.OidcConfig{
+	saveOidc(t, w.pool, &sso.OidcConfig{
 		IssuerURL:    "https://idp.example.com",
 		ClientID:     "metap",
 		EmailDomains: []string{"example.com"},
 		Enforced:     true,
-	}, true))
+	}, true)
 	status, out := w.server(t, nil).signIn(w.key, nil)
 	assert.Equal(t, 403, status, "%v", out)
 	assert.Equal(t, "sso_required", out["error"].(map[string]any)["code"])

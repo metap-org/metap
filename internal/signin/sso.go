@@ -13,16 +13,6 @@ import (
 	"github.com/metap-org/metap/pkg/kit/errcode"
 )
 
-// SSOPolicy is what a tenant's provider settings decide once somebody has been verified, whichever
-// protocol verified them.
-type SSOPolicy struct {
-	Provider    string // the external-subject namespace: "oidc" or "saml"
-	DefaultRole string
-	Mapping     sso.RoleMapping
-	// Allowed says whether an email address may sign in to the tenant (its domain restriction).
-	Allowed func(address string) bool
-}
-
 // errSSOEmailUnverified: the provider did not vouch for the address, so it may not be used to find,
 // link or create a member.
 var errSSOEmailUnverified = errors.New("the identity provider has not verified the email address")
@@ -31,16 +21,16 @@ var errSSOEmailUnverified = errors.New("the identity provider has not verified t
 // provider's say-so is not enough to find, link or create a member with that address.
 var errSSODomainUnverified = errors.New("the workspace has not verified the email domain")
 
-// FinishSSO turns a verified identity into a session: domain restriction, member lookup or
-// creation, role sync, then the session. No second factor follows: the identity provider is it.
+// FinishSSO turns an identity the connection verified into a session: domain restriction, member lookup
+// or creation, role sync, then the session. No second factor follows: the identity provider is it.
 func (s *Service) FinishSSO(
 	ctx context.Context,
 	tenant uuid.UUID,
-	p SSOPolicy,
+	conn *sso.Connection,
 	who *sso.VerifiedIdentity,
 	c Client,
 ) (*Grant, error) {
-	if !p.Allowed(who.Email) {
+	if !conn.EmailAllowed(who.Email) {
 		return nil, serviceErr(
 			http.StatusForbidden,
 			errcode.SSOFailed,
@@ -48,7 +38,7 @@ func (s *Service) FinishSSO(
 			nil,
 		)
 	}
-	member, err := s.ssoMember(ctx, tenant, p, who)
+	member, err := s.ssoMember(ctx, tenant, conn, who)
 	switch {
 	case errors.Is(err, errSSOEmailUnverified):
 		return nil, serviceErr(
@@ -71,12 +61,14 @@ func (s *Service) FinishSSO(
 			nil,
 		)
 	}
-	if err := s.syncSSORoles(ctx, tenant, member, p.Mapping, who.Roles); err != nil {
+	if err := s.syncSSORoles(ctx, tenant, member, conn.Mapping(), who.Roles); err != nil {
 		slog.ErrorContext(
 			ctx,
 			"sso: syncing roles from the identity provider",
 			"tenant_id",
 			tenant,
+			"connection",
+			conn.ID,
 			"error",
 			err,
 		)
@@ -135,59 +127,46 @@ func (s *Service) syncSSORoles(
 	return nil
 }
 
-// ssoMember finds the member an IdP identity signs in as: the one already tied to this subject, an
-// existing member with that address (tied now), or a new one provisioned with the default role.
+// ssoMember finds the member an IdP identity signs in as: the one already tied to this connection's
+// subject, an existing member with that address (tied now), or a new one provisioned with the default
+// role. The address counts only when the provider vouches for it and the connection proved its domain:
+// another connection, even of this workspace, cannot speak for an address it does not own.
 func (s *Service) ssoMember(
 	ctx context.Context,
 	tenant uuid.UUID,
-	p SSOPolicy,
+	conn *sso.Connection,
 	who *sso.VerifiedIdentity,
 ) (*identity.Member, error) {
-	if m, err := s.repo.FindExternalMember(
-		ctx,
-		tenant,
-		p.Provider,
-		who.ExternalSubject,
-	); err != nil ||
-		m != nil {
+	m, err := s.repo.FindLinkedMember(ctx, tenant, conn.ID, who.ExternalSubject)
+	if err != nil || m != nil {
 		return m, err
 	}
-	// From here on the address is what identifies the person, so the provider must vouch for it.
 	if !who.EmailVerified {
 		return nil, errSSOEmailUnverified
 	}
-	if ok, err := s.repo.DomainVerifiedFor(ctx, tenant, who.Email); err != nil {
+	if ok, err := s.repo.DomainVerifiedFor(ctx, conn.ID, who.Email); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, errSSODomainUnverified
 	}
-	if m, err := s.repo.MemberByEmail(ctx, tenant, who.Email); err == nil {
+	m, err = s.repo.MemberByEmail(ctx, tenant, who.Email)
+	switch {
+	case err == nil:
 		if m.AuthProvider == identity.ServiceAccountProvider {
 			return nil, errors.New("not a person")
 		}
-		if err := s.repo.LinkExternalSubject(
-			ctx,
-			tenant,
-			m.ID,
-			p.Provider,
-			who.ExternalSubject,
-		); err != nil {
+		if err := s.repo.LinkIdentity(ctx, m.ID, conn.ID, who.ExternalSubject); err != nil {
 			return nil, err
 		}
 		return m, nil
-	} else if !errors.Is(err, identity.ErrNotFound) {
+	case !errors.Is(err, identity.ErrNotFound):
 		return nil, err
 	}
-	m, err := s.repo.AddExternalMember(
-		ctx,
-		tenant,
-		who.Email,
-		p.Provider,
-		who.ExternalSubject,
-		p.DefaultRole,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return m, nil
+	return s.repo.AddExternalMember(ctx, tenant, ExternalMember{
+		Email:       who.Email,
+		Provider:    conn.Protocol,
+		Connection:  conn.ID,
+		Subject:     who.ExternalSubject,
+		DefaultRole: conn.DefaultRole(),
+	})
 }

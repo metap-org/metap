@@ -503,40 +503,38 @@ func (s *PgSignInRepository) SSOEnforced(ctx context.Context, tenant uuid.UUID) 
 	return sso.SSOEnforced(ctx, s.pool, tenant)
 }
 
-func (s *PgSignInRepository) TenantsForEmailDomain(
+func (s *PgSignInRepository) ConnectionForDomain(
 	ctx context.Context,
 	domain string,
-) ([]uuid.UUID, error) {
-	return sso.TenantsForEmailDomain(ctx, s.pool, domain)
-}
-func (s *PgSignInRepository) ProviderOf(ctx context.Context, tenant uuid.UUID) (string, error) {
-	return sso.ProviderOf(ctx, s.pool, tenant)
+) (*sso.Connection, error) {
+	return sso.ConnectionForDomain(ctx, s.pool, domain)
 }
 
-func (s *PgSignInRepository) OidcConfigFor(
+func (s *PgSignInRepository) Connection(
 	ctx context.Context,
-	tenant uuid.UUID,
-) (*sso.OidcConfig, error) {
-	return sso.OidcConfigFor(ctx, s.pool, tenant)
+	id uuid.UUID,
+) (*sso.Connection, error) {
+	return sso.ConnectionByID(ctx, s.pool, id)
 }
 
-func (s *PgSignInRepository) SamlConfigFor(
+func (s *PgSignInRepository) DefaultConnection(
 	ctx context.Context,
-	tenant uuid.UUID,
-) (*sso.SamlConfig, error) {
-	return sso.SamlConfigFor(ctx, s.pool, tenant)
+	protocol string,
+) (*sso.Connection, error) {
+	return sso.DefaultConnection(ctx, s.pool, protocol)
 }
+
 func (s *PgSignInRepository) ClientSecret(ctx context.Context, ref string) (string, error) {
 	return s.router.Secrets().GetSecret(ctx, ref)
 }
 
 func (s *PgSignInRepository) CreateSSOState(
 	ctx context.Context,
-	tenant uuid.UUID,
+	connection uuid.UUID,
 	state, nonce, verifier string,
 	now time.Time,
 ) error {
-	return sso.CreateSSOState(ctx, s.pool, tenant, state, nonce, verifier, now)
+	return sso.CreateSSOState(ctx, s.pool, connection, state, nonce, verifier, now)
 }
 
 func (s *PgSignInRepository) ConsumeSSOState(
@@ -549,18 +547,18 @@ func (s *PgSignInRepository) ConsumeSSOState(
 
 func (s *PgSignInRepository) DomainVerifiedFor(
 	ctx context.Context,
-	tenant uuid.UUID,
+	connection uuid.UUID,
 	address string,
 ) (bool, error) {
-	return sso.DomainVerifiedFor(ctx, s.pool, tenant, address)
+	return sso.DomainVerifiedFor(ctx, s.pool, connection, address)
 }
 
-func (s *PgSignInRepository) FindExternalMember(
+func (s *PgSignInRepository) FindLinkedMember(
 	ctx context.Context,
-	tenant uuid.UUID,
-	provider, subject string,
+	tenant, connection uuid.UUID,
+	subject string,
 ) (*identity.Member, error) {
-	return identity.FindExternalMember(ctx, s.pool, tenant, provider, subject)
+	return identity.FindLinkedMember(ctx, s.pool, tenant, connection, subject)
 }
 
 func (s *PgSignInRepository) MemberByEmail(
@@ -571,34 +569,43 @@ func (s *PgSignInRepository) MemberByEmail(
 	return identity.MemberByEmail(ctx, s.pool, tenant, email)
 }
 
-func (s *PgSignInRepository) LinkExternalSubject(
+func (s *PgSignInRepository) LinkIdentity(
 	ctx context.Context,
-	tenant, member uuid.UUID,
-	provider, subject string,
+	member, connection uuid.UUID,
+	subject string,
 ) error {
-	return identity.LinkExternalSubject(ctx, s.pool, tenant, member, provider, subject)
+	return identity.LinkIdentity(ctx, s.pool, member, connection, subject)
 }
 
+// AddExternalMember provisions the member, ties them to the connection's subject and gives the default
+// role, in one transaction: a member left without the tie would be found by address on the next try.
 func (s *PgSignInRepository) AddExternalMember(
 	ctx context.Context,
 	tenant uuid.UUID,
-	email, provider, subject, defaultRole string,
+	in ExternalMember,
 ) (*identity.Member, error) {
-	m, _, err := identity.AddMember(ctx, s.pool, identity.NewMember{
-		TenantID:        tenant,
-		Email:           email,
-		AuthProvider:    provider,
-		ExternalSubject: subject,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	m, _, err := identity.AddMember(ctx, tx, identity.NewMember{
+		TenantID:     tenant,
+		Email:        in.Email,
+		AuthProvider: in.Provider,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if defaultRole != "" {
-		if err := rolestore.AssignRole(ctx, s.pool, tenant, m.ID, defaultRole, nil); err != nil {
+	if err := identity.LinkIdentity(ctx, tx, m.ID, in.Connection, in.Subject); err != nil {
+		return nil, err
+	}
+	if in.DefaultRole != "" {
+		if err := rolestore.AssignRole(ctx, tx, tenant, m.ID, in.DefaultRole, nil); err != nil {
 			return nil, err
 		}
 	}
-	return m, nil
+	return m, tx.Commit(ctx)
 }
 
 func (s *PgSignInRepository) RolesOf(

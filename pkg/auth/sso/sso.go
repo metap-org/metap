@@ -2,7 +2,6 @@ package sso
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -18,7 +17,9 @@ var ErrSSOState = errors.New("the sign-in link is unknown, used or expired")
 
 // SSOState is what /auth/sso/start remembers for /auth/sso/callback.
 type SSOState struct {
-	Tenant       uuid.UUID
+	Tenant uuid.UUID
+	// Connection is the connection the sign-in started at (uuid.Nil for one started before connections).
+	Connection   uuid.UUID
 	Nonce        string
 	PKCEVerifier string
 }
@@ -27,131 +28,48 @@ type SSOState struct {
 func CreateSSOState(
 	ctx context.Context,
 	db DBTX,
-	tenant uuid.UUID,
+	connection uuid.UUID,
 	state, nonce, verifier string,
 	now time.Time,
 ) error {
 	_, _ = db.Exec(ctx, `DELETE FROM meta_sso_states WHERE expires_at < $1`, now)
 	_, err := db.Exec(
 		ctx,
-		`INSERT INTO meta_sso_states (state, nonce, pkce_verifier, expires_at, created_at)
-		VALUES ($1,$2,$3,$4,$5)`,
+		`INSERT INTO meta_sso_states
+		(state, nonce, pkce_verifier, expires_at, created_at, connection_id)
+		VALUES ($1,$2,$3,$4,$5,$6)`,
 		state,
 		nonce,
 		verifier,
 		now.Add(SSOStateTTL),
 		now,
+		nullUUID(connection),
 	)
 	return err
+}
+
+func nullUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // ConsumeSSOState returns and deletes the sign-in's state; a second use, or one past its
 // lifetime, is ErrSSOState.
 func ConsumeSSOState(ctx context.Context, db DBTX, state string, now time.Time) (*SSOState, error) {
 	var s SSOState
+	var connection *uuid.UUID
 	err := db.QueryRow(ctx, `DELETE FROM meta_sso_states WHERE state = $1 AND expires_at > $2
-		RETURNING '00000000-0000-0000-0000-000000000000'::uuid, nonce, pkce_verifier`, state, now).Scan(&s.Tenant, &s.Nonce, &s.PKCEVerifier)
+		RETURNING nonce, pkce_verifier, connection_id`, state, now).
+		Scan(&s.Nonce, &s.PKCEVerifier, &connection)
+	if connection != nil {
+		s.Connection = *connection
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrSSOState
 	}
 	return &s, err
-}
-
-// SaveOidcConfig stores the tenant's OIDC settings, replacing any previous ones.
-func SaveOidcConfig(
-	ctx context.Context,
-	db DBTX,
-	tenant uuid.UUID,
-	cfg *OidcConfig,
-	enabled bool,
-) error {
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `INSERT INTO meta_tenant_auth_configs (provider_kind, enabled, config)
-		VALUES ('oidc', $1, $2)
-		ON CONFLICT (provider_kind) DO UPDATE SET enabled = $1, config = $2, updated_at = now()`, enabled, raw)
-	return err
-}
-
-// StoredOidcConfig returns the tenant's OIDC settings whether or not they are enabled, with the
-// enabled flag; (nil, false, nil) when it has none.
-func StoredOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) (*OidcConfig, bool, error) {
-	var raw []byte
-	var enabled bool
-	err := db.QueryRow(ctx, `SELECT config, enabled FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`).
-		Scan(&raw, &enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	var cfg OidcConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, false, err
-	}
-	return &cfg, enabled, nil
-}
-
-// DeleteOidcConfig removes the tenant's OIDC settings.
-func DeleteOidcConfig(ctx context.Context, db DBTX, tenant uuid.UUID) error {
-	_, err := db.Exec(ctx, `DELETE FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc'`)
-	return err
-}
-
-// SSOEnforced reports whether the tenant has turned password sign-in off, through either provider.
-func SSOEnforced(ctx context.Context, db DBTX, tenant uuid.UUID) (bool, error) {
-	oidc, err := OidcConfigFor(ctx, db, tenant)
-	if err != nil {
-		return false, err
-	}
-	if oidc != nil && oidc.Enforced {
-		return true, nil
-	}
-	saml, err := SamlConfigFor(ctx, db, tenant)
-	if err != nil {
-		return false, err
-	}
-	return saml != nil && saml.Enforced, nil
-}
-
-// ProviderOf names the single sign-on protocol the tenant has switched on: "oidc", "saml" or "".
-func ProviderOf(ctx context.Context, db DBTX, tenant uuid.UUID) (string, error) {
-	if cfg, err := OidcConfigFor(ctx, db, tenant); err != nil || cfg != nil {
-		return "oidc", err
-	}
-	if cfg, err := SamlConfigFor(ctx, db, tenant); err != nil || cfg != nil {
-		return ProviderSAML, err
-	}
-	return "", nil
-}
-
-// TenantsForEmailDomain lists the tenants whose enabled OIDC settings name domain and that have
-// verified owning it.
-func TenantsForEmailDomain(ctx context.Context, db DBTX, domain string) ([]uuid.UUID, error) {
-	// Only a tenant that proved it owns the domain is routed to; naming it is not enough.
-	rows, err := db.Query(
-		ctx,
-		`SELECT DISTINCT '00000000-0000-0000-0000-000000000000'::uuid FROM meta_tenant_auth_configs c
-		JOIN meta_sso_domains d ON d.domain = $1 AND d.verified_at IS NOT NULL
-		WHERE c.provider_kind IN ('oidc', 'saml') AND c.enabled AND c.config->'emailDomains' ? $1`,
-		strings.ToLower(domain),
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // EmailAllowed reports whether address is in the config's domain list (everything is allowed

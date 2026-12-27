@@ -234,7 +234,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 		PostLoginRedirect: "PORTAL/home",
 	}
 	cfg.PostLoginRedirect = base + "/home"
-	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
+	saveOidc(t, pool, cfg, true)
 	verifyTestDomain(t, pool, tenant, "acme.io")
 
 	// A password member (the owner) and discovery by email domain.
@@ -248,7 +248,9 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	res := doRequest(t, "GET", base+"/auth/sso/discover?email=someone@acme.io", "", nil)
 	data := decodeJSON(t, res)["data"].(map[string]any)
 	assert.Equal(t, true, data["ssoAvailable"])
-	assert.Equal(t, "/auth/sso/start?tenant="+tenant.String(), data["startUrl"])
+	conn, err := sso.DefaultConnection(ctx, pool, sso.ProviderOIDC)
+	require.NoError(t, err)
+	assert.Equal(t, "/auth/sso/"+conn.ID.String()+"/start", data["startUrl"])
 	res = doRequest(t, "GET", base+"/auth/sso/discover?email=someone@other.org", "", nil)
 	assert.Equal(t, false, decodeJSON(t, res)["data"].(map[string]any)["ssoAvailable"])
 
@@ -268,8 +270,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 		}
 	}
 	require.NotNil(t, session, "a session cookie is set")
-	member, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-newbie")
-	require.NoError(t, err)
+	member := linkedMember(t, pool, tenant, "oidc", "sub-newbie")
 	require.NotNil(t, member)
 	assert.Equal(t, "newbie@acme.io", member.Email)
 	var roles []string
@@ -287,8 +288,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cb, _ = ssoLogin(t, base, tenant)
 	assert.Equal(t, 302, cb.StatusCode)
 	cb.Body.Close()
-	again, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-newbie")
-	require.NoError(t, err)
+	again := linkedMember(t, pool, tenant, "oidc", "sub-newbie")
 	assert.Equal(t, member.ID, again.ID)
 
 	// An address outside the allowed domains is refused, and the state is single use.
@@ -311,14 +311,13 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cb, _ = ssoLogin(t, base, tenant)
 	assert.Equal(t, 302, cb.StatusCode)
 	cb.Body.Close()
-	linked, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-veteran")
-	require.NoError(t, err)
+	linked := linkedMember(t, pool, tenant, "oidc", "sub-veteran")
 	require.NotNil(t, linked)
 	assert.Equal(t, existing.ID, linked.ID)
 
 	// Enforced: passwords stop working for everyone but the owner.
 	cfg.Enforced = true
-	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
+	saveOidc(t, pool, cfg, true)
 	login := func(email, password string) *http.Response {
 		return doRequest(
 			t,
@@ -349,7 +348,7 @@ func TestSSOSignInProvisioningAndEnforcement(t *testing.T) {
 	cb.Body.Close()
 
 	// No configuration, no SSO.
-	require.NoError(t, sso.DeleteOidcConfig(ctx, pool, tenant))
+	require.NoError(t, sso.DeleteConnection(ctx, pool, conn.ID))
 	nope := get(t, base+"/auth/sso/start?tenant="+tenant.String())
 	assert.Equal(t, 404, nope.StatusCode)
 	nope.Body.Close()
@@ -394,17 +393,16 @@ func setupSSOTenant(
 	if mutate != nil {
 		mutate(cfg)
 	}
-	require.NoError(t, sso.SaveOidcConfig(context.Background(), p, tenant, cfg, true))
+	saveOidc(t, p, cfg, true)
 	verifyTestDomain(t, p, tenant, "acme.io")
 	return state, base, tenant, cfg, p
 }
 
-// verifyTestDomain makes the tenant the verified owner of domain, as a passed DNS check would.
-func verifyTestDomain(t *testing.T, pool identity.DBTX, tenant uuid.UUID, domain string) {
+// verifyTestDomain proves a domain a connection named, as a passed DNS check would.
+func verifyTestDomain(t *testing.T, pool identity.DBTX, _ uuid.UUID, domain string) {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, sso.SyncDomains(ctx, pool, tenant, []string{domain}))
-	ok, err := sso.MarkDomainVerified(ctx, pool, tenant, domain, time.Now())
+	ok, err := sso.MarkDomainVerified(ctx, pool, domain, time.Now())
 	require.NoError(t, err)
 	require.True(t, ok)
 	t.Cleanup(func() {
@@ -449,8 +447,7 @@ func TestSSORefusesAnAddressTheProviderDidNotVerify(t *testing.T) {
 	cb, _ := ssoLogin(t, base, tenant)
 	assert.Equal(t, 403, cb.StatusCode)
 	cb.Body.Close()
-	linked, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-attacker")
-	require.NoError(t, err)
+	linked := linkedMember(t, pool, tenant, "oidc", "sub-attacker")
 	assert.Nil(t, linked, "no link was made")
 
 	// An unknown address with an unverified claim is not provisioned either.
@@ -466,8 +463,7 @@ func TestSSORefusesAnAddressTheProviderDidNotVerify(t *testing.T) {
 	cb, _ = ssoLogin(t, base, tenant)
 	assert.Equal(t, 302, cb.StatusCode)
 	cb.Body.Close()
-	member, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-victim")
-	require.NoError(t, err)
+	member := linkedMember(t, pool, tenant, "oidc", "sub-victim")
 	require.NotNil(t, member)
 	assert.Equal(t, victim.ID, member.ID)
 
@@ -495,8 +491,7 @@ func TestSSOMapsGroupsToRoles(t *testing.T) {
 	}
 
 	signIn("dana@acme.io", "sub-dana", "sec-team", "unrelated")
-	dana, err := identity.FindExternalMember(ctx, pool, tenant, "oidc", "sub-dana")
-	require.NoError(t, err)
+	dana := linkedMember(t, pool, tenant, "oidc", "sub-dana")
 	assert.Equal(
 		t,
 		[]string{"security_analyst", "viewer"},
@@ -553,7 +548,7 @@ func TestAcceptingAnInvitationDoesNotBypassEnforcedSSO(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
 	cfg.Enforced = true
-	require.NoError(t, sso.SaveOidcConfig(ctx, pool, tenant, cfg, true))
+	saveOidc(t, pool, cfg, true)
 
 	email := uuid.NewString() + "@acme.io"
 	invited, _, err := identity.AddMember(ctx, pool, identity.NewMember{
@@ -620,7 +615,7 @@ func TestSSODomainMustBeVerified(t *testing.T) {
 	_, err = identity.MemberByEmail(ctx, pool, tenant, "newbie@acme.io")
 	assert.ErrorIs(t, err, identity.ErrNotFound)
 
-	ok, err := sso.MarkDomainVerified(ctx, pool, tenant, "acme.io", time.Now())
+	ok, err := sso.MarkDomainVerified(ctx, pool, "acme.io", time.Now())
 	require.NoError(t, err)
 	require.True(t, ok)
 	res = doRequest(t, "GET", base+"/auth/sso/discover?email=someone@acme.io", "", nil)
