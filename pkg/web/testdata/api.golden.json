@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "AddScopeMemberRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AddScopeMemberResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptUrl": {
+            "type": "string"
+          },
+          "emailSent": {
+            "type": "boolean"
+          },
+          "member": {
+            "$ref": "#/components/schemas/ScopeMember"
+          }
+        },
+        "type": "object"
+      },
       "AddSsoDomainRequest": {
         "additionalProperties": false,
         "properties": {
@@ -561,6 +597,15 @@
       "ListScopeMembersResponse": {
         "additionalProperties": false,
         "properties": {
+          "grantableRoles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/ScopeMember"
@@ -1301,6 +1346,9 @@
             "type": "string"
           },
           "role": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           },
           "userId": {
@@ -3409,6 +3457,103 @@
           }
         },
         "summary": "Who holds a role inside one scope",
+        "tags": [
+          "Users"
+        ]
+      },
+      "post": {
+        "operationId": "addScopeMember",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddScopeMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddScopeMemberResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a person a role inside one scope, inviting them if they are new",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/admin/scope-members/{userId}/{role}": {
+      "delete": {
+        "operationId": "removeScopeMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "scopeType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "scopeId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take a role inside one scope away",
         "tags": [
           "Users"
         ]

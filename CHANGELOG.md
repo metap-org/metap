@@ -5,6 +5,14 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Tương thích với 1.5.x, không có migration.
+
+### Thêm
+
+- **Admin của một phạm vi tự quản lý người trong phạm vi đó** (`admin` giữ trong một phạm vi, như một account). `GET /admin/scope-members` mở cho họ và trả thêm `grantableRoles`, mỗi người có thêm `status`; `POST /admin/scope-members` gán vai trò theo email, mời nếu người đó chưa có tài khoản; `DELETE /admin/scope-members/{userId}/{role}` gỡ. Phạm vi họ không quản lý trả 403, có tồn tại hay không. Danh sách người và vai trò của cả workspace (`/admin/users`, `/admin/roles`) vẫn đóng với họ.
+  Họ không nhận link mời khi email không gửi được (chỉ admin workspace nhận), không thêm được người có tên miền mà kết nối SSO của phạm vi khác đã xác minh (409 `member_not_addable`), và không tự gỡ vai trò `admin` của mình.
+- **`app.Options.ScopeParent`:** sản phẩm nói phạm vi nào nằm trong phạm vi nào, để admin của account quản lý được người của một nhóm bản ghi trong account.
+
 ## [1.5.0] - 2026-12-27
 
 Tương thích với 1.4.x. Có một migration nền mới (0111 thêm bảng `meta_sms`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.

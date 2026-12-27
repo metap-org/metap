@@ -8,6 +8,7 @@ import (
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
@@ -48,6 +49,28 @@ func (s *PgUserRepository) Members(
 }
 func (s *PgUserRepository) Member(ctx context.Context, t, id uuid.UUID) (*identity.Member, error) {
 	return identity.GetMember(ctx, s.db(), t, id)
+}
+
+func (s *PgUserRepository) MemberByEmail(
+	ctx context.Context,
+	t uuid.UUID,
+	email string,
+) (*identity.Member, error) {
+	return identity.MemberByEmail(ctx, s.db(), t, email)
+}
+
+func (s *PgUserRepository) DomainScope(
+	ctx context.Context,
+	email string,
+) (permission.ScopeRef, error) {
+	conn, err := sso.DomainOwner(ctx, s.db(), email)
+	if err != nil || conn == nil {
+		return permission.ScopeRef{}, err
+	}
+	return permission.ScopeRef{
+		Type: conn.ScopeType,
+		ID:   conn.ScopeID,
+	}, nil
 }
 
 func (s *PgUserRepository) Add(

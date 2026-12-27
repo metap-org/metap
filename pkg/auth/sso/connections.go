@@ -234,6 +234,15 @@ func ConnectionForDomain(ctx context.Context, db DBTX, domain string) (*Connecti
 		strings.ToLower(strings.TrimSpace(domain))))
 }
 
+// DomainOwner is the connection that has proved the domain of address, enabled or not, or (nil, nil).
+func DomainOwner(ctx context.Context, db DBTX, address string) (*Connection, error) {
+	return oneConnection(db.QueryRow(ctx, `SELECT `+connectionColumns+`
+		FROM meta_sso_connections c
+		JOIN meta_sso_domains d ON d.connection_id = c.id
+		WHERE d.domain = $1 AND d.verified_at IS NOT NULL`,
+		strings.ToLower(strings.TrimSpace(address[strings.LastIndex(address, "@")+1:]))))
+}
+
 // ListConnections is every connection, oldest first.
 func ListConnections(ctx context.Context, db DBTX) ([]Connection, error) {
 	rows, err := db.Query(ctx, `SELECT `+connectionColumns+`
