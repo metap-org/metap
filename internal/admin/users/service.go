@@ -432,14 +432,14 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 			audit.ActionUpdate,
 			func(ctx context.Context) (map[string][2]any, error) {
 				return map[string][2]any{
-					"status": {before.Status, next},
-				}, s.repo.SetStatus(
-					ctx,
-					c.Tenant,
-					id,
-					next,
-					s.journal.Now(),
-				)
+						"status": {before.Status, next},
+					}, s.repo.SetStatus(
+						ctx,
+						c.Tenant,
+						id,
+						next,
+						s.journal.Now(),
+					)
 			},
 		)
 		if err != nil {
@@ -524,13 +524,13 @@ func (s *Service) ResetPassword(
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{
-				"password": {nil, "reset"},
-			}, s.repo.SetPassword(
-				ctx,
-				m.AccountID,
-				req.Password,
-				s.journal.Now(),
-			)
+					"password": {nil, "reset"},
+				}, s.repo.SetPassword(
+					ctx,
+					m.AccountID,
+					req.Password,
+					s.journal.Now(),
+				)
 		},
 	)
 	if err != nil {
