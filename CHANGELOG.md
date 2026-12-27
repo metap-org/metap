@@ -5,6 +5,14 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Có một migration nền mới (0111 thêm bảng `meta_sms`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+
+### Thêm
+
+- **Gửi SMS, `pkg/messaging/sms` (mặc định tắt, migration 0111):** đặt `SMS_URL`, `SMS_PAYLOAD` và `SMS_COUNTRIES` thì sản phẩm gửi bằng `state.SMS.Send(ctx, sms.Message{Tenant, To, Text, Key})`; chương trình không có `state` thì dùng `sms.FromEnv(pool)`. Nhà cung cấp nhận JSON hoặc form (Twilio). `Key` giữ cho một việc chạy lại không gửi lần hai trong 24 giờ.
+  Giới hạn chống lạm dụng, đếm chung cho mọi bản chạy của dịch vụ: chỉ gửi tới đầu số trong `SMS_COUNTRIES` (bắt buộc), 5 tin mỗi số mỗi giờ (`SMS_PER_NUMBER`), 100 tin mỗi tenant (`SMS_PER_TENANT`) và 1.000 tin cả dịch vụ (`SMS_PER_DAY`) trong 24 giờ. Vượt thì `sms.ErrLimit`. Số điện thoại nằm trong `meta_sms` tới tin nhắn đầu tiên sau 24 giờ, không có trong log.
+  Số đo `metap_sms_total{outcome}`, luật cảnh báo `SmsFails` và `SmsLimit`.
+
 ## [1.4.0] - 2026-12-27
 
 Tương thích với 1.3.x, trừ hai mục "Thay đổi hành vi" của SSO và các thay đổi tier 2 của `pkg/auth/sso` bên dưới. Có hai migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database thì migrate cả database của các tenant (`tenant-manager migrate-tenants`). Trước khi nâng cấp, xem workspace nào đang bắt buộc SSO mà chưa chứng minh domain nào (mục "Thay đổi hành vi").

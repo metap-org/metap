@@ -59,6 +59,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/outbox"
+	"github.com/metap-org/metap/pkg/messaging/sms"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/observe/spans"
 	"github.com/metap-org/metap/pkg/permission"
@@ -345,7 +346,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	metrics := newServiceMetrics(pool, router)
 	metrics.sendsEvents = opts.Events != nil
-	for _, collector := range []prometheus.Collector{metrics, db.StatementSeconds} {
+	for _, collector := range []prometheus.Collector{metrics, db.StatementSeconds, sms.Total} {
 		if err := state.Metrics.Registry.Register(collector); err != nil {
 			return fmt.Errorf("registering the metrics: %w", err)
 		}
@@ -491,6 +492,10 @@ func configureState(
 			"SMTP_HOST/SMTP_FROM not set: invitation and password-reset emails are not sent " +
 				"(an invitation's link is returned to the inviting admin instead)",
 		)
+	}
+	var err error
+	if state.SMS, err = sms.FromEnv(state.Pool); err != nil {
+		return err
 	}
 	if opts.Configure != nil {
 		if err := opts.Configure(state); err != nil {

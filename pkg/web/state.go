@@ -27,6 +27,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
+	"github.com/metap-org/metap/pkg/messaging/sms"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/storage"
@@ -111,6 +112,8 @@ type State struct {
 	Config *config.Store
 	// Mailer sends invitation and password-reset emails (roadmap 113 P2); nil sends none.
 	Mailer *mail.Mailer
+	// SMS sends the text messages of the product. Nil without SMS_URL, and then Send reports sms.ErrNotConfigured.
+	SMS *sms.Sender
 	// TrustedProxies are the proxies whose X-Forwarded-For is believed when working out the caller's
 	// address (httpx.ClientIP): the rate limit and the signup captcha use it. Empty: the TCP peer.
 	TrustedProxies []netip.Prefix

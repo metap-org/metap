@@ -33,7 +33,8 @@ const undoAfterSquash = `DROP INDEX meta_outbox_events_waiting_idx; DROP TABLE m
 DROP FUNCTION meta_permission_changed() CASCADE; DROP TABLE meta_permission_version;
 DROP TABLE meta_audit_archives;
 ALTER TABLE meta_sso_states DROP COLUMN connection_id; ALTER TABLE meta_sso_domains DROP COLUMN connection_id;
-DROP TABLE meta_user_identities, meta_sso_connections;`
+DROP TABLE meta_user_identities, meta_sso_connections;
+DROP TABLE meta_sms;`
 
 // asLegacy turns a database built by the squashed migrations into one that looks migrated by the old
 // files up to last: the tracking table holds their versions and checksums, nothing else.
@@ -109,7 +110,7 @@ func TestAdoptingADatabaseAt0073ReplacesTheLedgerAndTouchesNoSchema(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(
 		t,
-		[]int64{104, 105, 106, 107, 108, 109, 110},
+		[]int64{104, 105, 106, 107, 108, 109, 110, 111},
 		applied.Applied,
 		"only what came after the squash is pending",
 	)
@@ -174,7 +175,7 @@ func TestAdoptLeavesANewDatabaseAlone(t *testing.T) {
 	assert.False(t, result.Adopted)
 	assert.Equal(
 		t,
-		[]int64{100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110},
+		[]int64{100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111},
 		versions(t, pool),
 	)
 }
