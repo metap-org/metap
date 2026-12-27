@@ -8,6 +8,9 @@ package tenantctx
 import (
 	"context"
 	"log/slog"
+	"net"
+	"net/url"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -63,6 +66,19 @@ type originOf struct {
 // the request came in. The caller must have looked the host up: a Host header alone proves nothing.
 func WithOrigin(ctx context.Context, tenant uuid.UUID, origin string) context.Context {
 	return context.WithValue(ctx, originKey{}, originOf{tenant: tenant, origin: origin})
+}
+
+// OriginAt is the web origin at host, with the scheme and the port of publicURL (PUBLIC_APP_URL), as all addresses of a
+// deployment share them. "" when publicURL has no scheme and host.
+func OriginAt(publicURL, host string) string {
+	public, err := url.Parse(publicURL)
+	if err != nil || public.Scheme == "" || public.Host == "" || host == "" {
+		return ""
+	}
+	if port := public.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return strings.ToLower(public.Scheme) + "://" + host
 }
 
 // Origin is the web origin of the address the request came in on, "" when that is not an address of the

@@ -251,15 +251,21 @@ Nếu đây là nhầm lẫn, huỷ việc xoá bằng liên kết này / If thi
 // break that would add a header are all refused).
 var ErrBadRecipient = errors.New("mail: the recipient is not a single email address")
 
+// OneAddress reports whether to is one bare address, which Send takes.
+func OneAddress(to string) bool {
+	addr, err := netmail.ParseAddress(to)
+	return err == nil && addr.Name == "" && addr.Address == to
+}
+
 // Send delivers one plain-text message to one address, for a product's own notices (an alert, a
-// report). The account emails above go through it too. to is checked to be one bare address, so a
+// report). For mails to people outside, pkg/messaging/outmail adds limits. The account emails above go through it too. to is checked to be one bare address, so a
 // caller passing an address a user typed cannot add a header or a second recipient; the subject is
 // encoded, the body sent as UTF-8 text.
 func (m *Mailer) Send(ctx context.Context, to, subject, body string) error {
 	if !m.Configured() {
 		return ErrNotConfigured
 	}
-	if addr, err := netmail.ParseAddress(to); err != nil || addr.Name != "" || addr.Address != to {
+	if !OneAddress(to) {
 		return ErrBadRecipient
 	}
 	ctx, cancel := context.WithTimeout(ctx, SendTimeout)

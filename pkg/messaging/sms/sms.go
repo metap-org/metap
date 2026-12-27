@@ -30,12 +30,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/metap-org/metap/pkg/kit/env"
 	"github.com/metap-org/metap/pkg/kit/standard"
+	"github.com/metap-org/metap/pkg/messaging/allowance"
 )
 
 const (
@@ -99,7 +99,7 @@ type Message struct {
 // Sender sends messages. A nil one sends nothing and reports ErrNotConfigured.
 type Sender struct {
 	cfg    Config
-	pool   *pgxpool.Pool
+	book   allowance.Book
 	client *http.Client
 }
 
@@ -161,7 +161,15 @@ func New(cfg Config, pool *pgxpool.Pool) (*Sender, error) {
 	if _, _, err := cfg.body("+1", "text"); err != nil {
 		return nil, err
 	}
-	return &Sender{cfg: cfg, pool: pool, client: &http.Client{
+	return &Sender{cfg: cfg, book: allowance.Book{
+		Pool:  pool,
+		Table: "meta_sms",
+		Limits: allowance.Limits{
+			PerReceiver: cfg.PerNumber,
+			PerTenant:   cfg.PerTenant,
+			PerDay:      cfg.PerDay,
+		},
+	}, client: &http.Client{
 		Timeout: SendTimeout,
 		// The login and the number are for this address only.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -207,9 +215,8 @@ func (s *Sender) Send(ctx context.Context, m Message) error {
 		return err
 	}
 	Total.WithLabelValues(outcomeSent).Inc()
-	// It is out, so whoever waits for it may be gone, and a mark that is missing is no failure.
-	ctx = context.WithoutCancel(ctx)
-	if _, err := s.pool.Exec(ctx, `UPDATE meta_sms SET sent = true WHERE id = $1`, id); err != nil {
+	// It is out, so a mark that is missing is no failure.
+	if err := s.book.Sent(ctx, id); err != nil {
 		slog.ErrorContext(ctx, "an SMS was sent, but not marked so", standard.LogError, err)
 	}
 	return nil
@@ -233,55 +240,17 @@ func (c Config) check(m Message) error {
 	return ErrCountry
 }
 
-// claim counts m, or says that it was sent before. One lock for all, as two at a time would both see the last free place.
-func (s *Sender) claim(ctx context.Context, m Message) (id uuid.UUID, done bool, err error) {
-	var key *string
-	if m.Key != "" {
-		key = &m.Key
+// claim counts m, or says that it was sent before. An error names the setting to raise.
+func (s *Sender) claim(ctx context.Context, m Message) (uuid.UUID, bool, error) {
+	id, done, err := s.book.Claim(ctx, m.Tenant, m.To, m.Key)
+	switch {
+	case errors.Is(err, allowance.ErrReceiver):
+		err = fmt.Errorf("%w for this number in an hour (SMS_PER_NUMBER)", ErrLimit)
+	case errors.Is(err, allowance.ErrTenant):
+		err = fmt.Errorf("%w of this tenant in a day (SMS_PER_TENANT)", ErrLimit)
+	case errors.Is(err, allowance.ErrDay):
+		err = fmt.Errorf("%w of this service in a day (SMS_PER_DAY)", ErrLimit)
 	}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(
-			ctx,
-			`SELECT pg_advisory_xact_lock(hashtextextended('meta_sms', 0))`,
-		); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(
-			ctx,
-			`DELETE FROM meta_sms WHERE asked_at < now() - interval '1 day'`,
-		); err != nil {
-			return err
-		}
-		var toNumber, ofTenant, all int
-		if err := tx.QueryRow(
-			ctx,
-			`SELECT coalesce(sum(attempts) FILTER (WHERE sent_to = $2 AND asked_at > now() - interval '1 hour'), 0),
-				coalesce(sum(attempts) FILTER (WHERE tenant_id = $1), 0), coalesce(sum(attempts), 0),
-				coalesce(bool_or(sent) FILTER (WHERE tenant_id = $1 AND key = $3), false)
-			FROM meta_sms`,
-			m.Tenant,
-			m.To,
-			key,
-		).Scan(&toNumber, &ofTenant, &all, &done); err != nil || done {
-			return err
-		}
-		switch {
-		case toNumber >= s.cfg.PerNumber:
-			return fmt.Errorf("%w for this number in an hour (SMS_PER_NUMBER)", ErrLimit)
-		case ofTenant >= s.cfg.PerTenant:
-			return fmt.Errorf("%w of this tenant in a day (SMS_PER_TENANT)", ErrLimit)
-		case all >= s.cfg.PerDay:
-			return fmt.Errorf("%w of this service in a day (SMS_PER_DAY)", ErrLimit)
-		}
-		return tx.QueryRow(
-			ctx,
-			`INSERT INTO meta_sms (tenant_id, sent_to, key) VALUES ($1, $2, $3)
-			ON CONFLICT ON CONSTRAINT sms_once DO UPDATE
-				SET attempts = meta_sms.attempts + 1, sent_to = excluded.sent_to, asked_at = now()
-			RETURNING id`,
-			m.Tenant, m.To, key,
-		).Scan(&id)
-	})
 	return id, done, err
 }
 
