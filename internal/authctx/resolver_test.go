@@ -238,3 +238,49 @@ func TestTheContextOfALogin(t *testing.T) {
 	}
 	assert.Equal(t, 1, st.roleReads, "the session is checked before the roles are read")
 }
+
+func TestTheProductSaysWhichScopedRolesCount(t *testing.T) {
+	assigned := []permission.ScopedRole{
+		{Role: "analyst", ScopeType: "group", ScopeID: "g1"},
+		{Role: "admin", ScopeType: "group", ScopeID: "g1"},
+	}
+	st := &fakeStore{held: Held{Scoped: assigned}}
+	calls := 0
+	counts := []permission.ScopedRole{{Role: "analyst", ScopeType: "zone", ScopeID: "z1"}}
+	r := &Resolver{
+		AuthContextRepository: st,
+		Roles:                 NewRolesCache(time.Minute),
+		ScopedRoles: func(
+			_ context.Context,
+			_ uuid.UUID,
+			got []permission.ScopedRole,
+		) ([]permission.ScopedRole, error) {
+			calls++
+			assert.Equal(t, assigned, got)
+			got[0].Role = "changed" // its own copy: what is cached stays as assigned
+			return counts, nil
+		},
+	}
+	tenant, user := uuid.New(), uuid.New()
+	for range 2 {
+		rc, err := r.Context(context.Background(), tenant, user, "", nil)
+		require.NoError(t, err)
+		assert.Equal(t, counts, rc.ScopedRoles)
+		assert.Equal(t, assigned, rc.GrantedScopedRoles, "as assigned, for showing")
+	}
+	assert.Equal(t, 1, st.roleReads, "the roles are cached")
+	assert.Equal(t, 2, calls, "what they mean is not")
+
+	r.ScopedRoles = func(
+		context.Context, uuid.UUID, []permission.ScopedRole,
+	) ([]permission.ScopedRole, error) {
+		return nil, errors.New("database away")
+	}
+	_, err := r.Context(context.Background(), tenant, user, "", nil)
+	require.ErrorContains(t, err, "database away", "never on with fewer roles")
+
+	st.held = Held{Roles: []string{"viewer"}}
+	rc, err := r.Context(context.Background(), tenant, uuid.New(), "", nil)
+	require.NoError(t, err, "not asked for a member with no scoped role")
+	assert.Nil(t, rc.GrantedScopedRoles)
+}

@@ -179,6 +179,8 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
   - *Roles scoped to a resource set.* Access is the OR of role groups (tenant-wide plus one per scoped role set); evaluate record
     policies per group, never with the union of every role a user holds (`TestScopedRoleDoesNotLeakAcrossScopes`). Use
     `snapshot.CanAccessRecord`, `PlanAccess` + `query.WithAccessPlan`, `CanCreateInScope`. A scoped `admin` is not a tenant admin.
+    A product may replace the scoped roles a caller was assigned with those that count (`app.Options.ScopedRoles`, run per request, never
+    cached): checks read `ScopedRoles`, screens read `GrantedScopedRoles`.
   - *Permissions without an entity.* Declare a resource with `permission.DeclareResource`; enforce with `PermissionService.CheckResource`.
   - *Audit.* The chain is tamper-evident: `metadata.audit_entry_hash` is the one definition of the hash (never recompute it in Go) and
     the table is never pruned. Entries go through the outbox in the write's transaction (`audit.Enqueue`) and `audit.Drain` moves them

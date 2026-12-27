@@ -175,6 +175,7 @@ func authenticateAPIKey(
 			Attributes:        state.ContextAttributesCache,
 			Roles:             state.RolesCache,
 			Versions:          state.PermissionVersions,
+			ScopedRoles:       state.ScopedRoles,
 		})
 	if errors.Is(err, identity.ErrAPIKeyInvalid) {
 		return nil, unauthorized("Invalid or expired API key.")
@@ -294,6 +295,7 @@ func authenticateToken(
 			Attributes:        state.ContextAttributesCache,
 			Roles:             state.RolesCache,
 			Versions:          state.PermissionVersions,
+			ScopedRoles:       state.ScopedRoles,
 		},
 	)
 	if errors.Is(err, identity.ErrSessionEnded) {

@@ -32,7 +32,17 @@ type Resolver struct {
 	// Attributes and Roles cache what they name; a nil Roles reads the roles on every request.
 	Attributes *ContextAttributesCache
 	Roles      *RolesCache
+	// ScopedRoles, when set, replaces the scoped roles a member was assigned with those that count.
+	ScopedRoles ScopedRolesFunc
 }
+
+// ScopedRolesFunc turns the scoped roles a member was assigned into those that count for this
+// request. It is called on every request of a member who holds any, and its answer is not cached.
+type ScopedRolesFunc func(
+	ctx context.Context,
+	tenant uuid.UUID,
+	assigned []permission.ScopedRole,
+) ([]permission.ScopedRole, error)
 
 // Context builds a RequestContext for an already-verified token: the session check (always live), the
 // roles (live, or reused for the RolesCache TTL) plus, with AUTH_CONTEXT_ENTITY, the attributes of the
@@ -101,18 +111,27 @@ func (r *Resolver) allowed(
 	if err != nil {
 		return nil, err
 	}
+	scoped, granted := held.scoped, []permission.ScopedRole(nil)
+	if r.ScopedRoles != nil && len(held.scoped) > 0 {
+		granted = held.scoped
+		scoped, err = r.ScopedRoles(ctx, tenantID, slices.Clone(held.scoped))
+		if err != nil {
+			return nil, fmt.Errorf("resolving scoped roles: %w", err)
+		}
+	}
 	attributes, err := r.attributes(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
 	return &permission.RequestContext{
-		TenantID:          tenantID.String(),
-		UserID:            userID.String(),
-		Roles:             held.roles,
-		ScopedRoles:       held.scoped,
-		HasRoles:          true,
-		FunctionID:        functionID,
-		ContextAttributes: attributes,
+		TenantID:           tenantID.String(),
+		UserID:             userID.String(),
+		Roles:              held.roles,
+		ScopedRoles:        scoped,
+		GrantedScopedRoles: granted,
+		HasRoles:           true,
+		FunctionID:         functionID,
+		ContextAttributes:  attributes,
 		// Not a forwarding source — this is the shared server-side "decode a token, look up roles" path
 		// every static-verifier server runs, not a gateway's own inbound-request auth.
 		ForwardedBearerToken: "",
@@ -225,20 +244,14 @@ func (r *Resolver) APIKey(
 
 // The two functions below are the Resolver over the Postgres store, for callers that hold a router.
 
-func pgResolver(
-	router *tenancy.Router,
-	authContextEntity string,
-	registry *atomic.Pointer[metadata.MetadataRegistry],
-	attrs *ContextAttributesCache,
-	roles *RolesCache,
-	versions *Versions,
-) *Resolver {
+func pgResolver(router *tenancy.Router, from Sources) *Resolver {
 	return &Resolver{
-		AuthContextRepository: &PgAuthContextRepository{router: router, versions: versions},
-		AuthContextEntity:     authContextEntity,
-		Registry:              registry,
-		Attributes:            attrs,
-		Roles:                 roles,
+		AuthContextRepository: &PgAuthContextRepository{router: router, versions: from.Versions},
+		AuthContextEntity:     from.AuthContextEntity,
+		Registry:              from.Metadata,
+		Attributes:            from.Attributes,
+		Roles:                 from.Roles,
+		ScopedRoles:           from.ScopedRoles,
 	}
 }
 
@@ -250,6 +263,8 @@ type Sources struct {
 	Roles             *RolesCache
 	// Versions, when set, ends what Roles and the policy store hold with the request after a change.
 	Versions *Versions
+	// ScopedRoles is Resolver.ScopedRoles.
+	ScopedRoles ScopedRolesFunc
 }
 
 // ResolveRequestContext is Resolver.Context over the Postgres store, or Resolver.LoginContext when the token
@@ -264,15 +279,7 @@ func ResolveRequestContext(
 	sessionID *string,
 	from Sources,
 ) (*permission.RequestContext, error) {
-	authContextEntity, metadataRegistry, contextAttributesCache, rolesCache := from.AuthContextEntity, from.Metadata, from.Attributes, from.Roles
-	resolver := pgResolver(
-		router,
-		authContextEntity,
-		metadataRegistry,
-		contextAttributesCache,
-		rolesCache,
-		from.Versions,
-	)
+	resolver := pgResolver(router, from)
 	if sessionID == nil {
 		return resolver.Context(ctx, tenantID, userID, functionID, issuedAt)
 	}
@@ -295,13 +302,5 @@ func ResolveAPIKeyContext(
 	now time.Time,
 	from Sources,
 ) (*permission.RequestContext, error) {
-	authContextEntity, metadataRegistry, contextAttributesCache, rolesCache := from.AuthContextEntity, from.Metadata, from.Attributes, from.Roles
-	return pgResolver(
-		router,
-		authContextEntity,
-		metadataRegistry,
-		contextAttributesCache,
-		rolesCache,
-		from.Versions,
-	).APIKey(ctx, token, now)
+	return pgResolver(router, from).APIKey(ctx, token, now)
 }

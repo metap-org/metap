@@ -21,9 +21,12 @@ type RequestContext struct {
 	HasRoles bool
 	// ScopedRoles are roles held only inside a scope (roadmap 115 M1). Roles above stay the
 	// tenant-wide ones: IsAdmin and every existing check look at them alone.
-	ScopedRoles       []ScopedRole
-	FunctionID        string
-	ContextAttributes map[string]json.RawMessage // nil means absent
+	ScopedRoles []ScopedRole
+	// GrantedScopedRoles are the scoped roles as they were assigned, set only when the product
+	// replaced them (app.Options.ScopedRoles). They are for showing; no check reads them.
+	GrantedScopedRoles []ScopedRole
+	FunctionID         string
+	ContextAttributes  map[string]json.RawMessage // nil means absent
 	// ForwardedBearerToken is for calling another service as this caller (pkg/recordclient), never ABAC-visible — deliberately
 	// excluded from ToValue().
 	ForwardedBearerToken string
