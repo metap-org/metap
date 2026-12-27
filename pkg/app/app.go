@@ -140,6 +140,19 @@ type Options struct {
 	// escape hatch for per-service State tweaks.
 	Configure func(state *web.State) error
 
+	// ScopedRoles, if set, says which scoped roles count for a caller, given those assigned to them:
+	// a role held on a group of records can become the role on each record now in the group. It runs
+	// on every request of a caller who holds a scoped role, and its answer is not cached, so it must
+	// be quick and is always current. What it leaves out grants nothing, in metap's own checks too
+	// (an admin role inside a scope opens that scope's SSO connections). An error answers 503.
+	// GET /auth/me and the admin screens keep showing the roles as assigned.
+	ScopedRoles func(
+		ctx context.Context,
+		state *web.State,
+		tenant uuid.UUID,
+		assigned []permission.ScopedRole,
+	) ([]permission.ScopedRole, error)
+
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
 	// id resolves to it. TENANCY_MODE=single sets it from the environment. It is also what a service
 	// with no Registry gets: metap keeps no tenant registry of its own.
@@ -306,6 +319,15 @@ func Run(ctx context.Context, opts Options) error {
 			)
 		}
 		state.PermissionVersions = authctx.NewVersions(state.RolesCache, policyStore)
+	}
+	if resolve := opts.ScopedRoles; resolve != nil {
+		state.ScopedRoles = func(
+			ctx context.Context,
+			tenant uuid.UUID,
+			assigned []permission.ScopedRole,
+		) ([]permission.ScopedRole, error) {
+			return resolve(ctx, state, tenant, assigned)
+		}
 	}
 	auditStore := audit.NewTenantPostgresStore(router.IdentityPool)
 	state.Audit = auditStore

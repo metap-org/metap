@@ -5,6 +5,7 @@ package web_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -466,6 +467,24 @@ func TestAScopeAdminUsesTheConnectionsAPI(t *testing.T) {
 		"scopeType": "account",
 		"scopeId":   "a1",
 	}}, me(aliceToken)["scopedRoles"])
+
+	// What the product leaves out grants nothing here either, and is still shown as assigned.
+	state.ScopedRoles = func(
+		context.Context, uuid.UUID, []permission.ScopedRole,
+	) ([]permission.ScopedRole, error) {
+		return nil, nil
+	}
+	res := doRequest(t, "GET", base+"/admin/sso/connections", aliceToken, nil)
+	assert.Equal(t, 403, res.StatusCode)
+	assert.Len(t, me(aliceToken)["scopedRoles"], 1)
+	state.ScopedRoles = func(
+		context.Context, uuid.UUID, []permission.ScopedRole,
+	) ([]permission.ScopedRole, error) {
+		return nil, errors.New("database away")
+	}
+	res = doRequest(t, "GET", base+"/auth/me", aliceToken, nil)
+	assert.Equal(t, 503, res.StatusCode, "a 401 would sign them out")
+	state.ScopedRoles = nil
 	create := func(token string, body map[string]any) (int, map[string]any) {
 		body["protocol"], body["enabled"] = "oidc", true
 		body["oidc"] = map[string]any{
@@ -473,7 +492,7 @@ func TestAScopeAdminUsesTheConnectionsAPI(t *testing.T) {
 			"clientId":     "client-1",
 			"clientSecret": "shh",
 		}
-		res := doRequest(t, "POST", base+"/admin/sso/connections", token, body)
+		res = doRequest(t, "POST", base+"/admin/sso/connections", token, body)
 		return res.StatusCode, decodeJSON(t, res)
 	}
 
@@ -489,7 +508,7 @@ func TestAScopeAdminUsesTheConnectionsAPI(t *testing.T) {
 	require.Equal(t, 200, code, "%v", mine)
 	assert.Equal(t, "a1", mine["scopeId"])
 
-	res := doRequest(t, "GET", base+"/admin/sso/connections", aliceToken, nil)
+	res = doRequest(t, "GET", base+"/admin/sso/connections", aliceToken, nil)
 	require.Equal(t, 200, res.StatusCode)
 	list := decodeJSON(t, res)["connections"].([]any)
 	require.Len(t, list, 1)

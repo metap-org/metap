@@ -9,6 +9,7 @@ Có một migration nền mới (0111 thêm bảng `meta_sms`): chạy `db-migra
 
 ### Thêm
 
+- **`app.Options.ScopedRoles`:** sản phẩm quyết định vai trò theo phạm vi nào có hiệu lực, từ các vai trò đã gán cho người gọi. Ví dụ vai trò trên một nhóm bản ghi thành vai trò trên từng bản ghi đang ở trong nhóm. Hàm chạy ở mỗi request của người có vai trò theo phạm vi, kết quả không được cache; hàm lỗi thì trả 503. Vai trò bị bỏ ra không có tác dụng ở đâu cả, kể cả mức `scopeAdmin` của SSO. `/auth/me` và màn hình quản trị vẫn hiện vai trò đã gán (`RequestContext.GrantedScopedRoles`).
 - **`GET /auth/me` trả thêm `scopedRoles`:** các vai trò người gọi chỉ giữ trong một phạm vi, mỗi mục `{role, scopeType, scopeId}`, `[]` khi không có. Giao diện dùng nó để biết ai là admin của một phạm vi; `roles` vẫn chỉ là vai trò toàn workspace.
 - **Gửi SMS, `pkg/messaging/sms` (mặc định tắt, migration 0111):** đặt `SMS_URL`, `SMS_PAYLOAD` và `SMS_COUNTRIES` thì sản phẩm gửi bằng `state.SMS.Send(ctx, sms.Message{Tenant, To, Text, Key})`; chương trình không có `state` thì dùng `sms.FromEnv(pool)`. Nhà cung cấp nhận JSON hoặc form (Twilio). `Key` giữ cho một việc chạy lại không gửi lần hai trong 24 giờ.
   Giới hạn chống lạm dụng, đếm chung cho mọi bản chạy của dịch vụ: chỉ gửi tới đầu số trong `SMS_COUNTRIES` (bắt buộc), 5 tin mỗi số mỗi giờ (`SMS_PER_NUMBER`), 100 tin mỗi tenant (`SMS_PER_TENANT`) và 1.000 tin cả dịch vụ (`SMS_PER_DAY`) trong 24 giờ. Vượt thì `sms.ErrLimit`. Số điện thoại nằm trong `meta_sms` tới tin nhắn đầu tiên sau 24 giờ, không có trong log.

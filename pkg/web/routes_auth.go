@@ -200,10 +200,14 @@ func (h signinRoutes) me(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
-// ownScopedRoles is the roles the caller holds only inside a scope, [] when there are none.
+// ownScopedRoles is the roles the caller was assigned only inside a scope, [] when there are none.
 func ownScopedRoles(rc *permission.RequestContext) []map[string]string {
-	out := make([]map[string]string, 0, len(rc.ScopedRoles))
-	for _, sr := range rc.ScopedRoles {
+	granted := rc.GrantedScopedRoles
+	if granted == nil {
+		granted = rc.ScopedRoles
+	}
+	out := make([]map[string]string, 0, len(granted))
+	for _, sr := range granted {
 		out = append(out, map[string]string{
 			"role":      sr.Role,
 			"scopeType": sr.ScopeType,

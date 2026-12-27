@@ -108,6 +108,9 @@ type State struct {
 	// PermissionVersions ends what RolesCache and the policy store hold with the next request after a
 	// change. Nil: after their TTL. pkg/app sets it for PERMISSION_CHANGES_AT_ONCE.
 	PermissionVersions *authctx.Versions
+	// ScopedRoles, when set, replaces the scoped roles a caller was assigned with those that count
+	// (app.Options.ScopedRoles).
+	ScopedRoles authctx.ScopedRolesFunc
 
 	Config *config.Store
 	// Mailer sends invitation and password-reset emails (roadmap 113 P2); nil sends none.
