@@ -5,7 +5,9 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Có một migration nền mới (0111 thêm bảng `meta_sms`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+## [1.5.0] - 2026-12-27
+
+Tương thích với 1.4.x. Có một migration nền mới (0111 thêm bảng `meta_sms`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
 
 ### Thêm
 
