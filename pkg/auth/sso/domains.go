@@ -27,9 +27,11 @@ type SSODomain struct {
 // VerifyHost is the DNS name to publish the token under.
 func (d SSODomain) VerifyHost() string { return VerifyRecordPrefix + d.Domain }
 
-// SyncDomains makes the tenant's domain rows match domains: new ones get a pending row with a fresh
-// token, ones no longer named are dropped, and the rest (verified or not) are left alone.
-func SyncDomains(ctx context.Context, db DBTX, tenant uuid.UUID, domains []string) error {
+// SyncDomains makes the domains the connection owns match domains: a new one gets a pending row with a
+// fresh token, one another connection owned moves to this one with its proof (the settings API from
+// before connections saves one protocol at a time, both naming the same domains), and one no longer
+// named stays proved but owned by nobody.
+func SyncDomains(ctx context.Context, db DBTX, connection uuid.UUID, domains []string) error {
 	keep := make([]string, 0, len(domains))
 	for _, d := range domains {
 		d = strings.ToLower(strings.TrimSpace(d))
@@ -37,20 +39,25 @@ func SyncDomains(ctx context.Context, db DBTX, tenant uuid.UUID, domains []strin
 			continue
 		}
 		keep = append(keep, d)
-		if _, err := db.Exec(ctx, `INSERT INTO meta_sso_domains (domain, token) VALUES ($1, $2)
-			ON CONFLICT (domain) DO NOTHING`, d, generateRandomToken()); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO meta_sso_domains (domain, token, connection_id)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (domain) DO UPDATE SET connection_id = EXCLUDED.connection_id`,
+			d, generateRandomToken(), connection); err != nil {
 			return err
 		}
 	}
-	_, err := db.Exec(ctx, `DELETE FROM meta_sso_domains WHERE NOT (domain = ANY($1))`, keep)
+	_, err := db.Exec(ctx, `UPDATE meta_sso_domains SET connection_id = NULL
+		WHERE connection_id = $1 AND NOT (domain = ANY($2))`, connection, keep)
 	return err
 }
 
-// Domains lists the tenant's domains, oldest first.
-func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error) {
+// DomainsOf lists the domains the connections own, oldest first.
+func DomainsOf(ctx context.Context, db DBTX, connections ...uuid.UUID) ([]SSODomain, error) {
 	rows, err := db.Query(
 		ctx,
-		`SELECT domain, token, verified_at FROM meta_sso_domains ORDER BY created_at, domain`,
+		`SELECT domain, token, verified_at FROM meta_sso_domains
+		WHERE connection_id = ANY($1) ORDER BY created_at, domain`,
+		connections,
 	)
 	if err != nil {
 		return nil, err
@@ -67,12 +74,11 @@ func Domains(ctx context.Context, db DBTX, tenant uuid.UUID) ([]SSODomain, error
 	return out, rows.Err()
 }
 
-// MarkDomainVerified records that the tenant proved the domain. ErrDomainClaimed when another
-// tenant got there first; a tenant that never named the domain gets (false, nil).
+// MarkDomainVerified records that the domain is proved. ErrDomainClaimed when another workspace got
+// there first; a domain nobody named gets (false, nil).
 func MarkDomainVerified(
 	ctx context.Context,
 	db DBTX,
-	tenant uuid.UUID,
 	domain string,
 	now time.Time,
 ) (bool, error) {
@@ -98,11 +104,12 @@ func MarkDomainVerified(
 	return true, nil
 }
 
-// DomainVerifiedFor reports whether the tenant has proved it owns the domain of address.
+// DomainVerifiedFor reports whether the connection owns the domain of address and has proved it: only
+// then may the provider's say-so find, link or create a member with that address.
 func DomainVerifiedFor(
 	ctx context.Context,
 	db DBTX,
-	tenant uuid.UUID,
+	connection uuid.UUID,
 	address string,
 ) (bool, error) {
 	at := strings.LastIndex(address, "@")
@@ -111,7 +118,8 @@ func DomainVerifiedFor(
 	}
 	var verified bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_sso_domains
-		WHERE domain = $1 AND verified_at IS NOT NULL)`, strings.ToLower(address[at+1:])).Scan(&verified)
+		WHERE domain = $1 AND verified_at IS NOT NULL AND connection_id = $2)`,
+		strings.ToLower(address[at+1:]), connection).Scan(&verified)
 	return verified, err
 }
 

@@ -11,7 +11,6 @@ package sso
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -19,8 +18,6 @@ import (
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 )
 
@@ -103,26 +100,6 @@ type VerifiedIdentity struct {
 	ExternalSubject string
 	// Roles are the values of the configured role claim (empty without one).
 	Roles []string
-}
-
-// OidcConfigFor: a tenant's enabled OIDC config, or (nil, nil) if it has none.
-func OidcConfigFor(ctx context.Context, db DBTX, tenantID uuid.UUID) (*OidcConfig, error) {
-	var raw []byte
-	err := db.QueryRow(
-		ctx,
-		"SELECT config FROM meta_tenant_auth_configs WHERE provider_kind = 'oidc' AND enabled = true",
-	).Scan(&raw)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var cfg OidcConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, err
-	}
-	return &cfg, nil
 }
 
 func ResolveClientSecretEnv(clientSecretRef string) (string, error) {

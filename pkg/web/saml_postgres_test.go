@@ -170,7 +170,14 @@ func samlRound(
 	idp *testSAMLIdP,
 ) (acsURL string, form url.Values) {
 	t.Helper()
-	start := get(t, base+"/auth/saml/"+tenant.String()+"/start")
+	form = samlRoundAt(t, base+"/auth/saml/"+tenant.String()+"/start", idp)
+	return base + "/auth/saml/" + tenant.String() + "/acs", form
+}
+
+// samlRoundAt is samlRound from the start URL given, handing back the form only.
+func samlRoundAt(t *testing.T, startURL string, idp *testSAMLIdP) (form url.Values) {
+	t.Helper()
+	start := get(t, startURL)
 	require.Equal(t, 302, start.StatusCode)
 	start.Body.Close()
 	cookies := start.Cookies()
@@ -191,7 +198,7 @@ func samlRound(
 		form.Set("RelayState", html.UnescapeString(string(relay[1])))
 	}
 	samlBrowsers[form.Get("RelayState")] = cookies
-	return base + "/auth/saml/" + tenant.String() + "/acs", form
+	return form
 }
 
 // samlBrowsers holds, per relay state, the cookies of the browser that started that sign-in.
@@ -242,10 +249,10 @@ func setupSAMLTenant(
 	if mutate != nil {
 		mutate(cfg)
 	}
-	require.NoError(t, sso.SaveSamlConfig(context.Background(), p, tenant, cfg, true))
+	saveSaml(t, p, cfg, true)
 	verifyTestDomain(t, p, tenant, "acme.io")
 	t.Cleanup(func() {
-		_, _ = p.Exec(context.Background(), `DELETE FROM meta_tenant_auth_configs`)
+		_, _ = p.Exec(context.Background(), `DELETE FROM meta_sso_connections`)
 	})
 	return base, tenant, cfg, p
 }
@@ -268,7 +275,6 @@ func TestSAMLSignInProvisionsAndMapsRoles(t *testing.T) {
 		c.RoleAttribute = "groups"
 		c.RoleMap = map[string]string{"sec-team": "security_analyst"}
 	})
-	ctx := context.Background()
 
 	// The metadata an admin registers at the provider.
 	res := get(t, base+"/auth/saml/"+tenant.String()+"/metadata")
@@ -288,8 +294,7 @@ func TestSAMLSignInProvisionsAndMapsRoles(t *testing.T) {
 	assert.Equal(t, base+"/home", cb.Header.Get("Location"))
 	require.NotNil(t, sessionCookie(cb), "a session cookie is set")
 
-	dana, err := identity.FindExternalMember(ctx, pool, tenant, "saml", "dana@acme.io")
-	require.NoError(t, err)
+	dana := linkedMember(t, pool, tenant, "saml", "dana@acme.io")
 	require.NotNil(t, dana)
 	assert.Equal(t, []string{"security_analyst", "viewer"}, rolesOf(t, pool, tenant, dana.ID))
 
@@ -374,14 +379,16 @@ func TestSAMLDomainProofAndDiscoveryAndEnforcement(t *testing.T) {
 	assert.Equal(t, 403, cb.StatusCode, "no member is created under an unproved domain")
 	cb.Body.Close()
 
-	ok, err := sso.MarkDomainVerified(ctx, pool, tenant, "acme.io", time.Now())
+	ok, err := sso.MarkDomainVerified(ctx, pool, "acme.io", time.Now())
 	require.NoError(t, err)
 	require.True(t, ok)
 	res = doRequest(t, "GET", base+"/auth/sso/discover?email=x@acme.io", "", nil)
 	data := decodeJSON(t, res)["data"].(map[string]any)
 	assert.Equal(t, true, data["ssoAvailable"])
 	assert.Equal(t, "saml", data["protocol"])
-	assert.Equal(t, "/auth/saml/"+tenant.String()+"/start", data["startUrl"])
+	conn, err := sso.DefaultConnection(ctx, pool, sso.ProviderSAML)
+	require.NoError(t, err)
+	assert.Equal(t, "/auth/sso/"+conn.ID.String()+"/start", data["startUrl"])
 
 	// Enforced: passwords stop working for everyone but the owner.
 	owner, _, err := identity.AddMember(ctx, pool, identity.NewMember{
@@ -399,7 +406,7 @@ func TestSAMLDomainProofAndDiscoveryAndEnforcement(t *testing.T) {
 	require.NoError(t, err)
 	_ = other
 	cfg.Enforced = true
-	require.NoError(t, sso.SaveSamlConfig(ctx, pool, tenant, cfg, true))
+	saveSaml(t, pool, cfg, true)
 	login := func(email, password string) *http.Response {
 		return doRequest(
 			t,
@@ -422,8 +429,7 @@ func TestSAMLDomainProofAndDiscoveryAndEnforcement(t *testing.T) {
 	cb = postACS(t, acs, form)
 	assert.Equal(t, 302, cb.StatusCode)
 	cb.Body.Close()
-	linked, err := identity.FindExternalMember(ctx, pool, tenant, "saml", "member@acme.io")
-	require.NoError(t, err)
+	linked := linkedMember(t, pool, tenant, "saml", "member@acme.io")
 	require.NotNil(t, linked)
 	assert.Equal(t, other.ID, linked.ID)
 }
@@ -437,7 +443,6 @@ func TestSAMLPersistentNameIDKeepsTheAccountWhenTheAddressChanges(t *testing.T) 
 		c.NameIDFormat = sso.NameIDPersistent
 		c.EmailAttribute = "mail"
 	})
-	ctx := context.Background()
 	signInAs := func(email string) {
 		idp.signIn(email)
 		idp.session.NameID = "opaque-7f3a"
@@ -453,13 +458,11 @@ func TestSAMLPersistentNameIDKeepsTheAccountWhenTheAddressChanges(t *testing.T) 
 	}
 
 	signInAs("ada@acme.io")
-	ada, err := identity.FindExternalMember(ctx, pool, tenant, "saml", "opaque-7f3a")
-	require.NoError(t, err)
+	ada := linkedMember(t, pool, tenant, "saml", "opaque-7f3a")
 	require.NotNil(t, ada, "the member is found by the opaque identifier, not by the address")
 
 	signInAs("ada.lovelace@acme.io")
-	again, err := identity.FindExternalMember(ctx, pool, tenant, "saml", "opaque-7f3a")
-	require.NoError(t, err)
+	again := linkedMember(t, pool, tenant, "saml", "opaque-7f3a")
 	assert.Equal(
 		t,
 		ada.ID,

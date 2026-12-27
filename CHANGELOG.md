@@ -5,7 +5,7 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109, thêm ba cột vào bảng việc): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
 
 ### Thêm
 
@@ -31,9 +31,21 @@ Cộng thêm, tương thích với 1.3.x. Có một migration nền mới (0109,
 - **`metap_job_age_seconds{kind}`:** từ lúc việc vào hàng đợi đến lúc xong, gồm thời gian chờ và mọi lần thử lại. Dùng để đo lời hứa như "99,9 % đơn xong trong một phút".
 - **Lời hứa với người dùng (SLO):** sản phẩm ghi ba số cho mỗi lời hứa (`promise:asked:rate5m`, `promise:broken:rate5m`, `promise:allowed`), `pkg/observe/rules` lo phần còn lại: `PromiseBreaks` khi mức lỗi của 30 ngày sẽ hết trong 2 ngày, `PromiseSlips` khi hết trong 5 ngày, và ô "còn bao nhiêu" trên dashboard. Không ghi thì không có gì chạy.
 - **`recordclient` gửi kèm id của request và `traceparent`**, nên log của dịch vụ phía sau có cùng `request_id`.
+- **SSO nhiều kết nối, phần nền (roadmap 133 PR 1, migration 0110):** một database giữ được nhiều kết nối SSO (`meta_sso_connections`), mỗi kết nối một nhà cung cấp OIDC hoặc SAML. Mỗi domain thuộc một kết nối (`meta_sso_domains.connection_id`), và địa chỉ email được đưa tới kết nối đã chứng minh domain của nó. Subject của nhà cung cấp gắn với thành viên theo từng kết nối (`meta_user_identities`), nên hai nhà cung cấp trả cùng một `sub` là hai người.
+  Route mới: `GET /auth/sso/{connection}/start` (OIDC lẫn SAML), `GET /auth/saml/c/{connection}/metadata`, `POST /auth/saml/c/{connection}/acs`. Mọi kết nối OIDC dùng chung `/auth/sso/callback`. `GET /auth/sso/discover` trả thêm `connectionId` và `connectionName`, và `startUrl` giờ là route theo kết nối.
+  Route cũ (`/auth/sso/start?tenant=`, `/auth/saml/{tenant}/*`) và `/admin/sso` vẫn chạy như trước, trên kết nối tenant-wide cũ nhất của mỗi giao thức, tới v2. Migration 0110 biến cấu hình OIDC và SAML đã lưu thành hai kết nối giữ nguyên id. Kết nối SAML từ cấu hình cũ giữ entity ID và ACS theo tenant, nên không phải đăng ký lại ở nhà cung cấp. Thành viên đã đăng nhập bằng SSO vẫn vào đúng tài khoản cũ.
+  API admin quản lý nhiều kết nối, enforced theo domain và kết nối theo scope là các PR sau.
+- **`identity.FindLinkedMember` / `identity.LinkIdentity`:** tìm và gắn thành viên theo subject của một kết nối SSO.
+
+### Thay đổi `pkg/auth/sso` (tier 2)
+
+- Bỏ `SaveOidcConfig`, `StoredOidcConfig`, `OidcConfigFor`, `DeleteOidcConfig`, `SaveSamlConfig`, `StoredSamlConfig`, `SamlConfigFor`, `DeleteSamlConfig`, `ProviderOf`, `TenantsForEmailDomain` và `Domains`. Dùng `SaveConnection`, `ConnectionByID`, `DefaultConnection`, `ConnectionForDomain`, `ListConnections`, `DeleteConnection` và `DomainsOf`.
+- `SyncDomains` và `DomainVerifiedFor` nhận id kết nối thay cho tenant, `MarkDomainVerified` không còn nhận tenant, `CreateSSOState` nhận id kết nối, và `SSOState` có thêm `Connection`.
+- `meta_tenant_auth_configs` không còn được đọc hay ghi. Bảng vẫn còn đó để quay về được (`0110` down), và sẽ bị xoá ở v2.
 
 ### Sửa
 
+- **Lưu cấu hình SAML không còn xoá domain của OIDC (và ngược lại):** trước đây mỗi lần lưu, domain không có trong danh sách vừa lưu đều bị xoá, kể cả domain giao thức kia đã chứng minh. Giờ mỗi kết nối chỉ sửa domain của chính nó. Domain bỏ khỏi danh sách vẫn giữ bằng chứng, nên đặt lại thì không phải chứng minh lại.
 - **Máy chạy Postgres chết hẳn thì dịch vụ không còn chờ theo nó:** máy mất điện hay mất mạng không báo gì, nên kết nối cũ tới nó treo nhiều phút, và request nào lấy phải kết nối đó cũng chờ hết giờ dù bản dự phòng đã lên thay. Giờ kết nối tự đóng khi máy bên kia không trả lời 10 giây ở tầng TCP; câu SQL chậm hay server bận không bị tính. Kết nối mới chờ tối đa 10 giây (trước là 2 phút), trừ khi địa chỉ có `connect_timeout`.
   Áp dụng cho pool của `db.Connect` và database của tenant. Tự mở pool thì gọi `db.LeaveDead(&cfg.ConnConfig.Config)`.
 - **Dịch vụ không khởi động được khi `PUBLIC_APP_URL` là `http`:** với địa chỉ không phải localhost và không đặt `WEBAUTHN_*`, giờ khoá bảo mật và passkey tự tắt kèm một dòng cảnh báo, vì trình duyệt chỉ cho dùng chúng qua https. Có đặt `WEBAUTHN_RP_ID` hoặc `WEBAUTHN_ORIGINS` mà sai thì vẫn dừng như cũ.

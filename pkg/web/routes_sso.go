@@ -2,10 +2,16 @@
 // the SSO admin service; people then sign in through these public REST routes (a browser redirect
 // flow has no typed-operation shape):
 //
-//	GET  /auth/sso/discover?email=   which sign-in route this address should use
-//	GET  /auth/sso/start?tenant=     redirect to the tenant's OIDC provider
-//	GET  /auth/sso/callback          the OIDC provider sends the browser back here; a session starts
-//	GET  /auth/saml/{tenant}/start, POST .../acs, GET .../metadata   the SAML equivalents
+//	GET  /auth/sso/discover?email=        which connection this address signs in through
+//	GET  /auth/sso/{connection}/start     redirect to the connection's provider (OIDC or SAML)
+//	GET  /auth/sso/callback               every OIDC connection sends the browser back here
+//	POST /auth/saml/c/{connection}/acs, GET .../metadata   a SAML connection's endpoints
+//
+// A database has several connections (roadmap 133). The routes from before connections stay, as
+// aliases of the oldest tenant-wide connection of their protocol, until v2:
+//
+//	GET  /auth/sso/start?tenant=     OIDC start
+//	GET  /auth/saml/{tenant}/start, POST .../acs, GET .../metadata
 //
 // The protocol exchange, the member lookup and the session are internal/signin's; what is here is
 // the browser's side: query and form values, the binding cookie, the redirects.
@@ -20,8 +26,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/metap-org/metap/pkg/action"
+	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/kit/httpx"
 	"github.com/metap-org/metap/pkg/kit/httpx/router"
+	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
 
 	"github.com/metap-org/metap/internal/signin"
 )
@@ -53,29 +61,73 @@ func (h signinRoutes) ssoDiscover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-		"ssoAvailable": true,
-		"tenantId":     d.TenantID,
-		"protocol":     d.Protocol,
-		"startUrl":     d.StartURL,
+		"ssoAvailable":   true,
+		"tenantId":       d.TenantID,
+		"protocol":       d.Protocol,
+		"connectionId":   d.ConnectionID,
+		"connectionName": d.ConnectionName,
+		"startUrl":       d.StartURL,
 	}})
 }
 
-func (h signinRoutes) ssoStart(w http.ResponseWriter, r *http.Request) {
+// connection is the enabled connection named in the path; a service that issues no tokens answers 501.
+func (h signinRoutes) connection(w http.ResponseWriter, r *http.Request) (*sso.Connection, bool) {
 	if !h.requireIssuer(w) {
-		return
+		return nil, false
 	}
-	tenant, err := uuid.Parse(r.URL.Query().Get("tenant"))
+	id, err := uuid.Parse(r.PathValue("connection"))
 	if err != nil {
-		Error(w, action.BadRequest("`tenant` must be a tenant id."))
+		Error(w, action.BadRequest("The connection in the path is not a connection id."))
+		return nil, false
+	}
+	conn, err := h.signin.SSOConnection(r.Context(), id)
+	if err != nil {
+		Error(w, err)
+		return nil, false
+	}
+	return conn, true
+}
+
+// connectionStart begins a sign-in through the connection in the path, whichever its protocol.
+func (h signinRoutes) connectionStart(w http.ResponseWriter, r *http.Request) {
+	conn, ok := h.connection(w, r)
+	if !ok {
 		return
 	}
-	start, err := h.signin.OIDCStart(r.Context(), tenant)
+	start, err := h.signin.StartSSO(r.Context(), tenantctx.From(r.Context()), conn)
+	h.startAt(w, start, err)
+}
+
+// startAt binds the sign-in to the browser and sends it to the provider.
+func (h signinRoutes) startAt(w http.ResponseWriter, start *signin.SSOStart, err error) {
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	http.SetCookie(w, ssoBindCookie(start.State, h.cookieSecure))
+	if start.Protocol == sso.ProviderSAML {
+		http.SetCookie(w, samlBindCookie(start.State))
+	} else {
+		http.SetCookie(w, ssoBindCookie(start.State, h.cookieSecure))
+	}
 	redirectTo(w, start.RedirectURL)
+}
+
+// ssoStart is the OIDC start from before connections: the oldest tenant-wide OIDC connection.
+func (h signinRoutes) ssoStart(w http.ResponseWriter, r *http.Request) {
+	if !h.requireIssuer(w) {
+		return
+	}
+	if _, err := uuid.Parse(r.URL.Query().Get("tenant")); err != nil {
+		Error(w, action.BadRequest("`tenant` must be a tenant id."))
+		return
+	}
+	conn, err := h.signin.DefaultSSOConnection(r.Context(), sso.ProviderOIDC)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	start, err := h.signin.OIDCStart(r.Context(), conn)
+	h.startAt(w, start, err)
 }
 
 func (h signinRoutes) ssoCallback(w http.ResponseWriter, r *http.Request) {
@@ -135,28 +187,66 @@ func mountSSO(r *router.Router, state *State, guard router.Middleware) {
 		"/auth/sso/callback",
 		h.ssoCallback,
 	)
+	guarded.Get(
+		"/auth/sso/{connection}/start",
+		h.connectionStart,
+	)
+	acc.Public.Get(
+		"/auth/saml/c/{connection}/metadata",
+		h.connectionSAMLMetadata,
+	)
+	acc.Public.Post(
+		"/auth/saml/c/{connection}/acs",
+		h.connectionSAMLACS,
+	)
 }
 
-// samlTenant is the tenant in the path of a SAML route; a service that issues no tokens answers 501.
-func (h signinRoutes) samlTenant(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+// samlTenant is the tenant in the path of a SAML route from before connections and the connection it
+// stands for (the oldest tenant-wide SAML one); a service that issues no tokens answers 501.
+func (h signinRoutes) samlTenant(
+	w http.ResponseWriter,
+	r *http.Request,
+) (uuid.UUID, *sso.Connection, bool) {
 	if !h.requireIssuer(w) {
-		return uuid.Nil, false
+		return uuid.Nil, nil, false
 	}
 	tenant, err := uuid.Parse(r.PathValue("tenant"))
 	if err != nil {
 		Error(w, action.BadRequest("The tenant in the path is not a tenant id."))
-		return uuid.Nil, false
+		return uuid.Nil, nil, false
 	}
-	return tenant, true
+	conn, err := h.signin.DefaultSSOConnection(r.Context(), sso.ProviderSAML)
+	if err != nil {
+		Error(w, err)
+		return uuid.Nil, nil, false
+	}
+	return tenant, conn, true
 }
 
 // samlMetadata is what an admin registers at the identity provider.
 func (h signinRoutes) samlMetadata(w http.ResponseWriter, r *http.Request) {
-	tenant, ok := h.samlTenant(w, r)
+	tenant, conn, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
-	out, err := h.signin.SAMLMetadata(r.Context(), tenant)
+	h.writeSAMLMetadata(w, r, tenant, conn)
+}
+
+func (h signinRoutes) connectionSAMLMetadata(w http.ResponseWriter, r *http.Request) {
+	conn, ok := h.connection(w, r)
+	if !ok {
+		return
+	}
+	h.writeSAMLMetadata(w, r, tenantctx.From(r.Context()), conn)
+}
+
+func (h signinRoutes) writeSAMLMetadata(
+	w http.ResponseWriter,
+	r *http.Request,
+	tenant uuid.UUID,
+	conn *sso.Connection,
+) {
+	out, err := h.signin.SAMLMetadata(r.Context(), tenant, conn)
 	if err != nil {
 		Error(w, err)
 		return
@@ -166,25 +256,37 @@ func (h signinRoutes) samlMetadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h signinRoutes) samlStart(w http.ResponseWriter, r *http.Request) {
-	tenant, ok := h.samlTenant(w, r)
+	tenant, conn, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
-	start, err := h.signin.SAMLStart(r.Context(), tenant)
-	if err != nil {
-		Error(w, err)
-		return
-	}
-	http.SetCookie(w, samlBindCookie(start.State))
-	redirectTo(w, start.RedirectURL)
+	start, err := h.signin.SAMLStart(r.Context(), tenant, conn)
+	h.startAt(w, start, err)
 }
 
 // samlACS receives the provider's signed response.
 func (h signinRoutes) samlACS(w http.ResponseWriter, r *http.Request) {
-	tenant, ok := h.samlTenant(w, r)
+	tenant, conn, ok := h.samlTenant(w, r)
 	if !ok {
 		return
 	}
+	h.receiveSAML(w, r, tenant, conn)
+}
+
+func (h signinRoutes) connectionSAMLACS(w http.ResponseWriter, r *http.Request) {
+	conn, ok := h.connection(w, r)
+	if !ok {
+		return
+	}
+	h.receiveSAML(w, r, tenantctx.From(r.Context()), conn)
+}
+
+func (h signinRoutes) receiveSAML(
+	w http.ResponseWriter,
+	r *http.Request,
+	tenant uuid.UUID,
+	conn *sso.Connection,
+) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		Error(w, action.BadRequest("The response is not a form post."))
@@ -193,7 +295,10 @@ func (h signinRoutes) samlACS(w http.ResponseWriter, r *http.Request) {
 	relay := r.PostForm.Get("RelayState")
 	// The state is spent whatever happens, so the binding cookie goes with it.
 	http.SetCookie(w, clearSAMLBindCookie())
-	res, err := h.signin.SAMLACS(r.Context(), tenant, relay, r.PostForm.Get("SAMLResponse"),
-		samlBoundToBrowser(r, relay), h.clientOf(r))
+	res, err := h.signin.SAMLACS(r.Context(), tenant, conn, signin.SAMLResponse{
+		RelayState:  relay,
+		Response:    r.PostForm.Get("SAMLResponse"),
+		SameBrowser: samlBoundToBrowser(r, relay),
+	}, h.clientOf(r))
 	h.finishSSO(w, res, err)
 }

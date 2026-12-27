@@ -179,6 +179,9 @@ func MemberByEmail(
 
 // LinkExternalSubject ties an existing member to an external IdP subject, so later sign-ins
 // through that IdP find them by subject. Only a member with no subject yet can be linked.
+//
+// Deprecated: single sign-on ties a subject per connection with LinkIdentity; metap no longer calls
+// this. It stays until v2 (pkg/auth/identity is tier 1).
 func LinkExternalSubject(
 	ctx context.Context,
 	db DBTX,

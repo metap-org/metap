@@ -208,10 +208,10 @@ func (f *fakeStore) CanSetPasswordOnAccept(context.Context, uuid.UUID, uuid.UUID
 	return f.setsPass, nil
 }
 
-func (f *fakeStore) FindExternalMember(
+func (f *fakeStore) FindLinkedMember(
 	context.Context,
 	uuid.UUID,
-	string,
+	uuid.UUID,
 	string,
 ) (*identity.Member, error) {
 	return f.external, nil
@@ -233,10 +233,10 @@ func (f *fakeStore) MemberByEmail(
 	return nil, identity.ErrNotFound
 }
 
-func (f *fakeStore) LinkExternalSubject(
+func (f *fakeStore) LinkIdentity(
 	_ context.Context,
-	_, member uuid.UUID,
-	_, subject string,
+	member, _ uuid.UUID,
+	subject string,
 ) error {
 	f.linked = append(f.linked, member.String()+"="+subject)
 	return nil
@@ -245,8 +245,9 @@ func (f *fakeStore) LinkExternalSubject(
 func (f *fakeStore) AddExternalMember(
 	_ context.Context,
 	tenant uuid.UUID,
-	email, _, subject, role string,
+	in ExternalMember,
 ) (*identity.Member, error) {
+	email, role := in.Email, in.DefaultRole
 	m := &identity.Member{
 		ID:        uuid.New(),
 		AccountID: uuid.New(),
@@ -542,10 +543,11 @@ func TestInvitationModes(t *testing.T) {
 func TestFinishSSORules(t *testing.T) {
 	w := newWorld()
 	c := context.Background()
-	policy := SSOPolicy{
-		Provider:    "oidc",
-		DefaultRole: "viewer",
-		Allowed:     func(a string) bool { return a != "blocked@evil.io" },
+	policy := &sso.Connection{
+		ID:       uuid.New(),
+		Protocol: sso.ProviderOIDC,
+		Domains:  []string{"acme.io"},
+		Oidc:     &sso.OidcConfig{DefaultRole: "viewer"},
 	}
 	who := &sso.VerifiedIdentity{
 		Email:           "new@acme.io",
@@ -604,12 +606,12 @@ func TestFinishSSOLinksAnExistingMemberAndSyncsMappedRoles(t *testing.T) {
 	w.store.members[existing.ID] = existing
 	w.store.domainOK = true
 	w.store.roles[existing.ID] = []string{"analyst", "custom"}
-	policy := SSOPolicy{
-		Provider: "oidc",
-		Allowed:  func(string) bool { return true },
-		Mapping: sso.RoleMapping{
-			Claim: "groups",
-			Map:   map[string]string{"soc": "analyst", "ops": "operator"},
+	policy := &sso.Connection{
+		ID:       uuid.New(),
+		Protocol: sso.ProviderOIDC,
+		Oidc: &sso.OidcConfig{
+			RoleClaim: "groups",
+			RoleMap:   map[string]string{"soc": "analyst", "ops": "operator"},
 		},
 	}
 	who := &sso.VerifiedIdentity{

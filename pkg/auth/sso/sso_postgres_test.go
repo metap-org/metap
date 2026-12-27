@@ -19,16 +19,24 @@ func TestSSOStateIsSingleUseAndExpires(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	require.NoError(t, CreateSSOState(ctx, pool, uuid.New(), "s1", "n1", "v1", now))
+	require.NoError(t, CreateSSOState(ctx, pool, uuid.Nil, "s1", "n1", "v1", now))
 	got, err := ConsumeSSOState(ctx, pool, "s1", now)
 	require.NoError(t, err)
 	assert.Equal(t, "n1", got.Nonce)
 	assert.Equal(t, "v1", got.PKCEVerifier)
+	assert.Equal(t, uuid.Nil, got.Connection)
 
 	_, err = ConsumeSSOState(ctx, pool, "s1", now)
 	assert.ErrorIs(t, err, ErrSSOState, "a second use")
 
-	require.NoError(t, CreateSSOState(ctx, pool, uuid.New(), "s2", "n2", "v2", now))
+	conn, err := SaveConnection(ctx, pool, oidcConnection("Okta", true))
+	require.NoError(t, err)
+	require.NoError(t, CreateSSOState(ctx, pool, conn, "s3", "n3", "v3", now))
+	got, err = ConsumeSSOState(ctx, pool, "s3", now)
+	require.NoError(t, err)
+	assert.Equal(t, conn, got.Connection, "the state names its connection")
+
+	require.NoError(t, CreateSSOState(ctx, pool, uuid.Nil, "s2", "n2", "v2", now))
 	_, err = ConsumeSSOState(ctx, pool, "s2", now.Add(SSOStateTTL+time.Second))
 	assert.ErrorIs(t, err, ErrSSOState, "past its lifetime")
 
@@ -36,71 +44,118 @@ func TestSSOStateIsSingleUseAndExpires(t *testing.T) {
 	assert.ErrorIs(t, err, ErrSSOState)
 }
 
-// The OIDC settings round-trip; an enforced, enabled config turns password sign-in off, a disabled
-// one does not, and deleting it brings passwords back.
-func TestOidcConfigAndEnforcement(t *testing.T) {
+func oidcConnection(name string, enabled bool) *Connection {
+	return &Connection{
+		Name:     name,
+		Protocol: ProviderOIDC,
+		Enabled:  enabled,
+		Oidc: &OidcConfig{
+			IssuerURL:    "https://idp.example.com/" + name,
+			ClientID:     "metap",
+			EmailDomains: []string{"ignored.io"},
+			Enforced:     true,
+		},
+	}
+}
+
+// A connection round-trips; its domains and enforcement come from the connection, not the settings.
+// An enforced, enabled connection turns password sign-in off, a disabled one does not, and deleting it
+// brings passwords back.
+func TestConnectionsAndEnforcement(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	tenant := uuid.New()
 
-	cfg, enabled, err := StoredOidcConfig(ctx, pool, tenant)
+	none, err := DefaultConnection(ctx, pool, ProviderOIDC)
 	require.NoError(t, err)
-	assert.Nil(t, cfg)
-	assert.False(t, enabled)
-	provider, err := ProviderOf(ctx, pool, tenant)
-	require.NoError(t, err)
-	assert.Empty(t, provider)
+	assert.Nil(t, none)
 
-	want := &OidcConfig{
-		IssuerURL:    "https://idp.example.com",
-		ClientID:     "metap",
-		EmailDomains: []string{"acme.io"},
-		Enforced:     true,
-	}
-	require.NoError(t, SaveOidcConfig(ctx, pool, tenant, want, false))
-	cfg, enabled, err = StoredOidcConfig(ctx, pool, tenant)
+	c := oidcConnection("Okta", false)
+	c.Enforced = true
+	id, err := SaveConnection(ctx, pool, c)
 	require.NoError(t, err)
-	assert.False(t, enabled)
-	assert.Equal(t, want.IssuerURL, cfg.IssuerURL)
+	require.NoError(t, SyncDomains(ctx, pool, id, []string{"ACME.io"}))
+	got, err := ConnectionByID(ctx, pool, id)
+	require.NoError(t, err)
+	assert.Equal(t, "Okta", got.Name)
+	assert.Equal(t, "https://idp.example.com/Okta", got.Oidc.IssuerURL)
+	assert.Equal(t, []string{"acme.io"}, got.Domains)
+	assert.Equal(
+		t,
+		[]string{"acme.io"},
+		got.Oidc.EmailDomains,
+		"the settings' own list is not kept",
+	)
+	assert.True(t, got.Oidc.Enforced)
 	enforced, err := SSOEnforced(ctx, pool, tenant)
 	require.NoError(t, err)
-	assert.False(t, enforced, "a disabled config enforces nothing")
+	assert.False(t, enforced, "a disabled connection enforces nothing")
 
-	require.NoError(t, SaveOidcConfig(ctx, pool, tenant, want, true))
+	c.ID, c.Enabled = id, true
+	_, err = SaveConnection(ctx, pool, c)
+	require.NoError(t, err)
 	enforced, err = SSOEnforced(ctx, pool, tenant)
 	require.NoError(t, err)
 	assert.True(t, enforced)
-	provider, err = ProviderOf(ctx, pool, tenant)
-	require.NoError(t, err)
-	assert.Equal(t, "oidc", provider)
 
-	require.NoError(t, DeleteOidcConfig(ctx, pool, tenant))
+	c.Protocol, c.Saml, c.Oidc = ProviderSAML, &SamlConfig{}, nil
+	_, err = SaveConnection(ctx, pool, c)
+	assert.ErrorIs(t, err, ErrNoConnection, "a connection does not change protocol")
+
+	require.NoError(t, DeleteConnection(ctx, pool, id))
 	enforced, err = SSOEnforced(ctx, pool, tenant)
 	require.NoError(t, err)
 	assert.False(t, enforced)
 }
 
-// A tenant is routed to by email domain only once it has proved it owns the domain.
+// The default connection is the oldest tenant-wide one of its protocol; a scoped one never is.
+func TestTheDefaultConnectionIsTheOldestTenantWideOne(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	scoped := oidcConnection("Partner", true)
+	scoped.ScopeType, scoped.ScopeID = "waf.accounts", "a1"
+	_, err := SaveConnection(ctx, pool, scoped)
+	require.NoError(t, err)
+	none, err := DefaultConnection(ctx, pool, ProviderOIDC)
+	require.NoError(t, err)
+	assert.Nil(t, none, "a scoped connection is never the default")
+
+	first, err := SaveConnection(ctx, pool, oidcConnection("Okta", true))
+	require.NoError(t, err)
+	_, err = SaveConnection(ctx, pool, oidcConnection("Entra", true))
+	require.NoError(t, err)
+	def, err := DefaultConnection(ctx, pool, ProviderOIDC)
+	require.NoError(t, err)
+	assert.Equal(t, first, def.ID)
+
+	all, err := ListConnections(ctx, pool)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	assert.Equal(t, "waf.accounts", all[0].ScopeType)
+	assert.Equal(t, "a1", all[0].ScopeID)
+}
+
+// An address is routed to the connection that proved its domain; each connection owns its own
+// domains, a domain named again moves with its proof, and a removed connection leaves the proof.
 func TestDomainRoutingNeedsAVerifiedDomain(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	tenant := uuid.New()
 	now := time.Now()
-	require.NoError(t, SaveOidcConfig(ctx, pool, tenant, &OidcConfig{
-		IssuerURL:    "https://idp.example.com",
-		ClientID:     "metap",
-		EmailDomains: []string{"acme.io"},
-	}, true))
-	require.NoError(t, SyncDomains(ctx, pool, tenant, []string{"acme.io"}))
-
-	routed, err := TenantsForEmailDomain(ctx, pool, "ACME.io")
+	okta, err := SaveConnection(ctx, pool, oidcConnection("Okta", true))
 	require.NoError(t, err)
-	assert.Empty(t, routed, "named but not verified")
-	ok, err := DomainVerifiedFor(ctx, pool, tenant, "bob@acme.io")
+	entra, err := SaveConnection(ctx, pool, oidcConnection("Entra", true))
+	require.NoError(t, err)
+	require.NoError(t, SyncDomains(ctx, pool, okta, []string{"acme.io"}))
+	require.NoError(t, SyncDomains(ctx, pool, entra, []string{"beta.io"}))
+
+	routed, err := ConnectionForDomain(ctx, pool, "ACME.io")
+	require.NoError(t, err)
+	assert.Nil(t, routed, "named but not verified")
+	ok, err := DomainVerifiedFor(ctx, pool, okta, "bob@acme.io")
 	require.NoError(t, err)
 	assert.False(t, ok)
 
-	domains, err := Domains(ctx, pool, tenant)
+	domains, err := DomainsOf(ctx, pool, okta)
 	require.NoError(t, err)
 	require.Len(t, domains, 1)
 	d := domains[0]
@@ -117,18 +172,77 @@ func TestDomainRoutingNeedsAVerifiedDomain(t *testing.T) {
 		Token:  d.Token,
 	}))
 
-	marked, err := MarkDomainVerified(ctx, pool, tenant, "acme.io", now)
+	marked, err := MarkDomainVerified(ctx, pool, "acme.io", now)
 	require.NoError(t, err)
 	assert.True(t, marked)
-	routed, err = TenantsForEmailDomain(ctx, pool, "acme.io")
+	marked, err = MarkDomainVerified(ctx, pool, "nobody.io", now)
 	require.NoError(t, err)
-	assert.Len(t, routed, 1)
-	ok, err = DomainVerifiedFor(ctx, pool, tenant, "bob@acme.io")
+	assert.False(t, marked, "a domain nobody named")
+	routed, err = ConnectionForDomain(ctx, pool, "acme.io")
+	require.NoError(t, err)
+	require.NotNil(t, routed)
+	assert.Equal(t, okta, routed.ID)
+	ok, err = DomainVerifiedFor(ctx, pool, okta, "bob@acme.io")
 	require.NoError(t, err)
 	assert.True(t, ok)
-	ok, err = DomainVerifiedFor(ctx, pool, tenant, "bob@other.io")
+	ok, err = DomainVerifiedFor(ctx, pool, entra, "bob@acme.io")
+	require.NoError(t, err)
+	assert.False(t, ok, "another connection cannot speak for acme.io")
+	ok, err = DomainVerifiedFor(ctx, pool, okta, "bob@other.io")
 	require.NoError(t, err)
 	assert.False(t, ok)
+
+	// Saving Entra does not touch Okta's domains (the settings used to drop them).
+	require.NoError(t, SyncDomains(ctx, pool, entra, []string{"beta.io", "gamma.io"}))
+	routed, err = ConnectionForDomain(ctx, pool, "acme.io")
+	require.NoError(t, err)
+	require.NotNil(t, routed)
+
+	// A disabled connection routes nobody.
+	off := oidcConnection("Okta", false)
+	off.ID = okta
+	_, err = SaveConnection(ctx, pool, off)
+	require.NoError(t, err)
+	routed, err = ConnectionForDomain(ctx, pool, "acme.io")
+	require.NoError(t, err)
+	assert.Nil(t, routed)
+
+	// Entra names acme.io: it moves, proved.
+	require.NoError(t, SyncDomains(ctx, pool, entra, []string{"acme.io"}))
+	ok, err = DomainVerifiedFor(ctx, pool, entra, "bob@acme.io")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	left, err := DomainsOf(ctx, pool, okta)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+
+	// Removing Entra keeps the proof; a new connection naming acme.io needs none.
+	require.NoError(t, DeleteConnection(ctx, pool, entra))
+	again, err := SaveConnection(ctx, pool, oidcConnection("Okta 2", true))
+	require.NoError(t, err)
+	require.NoError(t, SyncDomains(ctx, pool, again, []string{"acme.io"}))
+	routed, err = ConnectionForDomain(ctx, pool, "acme.io")
+	require.NoError(t, err)
+	require.NotNil(t, routed)
+	assert.Equal(t, again, routed.ID)
+}
+
+// A SAML connection made from the settings saved before connections keeps the tenant's endpoints; a
+// new one has its own.
+func TestSamlConnectionEndpoints(t *testing.T) {
+	tenant := uuid.New()
+	id := uuid.New()
+	own := (&Connection{
+		ID:   id,
+		Saml: &SamlConfig{},
+	}).SamlURLs("https://app.acme.io/", tenant)
+	assert.Equal(t, "https://app.acme.io/auth/saml/c/"+id.String()+"/acs", own.ACS)
+	assert.Equal(t, own.Metadata, own.EntityID)
+	kept := (&Connection{
+		ID:   id,
+		Saml: &SamlConfig{TenantURLs: true},
+	}).SamlURLs("https://app.acme.io", tenant)
+	assert.Equal(t, SamlURLsFor("https://app.acme.io", tenant), kept)
 }
 
 func TestEmailDomainsAndRoleMapping(t *testing.T) {
