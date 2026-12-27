@@ -454,6 +454,18 @@ func TestAScopeAdminUsesTheConnectionsAPI(t *testing.T) {
 		return decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
 	}
 	ownerToken, aliceToken := tokenOf("owner@acme.io"), tokenOf("alice@acme.io")
+	me := func(token string) map[string]any {
+		res := doRequest(t, "GET", base+"/auth/me", token, nil)
+		require.Equal(t, 200, res.StatusCode)
+		return decodeJSON(t, res)["data"].(map[string]any)
+	}
+	assert.Equal(t, []any{}, me(ownerToken)["scopedRoles"], "an empty list, not null")
+	assert.Empty(t, me(aliceToken)["roles"], "a scoped role is not a workspace role")
+	assert.Equal(t, []any{map[string]any{
+		"role":      "admin",
+		"scopeType": "account",
+		"scopeId":   "a1",
+	}}, me(aliceToken)["scopedRoles"])
 	create := func(token string, body map[string]any) (int, map[string]any) {
 		body["protocol"], body["enabled"] = "oidc", true
 		body["oidc"] = map[string]any{

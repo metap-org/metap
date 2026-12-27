@@ -193,10 +193,24 @@ func (h signinRoutes) me(w http.ResponseWriter, r *http.Request) {
 		"userId": nullableString(
 			rc.UserID,
 		),
-		"tenantId": rc.TenantID,
-		"email":    email,
-		"roles":    rc.Roles,
+		"tenantId":    rc.TenantID,
+		"email":       email,
+		"roles":       rc.Roles,
+		"scopedRoles": ownScopedRoles(rc),
 	}})
+}
+
+// ownScopedRoles is the roles the caller holds only inside a scope, [] when there are none.
+func ownScopedRoles(rc *permission.RequestContext) []map[string]string {
+	out := make([]map[string]string, 0, len(rc.ScopedRoles))
+	for _, sr := range rc.ScopedRoles {
+		out = append(out, map[string]string{
+			"role":      sr.Role,
+			"scopeType": sr.ScopeType,
+			"scopeId":   sr.ScopeID,
+		})
+	}
+	return out
 }
 
 func nullableString(s string) any {
