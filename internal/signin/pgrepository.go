@@ -499,8 +499,15 @@ func (s *PgSignInRepository) CancelDeletionWithToken(
 	return errors.Join(cancelled, tx.Commit(ctx))
 }
 
-func (s *PgSignInRepository) SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error) {
-	return sso.SSOEnforced(ctx, s.pool, tenant)
+func (s *PgSignInRepository) SSOEnforcedFor(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) (bool, error) {
+	user, err := identity.FindUserByID(ctx, s.pool, tenant, member)
+	if err != nil || user == nil {
+		return false, err
+	}
+	return sso.SSOEnforcedFor(ctx, s.pool, user.Email)
 }
 
 func (s *PgSignInRepository) ConnectionForDomain(

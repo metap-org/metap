@@ -4,17 +4,22 @@ package web_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/metap-org/metap/internal/admin"
+	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/secrets"
+	"github.com/metap-org/metap/pkg/testkit"
 )
 
 // saveOidc writes the default OIDC connection (made on first save) with cfg, its email domains being
@@ -225,4 +230,118 @@ func TestASamlConnectionHasItsOwnEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, ann)
 	assert.Equal(t, []string{"viewer"}, rolesOf(t, pool, tenant, ann.ID))
+}
+
+// domainOf is the domain part of an address.
+func domainOf(address string) string {
+	return address[strings.LastIndex(address, "@")+1:]
+}
+
+// The connections API end to end, and enforcement by domain: an enforced connection refuses the
+// password of addresses in its verified domains only; the owner and other addresses keep theirs.
+func TestConnectionsAPIEnforcesByDomain(t *testing.T) {
+	idp := startMockIdP(t)
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	tenant := uuid.New()
+	state, _ := newTestState(t, pool, httpTestEntity())
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
+	base := startTestServerWithPublicURL(t, state)
+
+	member := func(email string) *identity.Member {
+		m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+			TenantID: tenant,
+			Email:    email,
+			Password: "Member-Passw0rd!",
+		})
+		require.NoError(t, err)
+		return m
+	}
+	owner := member("owner@acme.io")
+	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
+	testkit.SeedRole(t, pool, tenant, owner.ID, "admin")
+	member("ann@acme.io")
+	member("bob@gmail.com")
+	login := func(email string) *http.Response {
+		return doRequest(t, "POST", base+"/auth/login", "", map[string]any{
+			"email":    email,
+			"password": "Member-Passw0rd!",
+			"tenantId": tenant.String(),
+		})
+	}
+	res := login("owner@acme.io")
+	require.Equal(t, 200, res.StatusCode)
+	token := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
+	status := func(email string) int {
+		res := login(email)
+		defer res.Body.Close()
+		return res.StatusCode
+	}
+
+	res = doRequest(t, "POST", base+"/admin/sso/connections", token, map[string]any{
+		"name":     "Okta",
+		"protocol": "oidc",
+		"enabled":  true,
+		"enforced": true,
+		"oidc": map[string]any{
+			"issuerUrl":    idp.srv.URL,
+			"clientId":     "client-1",
+			"clientSecret": "shh",
+		},
+	})
+	body, _ := io.ReadAll(res.Body)
+	require.Equal(t, 200, res.StatusCode, "%s", body)
+	assert.NotContains(t, string(body), "shh", "a secret is never shown")
+	var created map[string]any
+	require.NoError(t, json.Unmarshal(body, &created))
+	id := created["id"].(string)
+
+	res = doRequest(t, "POST", base+"/admin/sso/connections/"+id+"/domains", token,
+		map[string]any{"domain": "acme.io"})
+	require.Equal(t, 200, res.StatusCode)
+	domains := decodeJSON(t, res)["domains"].([]any)
+	require.Len(t, domains, 1)
+	assert.Equal(t, "pending", domains[0].(map[string]any)["status"])
+	assert.Equal(t, 200, status("ann@acme.io"), "a domain not proved yet is not enforced")
+
+	verifyTestDomain(t, pool, tenant, "acme.io")
+	res = login("ann@acme.io")
+	assert.Equal(t, 403, res.StatusCode)
+	assert.Equal(t, "sso_required", decodeJSON(t, res)["error"].(map[string]any)["code"])
+	assert.Equal(t, 200, status("bob@gmail.com"), "another domain keeps its password")
+	assert.Equal(t, 200, status("owner@acme.io"), "the owner keeps the way back in")
+
+	res = doRequest(t, "GET", base+"/auth/sso/discover?email=ann@acme.io", "", nil)
+	assert.Equal(t, id, decodeJSON(t, res)["data"].(map[string]any)["connectionId"])
+
+	res = doRequest(t, "GET", base+"/admin/sso/connections", token, nil)
+	require.Equal(t, 200, res.StatusCode)
+	list := decodeJSON(t, res)["connections"].([]any)
+	require.Len(t, list, 1)
+	one := list[0].(map[string]any)
+	assert.Equal(t, true, one["enforced"])
+	assert.Equal(t, true, one["oidc"].(map[string]any)["hasClientSecret"])
+	assert.Equal(t, "verified", one["domains"].([]any)[0].(map[string]any)["status"])
+
+	res = doRequest(t, "POST", base+"/admin/sso/connections/"+id+"/test", token, nil)
+	require.Equal(t, 200, res.StatusCode)
+	assert.Equal(t, true, decodeJSON(t, res)["ok"])
+
+	// Taking the domain away ends its enforcement; the proof stays for later.
+	res = doRequest(t, "DELETE", base+"/admin/sso/connections/"+id+"/domains/acme.io", token, nil)
+	require.Equal(t, 204, res.StatusCode)
+	res.Body.Close()
+	assert.Equal(t, 200, status("ann@acme.io"))
+
+	res = doRequest(t, "DELETE", base+"/admin/sso/connections/"+id, token, nil)
+	require.Equal(t, 204, res.StatusCode)
+	res.Body.Close()
+	res = doRequest(t, "GET", base+"/admin/sso/connections/"+id, token, nil)
+	assert.Equal(t, 404, res.StatusCode)
+	res.Body.Close()
 }

@@ -64,7 +64,6 @@ func oidcConnection(name string, enabled bool) *Connection {
 func TestConnectionsAndEnforcement(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	tenant := uuid.New()
 
 	none, err := DefaultConnection(ctx, pool, ProviderOIDC)
 	require.NoError(t, err)
@@ -87,23 +86,33 @@ func TestConnectionsAndEnforcement(t *testing.T) {
 		"the settings' own list is not kept",
 	)
 	assert.True(t, got.Oidc.Enforced)
-	enforced, err := SSOEnforced(ctx, pool, tenant)
+	enforced, err := SSOEnforcedFor(ctx, pool, "ann@acme.io")
 	require.NoError(t, err)
 	assert.False(t, enforced, "a disabled connection enforces nothing")
 
 	c.ID, c.Enabled = id, true
 	_, err = SaveConnection(ctx, pool, c)
 	require.NoError(t, err)
-	enforced, err = SSOEnforced(ctx, pool, tenant)
+	enforced, err = SSOEnforcedFor(ctx, pool, "ann@acme.io")
+	require.NoError(t, err)
+	assert.False(t, enforced, "a domain not proved yet enforces nothing")
+
+	ok, err := MarkDomainVerified(ctx, pool, "acme.io", time.Now())
+	require.NoError(t, err)
+	require.True(t, ok)
+	enforced, err = SSOEnforcedFor(ctx, pool, "Ann@ACME.io")
 	require.NoError(t, err)
 	assert.True(t, enforced)
+	enforced, err = SSOEnforcedFor(ctx, pool, "bob@gmail.com")
+	require.NoError(t, err)
+	assert.False(t, enforced, "only the connection's domains are enforced")
 
 	c.Protocol, c.Saml, c.Oidc = ProviderSAML, &SamlConfig{}, nil
 	_, err = SaveConnection(ctx, pool, c)
 	assert.ErrorIs(t, err, ErrNoConnection, "a connection does not change protocol")
 
 	require.NoError(t, DeleteConnection(ctx, pool, id))
-	enforced, err = SSOEnforced(ctx, pool, tenant)
+	enforced, err = SSOEnforcedFor(ctx, pool, "ann@acme.io")
 	require.NoError(t, err)
 	assert.False(t, enforced)
 }
@@ -266,4 +275,37 @@ func TestEmailDomainsAndRoleMapping(t *testing.T) {
 		map[string]bool{"security_analyst": true},
 		mapping.MappedRoles([]string{"soc", "unknown"}),
 	)
+}
+
+// A domain has one owner: another connection gets it only once it is released, with its proof.
+func TestADomainHasOneConnection(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	a, err := SaveConnection(ctx, pool, oidcConnection("A", true))
+	require.NoError(t, err)
+	b, err := SaveConnection(ctx, pool, oidcConnection("B", true))
+	require.NoError(t, err)
+
+	require.NoError(t, AddDomain(ctx, pool, a, " Acme.io "))
+	require.NoError(t, AddDomain(ctx, pool, a, "acme.io"), "adding it again changes nothing")
+	assert.ErrorIs(t, AddDomain(ctx, pool, b, "acme.io"), ErrDomainTaken)
+	_, err = MarkDomainVerified(ctx, pool, "acme.io", time.Now())
+	require.NoError(t, err)
+
+	released, err := ReleaseDomain(ctx, pool, b, "acme.io")
+	require.NoError(t, err)
+	assert.False(t, released, "b does not own it")
+	released, err = ReleaseDomain(ctx, pool, a, "acme.io")
+	require.NoError(t, err)
+	assert.True(t, released)
+
+	require.NoError(t, AddDomain(ctx, pool, b, "acme.io"))
+	domains, err := DomainsOf(ctx, pool, b)
+	require.NoError(t, err)
+	require.Len(t, domains, 1)
+	assert.NotNil(t, domains[0].VerifiedAt, "the proof came with it")
+
+	n, err := CountConnections(ctx, pool)
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
 }

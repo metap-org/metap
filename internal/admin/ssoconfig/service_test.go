@@ -27,6 +27,9 @@ type fakeStore struct {
 	checked        bool
 	checkResult    bool
 	deleted        []string
+	conns          []sso.Connection
+	connDomains    map[string]uuid.UUID // domain -> owning connection (uuid.Nil: released)
+	verified       map[string]bool
 }
 
 func (f *fakeStore) KnownRoles(context.Context, uuid.UUID) ([]string, error) {
@@ -41,19 +44,6 @@ func (f *fakeStore) Oidc(context.Context, uuid.UUID) (*sso.OidcConfig, bool, err
 func (f *fakeStore) Saml(context.Context, uuid.UUID) (*sso.SamlConfig, bool, error) {
 	return f.samlCfg, f.samlOn, nil
 }
-func (f *fakeStore) ActiveOidc(context.Context, uuid.UUID) (*sso.OidcConfig, error) {
-	if f.oidcOn {
-		return f.oidc, nil
-	}
-	return nil, nil
-}
-func (f *fakeStore) ActiveSaml(context.Context, uuid.UUID) (*sso.SamlConfig, error) {
-	if f.samlOn {
-		return f.samlCfg, nil
-	}
-	return nil, nil
-}
-
 func (f *fakeStore) SaveOidc(
 	_ context.Context,
 	_ uuid.UUID,
@@ -101,11 +91,112 @@ func (f *fakeStore) DomainPublished(context.Context, sso.SSODomain) bool {
 }
 
 func (f *fakeStore) MarkDomainVerified(
-	context.Context,
-	uuid.UUID,
-	string,
-	time.Time,
+	_ context.Context,
+	_ uuid.UUID,
+	domain string,
+	_ time.Time,
 ) (bool, error) {
+	if f.verified == nil {
+		f.verified = map[string]bool{}
+	}
+	f.verified[domain] = true
+	return true, nil
+}
+
+func (f *fakeStore) Connections(context.Context) ([]sso.Connection, error) {
+	out := make([]sso.Connection, len(f.conns))
+	for i := range f.conns {
+		out[i] = f.withDomains(f.conns[i])
+	}
+	return out, nil
+}
+
+func (f *fakeStore) withDomains(c sso.Connection) sso.Connection {
+	c.Domains = nil
+	for d, owner := range f.connDomains {
+		if owner == c.ID {
+			c.Domains = append(c.Domains, d)
+		}
+	}
+	return c
+}
+
+func (f *fakeStore) Connection(_ context.Context, id uuid.UUID) (*sso.Connection, error) {
+	for i := range f.conns {
+		if f.conns[i].ID == id {
+			c := f.withDomains(f.conns[i])
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeStore) CountConnections(context.Context) (int, error) { return len(f.conns), nil }
+
+func (f *fakeStore) CreateConnection(_ context.Context, c *sso.Connection) error {
+	f.conns = append(f.conns, *c)
+	return nil
+}
+
+func (f *fakeStore) UpdateConnection(_ context.Context, c *sso.Connection) error {
+	for i := range f.conns {
+		if f.conns[i].ID == c.ID {
+			f.conns[i] = *c
+			return nil
+		}
+	}
+	return sso.ErrNoConnection
+}
+
+func (f *fakeStore) DeleteConnection(_ context.Context, id uuid.UUID) error {
+	for i := range f.conns {
+		if f.conns[i].ID == id {
+			f.conns = append(f.conns[:i], f.conns[i+1:]...)
+			break
+		}
+	}
+	for d, owner := range f.connDomains {
+		if owner == id {
+			f.connDomains[d] = uuid.Nil
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) DomainsOf(_ context.Context, id uuid.UUID) ([]sso.SSODomain, error) {
+	out := []sso.SSODomain{}
+	for d, owner := range f.connDomains {
+		if owner == id {
+			sd := sso.SSODomain{
+				Domain: d,
+				Token:  "tok",
+			}
+			if f.verified[d] {
+				now := time.Now()
+				sd.VerifiedAt = &now
+			}
+			out = append(out, sd)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) AddDomain(_ context.Context, id uuid.UUID, domain string) error {
+	if f.connDomains == nil {
+		f.connDomains = map[string]uuid.UUID{}
+	}
+	if owner, ok := f.connDomains[domain]; ok && owner != uuid.Nil && owner != id {
+		return sso.ErrDomainTaken
+	}
+	f.connDomains[domain] = id
+	return nil
+}
+
+func (f *fakeStore) ReleaseDomain(_ context.Context, id uuid.UUID, domain string) (bool, error) {
+	if f.connDomains[domain] != id {
+		return false, nil
+	}
+	f.connDomains[domain] = uuid.Nil
 	return true, nil
 }
 
@@ -282,19 +373,6 @@ func TestOnlyTheOwnerEnforces(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, statusOf(err))
 	_, err = w.svc.SetOidc(w.as(w.owner, "admin"), r)
 	require.NoError(t, err)
-}
-
-func TestOneProtocolAtATime(t *testing.T) {
-	w := newWorld("https://app.acme.io")
-	ctx := w.as(w.owner, "admin")
-	_, err := w.svc.SetOidc(ctx, valid())
-	require.NoError(t, err)
-	_, err = w.svc.SetSaml(ctx, &SetSamlConfigRequest{
-		Enabled:        true,
-		NameIdFormat:   sso.NameIDEmail,
-		IdpMetadataXml: "<x/>",
-	})
-	assert.Equal(t, http.StatusBadRequest, statusOf(err))
 }
 
 func TestSamlNeedsMetadata(t *testing.T) {

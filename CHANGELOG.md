@@ -34,13 +34,21 @@ Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 th
 - **SSO nhiều kết nối, phần nền (roadmap 133 PR 1, migration 0110):** một database giữ được nhiều kết nối SSO (`meta_sso_connections`), mỗi kết nối một nhà cung cấp OIDC hoặc SAML. Mỗi domain thuộc một kết nối (`meta_sso_domains.connection_id`), và địa chỉ email được đưa tới kết nối đã chứng minh domain của nó. Subject của nhà cung cấp gắn với thành viên theo từng kết nối (`meta_user_identities`), nên hai nhà cung cấp trả cùng một `sub` là hai người.
   Route mới: `GET /auth/sso/{connection}/start` (OIDC lẫn SAML), `GET /auth/saml/c/{connection}/metadata`, `POST /auth/saml/c/{connection}/acs`. Mọi kết nối OIDC dùng chung `/auth/sso/callback`. `GET /auth/sso/discover` trả thêm `connectionId` và `connectionName`, và `startUrl` giờ là route theo kết nối.
   Route cũ (`/auth/sso/start?tenant=`, `/auth/saml/{tenant}/*`) và `/admin/sso` vẫn chạy như trước, trên kết nối tenant-wide cũ nhất của mỗi giao thức, tới v2. Migration 0110 biến cấu hình OIDC và SAML đã lưu thành hai kết nối giữ nguyên id. Kết nối SAML từ cấu hình cũ giữ entity ID và ACS theo tenant, nên không phải đăng ký lại ở nhà cung cấp. Thành viên đã đăng nhập bằng SSO vẫn vào đúng tài khoản cũ.
-  API admin quản lý nhiều kết nối, enforced theo domain và kết nối theo scope là các PR sau.
+- **API quản lý kết nối SSO (roadmap 133 PR 2):** `GET/POST /admin/sso/connections`, `GET/PUT/DELETE /admin/sso/connections/{id}`, `POST …/{id}/domains`, `DELETE …/{id}/domains/{domain}`, `POST …/{id}/domains/{domain}/verify` và `POST …/{id}/test` (hỏi nhà cung cấp xem cấu hình có dùng được không, không đăng nhập ai). Tối đa 50 kết nối mỗi database (409 `sso_connection_limit`) và 20 domain mỗi kết nối. Domain của kết nối khác thì không thêm được (409 `sso_domain_taken`): gỡ ở kết nối kia trước, và nếu domain đó đã được chứng minh thì chuyển sang không phải chứng minh lại.
+  Mỗi kết nối OIDC có client secret riêng. Chỉ chủ workspace bật được `enforced`, admin nào cũng tắt được. Mọi thay đổi vào nhật ký trong cùng transaction, với id của kết nối làm bản ghi.
 - **`identity.FindLinkedMember` / `identity.LinkIdentity`:** tìm và gắn thành viên theo subject của một kết nối SSO.
+
+### Thay đổi hành vi
+
+- **Bắt buộc SSO theo domain thay vì cả workspace (roadmap 133, Q1):** kết nối `enforced` chỉ chặn đăng nhập bằng mật khẩu hoặc passkey của người có email thuộc domain **đã chứng minh** của kết nối đó. Người có email domain khác trong cùng workspace vẫn dùng mật khẩu, chủ workspace vẫn dùng được như trước. Workspace có một kết nối `enforced` phủ mọi domain của nhân viên thì không khác trước.
+  Kiểm tra trước khi nâng cấp: workspace nào đang `enforced` mà kết nối chưa có domain nào được chứng minh, thì sau khi nâng cấp không ai bị chặn nữa. Chứng minh domain (`POST /admin/sso/connections/{id}/domains/{domain}/verify`) để chặn lại.
+- **OIDC và SAML bật cùng lúc được:** `/admin/sso` và `/admin/sso/saml` không còn từ chối bật giao thức này khi giao thức kia đang bật, vì mỗi kết nối chỉ đăng nhập email thuộc domain của nó.
 
 ### Thay đổi `pkg/auth/sso` (tier 2)
 
 - Bỏ `SaveOidcConfig`, `StoredOidcConfig`, `OidcConfigFor`, `DeleteOidcConfig`, `SaveSamlConfig`, `StoredSamlConfig`, `SamlConfigFor`, `DeleteSamlConfig`, `ProviderOf`, `TenantsForEmailDomain` và `Domains`. Dùng `SaveConnection`, `ConnectionByID`, `DefaultConnection`, `ConnectionForDomain`, `ListConnections`, `DeleteConnection` và `DomainsOf`.
 - `SyncDomains` và `DomainVerifiedFor` nhận id kết nối thay cho tenant, `MarkDomainVerified` không còn nhận tenant, `CreateSSOState` nhận id kết nối, và `SSOState` có thêm `Connection`.
+- `SSOEnforced(ctx, db, tenant)` thành `SSOEnforcedFor(ctx, db, address)`. Thêm `CreateConnection`, `CountConnections`, `MaxConnections`, `AddDomain`, `ReleaseDomain` và `ErrDomainTaken`.
 - `meta_tenant_auth_configs` không còn được đọc hay ghi. Bảng vẫn còn đó để quay về được (`0110` down), và sẽ bị xoá ở v2.
 
 ### Sửa

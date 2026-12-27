@@ -444,7 +444,7 @@ func TestSamlAdminConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, set.Enforced)
 
-	// One protocol at a time.
+	// Both protocols may be on at once: each signs in the addresses of its own domains.
 	oidc := &ssoconfig.SetSsoConfigRequest{
 		IssuerUrl:    discoveryOnly(t),
 		ClientId:     "c1",
@@ -452,15 +452,13 @@ func TestSamlAdminConfig(t *testing.T) {
 		Enabled:      true,
 	}
 	_, err = h.client.SSO.SetOidc(asOwner, oidc)
-	assert.Equal(t, http.StatusBadRequest, statusOf(err), "SAML is on")
+	assert.NoError(t, err, "SAML being on does not stop OpenID Connect")
 
 	_, err = h.client.SSO.DeleteSaml(asOther, &Empty{})
 	require.NoError(t, err)
 	cfg, err = h.client.SSO.GetSaml(asOwner, &Empty{})
 	require.NoError(t, err)
 	assert.False(t, cfg.Configured)
-	_, err = h.client.SSO.SetOidc(asOwner, oidc)
-	assert.NoError(t, err, "with SAML removed, OpenID Connect can be turned on")
 	_, err = h.client.SSO.SetSaml(asOwner, valid())
-	assert.Equal(t, http.StatusBadRequest, statusOf(err), "and now OpenID Connect is on")
+	assert.NoError(t, err, "nor OpenID Connect being on SAML")
 }

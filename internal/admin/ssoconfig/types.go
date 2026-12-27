@@ -101,3 +101,115 @@ type SamlConfig struct {
 type VerifySsoDomainRequest struct {
 	Domain string `json:"domain" required:"false"`
 }
+
+// SsoConnection is one identity provider the workspace signs people in through (roadmap 133). Secrets
+// are never shown.
+type SsoConnection struct {
+	Id   string `json:"id"   required:"false"`
+	Name string `json:"name" required:"false"`
+	// "oidc" or "saml".
+	Protocol string `json:"protocol" required:"false"`
+	Enabled  bool   `json:"enabled"  required:"false"`
+	// Enforced: people whose address is in one of the connection's verified domains cannot sign in with a
+	// password or a passkey (the workspace owner still can). Other addresses are not affected.
+	Enforced bool `json:"enforced" required:"false"`
+	// Both empty for a connection of the whole workspace.
+	ScopeType string `json:"scopeType,omitempty" required:"false"`
+	ScopeId   string `json:"scopeId,omitempty"   required:"false"`
+	// Role a person provisioned on first sign-in starts with; never admin.
+	DefaultRole       string `json:"defaultRole"       required:"false"`
+	PostLoginRedirect string `json:"postLoginRedirect" required:"false"`
+	// The id_token claim (OpenID Connect) or the attribute (SAML) that lists groups or roles, and which
+	// role each value means. Never null.
+	RoleClaim string            `json:"roleClaim" required:"false"`
+	RoleMap   map[string]string `json:"roleMap"   required:"false"`
+	// The domains the connection owns. Only a verified one routes a sign-in here, lets an address match
+	// or create a member, or is enforced.
+	Domains []*SsoDomain       `json:"domains"        required:"false"`
+	Oidc    *SsoConnectionOidc `json:"oidc,omitempty" required:"false"`
+	Saml    *SsoConnectionSaml `json:"saml,omitempty" required:"false"`
+}
+
+type SsoConnectionOidc struct {
+	IssuerUrl       string   `json:"issuerUrl"       required:"false"`
+	ClientId        string   `json:"clientId"        required:"false"`
+	HasClientSecret bool     `json:"hasClientSecret" required:"false"`
+	Scopes          []string `json:"scopes"          required:"false"`
+	// Register this redirect URI at the identity provider (the same for every connection).
+	RedirectUri string `json:"redirectUri" required:"false"`
+}
+
+type SsoConnectionSaml struct {
+	IdpMetadataUrl string `json:"idpMetadataUrl" required:"false"`
+	IdpEntityId    string `json:"idpEntityId"    required:"false"`
+	IdpSsoUrl      string `json:"idpSsoUrl"      required:"false"`
+	EmailAttribute string `json:"emailAttribute" required:"false"`
+	NameIdFormat   string `json:"nameIdFormat"   required:"false"`
+	// Register these at the identity provider.
+	EntityId    string `json:"entityId"    required:"false"`
+	AcsUrl      string `json:"acsUrl"      required:"false"`
+	MetadataUrl string `json:"metadataUrl" required:"false"`
+}
+
+type ListSsoConnectionsResponse struct {
+	Connections []*SsoConnection `json:"connections" required:"false"`
+}
+
+// SaveSsoConnectionRequest creates a connection (POST) or replaces its settings (PUT). Its domains are
+// changed through their own operations.
+type SaveSsoConnectionRequest struct {
+	// Shown to administrators only (people are routed by their address, not by a list of names).
+	Name string `json:"name" required:"false"`
+	// "oidc" or "saml"; fixed once the connection exists (PUT may leave it empty).
+	Protocol          string            `json:"protocol"          required:"false"`
+	Enabled           bool              `json:"enabled"           required:"false"`
+	Enforced          bool              `json:"enforced"          required:"false"`
+	DefaultRole       string            `json:"defaultRole"       required:"false"`
+	PostLoginRedirect string            `json:"postLoginRedirect" required:"false"`
+	RoleClaim         string            `json:"roleClaim"         required:"false"`
+	RoleMap           map[string]string `json:"roleMap"           required:"false"`
+	// The protocol's settings: oidc for "oidc", saml for "saml".
+	Oidc *SaveSsoConnectionOidc `json:"oidc,omitempty" required:"false"`
+	Saml *SaveSsoConnectionSaml `json:"saml,omitempty" required:"false"`
+}
+
+type SaveSsoConnectionOidc struct {
+	IssuerUrl string `json:"issuerUrl" required:"false"`
+	ClientId  string `json:"clientId"  required:"false"`
+	// Empty keeps the stored secret (required when the connection is created).
+	ClientSecret string `json:"clientSecret" required:"false"`
+	// Default: openid, email, profile.
+	Scopes []string `json:"scopes" required:"false"`
+}
+
+// SaveSsoConnectionSaml takes the provider's metadata as a URL (fetched now) or as XML; neither keeps
+// the metadata already stored.
+type SaveSsoConnectionSaml struct {
+	IdpMetadataUrl string `json:"idpMetadataUrl" required:"false"`
+	IdpMetadataXml string `json:"idpMetadataXml" required:"false"`
+	EmailAttribute string `json:"emailAttribute" required:"false"`
+	// "emailAddress" (default) or "persistent" (then emailAttribute is required).
+	NameIdFormat string `json:"nameIdFormat" required:"false"`
+}
+
+type AddSsoDomainRequest struct {
+	Domain string `json:"domain" required:"false"`
+}
+
+// SsoConnectionTest is what asking the provider found: ok, or the problem in words. Nobody is signed
+// in.
+type SsoConnectionTest struct {
+	Ok      bool   `json:"ok"      required:"false"`
+	Problem string `json:"problem" required:"false"`
+}
+
+// ConnectionIDRequest names one connection.
+type ConnectionIDRequest struct {
+	Id string
+}
+
+// ConnectionDomainRequest names one domain of one connection.
+type ConnectionDomainRequest struct {
+	Id     string
+	Domain string
+}
