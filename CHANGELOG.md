@@ -5,7 +5,9 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+## [1.4.0] - 2026-12-27
+
+Tương thích với 1.3.x, trừ hai mục "Thay đổi hành vi" của SSO và các thay đổi tier 2 của `pkg/auth/sso` bên dưới. Có hai migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới; sản phẩm mỗi tenant một database thì migrate cả database của các tenant (`tenant-manager migrate-tenants`). Trước khi nâng cấp, xem workspace nào đang bắt buộc SSO mà chưa chứng minh domain nào (mục "Thay đổi hành vi").
 
 ### Thêm
 
