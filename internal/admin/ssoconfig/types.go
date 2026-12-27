@@ -161,13 +161,17 @@ type SaveSsoConnectionRequest struct {
 	// Shown to administrators only (people are routed by their address, not by a list of names).
 	Name string `json:"name" required:"false"`
 	// "oidc" or "saml"; fixed once the connection exists (PUT may leave it empty).
-	Protocol          string            `json:"protocol"          required:"false"`
-	Enabled           bool              `json:"enabled"           required:"false"`
-	Enforced          bool              `json:"enforced"          required:"false"`
-	DefaultRole       string            `json:"defaultRole"       required:"false"`
-	PostLoginRedirect string            `json:"postLoginRedirect" required:"false"`
-	RoleClaim         string            `json:"roleClaim"         required:"false"`
-	RoleMap           map[string]string `json:"roleMap"           required:"false"`
+	Protocol string `json:"protocol" required:"false"`
+	// The scope whose admins run the connection and inside which the roles it hands out are held;
+	// both empty for the whole workspace. Fixed once the connection exists (PUT may leave them empty).
+	ScopeType         string            `json:"scopeType,omitempty" required:"false"`
+	ScopeId           string            `json:"scopeId,omitempty"   required:"false"`
+	Enabled           bool              `json:"enabled"             required:"false"`
+	Enforced          bool              `json:"enforced"            required:"false"`
+	DefaultRole       string            `json:"defaultRole"         required:"false"`
+	PostLoginRedirect string            `json:"postLoginRedirect"   required:"false"`
+	RoleClaim         string            `json:"roleClaim"           required:"false"`
+	RoleMap           map[string]string `json:"roleMap"             required:"false"`
 	// The protocol's settings: oidc for "oidc", saml for "saml".
 	Oidc *SaveSsoConnectionOidc `json:"oidc,omitempty" required:"false"`
 	Saml *SaveSsoConnectionSaml `json:"saml,omitempty" required:"false"`

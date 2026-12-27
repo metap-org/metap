@@ -176,8 +176,11 @@ func (s *PgSSOConfigRepository) Connection(
 	return sso.ConnectionByID(ctx, s.db(), id)
 }
 
-func (s *PgSSOConfigRepository) CountConnections(ctx context.Context) (int, error) {
-	return sso.CountConnections(ctx, s.db())
+func (s *PgSSOConfigRepository) CountConnections(
+	ctx context.Context,
+	scopeType, scopeID string,
+) (int, int, error) {
+	return sso.CountConnections(ctx, s.db(), scopeType, scopeID)
 }
 
 func (s *PgSSOConfigRepository) CreateConnection(ctx context.Context, c *sso.Connection) error {
@@ -204,8 +207,9 @@ func (s *PgSSOConfigRepository) AddDomain(
 	ctx context.Context,
 	connection uuid.UUID,
 	domain string,
+	keepProof bool,
 ) error {
-	return sso.AddDomain(ctx, s.db(), connection, domain)
+	return sso.AddDomain(ctx, s.db(), connection, domain, keepProof)
 }
 
 func (s *PgSSOConfigRepository) ReleaseDomain(

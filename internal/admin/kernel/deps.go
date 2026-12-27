@@ -124,12 +124,26 @@ func (g Gate) Admin(ctx context.Context) (Caller, error) { return At(ctx, access
 // account, a key, a role, a password or MFA reset, a sign-in provider. A support session (vendor
 // access, time-boxed by a grant) is refused, so revoking or lapsing the grant really ends it.
 func (g Gate) AdminDurable(ctx context.Context) (Caller, error) {
+	return Durable(ctx, g.supportCheck())
+}
+
+// ScopeAdmin is the caller, who must be a tenant admin or hold the admin role inside some scope. The
+// operation still checks the scope it acts on (access.AdminOfScope).
+func (g Gate) ScopeAdmin(ctx context.Context) (Caller, error) { return At(ctx, access.ScopeAdmin) }
+
+// ScopeAdminDurable is ScopeAdmin for an action that creates lasting access: a support session is
+// refused, as in AdminDurable.
+func (g Gate) ScopeAdminDurable(ctx context.Context) (Caller, error) {
+	return durableAt(ctx, access.ScopeAdmin, g.supportCheck())
+}
+
+func (g Gate) supportCheck() SupportCheck {
 	if g.IsSupport != nil {
-		return Durable(ctx, g.IsSupport)
+		return g.IsSupport
 	}
-	return Durable(ctx, func(ctx context.Context, tenant, member uuid.UUID) (bool, error) {
+	return func(ctx context.Context, tenant, member uuid.UUID) (bool, error) {
 		return identity.IsSupportSessionMember(ctx, g.Shared, tenant, member)
-	})
+	}
 }
 
 // SupportSessionRefusal says why rc may not use an access.Durable operation because it is a

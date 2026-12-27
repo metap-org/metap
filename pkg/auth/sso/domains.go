@@ -54,17 +54,30 @@ func SyncDomains(ctx context.Context, db DBTX, connection uuid.UUID, domains []s
 // ErrDomainTaken: another connection of the workspace owns the domain.
 var ErrDomainTaken = errors.New("another connection owns this domain")
 
-// AddDomain gives the domain to the connection: a new one gets a pending row with a fresh token, one no
-// connection owns (released earlier) comes back with its proof, and one another connection owns is
-// ErrDomainTaken (it is removed there first). Adding a domain the connection owns changes nothing.
-func AddDomain(ctx context.Context, db DBTX, connection uuid.UUID, domain string) error {
+// AddDomain gives the domain to the connection: a new one gets a pending row with a fresh token, and
+// one another connection owns is ErrDomainTaken (it is removed there first). One no connection owns
+// (released earlier) comes back with its proof when keepProof is set; otherwise it needs a new proof
+// (a fresh token, not verified), which is what a connection of one scope gets, so it never inherits a
+// proof someone else made. Adding a domain the connection owns changes nothing.
+func AddDomain(
+	ctx context.Context,
+	db DBTX,
+	connection uuid.UUID,
+	domain string,
+	keepProof bool,
+) error {
 	var owner *uuid.UUID
 	err := db.QueryRow(ctx, `INSERT INTO meta_sso_domains (domain, token, connection_id)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (domain) DO UPDATE SET connection_id = coalesce(
-			meta_sso_domains.connection_id, EXCLUDED.connection_id)
+		ON CONFLICT (domain) DO UPDATE SET
+			connection_id = coalesce(meta_sso_domains.connection_id, EXCLUDED.connection_id),
+			token = CASE WHEN meta_sso_domains.connection_id IS NULL AND NOT $4
+				THEN EXCLUDED.token ELSE meta_sso_domains.token END,
+			verified_at = CASE WHEN meta_sso_domains.connection_id IS NULL AND NOT $4
+				THEN NULL ELSE meta_sso_domains.verified_at END
 		RETURNING connection_id`,
-		strings.ToLower(strings.TrimSpace(domain)), generateRandomToken(), connection).Scan(&owner)
+		strings.ToLower(strings.TrimSpace(domain)), generateRandomToken(), connection, keepProof).
+		Scan(&owner)
 	if err != nil {
 		return err
 	}

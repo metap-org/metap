@@ -41,6 +41,7 @@ type fakeStore struct {
 	consumed   []string
 	passwords  []string
 	roles      map[uuid.UUID][]string
+	scoped     map[uuid.UUID][]permission.ScopedRole
 	linked     []string
 	added      []string
 	domainOK   bool
@@ -258,17 +259,73 @@ func (f *fakeStore) AddExternalMember(
 	}
 	f.members[m.ID] = m
 	f.added = append(f.added, email+"/"+role)
+	if in.Scope.Type != "" && role != "" {
+		f.scoped[m.ID] = append(f.scoped[m.ID], permission.ScopedRole{
+			Role:      role,
+			ScopeType: in.Scope.Type,
+			ScopeID:   in.Scope.ID,
+		})
+	}
 	return m, nil
 }
-func (f *fakeStore) RolesOf(_ context.Context, _, member uuid.UUID) ([]string, error) {
-	return f.roles[member], nil
+func (f *fakeStore) RolesOf(
+	_ context.Context,
+	_, member uuid.UUID,
+	scope permission.ScopeRef,
+) ([]string, error) {
+	if scope.Type == "" {
+		return f.roles[member], nil
+	}
+	var out []string
+	for _, sr := range f.scoped[member] {
+		if sr.ScopeType == scope.Type && sr.ScopeID == scope.ID {
+			out = append(out, sr.Role)
+		}
+	}
+	return out, nil
 }
-func (f *fakeStore) AssignRole(_ context.Context, _, member uuid.UUID, role string) error {
-	f.roles[member] = append(f.roles[member], role)
+
+func (f *fakeStore) ScopedRolesOf(
+	_ context.Context,
+	_, member uuid.UUID,
+) ([]permission.ScopedRole, error) {
+	return f.scoped[member], nil
+}
+
+func (f *fakeStore) AssignRole(
+	_ context.Context,
+	_, member uuid.UUID,
+	scope permission.ScopeRef,
+	role string,
+) error {
+	if scope.Type == "" {
+		f.roles[member] = append(f.roles[member], role)
+		return nil
+	}
+	f.scoped[member] = append(f.scoped[member], permission.ScopedRole{
+		Role:      role,
+		ScopeType: scope.Type,
+		ScopeID:   scope.ID,
+	})
 	return nil
 }
-func (f *fakeStore) RevokeRole(_ context.Context, _, member uuid.UUID, role string) error {
-	f.roles[member] = slices.DeleteFunc(f.roles[member], func(r string) bool { return r == role })
+
+func (f *fakeStore) RevokeRole(
+	_ context.Context,
+	_, member uuid.UUID,
+	scope permission.ScopeRef,
+	role string,
+) error {
+	if scope.Type == "" {
+		f.roles[member] = slices.DeleteFunc(
+			f.roles[member],
+			func(r string) bool { return r == role },
+		)
+		return nil
+	}
+	f.scoped[member] = slices.DeleteFunc(f.scoped[member], func(sr permission.ScopedRole) bool {
+		return sr.Role == role && sr.ScopeType == scope.Type && sr.ScopeID == scope.ID
+	})
 	return nil
 }
 
@@ -304,6 +361,7 @@ func newWorld() *world {
 		},
 		members:    map[uuid.UUID]*identity.Member{},
 		roles:      map[uuid.UUID][]string{},
+		scoped:     map[uuid.UUID][]permission.ScopedRole{},
 		challenges: map[string]*identity.Challenge{},
 	}
 	cfg := config.Unloaded(nil)
@@ -660,4 +718,95 @@ func TestRenewHonoursTheAbsoluteCap(t *testing.T) {
 		UserID:   "y",
 	}, w.now)
 	assert.False(t, ok, "not ids")
+}
+
+func TestAScopedConnectionHoldsItsRolesInsideItsScope(t *testing.T) {
+	w := newWorld()
+	c := context.Background()
+	w.store.domainOK = true
+	account := permission.ScopeRef{
+		Type: "account",
+		ID:   "a1",
+	}
+	conn := &sso.Connection{
+		ID:        uuid.New(),
+		Protocol:  sso.ProviderOIDC,
+		ScopeType: account.Type,
+		ScopeID:   account.ID,
+		Oidc: &sso.OidcConfig{
+			DefaultRole: "viewer",
+			RoleClaim:   "groups",
+			RoleMap:     map[string]string{"soc": "analyst"},
+		},
+	}
+
+	// A new person gets the default role inside the scope, none across the workspace.
+	_, err := w.svc.FinishSSO(c, w.tenantA, conn, &sso.VerifiedIdentity{
+		Email:           "new@acme.io",
+		EmailVerified:   true,
+		ExternalSubject: "sub-new",
+		Roles:           []string{"soc"},
+	}, browser)
+	require.NoError(t, err)
+	var created uuid.UUID
+	for id, m := range w.store.members {
+		if m.Email == "new@acme.io" {
+			created = id
+		}
+	}
+	assert.Empty(t, w.store.roles[created])
+	inScope, err := w.store.RolesOf(c, w.tenantA, created, account)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"viewer", "analyst"}, inScope,
+		"the mapped roles are synced inside the scope too")
+
+	// An existing member with access beyond the scope is not taken over.
+	wide := &identity.Member{
+		ID:        uuid.New(),
+		AccountID: uuid.New(),
+		Email:     "boss@acme.io",
+		Status:    identity.StatusActive,
+	}
+	w.store.members[wide.ID] = wide
+	w.store.roles[wide.ID] = []string{"admin"}
+	_, err = w.svc.FinishSSO(c, w.tenantA, conn, &sso.VerifiedIdentity{
+		Email:           "boss@acme.io",
+		EmailVerified:   true,
+		ExternalSubject: "sub-boss",
+	}, browser)
+	assert.Equal(t, http.StatusForbidden, statusOf(err), "a tenant-wide role")
+
+	other := &identity.Member{
+		ID:        uuid.New(),
+		AccountID: uuid.New(),
+		Email:     "other@acme.io",
+		Status:    identity.StatusActive,
+	}
+	w.store.members[other.ID] = other
+	w.store.scoped[other.ID] = []permission.ScopedRole{{
+		Role:      "viewer",
+		ScopeType: "account",
+		ScopeID:   "a2",
+	}}
+	_, err = w.svc.FinishSSO(c, w.tenantA, conn, &sso.VerifiedIdentity{
+		Email:           "other@acme.io",
+		EmailVerified:   true,
+		ExternalSubject: "sub-other",
+	}, browser)
+	assert.Equal(t, http.StatusForbidden, statusOf(err), "a role in another scope")
+	assert.Empty(t, w.store.linked)
+
+	// A member whose access is all inside the scope is linked.
+	w.store.scoped[other.ID] = []permission.ScopedRole{{
+		Role:      "viewer",
+		ScopeType: "account",
+		ScopeID:   "a1",
+	}}
+	_, err = w.svc.FinishSSO(c, w.tenantA, conn, &sso.VerifiedIdentity{
+		Email:           "other@acme.io",
+		EmailVerified:   true,
+		ExternalSubject: "sub-other",
+	}, browser)
+	require.NoError(t, err)
+	assert.Equal(t, []string{other.ID.String() + "=sub-other"}, w.store.linked)
 }

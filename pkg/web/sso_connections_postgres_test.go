@@ -18,6 +18,8 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
+	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/secrets"
 	"github.com/metap-org/metap/pkg/testkit"
 )
@@ -343,5 +345,160 @@ func TestConnectionsAPIEnforcesByDomain(t *testing.T) {
 	res.Body.Close()
 	res = doRequest(t, "GET", base+"/admin/sso/connections/"+id, token, nil)
 	assert.Equal(t, 404, res.StatusCode)
+	res.Body.Close()
+}
+
+// A connection of a scope signs a new person in with roles inside that scope only, and does not take
+// over a member whose access reaches beyond it.
+func TestAScopedConnectionGivesRolesInsideItsScope(t *testing.T) {
+	okta, entra := startMockIdP(t), startMockIdP(t)
+	state, base, tenant, _, pool := setupSSOTenant(t, okta, nil)
+	ctx := context.Background()
+	ref := secrets.TenantCredentialRef(tenant, uuid.New())
+	require.NoError(t, state.Router.Secrets().PutSecret(ctx, ref, "shh"))
+	id, err := sso.SaveConnection(ctx, pool, &sso.Connection{
+		Name:      "Account A1",
+		Protocol:  sso.ProviderOIDC,
+		Enabled:   true,
+		ScopeType: "account",
+		ScopeID:   "a1",
+		Oidc: &sso.OidcConfig{
+			IssuerURL:       entra.srv.URL,
+			ClientID:        "client-1",
+			ClientSecretRef: ref,
+			Scopes:          []string{"openid", "email"},
+			DefaultRole:     "viewer",
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, sso.SyncDomains(ctx, pool, id, []string{"beta.io"}))
+	verifyTestDomain(t, pool, tenant, "beta.io")
+
+	entra.signIn("ann@beta.io", "sub-ann")
+	cb := connectionLogin(t, base, id)
+	if cb.StatusCode != 302 {
+		b, _ := io.ReadAll(cb.Body)
+		require.Failf(t, "callback", "%d %s", cb.StatusCode, b)
+	}
+	cb.Body.Close()
+	ann, err := identity.FindLinkedMember(ctx, pool, tenant, id, "sub-ann")
+	require.NoError(t, err)
+	require.NotNil(t, ann)
+	assert.Empty(t, rolesOf(t, pool, tenant, ann.ID), "no role across the workspace")
+	scoped, err := rolestore.ScopedRolesForUser(ctx, pool, tenant, ann.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []permission.ScopedRole{{
+		Role:      "viewer",
+		ScopeType: "account",
+		ScopeID:   "a1",
+	}}, scoped)
+
+	boss, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+		TenantID: tenant,
+		Email:    "boss@beta.io",
+		Password: "Member-Passw0rd!",
+	})
+	require.NoError(t, err)
+	require.NoError(t, rolestore.AssignRole(ctx, pool, tenant, boss.ID, "admin", nil))
+	entra.signIn("boss@beta.io", "sub-boss")
+	cb = connectionLogin(t, base, id)
+	assert.Equal(t, 403, cb.StatusCode, "a workspace admin is not taken over by a scope's provider")
+	cb.Body.Close()
+	linked, err := identity.FindLinkedMember(ctx, pool, tenant, id, "sub-boss")
+	require.NoError(t, err)
+	assert.Nil(t, linked)
+}
+
+// The admin of a scope manages that scope's connections through the API, and sees no other.
+func TestAScopeAdminUsesTheConnectionsAPI(t *testing.T) {
+	idp := startMockIdP(t)
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	tenant := uuid.New()
+	state, _ := newTestState(t, pool, httpTestEntity())
+	state.Identity = &admin.IdentityConfig{
+		Shared:    pool,
+		Router:    state.Router,
+		Audit:     audit.NewPostgresStore(pool),
+		PublicURL: "http://portal.test",
+	}
+	base := startTestServerWithPublicURL(t, state)
+	member := func(email string) *identity.Member {
+		m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+			TenantID: tenant,
+			Email:    email,
+			Password: "Member-Passw0rd!",
+		})
+		require.NoError(t, err)
+		return m
+	}
+	owner := member("owner@acme.io")
+	require.NoError(t, identity.SetOwner(ctx, pool, tenant, owner.ID))
+	testkit.SeedRole(t, pool, tenant, owner.ID, "admin")
+	alice := member("alice@acme.io")
+	require.NoError(
+		t,
+		rolestore.AssignScopedRole(ctx, pool, tenant, alice.ID, permission.ScopedRole{
+			Role:      "admin",
+			ScopeType: "account",
+			ScopeID:   "a1",
+		}, nil),
+	)
+	tokenOf := func(email string) string {
+		res := doRequest(t, "POST", base+"/auth/login", "", map[string]any{
+			"email":    email,
+			"password": "Member-Passw0rd!",
+			"tenantId": tenant.String(),
+		})
+		require.Equal(t, 200, res.StatusCode)
+		return decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
+	}
+	ownerToken, aliceToken := tokenOf("owner@acme.io"), tokenOf("alice@acme.io")
+	create := func(token string, body map[string]any) (int, map[string]any) {
+		body["protocol"], body["enabled"] = "oidc", true
+		body["oidc"] = map[string]any{
+			"issuerUrl":    idp.srv.URL,
+			"clientId":     "client-1",
+			"clientSecret": "shh",
+		}
+		res := doRequest(t, "POST", base+"/admin/sso/connections", token, body)
+		return res.StatusCode, decodeJSON(t, res)
+	}
+
+	code, wide := create(ownerToken, map[string]any{"name": "Workspace"})
+	require.Equal(t, 200, code, "%v", wide)
+	code, _ = create(aliceToken, map[string]any{"name": "Mine, wide"})
+	assert.Equal(t, 403, code, "not a connection of the whole workspace")
+	code, mine := create(aliceToken, map[string]any{
+		"name":      "A1",
+		"scopeType": "account",
+		"scopeId":   "a1",
+	})
+	require.Equal(t, 200, code, "%v", mine)
+	assert.Equal(t, "a1", mine["scopeId"])
+
+	res := doRequest(t, "GET", base+"/admin/sso/connections", aliceToken, nil)
+	require.Equal(t, 200, res.StatusCode)
+	list := decodeJSON(t, res)["connections"].([]any)
+	require.Len(t, list, 1)
+	assert.Equal(t, mine["id"], list[0].(map[string]any)["id"])
+	res = doRequest(t, "GET", base+"/admin/sso/connections", ownerToken, nil)
+	require.Equal(t, 200, res.StatusCode)
+	assert.Len(t, decodeJSON(t, res)["connections"].([]any), 2)
+
+	res = doRequest(t, "GET", base+"/admin/sso/connections/"+wide["id"].(string), aliceToken, nil)
+	assert.Equal(t, 404, res.StatusCode)
+	res.Body.Close()
+	res = doRequest(t, "POST", base+"/admin/sso/connections/"+mine["id"].(string)+"/domains",
+		aliceToken, map[string]any{"domain": "a1.example"})
+	require.Equal(t, 200, res.StatusCode)
+	res.Body.Close()
+
+	// Everything else of the workspace's administration stays closed to the scope's admin.
+	res = doRequest(t, "GET", base+"/admin/sso", aliceToken, nil)
+	assert.Equal(t, 403, res.StatusCode)
+	res.Body.Close()
+	res = doRequest(t, "GET", base+"/admin/users", aliceToken, nil)
+	assert.Equal(t, 403, res.StatusCode)
 	res.Body.Close()
 }
