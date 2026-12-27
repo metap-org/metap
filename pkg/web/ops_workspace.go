@@ -42,7 +42,9 @@ func registerWorkspaceOperations(api huma.API, state *State, cfg admin.IdentityC
 		),
 	)
 	registerOwnerOperations(api, state, admin.NewOwnerService(cfg))
-	registerSsoOperations(api, state, admin.NewSsoService(cfg))
+	ssoService := admin.NewSsoService(cfg)
+	registerSsoOperations(api, state, ssoService)
+	registerSsoConnectionOperations(api, state, ssoService)
 }
 
 const (
@@ -287,6 +289,154 @@ func registerSsoOperations(api huma.API, state *State, sso *ssoconfig.Service) {
 		opOf("deleteSsoConfig", http.MethodDelete, ssoPath, "Remove single sign-on", "SSO"),
 		func(ctx context.Context, _ *struct{}) (*admin.Empty, error) {
 			return sso.DeleteOidc(ctx, empty)
+		},
+	)
+}
+
+// registerSsoConnectionOperations is the connections API (roadmap 133): one connection per identity
+// provider, each with its own domains.
+func registerSsoConnectionOperations(api huma.API, state *State, sso *ssoconfig.Service) {
+	const (
+		tag        = "SSO"
+		connPath   = "/admin/sso/connections"
+		onePath    = connPath + "/{id}"
+		domainPath = onePath + "/domains/{domain}"
+	)
+	type domainIn struct {
+		ID     string `path:"id"`
+		Domain string `path:"domain"`
+	}
+	one := func(in *idPath) *ssoconfig.ConnectionIDRequest {
+		return &ssoconfig.ConnectionIDRequest{Id: in.ID}
+	}
+	domain := func(in *domainIn) *ssoconfig.ConnectionDomainRequest {
+		return &ssoconfig.ConnectionDomainRequest{
+			Id:     in.ID,
+			Domain: in.Domain,
+		}
+	}
+
+	adminOp(
+		api,
+		state,
+		opOf("listSsoConnections", http.MethodGet, connPath, "The single sign-on connections", tag),
+		func(ctx context.Context, _ *struct{}) (*ssoconfig.ListSsoConnectionsResponse, error) {
+			return sso.ListConnections(ctx, &admin.Empty{})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"createSsoConnection",
+			http.MethodPost,
+			connPath,
+			"Connect an identity provider",
+			tag,
+		),
+		func(
+			ctx context.Context,
+			in *bodyIn[ssoconfig.SaveSsoConnectionRequest],
+		) (*ssoconfig.SsoConnection, error) {
+			return sso.CreateConnection(ctx, &in.Body)
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf("getSsoConnection", http.MethodGet, onePath, "One single sign-on connection", tag),
+		func(ctx context.Context, in *idPath) (*ssoconfig.SsoConnection, error) {
+			return sso.GetConnection(ctx, one(in))
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"updateSsoConnection",
+			http.MethodPut,
+			onePath,
+			"Replace a connection's settings",
+			tag,
+		),
+		func(
+			ctx context.Context,
+			in *idBodyIn[ssoconfig.SaveSsoConnectionRequest],
+		) (*ssoconfig.SsoConnection, error) {
+			return sso.UpdateConnection(ctx, in.ID, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"deleteSsoConnection",
+			http.MethodDelete,
+			onePath,
+			"Remove a single sign-on connection",
+			tag,
+		),
+		func(ctx context.Context, in *idPath) (*admin.Empty, error) {
+			return sso.DeleteConnection(ctx, one(in))
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"addSsoConnectionDomain",
+			http.MethodPost,
+			onePath+"/domains",
+			"Give a domain to a connection",
+			tag,
+		),
+		func(
+			ctx context.Context,
+			in *idBodyIn[ssoconfig.AddSsoDomainRequest],
+		) (*ssoconfig.SsoConnection, error) {
+			return sso.AddConnectionDomain(ctx, in.ID, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"removeSsoConnectionDomain",
+			http.MethodDelete,
+			domainPath,
+			"Take a domain from a connection",
+			tag,
+		),
+		func(ctx context.Context, in *domainIn) (*admin.Empty, error) {
+			return sso.RemoveConnectionDomain(ctx, domain(in))
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"verifySsoConnectionDomain",
+			http.MethodPost,
+			domainPath+"/verify",
+			"Check the DNS record that proves a connection's domain is owned",
+			tag,
+		),
+		func(ctx context.Context, in *domainIn) (*ssoconfig.SsoConnection, error) {
+			return sso.VerifyConnectionDomain(ctx, domain(in))
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"testSsoConnection",
+			http.MethodPost,
+			onePath+"/test",
+			"Ask the identity provider whether the connection's settings work",
+			tag,
+		),
+		func(ctx context.Context, in *idPath) (*ssoconfig.SsoConnectionTest, error) {
+			return sso.TestConnection(ctx, one(in))
 		},
 	)
 }

@@ -132,6 +132,37 @@ func SaveConnection(ctx context.Context, db DBTX, c *Connection) (uuid.UUID, err
 	return c.ID, nil
 }
 
+// CreateConnection inserts c under c.ID, which the caller chose (so what is stored elsewhere under the
+// id, such as the OIDC client secret, can be named before the row exists).
+func CreateConnection(ctx context.Context, db DBTX, c *Connection) error {
+	if c.ID == uuid.Nil {
+		return errors.New("a new connection needs its id")
+	}
+	cfg, err := c.settings()
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(
+		ctx,
+		`INSERT INTO meta_sso_connections
+		(id, name, protocol, enabled, enforced, config, scope_type, scope_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		c.ID,
+		c.Name,
+		c.Protocol,
+		c.Enabled,
+		c.Enforced,
+		raw,
+		nullable(c.ScopeType),
+		nullable(c.ScopeID),
+	)
+	return err
+}
+
 // ErrNoConnection: no connection has that id (or it is of another protocol).
 var ErrNoConnection = errors.New("no single sign-on connection with that id")
 
@@ -229,10 +260,27 @@ func DeleteConnection(ctx context.Context, db DBTX, id uuid.UUID) error {
 	return err
 }
 
-// SSOEnforced reports whether an enabled connection has turned password sign-in off.
-func SSOEnforced(ctx context.Context, db DBTX, tenant uuid.UUID) (bool, error) {
+// MaxConnections is how many connections one database may hold (roadmap 133, Q5).
+const MaxConnections = 50
+
+// CountConnections is how many connections the database holds, enabled or not.
+func CountConnections(ctx context.Context, db DBTX) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `SELECT count(*) FROM meta_sso_connections`).Scan(&n)
+	return n, err
+}
+
+// SSOEnforcedFor reports whether address may not sign in with a password or a passkey: its domain is
+// proved by an enabled connection that is enforced. Other addresses of the same workspace keep them.
+func SSOEnforcedFor(ctx context.Context, db DBTX, address string) (bool, error) {
+	at := strings.LastIndex(address, "@")
+	if at < 0 {
+		return false, nil
+	}
 	var on bool
-	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_sso_connections
-		WHERE enabled AND enforced)`).Scan(&on)
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meta_sso_connections c
+		JOIN meta_sso_domains d ON d.connection_id = c.id
+		WHERE d.domain = $1 AND d.verified_at IS NOT NULL AND c.enabled AND c.enforced)`,
+		strings.ToLower(strings.TrimSpace(address[at+1:]))).Scan(&on)
 	return on, err
 }

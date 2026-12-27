@@ -199,7 +199,9 @@ type Joining interface {
 // Federation is a tenant's single sign-on: its connections (one per identity provider), the state a
 // sign-in carries, and the members a connection's subject maps to.
 type Federation interface {
-	SSOEnforced(ctx context.Context, tenant uuid.UUID) (bool, error)
+	// SSOEnforcedFor reports whether the member's address is in a domain an enforced connection proved:
+	// then a password or a passkey does not sign them in.
+	SSOEnforcedFor(ctx context.Context, tenant, member uuid.UUID) (bool, error)
 	// ConnectionForDomain is the enabled connection that has proved it owns domain (nil: none).
 	ConnectionForDomain(ctx context.Context, domain string) (*sso.Connection, error)
 	// Connection is the connection with that id, enabled or not (nil: none).
@@ -504,10 +506,11 @@ func (s *Service) LoginAfterPassword(
 	return s.proceed(ctx, ident, m, c, s.now())
 }
 
-// RequirePasswordAllowed refuses a password sign-in (or tenant switch) into a tenant that enforces
-// SSO, unless the member is the tenant's owner: the way back in when the identity provider is broken.
+// RequirePasswordAllowed refuses a password (or passkey) sign-in of a member whose address is in a
+// domain an enforced connection proved, unless the member is the tenant's owner: the way back in when
+// the identity provider is broken. Members with other addresses keep their password.
 func (s *Service) RequirePasswordAllowed(ctx context.Context, m identity.Membership) error {
-	enforced, err := s.repo.SSOEnforced(ctx, m.TenantID)
+	enforced, err := s.repo.SSOEnforcedFor(ctx, m.TenantID, m.MemberID)
 	if err != nil {
 		return err
 	}
@@ -524,7 +527,7 @@ func (s *Service) RequirePasswordAllowed(ctx context.Context, m identity.Members
 	return serviceErr(
 		http.StatusForbidden,
 		errcode.SSORequired,
-		"This workspace signs in through its identity provider.",
+		"Addresses in this domain sign in through the workspace's identity provider.",
 		nil,
 	)
 }

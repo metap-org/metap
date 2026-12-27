@@ -67,28 +67,6 @@ func (s *PgSSOConfigRepository) Saml(
 	return c.Saml, c.Enabled, nil
 }
 
-func (s *PgSSOConfigRepository) ActiveOidc(
-	ctx context.Context,
-	t uuid.UUID,
-) (*sso.OidcConfig, error) {
-	cfg, on, err := s.Oidc(ctx, t)
-	if !on {
-		return nil, err
-	}
-	return cfg, err
-}
-
-func (s *PgSSOConfigRepository) ActiveSaml(
-	ctx context.Context,
-	t uuid.UUID,
-) (*sso.SamlConfig, error) {
-	cfg, on, err := s.Saml(ctx, t)
-	if !on {
-		return nil, err
-	}
-	return cfg, err
-}
-
 // save writes the protocol's default connection (made on first save) and the domains it owns.
 func (s *PgSSOConfigRepository) save(
 	ctx context.Context,
@@ -185,6 +163,57 @@ func (s *PgSSOConfigRepository) MarkDomainVerified(
 	now time.Time,
 ) (bool, error) {
 	return sso.MarkDomainVerified(ctx, s.db(), domain, now)
+}
+
+func (s *PgSSOConfigRepository) Connections(ctx context.Context) ([]sso.Connection, error) {
+	return sso.ListConnections(ctx, s.db())
+}
+
+func (s *PgSSOConfigRepository) Connection(
+	ctx context.Context,
+	id uuid.UUID,
+) (*sso.Connection, error) {
+	return sso.ConnectionByID(ctx, s.db(), id)
+}
+
+func (s *PgSSOConfigRepository) CountConnections(ctx context.Context) (int, error) {
+	return sso.CountConnections(ctx, s.db())
+}
+
+func (s *PgSSOConfigRepository) CreateConnection(ctx context.Context, c *sso.Connection) error {
+	return sso.CreateConnection(ctx, s.db(), c)
+}
+
+func (s *PgSSOConfigRepository) UpdateConnection(ctx context.Context, c *sso.Connection) error {
+	_, err := sso.SaveConnection(ctx, s.db(), c)
+	return err
+}
+
+func (s *PgSSOConfigRepository) DeleteConnection(ctx context.Context, id uuid.UUID) error {
+	return sso.DeleteConnection(ctx, s.db(), id)
+}
+
+func (s *PgSSOConfigRepository) DomainsOf(
+	ctx context.Context,
+	connection uuid.UUID,
+) ([]sso.SSODomain, error) {
+	return sso.DomainsOf(ctx, s.db(), connection)
+}
+
+func (s *PgSSOConfigRepository) AddDomain(
+	ctx context.Context,
+	connection uuid.UUID,
+	domain string,
+) error {
+	return sso.AddDomain(ctx, s.db(), connection, domain)
+}
+
+func (s *PgSSOConfigRepository) ReleaseDomain(
+	ctx context.Context,
+	connection uuid.UUID,
+	domain string,
+) (bool, error) {
+	return sso.ReleaseDomain(ctx, s.db(), connection, domain)
 }
 
 // NetProvider reaches the identity provider over the network.

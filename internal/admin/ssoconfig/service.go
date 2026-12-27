@@ -7,7 +7,6 @@ package ssoconfig
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -27,12 +26,10 @@ import (
 type SSOConfigRepository interface {
 	// KnownRoles is the tenant's role catalog: what a default role or a role mapping may name.
 	KnownRoles(ctx context.Context, tenant uuid.UUID) ([]string, error)
-	// Oidc/Saml are what is saved with whether it is switched on (nil when nothing is saved);
-	// ActiveOidc/ActiveSaml are nil unless it is on.
+	// Oidc/Saml are what is saved with whether it is switched on (nil when nothing is saved): the
+	// default connection of the protocol, which the settings API from before connections acts on.
 	Oidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, bool, error)
 	Saml(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, bool, error)
-	ActiveOidc(ctx context.Context, tenant uuid.UUID) (*sso.OidcConfig, error)
-	ActiveSaml(ctx context.Context, tenant uuid.UUID) (*sso.SamlConfig, error)
 
 	SaveOidc(
 		ctx context.Context,
@@ -61,6 +58,24 @@ type SSOConfigRepository interface {
 		domain string,
 		now time.Time,
 	) (bool, error)
+
+	// The connections API (roadmap 133).
+
+	Connections(ctx context.Context) ([]sso.Connection, error)
+	// Connection is nil when there is none with that id.
+	Connection(ctx context.Context, id uuid.UUID) (*sso.Connection, error)
+	CountConnections(ctx context.Context) (int, error)
+	// CreateConnection stores a new connection under c.ID; UpdateConnection replaces one's settings
+	// (sso.ErrNoConnection when it is gone).
+	CreateConnection(ctx context.Context, c *sso.Connection) error
+	UpdateConnection(ctx context.Context, c *sso.Connection) error
+	// DeleteConnection removes it with the subjects tied to it; its domains stay proved.
+	DeleteConnection(ctx context.Context, id uuid.UUID) error
+	DomainsOf(ctx context.Context, connection uuid.UUID) ([]sso.SSODomain, error)
+	// AddDomain is sso.ErrDomainTaken when another connection owns the domain.
+	AddDomain(ctx context.Context, connection uuid.UUID, domain string) error
+	// ReleaseDomain is false when the connection does not own the domain.
+	ReleaseDomain(ctx context.Context, connection uuid.UUID, domain string) (bool, error)
 }
 
 // Secrets keeps the OIDC client secret (the deployment's secret store).
@@ -235,15 +250,12 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 	if err != nil {
 		return nil, err
 	}
-	if other, err := s.repo.ActiveSaml(ctx, c.Tenant); err != nil {
-		return nil, err
-	} else if other != nil && req.Enabled {
-		return nil, bad(
-			"SAML single sign-on is on for this workspace: turn it off before enabling OpenID Connect.",
-		)
-	}
 
+	before, _, _ := s.repo.Oidc(ctx, c.Tenant)
 	ref := secrets.TenantSecretRef(c.Tenant, SecretKey)
+	if before != nil && before.ClientSecretRef != "" {
+		ref = before.ClientSecretRef // a connection made through the connections API has its own
+	}
 	secret := req.ClientSecret
 	if secret == "" {
 		existing, err := s.secrets.GetSecret(ctx, ref)
@@ -275,7 +287,6 @@ func (s *Service) SetOidc(ctx context.Context, req *SetSsoConfigRequest) (*SsoCo
 			"The identity provider could not be reached or is not an OpenID Connect issuer.",
 		)
 	}
-	before, _, _ := s.repo.Oidc(ctx, c.Tenant)
 	if req.ClientSecret != "" {
 		if err := s.secrets.PutSecret(ctx, ref, req.ClientSecret); err != nil {
 			return nil, kernel.Err(http.StatusConflict, errcode.Forbidden, err.Error())
@@ -316,6 +327,10 @@ func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 	if err != nil {
 		return nil, err
 	}
+	ref := secrets.TenantSecretRef(c.Tenant, SecretKey)
+	if before, _, _ := s.repo.Oidc(ctx, c.Tenant); before != nil && before.ClientSecretRef != "" {
+		ref = before.ClientSecretRef
+	}
 	// Removing an enforced configuration is how the owner (or an admin) restores password sign-in.
 	err = s.journal.Change(
 		ctx,
@@ -330,7 +345,7 @@ func (s *Service) DeleteOidc(ctx context.Context, _ *kernel.Empty) (*kernel.Empt
 	if err != nil {
 		return nil, err
 	}
-	_ = s.secrets.DeleteSecret(ctx, secrets.TenantSecretRef(c.Tenant, SecretKey))
+	_ = s.secrets.DeleteSecret(ctx, ref)
 	return &kernel.Empty{}, nil
 }
 
@@ -362,41 +377,9 @@ func (s *Service) VerifyDomain(
 			"That domain is not in this workspace's single sign-on settings.",
 		)
 	}
-	notYet := kernel.Err(
-		http.StatusConflict,
-		errcode.DomainNotVerified,
-		"The record "+found.VerifyHost()+" was not found with the expected value yet. DNS changes can take a while; try again shortly.",
-	)
 	// A domain already proved stays proved: nothing changes and nothing is recorded.
 	if found.VerifiedAt == nil {
-		// DNS is asked before the transaction opens; the proof and its audit entry are then one change.
-		if !s.repo.DomainPublished(ctx, *found) {
-			return nil, notYet
-		}
-		err = s.journal.Change(
-			ctx,
-			c,
-			AuditEntity,
-			c.Tenant,
-			audit.ActionUpdate,
-			func(ctx context.Context) (map[string][2]any, error) {
-				ok, err := s.repo.MarkDomainVerified(ctx, c.Tenant, domain, s.journal.Now())
-				switch {
-				case errors.Is(err, sso.ErrDomainClaimed):
-					return nil, kernel.Err(
-						http.StatusConflict,
-						errcode.UniqueViolation,
-						"Another workspace has already verified this domain.",
-					)
-				case err != nil:
-					return nil, err
-				case !ok:
-					return nil, notYet
-				}
-				return map[string][2]any{"verifiedDomain": {nil, domain}}, nil
-			},
-		)
-		if err != nil {
+		if err := s.markVerified(ctx, c, c.Tenant, *found); err != nil {
 			return nil, err
 		}
 	}
@@ -422,13 +405,6 @@ func (s *Service) SetSaml(ctx context.Context, req *SetSamlConfigRequest) (*Saml
 	})
 	if err != nil {
 		return nil, err
-	}
-	if other, err := s.repo.ActiveOidc(ctx, c.Tenant); err != nil {
-		return nil, err
-	} else if other != nil && req.Enabled {
-		return nil, bad(
-			"OpenID Connect single sign-on is on for this workspace: turn it off before enabling SAML.",
-		)
 	}
 
 	before, _, _ := s.repo.Saml(ctx, c.Tenant)

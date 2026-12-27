@@ -256,3 +256,101 @@ func checkRoleMap(in map[string]string, roleClaim string) (map[string]string, er
 	}
 	return roleMap, nil
 }
+
+// checkConnectionName is the trimmed name, or the 400 for a missing or long one. Pure.
+func checkConnectionName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 100 {
+		return "", bad("`name` is required, at most 100 characters.")
+	}
+	return name, nil
+}
+
+// checkConnectionProtocol is the protocol a save is for: req's, which must match the stored one (current
+// "" when creating), with the settings block of that protocol and not the other's. Pure.
+func checkConnectionProtocol(req *SaveSsoConnectionRequest, current string) (string, error) {
+	protocol := strings.TrimSpace(req.Protocol)
+	if protocol == "" {
+		protocol = current
+	}
+	if current != "" && protocol != current {
+		return "", bad("A connection's `protocol` cannot change; create another connection.")
+	}
+	switch protocol {
+	case sso.ProviderOIDC:
+		if req.Oidc == nil || req.Saml != nil {
+			return "", bad("An OpenID Connect connection takes `oidc` settings, not `saml`.")
+		}
+	case sso.ProviderSAML:
+		if req.Saml == nil || req.Oidc != nil {
+			return "", bad("A SAML connection takes `saml` settings, not `oidc`.")
+		}
+	default:
+		return "", bad("`protocol` is `oidc` or `saml`.")
+	}
+	return protocol, nil
+}
+
+// checkDomain is the domain in lower case, or the 400 for one that is not an email domain. Pure.
+func checkDomain(domain string) (string, error) {
+	d, err := checkDomains([]string{domain})
+	if err != nil {
+		return "", err
+	}
+	return d[0], nil
+}
+
+// connectionView is the connection as the API shows it. Pure.
+func connectionView(
+	publicURL string,
+	tenant uuid.UUID,
+	c *sso.Connection,
+	hasSecret bool,
+	domains []sso.SSODomain,
+) *SsoConnection {
+	out := &SsoConnection{
+		Id:                c.ID.String(),
+		Name:              c.Name,
+		Protocol:          c.Protocol,
+		Enabled:           c.Enabled,
+		Enforced:          c.Enforced,
+		ScopeType:         c.ScopeType,
+		ScopeId:           c.ScopeID,
+		DefaultRole:       c.DefaultRole(),
+		PostLoginRedirect: c.PostLoginRedirect(),
+		RoleMap:           map[string]string{},
+		Domains:           domainsView(domains),
+	}
+	mapping := c.Mapping()
+	out.RoleClaim = mapping.Claim
+	for k, v := range mapping.Map {
+		out.RoleMap[k] = v
+	}
+	switch {
+	case c.Oidc != nil:
+		out.Oidc = &SsoConnectionOidc{
+			IssuerUrl:       c.Oidc.IssuerURL,
+			ClientId:        c.Oidc.ClientID,
+			HasClientSecret: hasSecret,
+			Scopes:          c.Oidc.Scopes,
+			RedirectUri:     callbackURL(publicURL),
+		}
+	case c.Saml != nil:
+		urls := c.SamlURLs(publicURL, tenant)
+		out.Saml = &SsoConnectionSaml{
+			IdpMetadataUrl: c.Saml.IdpMetadataURL,
+			EmailAttribute: c.Saml.EmailAttribute,
+			NameIdFormat:   c.Saml.NameIDFormat,
+			EntityId:       urls.EntityID,
+			AcsUrl:         urls.ACS,
+			MetadataUrl:    urls.Metadata,
+		}
+		if out.Saml.NameIdFormat == "" {
+			out.Saml.NameIdFormat = sso.NameIDEmail
+		}
+		if md, err := sso.ParseIdpMetadata([]byte(c.Saml.IdpMetadataXML)); err == nil {
+			out.Saml.IdpEntityId, out.Saml.IdpSsoUrl = md.EntityID, md.RedirectURL
+		}
+	}
+	return out
+}

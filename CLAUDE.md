@@ -173,7 +173,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
     subject is tied to a member per connection (`meta_user_identities`, `identity.FindLinkedMember`), never by `meta_users.external_subject`
     (that column now serves service accounts and OAuth2 principals only). A provider's say-so about an address counts only for a domain its
     own connection proved. The routes and `/admin/sso` from before connections act on the oldest tenant-wide connection of each protocol
-    until v2. "Enforced" leaves the owner password sign-in. A passkey (`passwordless` key, user verified) signs in with no password and no second step; SSO enforced closes it like the password (`auth.passkeyLoginEnabled`, `auth.webauthnEnabled`). Never build a session by hand.
+    until v2. "Enforced" is per connection and refuses the password and passkey of addresses in its verified domains only (`sso.SSOEnforcedFor`); the owner keeps password sign-in. Connections are managed at `/admin/sso/connections*`. A passkey (`passwordless` key, user verified) signs in with no password and no second step; SSO enforced closes it like the password (`auth.passkeyLoginEnabled`, `auth.webauthnEnabled`). Never build a session by hand.
   - *Roles scoped to a resource set.* Access is the OR of role groups (tenant-wide plus one per scoped role set); evaluate record
     policies per group, never with the union of every role a user holds (`TestScopedRoleDoesNotLeakAcrossScopes`). Use
     `snapshot.CanAccessRecord`, `PlanAccess` + `query.WithAccessPlan`, `CanCreateInScope`. A scoped `admin` is not a tenant admin.

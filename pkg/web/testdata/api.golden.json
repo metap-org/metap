@@ -1,6 +1,15 @@
 {
   "components": {
     "schemas": {
+      "AddSsoDomainRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ApiError": {
         "additionalProperties": false,
         "type": "object"
@@ -580,6 +589,21 @@
         "required": [
           "sessions"
         ],
+        "type": "object"
+      },
+      "ListSsoConnectionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/SsoConnection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "ListSupportGrantsResponse": {
@@ -1180,6 +1204,87 @@
         },
         "type": "object"
       },
+      "SaveSsoConnectionOidc": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": "string"
+          },
+          "issuerUrl": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SaveSsoConnectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultRole": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enforced": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oidc": {
+            "$ref": "#/components/schemas/SaveSsoConnectionOidc"
+          },
+          "postLoginRedirect": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "roleClaim": {
+            "type": "string"
+          },
+          "roleMap": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "saml": {
+            "$ref": "#/components/schemas/SaveSsoConnectionSaml"
+          }
+        },
+        "type": "object"
+      },
+      "SaveSsoConnectionSaml": {
+        "additionalProperties": false,
+        "properties": {
+          "emailAttribute": {
+            "type": "string"
+          },
+          "idpMetadataUrl": {
+            "type": "string"
+          },
+          "idpMetadataXml": {
+            "type": "string"
+          },
+          "nameIdFormat": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ScopeMember": {
         "additionalProperties": false,
         "properties": {
@@ -1482,6 +1587,132 @@
               "array",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "SsoConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultRole": {
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/SsoDomain"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enforced": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "oidc": {
+            "$ref": "#/components/schemas/SsoConnectionOidc"
+          },
+          "postLoginRedirect": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "roleClaim": {
+            "type": "string"
+          },
+          "roleMap": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "saml": {
+            "$ref": "#/components/schemas/SsoConnectionSaml"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SsoConnectionOidc": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "hasClientSecret": {
+            "type": "boolean"
+          },
+          "issuerUrl": {
+            "type": "string"
+          },
+          "redirectUri": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SsoConnectionSaml": {
+        "additionalProperties": false,
+        "properties": {
+          "acsUrl": {
+            "type": "string"
+          },
+          "emailAttribute": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "idpEntityId": {
+            "type": "string"
+          },
+          "idpMetadataUrl": {
+            "type": "string"
+          },
+          "idpSsoUrl": {
+            "type": "string"
+          },
+          "metadataUrl": {
+            "type": "string"
+          },
+          "nameIdFormat": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SsoConnectionTest": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -3334,6 +3565,381 @@
           }
         },
         "summary": "Set up single sign-on",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections": {
+      "get": {
+        "operationId": "listSsoConnections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSsoConnectionsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The single sign-on connections",
+        "tags": [
+          "SSO"
+        ]
+      },
+      "post": {
+        "operationId": "createSsoConnection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSsoConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Connect an identity provider",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections/{id}": {
+      "delete": {
+        "operationId": "deleteSsoConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a single sign-on connection",
+        "tags": [
+          "SSO"
+        ]
+      },
+      "get": {
+        "operationId": "getSsoConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One single sign-on connection",
+        "tags": [
+          "SSO"
+        ]
+      },
+      "put": {
+        "operationId": "updateSsoConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSsoConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace a connection's settings",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections/{id}/domains": {
+      "post": {
+        "operationId": "addSsoConnectionDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSsoDomainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a domain to a connection",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections/{id}/domains/{domain}": {
+      "delete": {
+        "operationId": "removeSsoConnectionDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take a domain from a connection",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections/{id}/domains/{domain}/verify": {
+      "post": {
+        "operationId": "verifySsoConnectionDomain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check the DNS record that proves a connection's domain is owned",
+        "tags": [
+          "SSO"
+        ]
+      }
+    },
+    "/admin/sso/connections/{id}/test": {
+      "post": {
+        "operationId": "testSsoConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoConnectionTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask the identity provider whether the connection's settings work",
         "tags": [
           "SSO"
         ]

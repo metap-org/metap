@@ -51,6 +51,46 @@ func SyncDomains(ctx context.Context, db DBTX, connection uuid.UUID, domains []s
 	return err
 }
 
+// ErrDomainTaken: another connection of the workspace owns the domain.
+var ErrDomainTaken = errors.New("another connection owns this domain")
+
+// AddDomain gives the domain to the connection: a new one gets a pending row with a fresh token, one no
+// connection owns (released earlier) comes back with its proof, and one another connection owns is
+// ErrDomainTaken (it is removed there first). Adding a domain the connection owns changes nothing.
+func AddDomain(ctx context.Context, db DBTX, connection uuid.UUID, domain string) error {
+	var owner *uuid.UUID
+	err := db.QueryRow(ctx, `INSERT INTO meta_sso_domains (domain, token, connection_id)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (domain) DO UPDATE SET connection_id = coalesce(
+			meta_sso_domains.connection_id, EXCLUDED.connection_id)
+		RETURNING connection_id`,
+		strings.ToLower(strings.TrimSpace(domain)), generateRandomToken(), connection).Scan(&owner)
+	if err != nil {
+		return err
+	}
+	if owner == nil || *owner != connection {
+		return ErrDomainTaken
+	}
+	return nil
+}
+
+// ReleaseDomain takes the domain from the connection. It stays proved, owned by nobody, so naming it
+// again needs no new proof. False when the connection does not own it.
+func ReleaseDomain(
+	ctx context.Context,
+	db DBTX,
+	connection uuid.UUID,
+	domain string,
+) (bool, error) {
+	tag, err := db.Exec(ctx, `UPDATE meta_sso_domains SET connection_id = NULL
+		WHERE domain = $1 AND connection_id = $2`,
+		strings.ToLower(strings.TrimSpace(domain)), connection)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // DomainsOf lists the domains the connections own, oldest first.
 func DomainsOf(ctx context.Context, db DBTX, connections ...uuid.UUID) ([]SSODomain, error) {
 	rows, err := db.Query(

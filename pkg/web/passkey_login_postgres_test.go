@@ -273,9 +273,10 @@ func TestAPasskeyIsRefusedWhereSSOIsEnforced(t *testing.T) {
 	saveOidc(t, w.pool, &sso.OidcConfig{
 		IssuerURL:    "https://idp.example.com",
 		ClientID:     "metap",
-		EmailDomains: []string{"example.com"},
+		EmailDomains: []string{domainOf(w.email)},
 		Enforced:     true,
 	}, true)
+	verifyTestDomain(t, w.pool, w.tenant, domainOf(w.email))
 	status, out := w.server(t, nil).signIn(w.key, nil)
 	assert.Equal(t, 403, status, "%v", out)
 	assert.Equal(t, "sso_required", out["error"].(map[string]any)["code"])

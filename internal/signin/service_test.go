@@ -82,8 +82,9 @@ func (f *fakeStore) AccountOf(_ context.Context, _, member uuid.UUID) (uuid.UUID
 }
 func (f *fakeStore) OwnerID(context.Context, uuid.UUID) (uuid.UUID, error) { return f.owner, nil }
 
-func (f *fakeStore) SSOEnforced(
+func (f *fakeStore) SSOEnforcedFor(
 	context.Context,
+	uuid.UUID,
 	uuid.UUID,
 ) (bool, error) {
 	return f.enforced, nil

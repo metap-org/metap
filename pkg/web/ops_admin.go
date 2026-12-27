@@ -157,6 +157,15 @@ var operationAccess = map[string]access.Level{
 	"deleteSamlConfig":            access.Admin,         // DELETE "/admin/sso/saml"
 	"verifySsoDomain":             access.Durable,       // POST "/admin/sso/domains/{domain}/verify"
 	"deleteSsoConfig":             access.Admin,         // DELETE "/admin/sso"
+	"listSsoConnections":          access.Admin,         // GET "/admin/sso/connections"
+	"createSsoConnection":         access.Durable,       // POST "/admin/sso/connections"
+	"getSsoConnection":            access.Admin,         // GET "/admin/sso/connections/{id}"
+	"updateSsoConnection":         access.Durable,       // PUT "/admin/sso/connections/{id}"
+	"deleteSsoConnection":         access.Admin,         // DELETE "/admin/sso/connections/{id}"
+	"addSsoConnectionDomain":      access.Durable,       // POST ".../{id}/domains"
+	"removeSsoConnectionDomain":   access.Admin,         // DELETE ".../{id}/domains/{domain}"
+	"verifySsoConnectionDomain":   access.Durable,       // POST ".../{id}/domains/{domain}/verify"
+	"testSsoConnection":           access.Admin,         // POST ".../{id}/test"
 }
 
 // AdminOperationAccess lists each administrative operation id with the level it was declared at
