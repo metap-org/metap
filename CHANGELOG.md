@@ -5,6 +5,8 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.6.0] - 2026-12-27
+
 Tương thích với 1.5.x, không có migration.
 
 ### Thêm
