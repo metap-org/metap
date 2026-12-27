@@ -109,10 +109,41 @@ type ScopeMember struct {
 	Email       string `json:"email"       required:"false"`
 	DisplayName string `json:"displayName" required:"false"`
 	Role        string `json:"role"        required:"false"`
+	// "active", "disabled" or "invited".
+	Status string `json:"status" required:"false"`
 }
 
 type ListScopeMembersResponse struct {
 	Members []*ScopeMember `json:"members" required:"false"`
+	// The roles that can be given inside a scope.
+	GrantableRoles []string `json:"grantableRoles" required:"false"`
+}
+
+type AddScopeMemberRequest struct {
+	ScopeType string `json:"scopeType" required:"false"`
+	ScopeId   string `json:"scopeId"   required:"false"`
+	// Someone with no account yet is invited.
+	Email string `json:"email" required:"false"`
+	// Used only when the person is invited.
+	DisplayName string `json:"displayName" required:"false"`
+	Role        string `json:"role"        required:"false"`
+}
+
+type AddScopeMemberResponse struct {
+	// Status "invited": the person has yet to accept the invitation.
+	Member *ScopeMember `json:"member" required:"false"`
+	// Whether an invitation email went out; false for someone who has already joined.
+	EmailSent bool `json:"emailSent" required:"false"`
+	// The invitation link when no email went out, for a workspace admin only: whoever opens it chooses
+	// the password of that address.
+	AcceptUrl string `json:"acceptUrl" required:"false"`
+}
+
+type RemoveScopeMemberRequest struct {
+	UserId    string
+	Role      string
+	ScopeType string
+	ScopeId   string
 }
 
 type ListUserAuditRequest struct {

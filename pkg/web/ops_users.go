@@ -110,6 +110,13 @@ type scopeMembersIn struct {
 	ScopeID   string `query:"scopeId"`
 }
 
+type removeScopeMemberIn struct {
+	UserID    string `path:"userId"`
+	Role      string `path:"role"`
+	ScopeType string `              query:"scopeType"`
+	ScopeID   string `              query:"scopeId"`
+}
+
 func registerUserOperations(api huma.API, state *State, s *users.Service) {
 	registerMemberOperations(api, state, s)
 	registerRoleAssignmentOperations(api, state, s)
@@ -341,6 +348,39 @@ func registerRoleAssignmentOperations(api huma.API, state *State, s *users.Servi
 		),
 		func(ctx context.Context, in *scopeMembersIn) (*users.ListScopeMembersResponse, error) {
 			return s.ListScopeMembers(ctx, &users.ScopeRequest{
+				ScopeType: in.ScopeType,
+				ScopeId:   in.ScopeID,
+			})
+		},
+	)
+	adminOp(
+		api,
+		state,
+		opOf(
+			"addScopeMember",
+			http.MethodPost,
+			"/admin/scope-members",
+			"Give a person a role inside one scope, inviting them if they are new",
+			tag,
+		),
+		func(ctx context.Context, in *bodyIn[users.AddScopeMemberRequest]) (*users.AddScopeMemberResponse, error) {
+			return s.AddScopeMember(ctx, &in.Body)
+		},
+	)
+	adminNoContent(
+		api,
+		state,
+		opOf(
+			"removeScopeMember",
+			http.MethodDelete,
+			"/admin/scope-members/{userId}/{role}",
+			"Take a role inside one scope away",
+			tag,
+		),
+		func(ctx context.Context, in *removeScopeMemberIn) (*admin.Empty, error) {
+			return s.RemoveScopeMember(ctx, &users.RemoveScopeMemberRequest{
+				UserId:    in.UserID,
+				Role:      in.Role,
 				ScopeType: in.ScopeType,
 				ScopeId:   in.ScopeID,
 			})

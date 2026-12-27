@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type fakeStore struct {
 	mfaOff    []uuid.UUID
 	passwords map[uuid.UUID]string
 	removed   []uuid.UUID
+	domains   map[string]permission.ScopeRef
+	linkErr   error
 }
 
 var _ UserRepository = (*fakeStore)(nil)
@@ -67,6 +70,22 @@ func (f *fakeStore) Member(_ context.Context, _, id uuid.UUID) (*identity.Member
 		return &c, nil
 	}
 	return nil, identity.ErrNotFound
+}
+func (f *fakeStore) MemberByEmail(
+	_ context.Context,
+	_ uuid.UUID,
+	email string,
+) (*identity.Member, error) {
+	for _, m := range f.members {
+		if m.Email == email {
+			c := *m
+			return &c, nil
+		}
+	}
+	return nil, identity.ErrNotFound
+}
+func (f *fakeStore) DomainScope(_ context.Context, email string) (permission.ScopeRef, error) {
+	return f.domains[email[strings.LastIndex(email, "@")+1:]], nil
 }
 func (f *fakeStore) Add(_ context.Context, in identity.NewMember) (*identity.Member, bool, error) {
 	for _, m := range f.members {
@@ -131,6 +150,9 @@ func (f *fakeStore) NewInvitation(
 	_ *uuid.UUID,
 	now time.Time,
 ) (string, *identity.Invitation, bool, error) {
+	if f.linkErr != nil {
+		return "", nil, false, f.linkErr
+	}
 	return "tok", &identity.Invitation{
 		ExpiresAt:  now.Add(time.Hour),
 		TenantName: "Acme",
@@ -255,16 +277,27 @@ func (f *fakeStore) ChangeScopedRole(
 }
 func (f *fakeStore) RevokeAll(_ context.Context, _, member uuid.UUID) error {
 	delete(f.roles, member)
+	delete(f.scoped, member)
 	return nil
 }
 
 func (f *fakeStore) ScopeMembers(
-	context.Context,
-	uuid.UUID,
-	string,
-	string,
+	_ context.Context,
+	_ uuid.UUID,
+	scopeType, scopeID string,
 ) ([]rolestore.ScopeMember, error) {
-	return nil, nil
+	var out []rolestore.ScopeMember
+	for id, held := range f.scoped {
+		for _, sr := range held {
+			if sr.ScopeType == scopeType && sr.ScopeID == scopeID {
+				out = append(out, rolestore.ScopeMember{
+					UserID: id,
+					Role:   sr.Role,
+				})
+			}
+		}
+	}
+	return out, nil
 }
 
 type fakeOwners struct{ owner uuid.UUID }

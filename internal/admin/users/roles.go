@@ -1,10 +1,9 @@
-// Roles a user holds, tenant-wide and inside one scope, and who is in a scope.
+// Roles a user holds, tenant-wide and inside one scope.
 
 package users
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/audit"
-	"github.com/metap-org/metap/pkg/kit/errcode"
 	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
@@ -139,36 +137,4 @@ func (s *Service) AssignRole(ctx context.Context, req *RoleRequest) (*User, erro
 
 func (s *Service) RevokeRole(ctx context.Context, req *RoleRequest) (*User, error) {
 	return s.changeRole(ctx, req, false)
-}
-
-// ListScopeMembers answers "who can see this zone": every user holding a role on the scope.
-func (s *Service) ListScopeMembers(
-	ctx context.Context,
-	req *ScopeRequest,
-) (*ListScopeMembersResponse, error) {
-	c, err := s.gate.Admin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := rolestore.ValidateScope(req.ScopeType, req.ScopeId); err != nil {
-		return nil, kernel.Err(http.StatusBadRequest, errcode.ValidationFailed, err.Error())
-	}
-	members, err := s.repo.ScopeMembers(ctx, c.Tenant, req.ScopeType, req.ScopeId)
-	if err != nil {
-		return nil, err
-	}
-	resp := &ListScopeMembersResponse{Members: []*ScopeMember{}}
-	for _, m := range members {
-		mem, err := s.repo.Member(ctx, c.Tenant, m.UserID)
-		if err != nil {
-			continue // removed since: the assignment is stale and shows no one
-		}
-		resp.Members = append(resp.Members, &ScopeMember{
-			UserId:      m.UserID.String(),
-			Email:       mem.Email,
-			DisplayName: mem.DisplayName,
-			Role:        m.Role,
-		})
-	}
-	return resp, nil
 }

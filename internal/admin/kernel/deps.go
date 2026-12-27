@@ -78,10 +78,24 @@ type Config struct {
 	HTTPClient *http.Client
 	// TXTLookup resolves the DNS record that proves a domain is owned; nil uses the system resolver.
 	TXTLookup sso.TXTLookup
+	// ScopeParent is app.Options.ScopeParent; nil means no scope lies inside another.
+	ScopeParent ScopeParentFunc
 }
 
+// ScopeParentFunc is the scope whose admins also administer scope, or the zero ScopeRef for none.
+type ScopeParentFunc func(
+	ctx context.Context,
+	tenant uuid.UUID,
+	scope permission.ScopeRef,
+) (permission.ScopeRef, error)
+
 // Gate is the caller checks of the deployment this Config describes.
-func (c Config) Gate() Gate { return Gate{Shared: c.Shared} }
+func (c Config) Gate() Gate {
+	return Gate{
+		Shared:      c.Shared,
+		ScopeParent: c.ScopeParent,
+	}
+}
 
 // Databases is the databases this Config describes.
 func (c Config) Databases() Databases {
@@ -108,6 +122,8 @@ type Gate struct {
 	// IsSupport says whether a member is a vendor's support session; nil asks Shared. A unit test with
 	// no database sets it.
 	IsSupport SupportCheck
+	// ScopeParent finds the scope another lies in; nil means none does.
+	ScopeParent ScopeParentFunc
 }
 
 // Databases is what a slice's repository reads and writes: the shared identity database and, per
@@ -135,6 +151,24 @@ func (g Gate) ScopeAdmin(ctx context.Context) (Caller, error) { return At(ctx, a
 // refused, as in AdminDurable.
 func (g Gate) ScopeAdminDurable(ctx context.Context) (Caller, error) {
 	return durableAt(ctx, access.ScopeAdmin, g.supportCheck())
+}
+
+// AdminOf refuses a caller who administers neither scope nor the scope it lies in. The answer is the
+// same for a scope that does not exist.
+func (g Gate) AdminOf(ctx context.Context, c Caller, scope permission.ScopeRef) error {
+	if access.AdminOfScope(c.RC, scope.Type, scope.ID) {
+		return nil
+	}
+	if g.ScopeParent != nil {
+		parent, err := g.ScopeParent(ctx, c.Tenant, scope)
+		if err != nil {
+			return err
+		}
+		if access.AdminOfScope(c.RC, parent.Type, parent.ID) {
+			return nil
+		}
+	}
+	return Err(http.StatusForbidden, errcode.Forbidden, "You do not administer this scope.")
 }
 
 func (g Gate) supportCheck() SupportCheck {

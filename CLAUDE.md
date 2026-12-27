@@ -181,6 +181,8 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
     `snapshot.CanAccessRecord`, `PlanAccess` + `query.WithAccessPlan`, `CanCreateInScope`. A scoped `admin` is not a tenant admin.
     A product may replace the scoped roles a caller was assigned with those that count (`app.Options.ScopedRoles`, run per request, never
     cached): checks read `ScopedRoles`, screens read `GrantedScopedRoles`.
+    A scope's admin manages who is in it, and in the scopes lying in it (`app.Options.ScopeParent`), at `/admin/scope-members` only: ask
+    `kernel.Gate.AdminOf`, and never show them an invitation link (whoever opens it owns that address).
   - *Permissions without an entity.* Declare a resource with `permission.DeclareResource`; enforce with `PermissionService.CheckResource`.
   - *Audit.* The chain is tamper-evident: `metadata.audit_entry_hash` is the one definition of the hash (never recompute it in Go) and
     the table is never pruned. Entries go through the outbox in the write's transaction (`audit.Enqueue`) and `audit.Drain` moves them

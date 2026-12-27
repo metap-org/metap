@@ -153,6 +153,17 @@ type Options struct {
 		assigned []permission.ScopedRole,
 	) ([]permission.ScopedRole, error)
 
+	// ScopeParent, if set, says which scope another lies in: the admins of an account may then manage
+	// who holds a role on a group of records in it (/admin/scope-members). The zero ScopeRef means
+	// none, and is the answer for a scope that does not exist. It is asked only about a scope the
+	// caller does not administer directly.
+	ScopeParent func(
+		ctx context.Context,
+		state *web.State,
+		tenant uuid.UUID,
+		scope permission.ScopeRef,
+	) (permission.ScopeRef, error)
+
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
 	// id resolves to it. TENANCY_MODE=single sets it from the environment. It is also what a service
 	// with no Registry gets: metap keeps no tenant registry of its own.
@@ -346,6 +357,15 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	state.Identity = identityConfig(state, auditStore, secretManager)
+	if parent := opts.ScopeParent; parent != nil {
+		state.Identity.ScopeParent = func(
+			ctx context.Context,
+			tenant uuid.UUID,
+			scope permission.ScopeRef,
+		) (permission.ScopeRef, error) {
+			return parent(ctx, state, tenant, scope)
+		}
+	}
 	modules := opts.Modules
 	if modules == nil {
 		modules = DefaultModules()

@@ -29,37 +29,12 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 	if err := s.checkRoles(ctx, c.Tenant, roles); err != nil {
 		return nil, err
 	}
-	invitedBy := c.SelfPtr()
-	var m *identity.Member
-	// The membership and its entry are one change. The roles (the tenant's own database) and the link
-	// come after it; if either fails the member is undone, and the trail says so.
-	err = s.journal.ChangeNew(
-		ctx,
-		c,
-		AuditEntity,
-		audit.ActionCreate,
-		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
-			var err error
-			if m, _, err = s.repo.Add(ctx, identity.NewMember{
-				TenantID:    c.Tenant,
-				Email:       req.Email,
-				DisplayName: req.DisplayName,
-				InvitedBy:   invitedBy,
-				Status:      identity.StatusInvited,
-			}); err != nil {
-				return uuid.Nil, nil, kernel.IdentityErr(err)
-			}
-			return m.ID, map[string][2]any{
-				"email": {nil, m.Email}, "displayName": {nil, m.DisplayName}, "roles": {nil, roles},
-				"status": {nil, identity.StatusInvited},
-			}, nil
-		},
-	)
+	m, err := s.addInvited(ctx, c, req.Email, req.DisplayName, roles)
 	if err != nil {
 		return nil, err
 	}
 	if len(roles) > 0 {
-		if err := s.repo.Grant(ctx, c.Tenant, m.ID, roles, invitedBy); err != nil {
+		if err := s.repo.Grant(ctx, c.Tenant, m.ID, roles, c.SelfPtr()); err != nil {
 			s.undoMember(ctx, c, m, reasonRolesFailed)
 			return nil, err
 		}
@@ -70,6 +45,41 @@ func (s *Service) Invite(ctx context.Context, req *InviteUserRequest) (*InviteUs
 		return nil, err
 	}
 	return resp, nil
+}
+
+// addInvited adds someone who has yet to join. The membership and its entry are one change. The roles
+// (the tenant's own database) and the link come after it; if either fails the caller undoes the member,
+// and the trail says so.
+func (s *Service) addInvited(
+	ctx context.Context,
+	c kernel.Caller,
+	email, displayName string,
+	roles []string,
+) (*identity.Member, error) {
+	var m *identity.Member
+	err := s.journal.ChangeNew(
+		ctx,
+		c,
+		AuditEntity,
+		audit.ActionCreate,
+		func(ctx context.Context) (uuid.UUID, map[string][2]any, error) {
+			var err error
+			if m, _, err = s.repo.Add(ctx, identity.NewMember{
+				TenantID:    c.Tenant,
+				Email:       email,
+				DisplayName: displayName,
+				InvitedBy:   c.SelfPtr(),
+				Status:      identity.StatusInvited,
+			}); err != nil {
+				return uuid.Nil, nil, kernel.IdentityErr(err)
+			}
+			return m.ID, map[string][2]any{
+				"email": {nil, m.Email}, "displayName": {nil, m.DisplayName}, "roles": {nil, roles},
+				"status": {nil, identity.StatusInvited},
+			}, nil
+		},
+	)
+	return m, err
 }
 
 // undoMember removes a member this request just added, in the trail too (the entry of its creation

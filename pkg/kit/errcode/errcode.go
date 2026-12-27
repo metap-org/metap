@@ -65,6 +65,7 @@ const (
 	SessionRevoked         = "session_revoked"      // 401: token issued before the user's sessions were revoked
 	NoTenantAccess         = "no_tenant_access"     // 403: signed in, but not an active member of that tenant
 	AlreadyMember          = "already_member"       // 409: the person is already a member of the tenant
+	MemberNotAddable       = "member_not_addable"   // 409: an admin of a scope may not add this person, a workspace admin decides
 	WeakPassword           = "weak_password"        // 400: password fails the policy
 	LastAdmin              = "last_admin"           // 409: the change would leave the tenant without an admin
 	SelfModification       = "self_modification"    // 409: an admin cannot disable, remove or demote themselves

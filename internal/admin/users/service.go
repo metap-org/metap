@@ -33,6 +33,11 @@ type UserRepository interface {
 		q identity.ListQuery,
 	) ([]identity.Member, int, error)
 	Member(ctx context.Context, tenant, id uuid.UUID) (*identity.Member, error)
+	// MemberByEmail is the member with this address, whatever their status (identity.ErrNotFound: none).
+	MemberByEmail(ctx context.Context, tenant uuid.UUID, email string) (*identity.Member, error)
+	// DomainScope is the scope whose single sign-on has proved the domain of email; zero when no
+	// connection of a scope has.
+	DomainScope(ctx context.Context, email string) (permission.ScopeRef, error)
 	// Add makes the member (and the person, when the address is new); created says whether it did.
 	Add(ctx context.Context, in identity.NewMember) (m *identity.Member, created bool, err error)
 	Rename(ctx context.Context, tenant, id uuid.UUID, displayName string) error
@@ -427,14 +432,14 @@ func (s *Service) setStatus(ctx context.Context, req *UserIdRequest, next string
 			audit.ActionUpdate,
 			func(ctx context.Context) (map[string][2]any, error) {
 				return map[string][2]any{
-						"status": {before.Status, next},
-					}, s.repo.SetStatus(
-						ctx,
-						c.Tenant,
-						id,
-						next,
-						s.journal.Now(),
-					)
+					"status": {before.Status, next},
+				}, s.repo.SetStatus(
+					ctx,
+					c.Tenant,
+					id,
+					next,
+					s.journal.Now(),
+				)
 			},
 		)
 		if err != nil {
@@ -519,13 +524,13 @@ func (s *Service) ResetPassword(
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
 			return map[string][2]any{
-					"password": {nil, "reset"},
-				}, s.repo.SetPassword(
-					ctx,
-					m.AccountID,
-					req.Password,
-					s.journal.Now(),
-				)
+				"password": {nil, "reset"},
+			}, s.repo.SetPassword(
+				ctx,
+				m.AccountID,
+				req.Password,
+				s.journal.Now(),
+			)
 		},
 	)
 	if err != nil {
