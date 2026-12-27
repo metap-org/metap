@@ -5,7 +5,7 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+Cộng thêm, tương thích với 1.3.x. Có ba migration nền mới (0109 thêm ba cột vào bảng việc; 0110 thêm bảng kết nối SSO và chép cấu hình SSO cũ sang; 0111 thêm bảng `meta_sms`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
 
 ### Thêm
 
@@ -19,7 +19,7 @@ Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 th
 - **`metap_call_duration_seconds{to,status}`:** thời gian gọi dịch vụ khác. Bọc client bằng `MetricsRegistry.Calls("tên", nil)`; giao thức khác HTTP thì gọi `Called`.
 - **`metap_build_info{version,metap,go}`:** bản nào đang chạy. `version` lấy từ `SERVICE_VERSION`, không có thì là commit lúc build.
 - **`pkg/observe`:** cho chương trình nhỏ không chạy trên `app`: `Init` đặt log, `Around` thêm `/metrics`, id, số đo và dòng log cho mỗi request, `Counts` hiện bộ đếm, `Serve` chạy tới khi được bảo dừng (`SHUTDOWN_DELAY_SECONDS`).
-- **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 10 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu. Chương trình là target có nhãn `service`; target khác (node, database) không bị tính nhầm.
+- **Luật cảnh báo và dashboard có sẵn, `pkg/observe/rules`:** 12 luật Prometheus (kèm bài thử cho `promtool`) và một dashboard Grafana cho mọi chương trình chạy trên metap: dịch vụ hay thứ nó cần bị mất, request lỗi hoặc chậm, việc trễ hoặc hỏng, outbox tụt lại, pool thiếu. Chương trình là target có nhãn `service`; target khác (node, database) không bị tính nhầm.
   Dùng thẳng file, hoặc chép vào sản phẩm rồi so với `rules.Files` trong một bài thử. Sản phẩm chỉ viết luật cho nghiệp vụ của mình.
 - **`httpx.ParseTraceContext`:** nối tiếp một `traceparent` không đến qua HTTP.
 - **Trace, `pkg/observe/spans` (mặc định tắt):** đặt `OTEL_EXPORTER_OTLP_ENDPOINT` thì mỗi request, lần gọi dịch vụ khác, câu SQL, lần chờ kết nối, việc trong hàng đợi và lần gửi sự kiện là một span, gửi đi bằng OTLP qua HTTP. Không đặt thì không có gì chạy thêm và `/metrics` giữ nguyên định dạng.
@@ -39,6 +39,9 @@ Cộng thêm, tương thích với 1.3.x. Có hai migration nền mới (0109 th
 - **Kết nối SSO theo phạm vi và admin của phạm vi (roadmap 133 PR 3):** `POST /admin/sso/connections` nhận `scopeType` và `scopeId` (cố định sau khi tạo). Người đăng nhập qua kết nối đó nhận `defaultRole` và các role theo `roleMap` **bên trong phạm vi** (`meta_role_assignments` có scope), không có role nào trên cả workspace. Kết nối theo phạm vi không nhận một thành viên có sẵn khi người đó có quyền vượt ra ngoài phạm vi (role cả workspace, role ở phạm vi khác, hoặc là chủ workspace): đăng nhập bị từ chối 403, không gắn ai. Mỗi phạm vi tối đa 3 kết nối.
   Mức truy cập mới `scopeAdmin` (`access.ScopeAdmin`, `access.AdminOfScope`, `kernel.Gate.ScopeAdmin`/`ScopeAdminDurable`): admin của workspace, hoặc người giữ role `admin` trong một phạm vi. Chín thao tác `/admin/sso/connections*` dùng mức này. Admin của phạm vi chỉ thấy và sửa kết nối của phạm vi mình (kết nối khác trả 404), không tạo được kết nối cả workspace, và mọi phần quản trị khác vẫn đóng với họ. Admin của phạm vi không phải admin của workspace.
   Kết nối theo phạm vi nhận một domain đã được gỡ khỏi kết nối khác thì phải chứng minh lại với token mới, không thừa hưởng bằng chứng của người khác.
+- **Gửi SMS, `pkg/messaging/sms` (mặc định tắt, migration 0111):** đặt `SMS_URL`, `SMS_PAYLOAD` và `SMS_COUNTRIES` thì sản phẩm gửi bằng `state.SMS.Send(ctx, sms.Message{Tenant, To, Text, Key})`; chương trình không có `state` thì dùng `sms.FromEnv(pool)`. Nhà cung cấp nhận JSON hoặc form (Twilio). `Key` giữ cho một việc chạy lại không gửi lần hai trong 24 giờ.
+  Giới hạn chống lạm dụng, đếm chung cho mọi bản chạy của dịch vụ: chỉ gửi tới đầu số trong `SMS_COUNTRIES` (bắt buộc), 5 tin mỗi số mỗi giờ (`SMS_PER_NUMBER`), 100 tin mỗi tenant (`SMS_PER_TENANT`) và 1.000 tin cả dịch vụ (`SMS_PER_DAY`) trong 24 giờ. Vượt thì `sms.ErrLimit`. Số điện thoại nằm trong `meta_sms` tới tin nhắn đầu tiên sau 24 giờ, không có trong log.
+  Số đo `metap_sms_total{outcome}`, luật cảnh báo `SmsFails` và `SmsLimit`.
 - **`identity.FindLinkedMember` / `identity.LinkIdentity`:** tìm và gắn thành viên theo subject của một kết nối SSO.
 
 ### Thay đổi hành vi
