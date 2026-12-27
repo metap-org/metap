@@ -131,7 +131,18 @@ func (f *fakeStore) Connection(_ context.Context, id uuid.UUID) (*sso.Connection
 	return nil, nil
 }
 
-func (f *fakeStore) CountConnections(context.Context) (int, error) { return len(f.conns), nil }
+func (f *fakeStore) CountConnections(
+	_ context.Context,
+	scopeType, scopeID string,
+) (int, int, error) {
+	inScope := 0
+	for _, c := range f.conns {
+		if scopeType != "" && c.ScopeType == scopeType && c.ScopeID == scopeID {
+			inScope++
+		}
+	}
+	return len(f.conns), inScope, nil
+}
 
 func (f *fakeStore) CreateConnection(_ context.Context, c *sso.Connection) error {
 	f.conns = append(f.conns, *c)
@@ -181,12 +192,21 @@ func (f *fakeStore) DomainsOf(_ context.Context, id uuid.UUID) ([]sso.SSODomain,
 	return out, nil
 }
 
-func (f *fakeStore) AddDomain(_ context.Context, id uuid.UUID, domain string) error {
+func (f *fakeStore) AddDomain(
+	_ context.Context,
+	id uuid.UUID,
+	domain string,
+	keepProof bool,
+) error {
 	if f.connDomains == nil {
 		f.connDomains = map[string]uuid.UUID{}
 	}
-	if owner, ok := f.connDomains[domain]; ok && owner != uuid.Nil && owner != id {
+	owner, ok := f.connDomains[domain]
+	if ok && owner != uuid.Nil && owner != id {
 		return sso.ErrDomainTaken
+	}
+	if ok && owner == uuid.Nil && !keepProof {
+		delete(f.verified, domain)
 	}
 	f.connDomains[domain] = id
 	return nil
@@ -294,6 +314,20 @@ func newWorld(publicURL string) *world {
 		publicURL,
 	)
 	return w
+}
+
+// asScoped is a member holding role inside one scope only.
+func (w *world) asScoped(self uuid.UUID, role, scopeType, scopeID string) context.Context {
+	return kernel.WithCaller(context.Background(), &permission.RequestContext{
+		TenantID: w.tenant.String(),
+		UserID:   self.String(),
+		HasRoles: true,
+		ScopedRoles: []permission.ScopedRole{{
+			Role:      role,
+			ScopeType: scopeType,
+			ScopeID:   scopeID,
+		}},
+	})
 }
 
 func (w *world) as(self uuid.UUID, role string) context.Context {

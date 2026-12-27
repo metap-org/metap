@@ -354,3 +354,20 @@ func connectionView(
 	}
 	return out
 }
+
+// checkConnectionScope is the scope a save names: a new connection takes the request's (its shape is
+// checked by the service); an existing one keeps its own, and a request that names another is refused.
+func checkConnectionScope(
+	req *SaveSsoConnectionRequest,
+	before *sso.Connection,
+) (string, string, error) {
+	scopeType, scopeID := strings.TrimSpace(req.ScopeType), strings.TrimSpace(req.ScopeId)
+	if before != nil {
+		if (scopeType != "" || scopeID != "") &&
+			(scopeType != before.ScopeType || scopeID != before.ScopeID) {
+			return "", "", bad("A connection's scope is fixed once it exists.")
+		}
+		return before.ScopeType, before.ScopeID, nil
+	}
+	return scopeType, scopeID, nil
+}

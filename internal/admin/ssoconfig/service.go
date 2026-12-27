@@ -64,7 +64,8 @@ type SSOConfigRepository interface {
 	Connections(ctx context.Context) ([]sso.Connection, error)
 	// Connection is nil when there is none with that id.
 	Connection(ctx context.Context, id uuid.UUID) (*sso.Connection, error)
-	CountConnections(ctx context.Context) (int, error)
+	// CountConnections is how many connections there are, and how many of them the scope holds.
+	CountConnections(ctx context.Context, scopeType, scopeID string) (total, inScope int, err error)
 	// CreateConnection stores a new connection under c.ID; UpdateConnection replaces one's settings
 	// (sso.ErrNoConnection when it is gone).
 	CreateConnection(ctx context.Context, c *sso.Connection) error
@@ -73,7 +74,8 @@ type SSOConfigRepository interface {
 	DeleteConnection(ctx context.Context, id uuid.UUID) error
 	DomainsOf(ctx context.Context, connection uuid.UUID) ([]sso.SSODomain, error)
 	// AddDomain is sso.ErrDomainTaken when another connection owns the domain.
-	AddDomain(ctx context.Context, connection uuid.UUID, domain string) error
+	// A released domain keeps its proof only with keepProof.
+	AddDomain(ctx context.Context, connection uuid.UUID, domain string, keepProof bool) error
 	// ReleaseDomain is false when the connection does not own the domain.
 	ReleaseDomain(ctx context.Context, connection uuid.UUID, domain string) (bool, error)
 }

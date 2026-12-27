@@ -233,9 +233,27 @@ type Federation interface {
 		tenant uuid.UUID,
 		in ExternalMember,
 	) (*identity.Member, error)
-	RolesOf(ctx context.Context, tenant, member uuid.UUID) ([]string, error)
-	AssignRole(ctx context.Context, tenant, member uuid.UUID, role string) error
-	RevokeRole(ctx context.Context, tenant, member uuid.UUID, role string) error
+	// RolesOf, AssignRole and RevokeRole act on the roles held across the tenant (scope zero) or
+	// inside one scope.
+	RolesOf(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		scope permission.ScopeRef,
+	) ([]string, error)
+	AssignRole(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		scope permission.ScopeRef,
+		role string,
+	) error
+	RevokeRole(
+		ctx context.Context,
+		tenant, member uuid.UUID,
+		scope permission.ScopeRef,
+		role string,
+	) error
+	// ScopedRolesOf is every role the member holds inside some scope.
+	ScopedRolesOf(ctx context.Context, tenant, member uuid.UUID) ([]permission.ScopedRole, error)
 }
 
 // ExternalMember is a person an identity provider signs in for the first time.
@@ -246,6 +264,8 @@ type ExternalMember struct {
 	Connection  uuid.UUID
 	Subject     string
 	DefaultRole string
+	// Scope is where DefaultRole is held: zero for the whole tenant.
+	Scope permission.ScopeRef
 }
 
 // ErrNotTokenIssuer: this service verifies tokens but holds no signing key.

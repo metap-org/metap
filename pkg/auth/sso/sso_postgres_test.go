@@ -277,7 +277,8 @@ func TestEmailDomainsAndRoleMapping(t *testing.T) {
 	)
 }
 
-// A domain has one owner: another connection gets it only once it is released, with its proof.
+// A domain has one owner: another connection gets it only once it is released, with its proof unless
+// it must prove it afresh (a connection of a scope).
 func TestADomainHasOneConnection(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -286,9 +287,9 @@ func TestADomainHasOneConnection(t *testing.T) {
 	b, err := SaveConnection(ctx, pool, oidcConnection("B", true))
 	require.NoError(t, err)
 
-	require.NoError(t, AddDomain(ctx, pool, a, " Acme.io "))
-	require.NoError(t, AddDomain(ctx, pool, a, "acme.io"), "adding it again changes nothing")
-	assert.ErrorIs(t, AddDomain(ctx, pool, b, "acme.io"), ErrDomainTaken)
+	require.NoError(t, AddDomain(ctx, pool, a, " Acme.io ", true))
+	require.NoError(t, AddDomain(ctx, pool, a, "acme.io", true), "adding it again changes nothing")
+	assert.ErrorIs(t, AddDomain(ctx, pool, b, "acme.io", true), ErrDomainTaken)
 	_, err = MarkDomainVerified(ctx, pool, "acme.io", time.Now())
 	require.NoError(t, err)
 
@@ -299,13 +300,32 @@ func TestADomainHasOneConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, released)
 
-	require.NoError(t, AddDomain(ctx, pool, b, "acme.io"))
+	require.NoError(t, AddDomain(ctx, pool, b, "acme.io", true))
 	domains, err := DomainsOf(ctx, pool, b)
 	require.NoError(t, err)
 	require.Len(t, domains, 1)
 	assert.NotNil(t, domains[0].VerifiedAt, "the proof came with it")
+	oldToken := domains[0].Token
 
-	n, err := CountConnections(ctx, pool)
+	scoped := oidcConnection("C", true)
+	scoped.ScopeType, scoped.ScopeID = "account", "a1"
+	c, err := SaveConnection(ctx, pool, scoped)
 	require.NoError(t, err)
-	assert.Equal(t, 2, n)
+	_, err = ReleaseDomain(ctx, pool, b, "acme.io")
+	require.NoError(t, err)
+	require.NoError(t, AddDomain(ctx, pool, c, "acme.io", false))
+	domains, err = DomainsOf(ctx, pool, c)
+	require.NoError(t, err)
+	require.Len(t, domains, 1)
+	assert.Nil(t, domains[0].VerifiedAt, "proved afresh")
+	assert.NotEqual(t, oldToken, domains[0].Token, "with a new token")
+	require.NoError(t, AddDomain(ctx, pool, c, "acme.io", false), "its own: nothing changes")
+	again, err := DomainsOf(ctx, pool, c)
+	require.NoError(t, err)
+	assert.Equal(t, domains[0].Token, again[0].Token)
+
+	total, inScope, err := CountConnections(ctx, pool, "account", "a1")
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.Equal(t, 1, inScope)
 }

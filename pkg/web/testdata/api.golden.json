@@ -1263,6 +1263,12 @@
           },
           "saml": {
             "$ref": "#/components/schemas/SaveSsoConnectionSaml"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string"
           }
         },
         "type": "object"

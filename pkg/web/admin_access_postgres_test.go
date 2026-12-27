@@ -141,7 +141,7 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 		)
 
 		switch level {
-		case "admin", "durable":
+		case "admin", "durable", "scopeAdmin":
 			assert.Equal(
 				t,
 				http.StatusForbidden,
@@ -167,4 +167,5 @@ func TestEveryAdministrativeOperationRefusesWhoItShould(t *testing.T) {
 	assert.Positive(t, counts["admin"])
 	assert.Positive(t, counts["durable"])
 	assert.Positive(t, counts["authenticated"])
+	assert.Positive(t, counts["scopeAdmin"])
 }

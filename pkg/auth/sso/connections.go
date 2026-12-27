@@ -263,11 +263,21 @@ func DeleteConnection(ctx context.Context, db DBTX, id uuid.UUID) error {
 // MaxConnections is how many connections one database may hold (roadmap 133, Q5).
 const MaxConnections = 50
 
-// CountConnections is how many connections the database holds, enabled or not.
-func CountConnections(ctx context.Context, db DBTX) (int, error) {
-	var n int
-	err := db.QueryRow(ctx, `SELECT count(*) FROM meta_sso_connections`).Scan(&n)
-	return n, err
+// MaxConnectionsPerScope is how many connections one scope may hold, so the admins of one scope cannot
+// use up the database's MaxConnections.
+const MaxConnectionsPerScope = 3
+
+// CountConnections is how many connections the database holds, enabled or not, and how many of them
+// belong to the scope (scopeType "": none counted).
+func CountConnections(
+	ctx context.Context,
+	db DBTX,
+	scopeType, scopeID string,
+) (total, inScope int, err error) {
+	err = db.QueryRow(ctx, `SELECT count(*),
+		count(*) FILTER (WHERE scope_type = $1 AND scope_id = $2)
+		FROM meta_sso_connections`, scopeType, scopeID).Scan(&total, &inScope)
+	return total, inScope, err
 }
 
 // SSOEnforcedFor reports whether address may not sign in with a password or a passkey: its domain is

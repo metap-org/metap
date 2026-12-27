@@ -11,10 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/metap-org/metap/internal/access"
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/kit/errcode"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/secrets"
 )
 
@@ -26,8 +28,13 @@ func noConnection() error {
 	)
 }
 
-// connection is the connection id names, or the 404.
-func (s *Service) connection(ctx context.Context, id string) (*sso.Connection, error) {
+// connection is the connection id names, or the 404: also when the caller does not administer the
+// connection's scope, so an admin of one scope cannot learn of another scope's connections.
+func (s *Service) connection(
+	ctx context.Context,
+	caller kernel.Caller,
+	id string,
+) (*sso.Connection, error) {
 	parsed, err := uuid.Parse(strings.TrimSpace(id))
 	if err != nil {
 		return nil, noConnection()
@@ -36,7 +43,7 @@ func (s *Service) connection(ctx context.Context, id string) (*sso.Connection, e
 	if err != nil {
 		return nil, err
 	}
-	if c == nil {
+	if c == nil || !access.AdminOfScope(caller.RC, c.ScopeType, c.ScopeID) {
 		return nil, noConnection()
 	}
 	return c, nil
@@ -63,7 +70,7 @@ func (s *Service) ListConnections(
 	ctx context.Context,
 	_ *kernel.Empty,
 ) (*ListSsoConnectionsResponse, error) {
-	caller, err := s.gate.Admin(ctx)
+	caller, err := s.gate.ScopeAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -73,6 +80,9 @@ func (s *Service) ListConnections(
 	}
 	out := &ListSsoConnectionsResponse{Connections: make([]*SsoConnection, 0, len(all))}
 	for i := range all {
+		if !access.AdminOfScope(caller.RC, all[i].ScopeType, all[i].ScopeID) {
+			continue
+		}
 		v, err := s.connectionView(ctx, caller.Tenant, &all[i])
 		if err != nil {
 			return nil, err
@@ -86,11 +96,11 @@ func (s *Service) GetConnection(
 	ctx context.Context,
 	req *ConnectionIDRequest,
 ) (*SsoConnection, error) {
-	caller, err := s.gate.Admin(ctx)
+	caller, err := s.gate.ScopeAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, req.Id)
+	c, err := s.connection(ctx, caller, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -102,24 +112,25 @@ func (s *Service) CreateConnection(
 	ctx context.Context,
 	req *SaveSsoConnectionRequest,
 ) (*SsoConnection, error) {
-	caller, err := s.gate.AdminDurable(ctx)
+	caller, err := s.gate.ScopeAdminDurable(ctx)
 	if err != nil {
 		return nil, err
-	}
-	n, err := s.repo.CountConnections(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if n >= sso.MaxConnections {
-		return nil, kernel.Err(
-			http.StatusConflict,
-			errcode.SSOConnectionLimit,
-			"This workspace has the most single sign-on connections it may have.",
-		)
 	}
 	next, secret, err := s.prepareConnection(ctx, caller, req, nil)
 	if err != nil {
 		return nil, err
+	}
+	total, inScope, err := s.repo.CountConnections(ctx, next.ScopeType, next.ScopeID)
+	if err != nil {
+		return nil, err
+	}
+	if total >= sso.MaxConnections ||
+		(next.ScopeType != "" && inScope >= sso.MaxConnectionsPerScope) {
+		return nil, kernel.Err(
+			http.StatusConflict,
+			errcode.SSOConnectionLimit,
+			"This workspace (or this scope) has the most single sign-on connections it may have.",
+		)
 	}
 	next.ID = uuid.New()
 	if next.Oidc != nil {
@@ -147,6 +158,7 @@ func (s *Service) CreateConnection(
 				"protocol": {nil, next.Protocol},
 				"enabled":  {nil, next.Enabled},
 				"enforced": {nil, next.Enforced},
+				"scope":    {nil, scopeLabel(next)},
 			}, nil
 		},
 	)
@@ -162,11 +174,11 @@ func (s *Service) UpdateConnection(
 	id string,
 	req *SaveSsoConnectionRequest,
 ) (*SsoConnection, error) {
-	caller, err := s.gate.AdminDurable(ctx)
+	caller, err := s.gate.ScopeAdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.connection(ctx, id)
+	before, err := s.connection(ctx, caller, id)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +186,7 @@ func (s *Service) UpdateConnection(
 	if err != nil {
 		return nil, err
 	}
-	next.ID, next.ScopeType, next.ScopeID = before.ID, before.ScopeType, before.ScopeID
+	next.ID = before.ID
 	if next.Oidc != nil && next.Oidc.ClientSecretRef == "" {
 		next.Oidc.ClientSecretRef = secrets.TenantSecretRef(
 			caller.Tenant,
@@ -214,6 +226,14 @@ func (s *Service) UpdateConnection(
 	return s.connectionView(ctx, caller.Tenant, next)
 }
 
+// scopeLabel names a connection's scope in the audit trail ("" for the whole tenant).
+func scopeLabel(c *sso.Connection) string {
+	if c.ScopeType == "" {
+		return ""
+	}
+	return c.ScopeType + ":" + c.ScopeID
+}
+
 // changed keeps the entries whose two sides differ.
 func changed(diff map[string][2]any) map[string][2]any {
 	for k, v := range diff {
@@ -247,6 +267,23 @@ func (s *Service) prepareConnection(
 	if err != nil {
 		return nil, "", err
 	}
+	scopeType, scopeID, err := checkConnectionScope(req, before)
+	if err != nil {
+		return nil, "", err
+	}
+	if before == nil && scopeType+scopeID != "" &&
+		rolestore.ValidateScope(scopeType, scopeID) != nil {
+		return nil, "", bad(
+			"`scopeType` must match ^[a-z][a-z0-9_]*$ and `scopeId` be 1 to 200 characters; give both or neither.",
+		)
+	}
+	if !access.AdminOfScope(caller.RC, scopeType, scopeID) {
+		return nil, "", kernel.Err(
+			http.StatusForbidden,
+			errcode.Forbidden,
+			"Only an admin of the workspace, or of that scope, can manage its connections.",
+		)
+	}
 	// Only the owner turns enforcement on (the owner keeps password sign-in as the way back); any
 	// admin may turn it off, as any admin may delete the connection.
 	turnsOn := req.Enforced && (before == nil || !before.Enforced)
@@ -266,10 +303,12 @@ func (s *Service) prepareConnection(
 		return nil, "", err
 	}
 	next := &sso.Connection{
-		Name:     name,
-		Protocol: protocol,
-		Enabled:  req.Enabled,
-		Enforced: req.Enforced,
+		Name:      name,
+		Protocol:  protocol,
+		Enabled:   req.Enabled,
+		Enforced:  req.Enforced,
+		ScopeType: scopeType,
+		ScopeID:   scopeID,
 	}
 	if protocol == sso.ProviderSAML {
 		var prev *sso.SamlConfig
@@ -401,11 +440,11 @@ func (s *Service) DeleteConnection(
 	ctx context.Context,
 	req *ConnectionIDRequest,
 ) (*kernel.Empty, error) {
-	caller, err := s.gate.Admin(ctx)
+	caller, err := s.gate.ScopeAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, req.Id)
+	c, err := s.connection(ctx, caller, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -438,11 +477,11 @@ func (s *Service) AddConnectionDomain(
 	id string,
 	req *AddSsoDomainRequest,
 ) (*SsoConnection, error) {
-	caller, err := s.gate.AdminDurable(ctx)
+	caller, err := s.gate.ScopeAdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, id)
+	c, err := s.connection(ctx, caller, id)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +504,9 @@ func (s *Service) AddConnectionDomain(
 			c.ID,
 			audit.ActionUpdate,
 			func(ctx context.Context) (map[string][2]any, error) {
-				err := s.repo.AddDomain(ctx, c.ID, domain)
+				// A connection of a scope proves a released domain afresh: its admins
+				// must not inherit a proof someone else made.
+				err := s.repo.AddDomain(ctx, c.ID, domain, c.ScopeType == "")
 				if errors.Is(err, sso.ErrDomainTaken) {
 					return nil, kernel.Err(
 						http.StatusConflict,
@@ -489,11 +530,11 @@ func (s *Service) RemoveConnectionDomain(
 	ctx context.Context,
 	req *ConnectionDomainRequest,
 ) (*kernel.Empty, error) {
-	caller, err := s.gate.Admin(ctx)
+	caller, err := s.gate.ScopeAdmin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, req.Id)
+	c, err := s.connection(ctx, caller, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -535,11 +576,11 @@ func (s *Service) VerifyConnectionDomain(
 	ctx context.Context,
 	req *ConnectionDomainRequest,
 ) (*SsoConnection, error) {
-	caller, err := s.gate.AdminDurable(ctx)
+	caller, err := s.gate.ScopeAdminDurable(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, req.Id)
+	c, err := s.connection(ctx, caller, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -612,10 +653,11 @@ func (s *Service) TestConnection(
 	ctx context.Context,
 	req *ConnectionIDRequest,
 ) (*SsoConnectionTest, error) {
-	if _, err := s.gate.Admin(ctx); err != nil {
+	caller, err := s.gate.ScopeAdmin(ctx)
+	if err != nil {
 		return nil, err
 	}
-	c, err := s.connection(ctx, req.Id)
+	c, err := s.connection(ctx, caller, req.Id)
 	if err != nil {
 		return nil, err
 	}

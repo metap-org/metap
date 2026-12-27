@@ -158,7 +158,11 @@ type SupportCheck func(ctx context.Context, tenant, member uuid.UUID) (bool, err
 // person, a key, a role, a password or MFA reset, a sign-in provider): an admin who is not a
 // vendor's support session, so revoking or lapsing a support grant really ends what it could do.
 func Durable(ctx context.Context, isSupport SupportCheck) (Caller, error) {
-	c, err := At(ctx, access.Durable)
+	return durableAt(ctx, access.Durable, isSupport)
+}
+
+func durableAt(ctx context.Context, level access.Level, isSupport SupportCheck) (Caller, error) {
+	c, err := At(ctx, level)
 	if err != nil {
 		return Caller{}, err
 	}

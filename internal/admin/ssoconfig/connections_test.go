@@ -194,3 +194,131 @@ func TestTestConnection(t *testing.T) {
 	assert.False(t, res.Ok)
 	assert.NotEmpty(t, res.Problem)
 }
+
+func scopedConnection(name, scopeID string) *SaveSsoConnectionRequest {
+	r := oidcConnection(name)
+	r.ScopeType, r.ScopeId = "account", scopeID
+	return r
+}
+
+func TestAScopeAdminRunsTheConnectionsOfTheirScopeOnly(t *testing.T) {
+	w := newWorld("https://app.acme.io")
+	admin := w.as(w.owner, "admin")
+	alice := uuid.New()
+	a1 := w.asScoped(alice, "admin", "account", "a1")
+
+	wide, err := w.svc.CreateConnection(admin, oidcConnection("Workspace"))
+	require.NoError(t, err)
+	other, err := w.svc.CreateConnection(admin, scopedConnection("A2", "a2"))
+	require.NoError(t, err)
+
+	// A viewer inside a scope is let in nowhere.
+	_, err = w.svc.ListConnections(
+		w.asScoped(uuid.New(), "viewer", "account", "a1"),
+		&kernel.Empty{},
+	)
+	assert.Equal(t, http.StatusForbidden, statusOf(err))
+
+	// The admin of a1 creates and sees only a1's connections.
+	_, err = w.svc.CreateConnection(a1, oidcConnection("Mine, workspace-wide"))
+	assert.Equal(t, http.StatusForbidden, statusOf(err), "not a connection of the whole workspace")
+	_, err = w.svc.CreateConnection(a1, scopedConnection("Not mine", "a2"))
+	assert.Equal(t, http.StatusForbidden, statusOf(err), "not another scope's")
+	mine, err := w.svc.CreateConnection(a1, scopedConnection("A1", "a1"))
+	require.NoError(t, err)
+	assert.Equal(t, "account", mine.ScopeType)
+	assert.Equal(t, "a1", mine.ScopeId)
+
+	list, err := w.svc.ListConnections(a1, &kernel.Empty{})
+	require.NoError(t, err)
+	require.Len(t, list.Connections, 1)
+	assert.Equal(t, mine.Id, list.Connections[0].Id)
+	all, err := w.svc.ListConnections(admin, &kernel.Empty{})
+	require.NoError(t, err)
+	assert.Len(t, all.Connections, 3, "a workspace admin sees every scope")
+
+	for _, id := range []string{wide.Id, other.Id} {
+		_, err = w.svc.GetConnection(a1, &ConnectionIDRequest{Id: id})
+		assert.Equal(t, http.StatusNotFound, statusOf(err), "another's connection is not there")
+		_, err = w.svc.DeleteConnection(a1, &ConnectionIDRequest{Id: id})
+		assert.Equal(t, http.StatusNotFound, statusOf(err))
+		_, err = w.svc.AddConnectionDomain(a1, id, &AddSsoDomainRequest{Domain: "a1.example"})
+		assert.Equal(t, http.StatusNotFound, statusOf(err))
+	}
+
+	// The scope is fixed, and no connection hands out the admin role, in a scope either.
+	move := scopedConnection("A1", "a2")
+	_, err = w.svc.UpdateConnection(admin, mine.Id, move)
+	assert.Equal(t, http.StatusBadRequest, statusOf(err))
+	same := oidcConnection("A1 renamed")
+	same.Oidc.ClientSecret = ""
+	got, err := w.svc.UpdateConnection(a1, mine.Id, same)
+	require.NoError(t, err, "PUT may leave the scope empty")
+	assert.Equal(t, "a1", got.ScopeId)
+	escalate := oidcConnection("A1")
+	escalate.DefaultRole = "admin"
+	_, err = w.svc.UpdateConnection(a1, mine.Id, escalate)
+	assert.Equal(t, http.StatusBadRequest, statusOf(err))
+	escalate.DefaultRole, escalate.RoleClaim = "", "groups"
+	escalate.RoleMap = map[string]string{"it": "admin"}
+	_, err = w.svc.UpdateConnection(a1, mine.Id, escalate)
+	assert.Equal(t, http.StatusBadRequest, statusOf(err))
+	escalate.RoleMap = map[string]string{"it": "viewer"}
+	_, err = w.svc.UpdateConnection(a1, mine.Id, escalate)
+	require.NoError(t, err)
+	escalate.Enforced = true
+	_, err = w.svc.UpdateConnection(a1, mine.Id, escalate)
+	assert.Equal(t, http.StatusForbidden, statusOf(err), "only the owner turns enforcement on")
+
+	bad := scopedConnection("Bad", "")
+	_, err = w.svc.CreateConnection(admin, bad)
+	assert.Equal(t, http.StatusBadRequest, statusOf(err), "both or neither")
+
+	_, err = w.svc.DeleteConnection(a1, &ConnectionIDRequest{Id: mine.Id})
+	require.NoError(t, err)
+}
+
+func TestAScopedConnectionProvesAReleasedDomainAfresh(t *testing.T) {
+	w := newWorld("https://app.acme.io")
+	admin := w.as(w.owner, "admin")
+	wide, err := w.svc.CreateConnection(admin, oidcConnection("Workspace"))
+	require.NoError(t, err)
+	scoped, err := w.svc.CreateConnection(admin, scopedConnection("A1", "a1"))
+	require.NoError(t, err)
+
+	_, err = w.svc.AddConnectionDomain(admin, wide.Id, &AddSsoDomainRequest{Domain: "acme.io"})
+	require.NoError(t, err)
+	w.store.checkResult = true
+	got, err := w.svc.VerifyConnectionDomain(admin, &ConnectionDomainRequest{
+		Id:     wide.Id,
+		Domain: "acme.io",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "verified", got.Domains[0].Status)
+	_, err = w.svc.RemoveConnectionDomain(admin, &ConnectionDomainRequest{
+		Id:     wide.Id,
+		Domain: "acme.io",
+	})
+	require.NoError(t, err)
+
+	got, err = w.svc.AddConnectionDomain(admin, scoped.Id, &AddSsoDomainRequest{Domain: "acme.io"})
+	require.NoError(t, err)
+	require.Len(t, got.Domains, 1)
+	assert.Equal(t, "pending", got.Domains[0].Status, "the scope proves it itself")
+}
+
+func TestTheConnectionLimitOfAScope(t *testing.T) {
+	w := newWorld("https://app.acme.io")
+	a1 := w.asScoped(uuid.New(), "admin", "account", "a1")
+	for i := range sso.MaxConnectionsPerScope {
+		_, err := w.svc.CreateConnection(a1, scopedConnection("A1 "+string(rune('a'+i)), "a1"))
+		require.NoError(t, err)
+	}
+	_, err := w.svc.CreateConnection(a1, scopedConnection("One more", "a1"))
+	assert.Equal(t, http.StatusConflict, statusOf(err))
+	_, err = w.svc.CreateConnection(
+		w.as(w.owner, "admin"),
+		scopedConnection("Elsewhere", "a2"),
+	)
+	require.NoError(t, err, "another scope has its own")
+}

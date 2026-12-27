@@ -12,6 +12,7 @@ import (
 	"github.com/metap-org/metap/pkg/audit"
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/sso"
+	"github.com/metap-org/metap/pkg/permission"
 	"github.com/metap-org/metap/pkg/permission/rolestore"
 	"github.com/metap-org/metap/pkg/tenancy"
 	"github.com/metap-org/metap/pkg/tenancy/tenantctx"
@@ -608,32 +609,75 @@ func (s *PgSignInRepository) AddExternalMember(
 		return nil, err
 	}
 	if in.DefaultRole != "" {
-		if err := rolestore.AssignRole(ctx, tx, tenant, m.ID, in.DefaultRole, nil); err != nil {
+		if err := assignRole(ctx, tx, tenant, m.ID, in.Scope, in.DefaultRole); err != nil {
 			return nil, err
 		}
 	}
 	return m, tx.Commit(ctx)
 }
 
+func assignRole(
+	ctx context.Context,
+	db rolestore.DBTX,
+	tenant, member uuid.UUID,
+	scope permission.ScopeRef,
+	role string,
+) error {
+	if scope.Type == "" {
+		return rolestore.AssignRole(ctx, db, tenant, member, role, nil)
+	}
+	return rolestore.AssignScopedRole(ctx, db, tenant, member, permission.ScopedRole{
+		Role:      role,
+		ScopeType: scope.Type,
+		ScopeID:   scope.ID,
+	}, nil)
+}
+
 func (s *PgSignInRepository) RolesOf(
 	ctx context.Context,
 	tenant, member uuid.UUID,
+	scope permission.ScopeRef,
 ) ([]string, error) {
-	return rolestore.GetRolesForUser(ctx, s.pool, tenant, member)
+	if scope.Type == "" {
+		return rolestore.GetRolesForUser(ctx, s.pool, tenant, member)
+	}
+	scoped, err := rolestore.ScopedRolesForUser(ctx, s.pool, tenant, member)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, sr := range scoped {
+		if sr.ScopeType == scope.Type && sr.ScopeID == scope.ID {
+			out = append(out, sr.Role)
+		}
+	}
+	return out, nil
+}
+
+func (s *PgSignInRepository) ScopedRolesOf(
+	ctx context.Context,
+	tenant, member uuid.UUID,
+) ([]permission.ScopedRole, error) {
+	return rolestore.ScopedRolesForUser(ctx, s.pool, tenant, member)
 }
 
 func (s *PgSignInRepository) AssignRole(
 	ctx context.Context,
 	tenant, member uuid.UUID,
+	scope permission.ScopeRef,
 	role string,
 ) error {
-	return rolestore.AssignRole(ctx, s.pool, tenant, member, role, nil)
+	return assignRole(ctx, s.pool, tenant, member, scope, role)
 }
 
 func (s *PgSignInRepository) RevokeRole(
 	ctx context.Context,
 	tenant, member uuid.UUID,
+	scope permission.ScopeRef,
 	role string,
 ) error {
-	return rolestore.RevokeRole(ctx, s.pool, tenant, member, role)
+	if scope.Type == "" {
+		return rolestore.RevokeRole(ctx, s.pool, tenant, member, role)
+	}
+	return rolestore.RevokeScopedRole(ctx, s.pool, tenant, member, role, scope.Type, scope.ID)
 }

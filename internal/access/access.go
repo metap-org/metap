@@ -26,6 +26,10 @@ const (
 	// revoking or lapsing a support grant must really end it. The support-session half needs the
 	// database and is checked by admin.Require; Refusal covers the admin half.
 	Durable
+	// ScopeAdmin: a tenant admin, or a member holding the admin role inside some scope (roadmap 133).
+	// It only opens the door: the operation then checks that the scope it acts on is one the caller
+	// administers (AdminOfScope), so an admin of one account never reaches another's.
+	ScopeAdmin
 )
 
 func (l Level) String() string {
@@ -36,6 +40,8 @@ func (l Level) String() string {
 		return "admin"
 	case Durable:
 		return "durable"
+	case ScopeAdmin:
+		return "scopeAdmin"
 	}
 	return "unknown"
 }
@@ -55,6 +61,43 @@ func Refusal(l Level, rc *permission.RequestContext) string {
 		if !rc.ScopePermitsAdminSurface() {
 			return "This action requires the `admin` OAuth2 scope."
 		}
+	case ScopeAdmin:
+		if !rc.IsAdmin() && !holdsScopedAdmin(rc) {
+			return "This action requires the admin role, for the workspace or inside a scope."
+		}
+		if !rc.ScopePermitsAdminSurface() {
+			return "This action requires the `admin` OAuth2 scope."
+		}
 	}
 	return ""
+}
+
+func holdsScopedAdmin(rc *permission.RequestContext) bool {
+	for _, sr := range rc.ScopedRoles {
+		if sr.Role == permission.RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+// AdminOfScope reports whether rc administers the scope: a tenant admin administers every scope (and
+// the whole tenant, scopeType ""), anyone else only a scope they hold the admin role in. A scoped
+// admin is never a tenant admin.
+func AdminOfScope(rc *permission.RequestContext, scopeType, scopeID string) bool {
+	if !rc.ScopePermitsAdminSurface() {
+		return false
+	}
+	if rc.IsAdmin() {
+		return true
+	}
+	if scopeType == "" {
+		return false
+	}
+	for _, sr := range rc.ScopedRoles {
+		if sr.Role == permission.RoleAdmin && sr.ScopeType == scopeType && sr.ScopeID == scopeID {
+			return true
+		}
+	}
+	return false
 }

@@ -71,3 +71,36 @@ func TestLevelsHaveNames(t *testing.T) {
 	require.Equal(t, "admin", Admin.String())
 	require.Equal(t, "durable", Durable.String())
 }
+
+func TestAScopedAdminIsLetInOnlyForTheirScope(t *testing.T) {
+	tenant := uuid.New()
+	rc := caller(tenant, "viewer")
+	require.NotEmpty(t, Refusal(ScopeAdmin, rc), "an ordinary member")
+	rc.ScopedRoles = []permission.ScopedRole{{
+		Role:      "viewer",
+		ScopeType: "account",
+		ScopeID:   "a1",
+	}}
+	require.NotEmpty(t, Refusal(ScopeAdmin, rc), "a viewer inside a scope")
+	rc.ScopedRoles = append(rc.ScopedRoles, permission.ScopedRole{
+		Role:      "admin",
+		ScopeType: "account",
+		ScopeID:   "a1",
+	})
+	require.Empty(t, Refusal(ScopeAdmin, rc))
+	require.NotEmpty(t, Refusal(Admin, rc), "a scoped admin is not a tenant admin")
+
+	require.True(t, AdminOfScope(rc, "account", "a1"))
+	require.False(t, AdminOfScope(rc, "account", "a2"))
+	require.False(t, AdminOfScope(rc, "zone", "a1"))
+	require.False(t, AdminOfScope(rc, "", ""), "nor of the whole tenant")
+
+	admin := caller(tenant, "admin")
+	require.True(t, AdminOfScope(admin, "account", "a2"))
+	require.True(t, AdminOfScope(admin, "", ""))
+	require.Empty(t, Refusal(ScopeAdmin, admin))
+
+	rc.ApplyOAuthGrant("read:waf.zones", "client-1", true)
+	require.False(t, AdminOfScope(rc, "account", "a1"), "a scoped token needs the admin scope")
+	require.NotEmpty(t, Refusal(ScopeAdmin, rc))
+}
