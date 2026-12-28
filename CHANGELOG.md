@@ -12,7 +12,12 @@ Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migr
 - **Gửi mail cho người ngoài, `pkg/messaging/outmail` (migration 0112):** sản phẩm gửi bằng `state.Outmail.Send(ctx, outmail.Message{Tenant, To, Subject, Text, Key})` qua đúng máy chủ `SMTP_*` của mail tài khoản; không có `SMTP_HOST` thì tắt. `Key` giữ cho một việc chạy lại không gửi lần hai trong 24 giờ.
   Giới hạn chống lạm dụng, đếm chung cho mọi bản chạy của dịch vụ: 10 mail mỗi địa chỉ mỗi giờ (`MAIL_PER_ADDRESS`), 1.000 mail mỗi tenant (`MAIL_PER_TENANT`) và 10.000 mail cả dịch vụ (`MAIL_PER_DAY`) trong 24 giờ. Vượt thì `outmail.ErrLimit`. Mail tài khoản (mời, đặt lại mật khẩu, ...) không tính vào đây. Địa chỉ nằm trong `meta_mail` tới mail đầu tiên sau 24 giờ, không có trong log.
   Số đo `metap_mail_total{outcome}`, luật cảnh báo `MailFails` và `MailLimit`.
+  Không nối được tới máy chủ mail thì job dùng `queue.WaitIfAway` chờ tới một ngày, và lần thử đó không tính vào giới hạn.
 - **`tenantctx.OriginAt`:** origin của một địa chỉ của tenant (`https://acme.example.com`), cho chương trình nhận request không qua HTTP của metap.
+
+### Sửa
+
+- **SMS không mất khi nhà cung cấp tắt lâu:** lần thử không nối được tới nhà cung cấp không còn tính vào `SMS_PER_NUMBER`, `SMS_PER_TENANT` và `SMS_PER_DAY`. Trước đây job đang chờ dùng hết 5 tin mỗi giờ của số đó rồi bỏ cuộc. Hết giờ khi đang nối cũng được `queue.WaitIfAway` coi là tắt.
 
 ## [1.6.0] - 2026-12-27
 

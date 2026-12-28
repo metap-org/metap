@@ -3,7 +3,9 @@
 package sms_test
 
 import (
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -154,4 +156,22 @@ func TestManyAtOnceStayBelowTheLimit(t *testing.T) {
 	}
 	wait.Wait()
 	require.EqualValues(t, 7, p.took.Load())
+}
+
+// A job waits for a provider that is away, for longer than the limits have tries.
+func TestAProviderThatIsAwayUsesNoLimit(t *testing.T) {
+	pool, p := testkit.NewPostgres(t), newProvider(t)
+	sender := newSender(t, pool, p, sms.Config{PerNumber: 1})
+	p.Close()
+	message := sms.Message{Tenant: uuid.New(), To: phone, Text: "x", Key: "a"}
+	for range 3 {
+		err := sender.Send(t.Context(), message)
+		require.NotErrorIs(t, err, sms.ErrLimit)
+		_, network := errors.AsType[net.Error](err)
+		require.True(t, network, "queue.WaitIfAway looks for this")
+	}
+	require.NoError(
+		t,
+		newSender(t, pool, newProvider(t), sms.Config{PerNumber: 1}).Send(t.Context(), message),
+	)
 }

@@ -107,7 +107,8 @@ func New(cfg Config, mailer *mail.Mailer, pool *pgxpool.Pool) (*Sender, error) {
 func (s *Sender) Configured() bool { return s != nil }
 
 // Send sends m now, and waits for the relay for up to mail.SendTimeout, so a job is a better place for it than a request.
-// Every try counts for the limits, also one that failed. An error never has the address in it.
+// A try that reached the relay counts for the limits, also when it failed. Without a connection it does not, and the error is
+// one that queue.WaitIfAway knows. An error never has the address in it.
 func (s *Sender) Send(ctx context.Context, m Message) error {
 	if !s.Configured() {
 		return ErrNotConfigured
@@ -138,6 +139,17 @@ func (s *Sender) Send(ctx context.Context, m Message) error {
 	}
 	if err := s.mailer.Send(ctx, m.To, m.Subject, m.Text); err != nil {
 		Total.WithLabelValues(outcomeFailed).Inc()
+		if away, ok := allowance.AwayFrom(err); ok {
+			if err := s.book.Undo(ctx, id); err != nil {
+				slog.ErrorContext(
+					ctx,
+					"a mail was not sent, but counts for the limits",
+					standard.LogError,
+					err,
+				)
+			}
+			return fmt.Errorf("outmail: the relay does not answer: %w", away)
+		}
 		// Relays repeat the address when they refuse it.
 		return fmt.Errorf("outmail: the relay: %s", strings.ReplaceAll(err.Error(), m.To, "TO"))
 	}
