@@ -5,6 +5,15 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
+
+### Thêm
+
+- **Gửi mail cho người ngoài, `pkg/messaging/outmail` (migration 0112):** sản phẩm gửi bằng `state.Outmail.Send(ctx, outmail.Message{Tenant, To, Subject, Text, Key})` qua đúng máy chủ `SMTP_*` của mail tài khoản; không có `SMTP_HOST` thì tắt. `Key` giữ cho một việc chạy lại không gửi lần hai trong 24 giờ.
+  Giới hạn chống lạm dụng, đếm chung cho mọi bản chạy của dịch vụ: 10 mail mỗi địa chỉ mỗi giờ (`MAIL_PER_ADDRESS`), 1.000 mail mỗi tenant (`MAIL_PER_TENANT`) và 10.000 mail cả dịch vụ (`MAIL_PER_DAY`) trong 24 giờ. Vượt thì `outmail.ErrLimit`. Mail tài khoản (mời, đặt lại mật khẩu, ...) không tính vào đây. Địa chỉ nằm trong `meta_mail` tới mail đầu tiên sau 24 giờ, không có trong log.
+  Số đo `metap_mail_total{outcome}`, luật cảnh báo `MailFails` và `MailLimit`.
+- **`tenantctx.OriginAt`:** origin của một địa chỉ của tenant (`https://acme.example.com`), cho chương trình nhận request không qua HTTP của metap.
+
 ## [1.6.0] - 2026-12-27
 
 Tương thích với 1.5.x, không có migration.

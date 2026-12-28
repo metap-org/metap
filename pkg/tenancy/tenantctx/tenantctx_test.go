@@ -41,3 +41,18 @@ func TestATextThatIsNoIDLeavesNoTenant(t *testing.T) {
 	assert.Equal(t, inner, tenantctx.From(tenantctx.WithID(ctx, inner.String())))
 	assert.Equal(t, uuid.Nil, tenantctx.From(tenantctx.WithID(ctx, "not an id")))
 }
+
+func TestOriginAtTakesSchemeAndPortOfTheDeployment(t *testing.T) {
+	assert.Equal(
+		t,
+		"https://acme.example.com",
+		tenantctx.OriginAt("https://example.com/", "acme.example.com"),
+	)
+	assert.Equal(
+		t,
+		"http://acme.localhost:5180",
+		tenantctx.OriginAt("HTTP://localhost:5180", "acme.localhost"),
+	)
+	assert.Empty(t, tenantctx.OriginAt("", "acme.example.com"))
+	assert.Empty(t, tenantctx.OriginAt("https://example.com", ""))
+}

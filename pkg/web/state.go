@@ -27,6 +27,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/auth/mail"
 	"github.com/metap-org/metap/pkg/config"
+	"github.com/metap-org/metap/pkg/messaging/outmail"
 	"github.com/metap-org/metap/pkg/messaging/sms"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/permission"
@@ -117,6 +118,9 @@ type State struct {
 	Mailer *mail.Mailer
 	// SMS sends the text messages of the product. Nil without SMS_URL, and then Send reports sms.ErrNotConfigured.
 	SMS *sms.Sender
+	// Outmail sends the mails of the product to people outside, with limits. Nil without a relay (SMTP_HOST), and then Send
+	// reports outmail.ErrNotConfigured.
+	Outmail *outmail.Sender
 	// TrustedProxies are the proxies whose X-Forwarded-For is believed when working out the caller's
 	// address (httpx.ClientIP): the rate limit and the signup captcha use it. Empty: the TCP peer.
 	TrustedProxies []netip.Prefix

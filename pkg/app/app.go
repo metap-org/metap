@@ -59,6 +59,7 @@ import (
 	"github.com/metap-org/metap/pkg/kit/shutdown"
 	"github.com/metap-org/metap/pkg/kit/standard"
 	"github.com/metap-org/metap/pkg/messaging/outbox"
+	"github.com/metap-org/metap/pkg/messaging/outmail"
 	"github.com/metap-org/metap/pkg/messaging/sms"
 	"github.com/metap-org/metap/pkg/metadata"
 	"github.com/metap-org/metap/pkg/observe/spans"
@@ -388,7 +389,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	metrics := newServiceMetrics(pool, router)
 	metrics.sendsEvents = opts.Events != nil
-	for _, collector := range []prometheus.Collector{metrics, db.StatementSeconds, sms.Total} {
+	for _, collector := range []prometheus.Collector{metrics, db.StatementSeconds, sms.Total, outmail.Total} {
 		if err := state.Metrics.Registry.Register(collector); err != nil {
 			return fmt.Errorf("registering the metrics: %w", err)
 		}
@@ -537,6 +538,9 @@ func configureState(
 	}
 	var err error
 	if state.SMS, err = sms.FromEnv(state.Pool); err != nil {
+		return err
+	}
+	if state.Outmail, err = outmail.FromEnv(state.Mailer, state.Pool); err != nil {
 		return err
 	}
 	if opts.Configure != nil {

@@ -3,10 +3,7 @@ package web
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,15 +53,11 @@ func requestTenant(state *State) func(http.Handler) http.Handler {
 // originAt is the origin of the address r came in on. Scheme and port are those of the public app URL, as
 // this service may sit behind a proxy; "" without one.
 func originAt(publicAppURL string, r *http.Request) string {
-	public, err := url.Parse(publicAppURL)
 	host, ok := requestHostname(r)
-	if err != nil || public.Scheme == "" || public.Host == "" || !ok {
+	if !ok {
 		return ""
 	}
-	if port := public.Port(); port != "" {
-		host = net.JoinHostPort(host, port)
-	}
-	return strings.ToLower(public.Scheme) + "://" + host
+	return tenantctx.OriginAt(publicAppURL, host)
 }
 
 const (
