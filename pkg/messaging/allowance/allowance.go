@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,7 +33,7 @@ type Book struct {
 }
 
 // Claim counts a message to receiver, or says that the same key of the tenant was sent within 24 hours. Every try counts,
-// also one that fails later. An empty key is never the same.
+// also one that fails later, unless Undo takes it back. An empty key is never the same.
 func (b Book) Claim(
 	ctx context.Context,
 	tenant uuid.UUID,
@@ -99,3 +100,36 @@ func (b Book) Sent(ctx context.Context, id uuid.UUID) error {
 	)
 	return err
 }
+
+// Undo takes back the count of a claim whose message never left. A job that waits for a server that is away would else use
+// up the limits. Whoever waited for it may be gone, so the end of ctx does not matter.
+func (b Book) Undo(ctx context.Context, id uuid.UUID) error {
+	_, err := b.Pool.Exec(
+		context.WithoutCancel(ctx),
+		`UPDATE `+b.Table+` SET attempts = attempts - 1 WHERE id = $1`,
+		id,
+	)
+	return err
+}
+
+// Away says that no connection to the server was made, so the message never left. It is a net.Error, by which
+// queue.WaitIfAway knows it. It has the text of what happened and not the error, as a time limit in there would look like
+// one of the job.
+type Away struct{ why string }
+
+// AwayFrom is the Away in err, or false when the server may have got something.
+func AwayFrom(err error) (Away, bool) {
+	dial, ok := errors.AsType[*net.OpError](err)
+	if !ok || dial.Op != "dial" {
+		return Away{}, false
+	}
+	return Away{dial.Error()}, true
+}
+
+func (e Away) Error() string { return e.why }
+
+// Timeout is for net.Error.
+func (Away) Timeout() bool { return false }
+
+// Temporary is for net.Error.
+func (Away) Temporary() bool { return true }

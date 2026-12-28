@@ -186,8 +186,9 @@ func orDefault(value, otherwise int) int {
 // Configured reports whether messages can be sent at all.
 func (s *Sender) Configured() bool { return s != nil }
 
-// Send sends m now, and waits for the provider for up to SendTimeout, so a job is a better place for it than a request. Every
-// try counts for the limits, also one that failed. An error never has the text or the number in it.
+// Send sends m now, and waits for the provider for up to SendTimeout, so a job is a better place for it than a request. A
+// try that reached the provider counts for the limits, also when it failed. Without a connection it does not, and the error is
+// one that queue.WaitIfAway knows. An error never has the text or the number in it.
 func (s *Sender) Send(ctx context.Context, m Message) error {
 	if !s.Configured() {
 		return ErrNotConfigured
@@ -212,6 +213,17 @@ func (s *Sender) Send(ctx context.Context, m Message) error {
 	}
 	if err := s.post(ctx, m); err != nil {
 		Total.WithLabelValues(outcomeFailed).Inc()
+		if away, ok := allowance.AwayFrom(err); ok {
+			if err := s.book.Undo(ctx, id); err != nil {
+				slog.ErrorContext(
+					ctx,
+					"an SMS was not sent, but counts for the limits",
+					standard.LogError,
+					err,
+				)
+			}
+			return fmt.Errorf("sms: the provider does not answer: %w", away)
+		}
 		return err
 	}
 	Total.WithLabelValues(outcomeSent).Inc()

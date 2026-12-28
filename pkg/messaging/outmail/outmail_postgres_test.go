@@ -5,6 +5,7 @@ package outmail_test
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 
 	"github.com/google/uuid"
@@ -77,4 +78,26 @@ func TestLimits(t *testing.T) {
 	require.NoError(t, send(second, "cat@example.com"))
 	require.ErrorContains(t, send(second, "dan@example.com"), "MAIL_PER_DAY")
 	require.Len(t, r.took, 4)
+}
+
+// A job waits for a relay that is away, for longer than the limits have tries.
+func TestARelayThatIsAwayUsesNoLimit(t *testing.T) {
+	r := &relay{fails: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}}
+	sender, err := outmail.New(
+		outmail.Config{PerAddress: 2, PerTenant: 2, PerDay: 2}, r.mailer(), testkit.NewPostgres(t))
+	require.NoError(t, err)
+	message := outmail.Message{Tenant: uuid.New(), To: ann, Subject: "x", Text: "x", Key: "a"}
+	for range 5 {
+		err := sender.Send(t.Context(), message)
+		require.NotErrorIs(t, err, outmail.ErrLimit)
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+		_, network := errors.AsType[net.Error](err)
+		require.True(t, network, "queue.WaitIfAway looks for this")
+	}
+	r.fails = nil
+	require.NoError(t, sender.Send(t.Context(), message))
+	message.Key = "b"
+	require.NoError(t, sender.Send(t.Context(), message))
+	message.Key = "c"
+	require.ErrorIs(t, sender.Send(t.Context(), message), outmail.ErrLimit)
 }
