@@ -7,6 +7,8 @@ import (
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/permission"
+	"github.com/metap-org/metap/pkg/permission/rolestore"
 )
 
 // PgAccountRepository reads and writes the shared identity database.
@@ -51,4 +53,16 @@ func (s *PgAccountRepository) Members(
 	q identity.ListQuery,
 ) ([]identity.Member, int, error) {
 	return identity.ListMembers(ctx, s.db(), t, q)
+}
+
+func (s *PgAccountRepository) OnScopes(
+	ctx context.Context,
+	t uuid.UUID,
+	scopes []permission.ScopeRef,
+) (ids []uuid.UUID, err error) {
+	err = s.dbs.WithTenantTx(ctx, t, func(db rolestore.DBTX) error {
+		ids, err = rolestore.UsersOnScopes(ctx, db, scopes)
+		return err
+	})
+	return ids, err
 }

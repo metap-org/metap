@@ -59,7 +59,8 @@ func NewRoleService(cfg IdentityConfig) *roles.Service {
 
 // NewAccountService is the signed-in person's own view.
 func NewAccountService(cfg IdentityConfig) *account.Service {
-	return account.New(account.NewPgAccountRepository(cfg.Databases()))
+	return account.New(account.NewPgAccountRepository(cfg.Databases())).
+		WithPeopleScopes(cfg.PeopleScopes)
 }
 
 // NewSsoService is the single sign-on slice.

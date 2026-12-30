@@ -14,6 +14,7 @@ Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migr
   Số đo `metap_mail_total{outcome}`, luật cảnh báo `MailFails` và `MailLimit`.
   Không nối được tới máy chủ mail thì job dùng `queue.WaitIfAway` chờ tới một ngày, và lần thử đó không tính vào giới hạn.
 - **`tenantctx.OriginAt`:** origin của một địa chỉ của tenant (`https://acme.example.com`), cho chương trình nhận request không qua HTTP của metap.
+- **`app.Options.PeopleScopes`:** sản phẩm có nhiều khách hàng trong một workspace nói người gọi được thấy người của những phạm vi nào. Khi đặt, `GET /tenant-users` chỉ trả chính người gọi và những người giữ vai trò trong các phạm vi đó; ai giữ vai trò trên cả workspace vẫn thấy tất cả. Không đặt thì như cũ.
 
 ### Sửa
 

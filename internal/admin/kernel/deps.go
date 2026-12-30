@@ -80,7 +80,15 @@ type Config struct {
 	TXTLookup sso.TXTLookup
 	// ScopeParent is app.Options.ScopeParent; nil means no scope lies inside another.
 	ScopeParent ScopeParentFunc
+	// PeopleScopes is app.Options.PeopleScopes; nil means every member may be listed by any other.
+	PeopleScopes PeopleScopesFunc
 }
+
+// PeopleScopesFunc is the scopes whose members a caller with no tenant-wide role may see listed.
+type PeopleScopesFunc func(
+	ctx context.Context,
+	rc *permission.RequestContext,
+) ([]permission.ScopeRef, error)
 
 // ScopeParentFunc is the scope whose admins also administer scope, or the zero ScopeRef for none.
 type ScopeParentFunc func(

@@ -320,6 +320,24 @@ func MembersOfScope(
 	return out, rows.Err()
 }
 
+// UsersOnScopes lists the users who hold any role on any of the scopes, each once.
+func UsersOnScopes(
+	ctx context.Context,
+	db DBTX,
+	scopes []permission.ScopeRef,
+) ([]uuid.UUID, error) {
+	types, ids := make([]string, len(scopes)), make([]string, len(scopes))
+	for i, s := range scopes {
+		types[i], ids[i] = s.Type, s.ID
+	}
+	rows, err := db.Query(ctx, `SELECT DISTINCT user_id FROM meta_role_assignments
+		WHERE (scope_type, scope_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))`, types, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
 // RevokeScopedRolesOf removes every scoped role a user holds; used when they leave the tenant.
 func RevokeScopedRolesOf(ctx context.Context, db DBTX, tenantID, userID uuid.UUID) error {
 	_, err := db.Exec(ctx, "DELETE FROM meta_role_assignments WHERE user_id = $1", userID)

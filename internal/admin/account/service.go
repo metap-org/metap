@@ -12,6 +12,7 @@ import (
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
+	"github.com/metap-org/metap/pkg/permission"
 )
 
 // AccountRepository is what a signed-in person can see and change about themselves, and who shares their tenant.
@@ -27,16 +28,29 @@ type AccountRepository interface {
 		tenant uuid.UUID,
 		q identity.ListQuery,
 	) ([]identity.Member, int, error)
+	// OnScopes is the members who hold a role on any of the scopes.
+	OnScopes(
+		ctx context.Context,
+		tenant uuid.UUID,
+		scopes []permission.ScopeRef,
+	) ([]uuid.UUID, error)
 }
 
 type Service struct {
-	repo AccountRepository
+	repo         AccountRepository
+	peopleScopes kernel.PeopleScopesFunc
 }
 
 func New(repo AccountRepository) *Service {
 	return &Service{
 		repo: repo,
 	}
+}
+
+// WithPeopleScopes limits whom a caller with no tenant-wide role sees listed; nil limits nobody.
+func (s *Service) WithPeopleScopes(scopes kernel.PeopleScopesFunc) *Service {
+	s.peopleScopes = scopes
+	return s
 }
 
 func (s *Service) me(ctx context.Context, c kernel.Caller) (*Me, error) {
@@ -76,12 +90,17 @@ func (s *Service) UpdateProfile(ctx context.Context, req *UpdateProfileRequest) 
 	return s.me(ctx, c)
 }
 
-// ListTenantUsers is the active members of the caller's tenant (for pickers), up to req.Limit.
+// ListTenantUsers is the active members of the caller's tenant (for pickers), up to req.Limit; only
+// those the caller may see (visible).
 func (s *Service) ListTenantUsers(
 	ctx context.Context,
 	req *ListTenantUsersRequest,
 ) (*ListTenantUsersResponse, error) {
 	c, err := kernel.Authenticated(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.visible(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +110,7 @@ func (s *Service) ListTenantUsers(
 		page, total, err := s.repo.Members(ctx, c.Tenant, identity.ListQuery{
 			Search: req.Search,
 			Status: identity.StatusActive,
+			IDs:    ids,
 			Offset: offset,
 			Limit:  identity.MaxListLimit,
 		})
@@ -111,4 +131,23 @@ func (s *Service) ListTenantUsers(
 			return out, nil
 		}
 	}
+}
+
+// visible is the members the caller may see listed, nil for all of them. Someone with a tenant-wide
+// role works across the tenant and sees everyone; anyone else sees themselves and the people in the
+// scopes the product names, so one customer's people are not shown to another's.
+func (s *Service) visible(ctx context.Context, c kernel.Caller) ([]uuid.UUID, error) {
+	if s.peopleScopes == nil || len(c.RC.Roles) > 0 {
+		return nil, nil
+	}
+	ids := []uuid.UUID{c.Self}
+	if len(c.RC.ScopedRoles) == 0 {
+		return ids, nil
+	}
+	scopes, err := s.peopleScopes(ctx, c.RC)
+	if err != nil || len(scopes) == 0 {
+		return ids, err
+	}
+	others, err := s.repo.OnScopes(ctx, c.Tenant, scopes)
+	return append(ids, others...), err
 }
