@@ -3,8 +3,11 @@ package eventbus
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
@@ -40,6 +43,10 @@ func ConnectRabbitEventBus(url string) (*RabbitEventBus, error) {
 		_ = conn.Close()
 		return nil, err
 	}
+	if err := ch.Confirm(false); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 	slog.Info("connected to rabbitmq", "exchange", exchange)
 	return &RabbitEventBus{
 		conn:    conn,
@@ -47,17 +54,59 @@ func ConnectRabbitEventBus(url string) (*RabbitEventBus, error) {
 	}, nil
 }
 
+// confirmTimeout bounds the wait for the broker to say that it has a message.
+const confirmTimeout = 30 * time.Second
+
+// Publish returns nil only once the broker has the message: with quorum queues, on most of its
+// machines. An error means that it may or may not have arrived.
 func (b *RabbitEventBus) Publish(ctx context.Context, topic string, payload json.RawMessage) error {
-	err := b.channel.PublishWithContext(ctx, exchange, topic, false, false, amqp.Publishing{
-		ContentType:  standard.MediaTypeJSON,
-		MessageId:    messageIDFrom(ctx),
-		DeliveryMode: amqp.Persistent,
-		Body:         payload,
-	})
-	if err != nil {
-		return err
+	return b.PublishBatch(ctx, []Outgoing{{ID: messageIDFrom(ctx), Topic: topic, Payload: payload}})[0]
+}
+
+// PublishBatch sends all messages and then waits for the broker's answers together, so that a batch
+// costs about one round trip and not one for each message.
+func (b *RabbitEventBus) PublishBatch(ctx context.Context, messages []Outgoing) []error {
+	errs := make([]error, len(messages))
+	sent := make([]*amqp.DeferredConfirmation, len(messages))
+	for i, m := range messages {
+		sent[i], errs[i] = b.channel.PublishWithDeferredConfirmWithContext(
+			ctx,
+			exchange,
+			m.Topic,
+			false,
+			false,
+			amqp.Publishing{
+				ContentType:  standard.MediaTypeJSON,
+				MessageId:    m.ID,
+				DeliveryMode: amqp.Persistent,
+				Body:         m.Payload,
+			},
+		)
 	}
-	slog.DebugContext(ctx, "published event", "topic", topic)
+	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	for i, m := range messages {
+		if errs[i] == nil {
+			errs[i] = confirmed(ctx, sent[i])
+		}
+		if errs[i] == nil {
+			slog.DebugContext(ctx, "published event", "topic", m.Topic)
+		}
+	}
+	return errs
+}
+
+// errNotConfirmed: the broker refused the message, or the connection ended before it answered.
+var errNotConfirmed = errors.New("eventbus: the broker did not confirm the message")
+
+func confirmed(ctx context.Context, sent *amqp.DeferredConfirmation) error {
+	ok, err := sent.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotConfirmed, err)
+	}
+	if !ok {
+		return errNotConfirmed
+	}
 	return nil
 }
 
@@ -74,6 +123,11 @@ func (b *RabbitEventBus) Subscribe(
 	// publishes on the same connection.
 	ch, err := b.conn.Channel()
 	if err != nil {
+		return nil, err
+	}
+
+	// For what goes to a retry tier: the original is acked only once the broker has the copy.
+	if err := ch.Confirm(false); err != nil {
 		return nil, err
 	}
 

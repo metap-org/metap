@@ -18,6 +18,8 @@ Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migr
 
 ### Sửa
 
+- **Sự kiện không mất khi một máy RabbitMQ chết:** `Publish` giờ đợi RabbitMQ xác nhận đã nhận tin (publisher confirms), tối đa 30 giây. Trước đây gửi xong xuống kết nối là coi như xong, nên outbox đánh dấu `published_at` cho cả những tin chưa tới nơi: thử tắt đột ngột một máy của cụm thì mất 2 trong 1.693 tin, giờ là 0. Tin chuyển sang hàng thử lại cũng đợi xác nhận rồi mới bỏ bản gốc.
+  Outbox gửi cả lô rồi đợi một lần (`eventbus.BatchPublisher`), nên lô 100 tin không thành 100 lần chờ. Một tin lỗi vì không biết đã tới hay chưa sẽ được gửi lại với cùng `MessageID`, nên consumer có thể nhận hai lần, như trước nay.
 - **SMS không mất khi nhà cung cấp tắt lâu:** lần thử không nối được tới nhà cung cấp không còn tính vào `SMS_PER_NUMBER`, `SMS_PER_TENANT` và `SMS_PER_DAY`. Trước đây job đang chờ dùng hết 5 tin mỗi giờ của số đó rồi bỏ cuộc. Hết giờ khi đang nối cũng được `queue.WaitIfAway` coi là tắt.
 
 ## [1.6.0] - 2026-12-27
