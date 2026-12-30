@@ -5,6 +5,8 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.7.0] - 2026-12-30
+
 Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.
 
 ### Thêm
