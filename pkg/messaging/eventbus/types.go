@@ -149,16 +149,40 @@ func (e *ConsumedEvent) republishToTier(ctx context.Context, n int) error {
 		headers[k] = v
 	}
 	headers[originalRoutingKeyHeader] = e.RoutingKey
-	err := e.retryChannel.PublishWithContext(ctx, "", retryQueue, false, false, amqp.Publishing{
-		MessageId:    e.delivery.MessageId, // the same event, so the same identity
-		DeliveryMode: amqp.Persistent,
-		Headers:      headers,
-		Body:         e.Payload,
-	})
+	sent, err := e.retryChannel.PublishWithDeferredConfirmWithContext(
+		ctx,
+		"",
+		retryQueue,
+		false,
+		false,
+		amqp.Publishing{
+			MessageId:    e.delivery.MessageId, // the same event, so the same identity
+			DeliveryMode: amqp.Persistent,
+			Headers:      headers,
+			Body:         e.Payload,
+		},
+	)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	if err := confirmed(ctx, sent); err != nil {
+		return err
+	}
 	return e.Ack()
+}
+
+// Outgoing is one event of a batch. ID is its identity, as MessageID gives it to consumers.
+type Outgoing struct {
+	ID      string
+	Topic   string
+	Payload json.RawMessage
+}
+
+// BatchPublisher is an EventBus that takes many messages at once: one error, or nil, for each.
+type BatchPublisher interface {
+	PublishBatch(ctx context.Context, messages []Outgoing) []error
 }
 
 // EventBus is the backend-agnostic publish/subscribe trait.

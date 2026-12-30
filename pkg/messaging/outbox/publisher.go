@@ -146,12 +146,9 @@ func publishPending(
 	}
 
 	allPublished := true
-	for _, row := range batch {
-		if pubErr := bus.Publish(
-			eventbus.WithMessageID(ctx, row.id.String()),
-			row.topic,
-			row.payload,
-		); pubErr == nil {
+	for i, pubErr := range publishAll(ctx, bus, batch) {
+		row := batch[i]
+		if pubErr == nil {
 			if err := markPublished(ctx, tx, row.id); err != nil {
 				return false, err
 			}
@@ -177,6 +174,25 @@ func publishPending(
 		return false, err
 	}
 	return allPublished, nil
+}
+
+func publishAll(ctx context.Context, bus eventbus.EventBus, batch []outboxRow) []error {
+	if b, ok := bus.(eventbus.BatchPublisher); ok && len(batch) > 0 {
+		messages := make([]eventbus.Outgoing, len(batch))
+		for i, row := range batch {
+			messages[i] = eventbus.Outgoing{
+				ID:      row.id.String(),
+				Topic:   row.topic,
+				Payload: row.payload,
+			}
+		}
+		return b.PublishBatch(ctx, messages)
+	}
+	errs := make([]error, len(batch))
+	for i, row := range batch {
+		errs[i] = bus.Publish(eventbus.WithMessageID(ctx, row.id.String()), row.topic, row.payload)
+	}
+	return errs
 }
 
 func markPublished(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
