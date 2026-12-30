@@ -165,6 +165,17 @@ type Options struct {
 		scope permission.ScopeRef,
 	) (permission.ScopeRef, error)
 
+	// PeopleScopes, if set, says whose names a caller with no tenant-wide role may see: GET
+	// /tenant-users then lists only the caller and the people who hold a role on the scopes returned.
+	// A product with several customers in one tenant sets it, so one customer's people are not shown
+	// to another's. rc.ScopedRoles are the roles that count (ScopedRoles). It is not asked about a
+	// caller who holds a tenant-wide role (they see everyone) or none at all (only themselves).
+	PeopleScopes func(
+		ctx context.Context,
+		state *web.State,
+		rc *permission.RequestContext,
+	) ([]permission.ScopeRef, error)
+
 	// SingleDatabase says this service has one database and no tenants (roadmap 128): every tenant
 	// id resolves to it. TENANCY_MODE=single sets it from the environment. It is also what a service
 	// with no Registry gets: metap keeps no tenant registry of its own.
@@ -365,6 +376,14 @@ func Run(ctx context.Context, opts Options) error {
 			scope permission.ScopeRef,
 		) (permission.ScopeRef, error) {
 			return parent(ctx, state, tenant, scope)
+		}
+	}
+	if scopes := opts.PeopleScopes; scopes != nil {
+		state.Identity.PeopleScopes = func(
+			ctx context.Context,
+			rc *permission.RequestContext,
+		) ([]permission.ScopeRef, error) {
+			return scopes(ctx, state, rc)
 		}
 	}
 	modules := opts.Modules

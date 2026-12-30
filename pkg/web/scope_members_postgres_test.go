@@ -133,3 +133,72 @@ func TestAScopeAdminManagesWhoIsInTheScope(t *testing.T) {
 	assert.Equal(t, 409, status)
 	assert.Equal(t, "member_not_addable", body["error"].(map[string]any)["code"])
 }
+
+// Two customers in one tenant: neither sees the other's people through GET /tenant-users.
+func TestTenantUsersKeepsCustomersApart(t *testing.T) {
+	pool := httpTestPool(t)
+	ctx := context.Background()
+	tenant := uuid.New()
+	state, _ := newTestState(t, pool, httpTestEntity())
+	state.Identity = &admin.IdentityConfig{
+		Shared: pool,
+		Router: state.Router,
+		Audit:  audit.NewPostgresStore(pool),
+		PeopleScopes: func(
+			_ context.Context,
+			rc *permission.RequestContext,
+		) ([]permission.ScopeRef, error) {
+			var out []permission.ScopeRef
+			for _, sr := range rc.ScopedRoles {
+				out = append(out, permission.ScopeRef{
+					Type: sr.ScopeType,
+					ID:   sr.ScopeID,
+				})
+			}
+			return out, nil
+		},
+	}
+	base := startTestServerWithPublicURL(t, state)
+	member := func(email, account string) {
+		m, _, err := identity.AddMember(ctx, pool, identity.NewMember{
+			TenantID: tenant,
+			Email:    email,
+			Password: "Member-Passw0rd!",
+		})
+		require.NoError(t, err)
+		if account == "" {
+			testkit.SeedRole(t, pool, tenant, m.ID, "viewer")
+			return
+		}
+		require.NoError(t, rolestore.AssignScopedRole(ctx, pool, tenant, m.ID,
+			permission.ScopedRole{
+				Role:      "viewer",
+				ScopeType: "account",
+				ScopeID:   account,
+			}, nil))
+	}
+	member("staff@waap.io", "")
+	member("a1@acme.io", "acme")
+	member("a2@acme.io", "acme")
+	member("r1@rival.io", "rival")
+	seenBy := func(email, query string) []string {
+		res := doRequest(t, "POST", base+"/auth/login", "", map[string]any{
+			"email":    email,
+			"password": "Member-Passw0rd!",
+			"tenantId": tenant.String(),
+		})
+		require.Equal(t, 200, res.StatusCode)
+		token := decodeJSON(t, res)["data"].(map[string]any)["token"].(string)
+		res = doRequest(t, "GET", base+"/tenant-users"+query, token, nil)
+		require.Equal(t, 200, res.StatusCode)
+		var out []string
+		for _, u := range decodeJSON(t, res)["users"].([]any) {
+			out = append(out, u.(map[string]any)["email"].(string))
+		}
+		return out
+	}
+	assert.Equal(t, []string{"a1@acme.io", "a2@acme.io"}, seenBy("a1@acme.io", ""))
+	assert.Empty(t, seenBy("a1@acme.io", "?search=rival"), "nor by searching")
+	assert.Equal(t, []string{"r1@rival.io"}, seenBy("r1@rival.io", ""))
+	assert.Len(t, seenBy("staff@waap.io", ""), 4)
+}

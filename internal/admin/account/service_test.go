@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ type fakeStore struct {
 	members map[uuid.UUID]*identity.Member
 	tenants map[uuid.UUID][]identity.Membership
 	noIdent bool
+	onScope map[permission.ScopeRef][]uuid.UUID
 }
 
 var _ AccountRepository = (*fakeStore)(nil)
@@ -59,7 +61,7 @@ func (f *fakeStore) Members(
 ) ([]identity.Member, int, error) {
 	var out []identity.Member
 	for _, m := range f.members {
-		if m.Status == q.Status {
+		if m.Status == q.Status && (q.IDs == nil || slices.Contains(q.IDs, m.ID)) {
 			out = append(out, *m)
 		}
 	}
@@ -68,6 +70,18 @@ func (f *fakeStore) Members(
 		return nil, len(out), nil
 	}
 	return out[q.Offset:end], len(out), nil
+}
+
+func (f *fakeStore) OnScopes(
+	_ context.Context,
+	_ uuid.UUID,
+	scopes []permission.ScopeRef,
+) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	for _, s := range scopes {
+		out = append(out, f.onScope[s]...)
+	}
+	return out, nil
 }
 
 type world struct {
@@ -147,4 +161,69 @@ func TestTenantUsersPagesAndHonoursTheLimit(t *testing.T) {
 	few, err := w.svc.ListTenantUsers(w.ctx(), &ListTenantUsersRequest{Limit: 5})
 	require.NoError(t, err)
 	assert.Len(t, few.Users, 5)
+}
+
+// One customer's people are not shown to another's: without a tenant-wide role a caller sees
+// themselves and the people in the scopes the product names.
+func TestTenantUsersShowsOnlyThePeopleOfTheCallersScopes(t *testing.T) {
+	w := newWorld()
+	add := func(email string) uuid.UUID {
+		id := uuid.New()
+		w.store.members[id] = &identity.Member{
+			ID:     id,
+			Email:  email,
+			Status: identity.StatusActive,
+		}
+		return id
+	}
+	mate := add("mate@acme.io")
+	add("other@rival.io")
+	acme := permission.ScopeRef{
+		Type: "account",
+		ID:   "acme",
+	}
+	w.store.onScope = map[permission.ScopeRef][]uuid.UUID{acme: {w.self, mate}}
+	var hookErr error
+	w.svc.WithPeopleScopes(
+		func(context.Context, *permission.RequestContext) ([]permission.ScopeRef, error) {
+			return []permission.ScopeRef{acme}, hookErr
+		},
+	)
+	list := func(roles []string, scoped ...permission.ScopedRole) ([]string, error) {
+		ctx := kernel.WithCaller(context.Background(), &permission.RequestContext{
+			TenantID:    w.tenant.String(),
+			UserID:      w.self.String(),
+			Roles:       roles,
+			HasRoles:    true,
+			ScopedRoles: scoped,
+		})
+		res, err := w.svc.ListTenantUsers(ctx, &ListTenantUsersRequest{})
+		if err != nil {
+			return nil, err
+		}
+		var emails []string
+		for _, u := range res.Users {
+			emails = append(emails, u.Email)
+		}
+		return emails, nil
+	}
+	inAcme := permission.ScopedRole{
+		Role:      "viewer",
+		ScopeType: acme.Type,
+		ScopeID:   acme.ID,
+	}
+
+	got, err := list(nil, inAcme)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"me@acme.io", "mate@acme.io"}, got)
+	got, err = list(nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"me@acme.io"}, got, "no role anywhere")
+	got, err = list([]string{"viewer"}, inAcme)
+	require.NoError(t, err)
+	assert.Len(t, got, 3, "a tenant-wide role sees everyone")
+
+	hookErr = errors.New("no database")
+	_, err = list(nil, inAcme)
+	require.ErrorIs(t, err, hookErr, "never the whole list instead")
 }
