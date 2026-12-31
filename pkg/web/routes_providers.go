@@ -179,8 +179,27 @@ func mountProviders(r *router.Router, state *State, guard router.Middleware) {
 	h := newSigninRoutes(state)
 	acc := AccessGroups(r, state)
 	acc.Public.Get(withPath, h.providers(!state.OnlyAccounts, state.Providers))
-	r.Labelled(LabelPublic, guard).Get(withPath+"/{provider}/start", h.withStart)
+	r.Labelled(LabelPublic, exceptToAccounts(state.Providers, guard)).
+		Get(withPath+"/{provider}/start", h.withStart)
 	acc.Public.Get(withPath+"/{provider}/callback", h.withCallback)
+}
+
+// exceptToAccounts leaves the way to the product's own accounts out of guard. Each opening of a workspace starts there,
+// a whole office does so from one address, and there is nothing to guess: who has no session gets the sign-in page,
+// which has a guard of its own. The limit for all requests still counts it.
+func exceptToAccounts(all []*sso.Provider, guard router.Middleware) router.Middleware {
+	return func(next http.Handler) http.Handler {
+		guarded := guard(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, p := range all {
+				if p.Accounts && p.Key == r.PathValue("provider") {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			guarded.ServeHTTP(w, r)
+		})
+	}
 }
 
 // ownSignIn refuses the ways to sign in here that State.OnlyAccounts turns off.
