@@ -5,6 +5,16 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+Có một migration nền mới (0113 thêm bảng `meta_user_providers` và cột `nonce` của mã OAuth2): chạy `db-migrate` (hoặc `<service> migrate up`, cả ở database của từng workspace) trước khi khởi động bản mới. Không đặt biến môi trường mới nào thì mọi thứ như trước.
+
+### Thêm
+
+- **Một tài khoản cho mọi workspace của một hệ thống:** một dịch vụ metap làm nơi đăng nhập chung (`app.Options.AccountsFor`, cùng `ACCOUNTS_CLIENT_SECRET`), các dịch vụ khác đặt `ACCOUNTS_URL` (và `ACCOUNTS_INTERNAL_URL` nếu gọi nội bộ bằng địa chỉ khác) để gửi người dùng tới đó. Hai bên nói chuyện bằng OpenID Connect: mã dùng một lần sống 60 giây, PKCE, `nonce`, `id_token` ký EdDSA kèm `/.well-known/openid-configuration`. Mã chỉ quay về đúng địa chỉ của một workspace, không qua màn hình đồng ý.
+  Workspace tìm người theo tài khoản, lần đầu theo email; không là thành viên thì không vào được; lời mời còn hạn được nhận khi đăng nhập. SSO bắt buộc và MFA bắt buộc của workspace vẫn được giữ.
+  Ở workspace, mật khẩu, passkey và quên mật khẩu trả 403 `use_accounts`, trừ khi đặt `ACCOUNTS_KEEP_PASSWORDS=true`.
+- **Đăng nhập bằng Google** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`): `GET /auth/with/google/start?next=`. Google tự tìm hoặc tạo tài khoản chỉ khi chính Google giữ hộp thư (gmail.com hoặc Google Workspace); địa chỉ khác phải đăng nhập rồi nối bằng `?link=1`. Yếu tố thứ hai vẫn được hỏi. Địa chỉ callback đăng ký ở Google: `<PUBLIC_APP_URL>/auth/with/google/callback`.
+- **`tenancy.MemberDirectory`:** `Options.Lifecycle` nào có thêm hàm này thì nhận cả danh sách thành viên của workspace mỗi khi có thay đổi (job `metap.members`) và mỗi đêm. Chỉ chạy khi có `ACCOUNTS_URL` và `Options.Jobs`.
+
 ## [1.7.0] - 2026-12-30
 
 Có một migration nền mới (0112 thêm bảng `meta_mail`): chạy `db-migrate` (hoặc `<service> migrate up`) trước khi khởi động bản mới.

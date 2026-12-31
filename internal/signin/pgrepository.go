@@ -681,3 +681,52 @@ func (s *PgSignInRepository) RevokeRole(
 	}
 	return rolestore.RevokeScopedRole(ctx, s.pool, tenant, member, role, scope.Type, scope.ID)
 }
+
+func (s *PgSignInRepository) FindProviderMember(
+	ctx context.Context,
+	tenant uuid.UUID,
+	provider, subject string,
+) (*identity.Member, error) {
+	return identity.FindProviderMember(ctx, s.pool, tenant, provider, subject)
+}
+
+func (s *PgSignInRepository) LinkProvider(
+	ctx context.Context,
+	member uuid.UUID,
+	provider, subject string,
+) error {
+	return identity.LinkProvider(ctx, s.pool, member, provider, subject)
+}
+
+func (s *PgSignInRepository) AddProviderMember(
+	ctx context.Context,
+	tenant uuid.UUID,
+	provider string,
+	who *sso.Person,
+) (*identity.Member, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	m, _, err := identity.AddMember(ctx, tx, identity.NewMember{
+		TenantID:    tenant,
+		Email:       who.Email,
+		DisplayName: who.Name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := identity.LinkProvider(ctx, tx, m.ID, provider, who.Subject); err != nil {
+		return nil, err
+	}
+	return m, tx.Commit(ctx)
+}
+
+func (s *PgSignInRepository) PendingInvitation(
+	ctx context.Context,
+	member uuid.UUID,
+	now time.Time,
+) (*identity.Invitation, error) {
+	return identity.PendingInvitation(ctx, s.pool, member, now)
+}

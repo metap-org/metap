@@ -66,6 +66,7 @@ func BuildRouter(state *State, corsOrigins []string, mounts ...Mount) http.Handl
 	guard := authGuard(state)
 	mountAuth(r, state, guard)
 	mountSSO(r, state, guard)
+	mountProviders(r, state, guard)
 	mountRecords(r, state)
 	mountActions(r, state)
 	mountPublicConfig(r, state)

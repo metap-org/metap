@@ -76,7 +76,12 @@ func Mount(r *router.Router, state *web.State) {
 	wrap := func(h func(http.ResponseWriter, *http.Request, *web.State)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) { h(w, r, state) }
 	}
-	acc.Authenticated.Get("/oauth/authorize", wrap(authorizeOAuth2))
+	if state.OwnClient != nil {
+		acc.SelfAuth.Get("/oauth/authorize", wrap(authorize))
+		acc.Public.Get("/.well-known/openid-configuration", wrap(openIDMetadata))
+	} else {
+		acc.Authenticated.Get("/oauth/authorize", wrap(authorizeOAuth2))
+	}
 	acc.Authenticated.Post("/oauth/authorize/decision", wrap(authorizeDecision))
 	acc.SelfAuth.Post("/oauth/token", wrap(tokenEndpoint))
 	acc.SelfAuth.Post("/oauth/revoke", wrap(revokeEndpoint))

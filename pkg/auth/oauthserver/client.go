@@ -101,6 +101,17 @@ func CreateClient(
 	return client, clientSecret, nil
 }
 
+// EnsureOwnClient stores the client that belongs to the deployment itself (web.OwnClient) under its fixed id, with the
+// secret of the configuration. It has no redirect URIs of its own, so without that configuration it can do nothing.
+func EnsureOwnClient(ctx context.Context, db DBTX, clientID, secret string) error {
+	_, err := db.Exec(ctx, `INSERT INTO meta_oauth_clients
+			(client_id, client_secret_hash, name, redirect_uris, allowed_scopes)
+		VALUES ($1, $2, $1, '{}', '{openid,email,profile}')
+		ON CONFLICT (client_id) DO UPDATE SET client_secret_hash = EXCLUDED.client_secret_hash, revoked_at = NULL`,
+		clientID, HashToken(secret))
+	return err
+}
+
 // GetClientByClientID looks a client up by the wire-visible client_id (not the internal id) — this
 // is what the authorize and token endpoints receive from the caller. Includes the secret hash so
 // the token endpoint can verify a presented client_secret without a second query.

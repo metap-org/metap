@@ -26,6 +26,7 @@ import (
 	"github.com/metap-org/metap/pkg/auth/identity"
 	"github.com/metap-org/metap/pkg/auth/jwks"
 	"github.com/metap-org/metap/pkg/auth/mail"
+	"github.com/metap-org/metap/pkg/auth/sso"
 	"github.com/metap-org/metap/pkg/config"
 	"github.com/metap-org/metap/pkg/messaging/outmail"
 	"github.com/metap-org/metap/pkg/messaging/sms"
@@ -77,6 +78,12 @@ type State struct {
 	Identity *admin.IdentityConfig
 	// PublicAppURL is the origin people reach this service at (the SSO callback is PublicAppURL + /auth/sso/callback); "" turns SSO off.
 	PublicAppURL string
+	// Providers are the providers of the deployment people can sign in through (routes_providers.go).
+	Providers []*sso.Provider
+	// OnlyAccounts turns off the passwords and passkeys of this service itself: its people sign in at the accounts service.
+	OnlyAccounts bool
+	// OwnClient makes this service the one that others of the deployment ask who somebody is. nil: it is not.
+	OwnClient *OwnClient
 	// WebAuthn runs security-key registrations and sign-ins (roadmap 130); nil when the deployment has
 	// no relying party configured, and the key endpoints then answer 501 webauthn_disabled.
 	WebAuthn webauthn.Ceremony
@@ -333,5 +340,6 @@ func (s *State) Signin() *signin.Service {
 	return signin.New(repo, s.MintSessionToken, s.EffectiveConfig).
 		WithMailer(s.Mailer).
 		WithWebAuthn(s.WebAuthn).
-		WithPublicURL(s.PublicAppURL)
+		WithPublicURL(s.PublicAppURL).
+		WithProviders(s.Providers...)
 }

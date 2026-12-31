@@ -78,6 +78,7 @@ type oauthTokenResponse struct {
 	ExpiresIn    uint64  `json:"expires_in"`
 	RefreshToken *string `json:"refresh_token,omitempty"`
 	Scope        string  `json:"scope"`
+	IDToken      string  `json:"id_token,omitempty"`
 }
 
 func tokenEndpoint(w http.ResponseWriter, r *http.Request, state *web.State) {
@@ -276,6 +277,10 @@ func authorizationCodeGrant(
 		}
 	}
 
+	if state.OwnClient != nil && client.Client.ClientID == state.OwnClient.ID {
+		ownTokens(w, r, state, record)
+		return
+	}
 	accessToken, err := state.MintOAuthToken(
 		tenantctx.Or(r.Context(), record.TenantID),
 		record.UserID,

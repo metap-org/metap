@@ -23,6 +23,8 @@ type AuthorizationCode struct {
 	Scope               string
 	CodeChallenge       *string
 	CodeChallengeMethod *string
+	// Nonce goes into the id_token, "" for none.
+	Nonce string
 }
 
 type CreateCodeInput struct {
@@ -33,18 +35,21 @@ type CreateCodeInput struct {
 	Scope               string
 	CodeChallenge       *string
 	CodeChallengeMethod *string
+	// Nonce goes into the id_token, "" for none.
+	Nonce string
 }
 
 func scanCode(row pgx.Row) (*AuthorizationCode, error) {
 	var c AuthorizationCode
 	if err := row.Scan(&c.ID, &c.ClientID, &c.TenantID, &c.UserID, &c.RedirectURI, &c.Scope,
-		&c.CodeChallenge, &c.CodeChallengeMethod); err != nil {
+		&c.CodeChallenge, &c.CodeChallengeMethod, &c.Nonce); err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
-const codeColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, redirect_uri, scope, code_challenge, code_challenge_method`
+const codeColumns = `id, client_id, '00000000-0000-0000-0000-000000000000'::uuid, user_id, redirect_uri, scope, code_challenge, code_challenge_method,
+	coalesce(nonce, '')`
 
 // CreateAuthorizationCode is issued by the authorize endpoint once the caller (an
 // already-authenticated session) is treated as approving the client's request. Returns (row,
@@ -63,11 +68,11 @@ func CreateAuthorizationCode(
 	row := db.QueryRow(ctx,
 		`INSERT INTO meta_oauth_authorization_codes
 			(code_hash, client_id, user_id, redirect_uri, scope, code_challenge,
-			 code_challenge_method, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			 code_challenge_method, expires_at, nonce)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''))
 		 RETURNING `+codeColumns,
 		HashToken(rawCode), input.ClientID, input.UserID, input.RedirectURI, input.Scope,
-		input.CodeChallenge, input.CodeChallengeMethod, expiresAt,
+		input.CodeChallenge, input.CodeChallengeMethod, expiresAt, input.Nonce,
 	)
 	code, err := scanCode(row)
 	if err != nil {
