@@ -199,6 +199,11 @@ type Options struct {
 	// fleet defaults.
 	Lifecycle tenancy.WorkspaceLifecycle
 
+	// AccountsFor, if set, makes this service the accounts service of a deployment: the workspaces, which are other
+	// services with ACCOUNTS_URL, send people here to sign in. It says whether a hostname is an address of a workspace, as
+	// people go back to no other. It needs ACCOUNTS_CLIENT_SECRET, the same at both sides.
+	AccountsFor func(ctx context.Context, host string) (bool, error)
+
 	// DefaultTenant is the tenant id a request belongs to when its token and X-Tenant-ID header name none.
 	// A single-database service sets the one constant its tokens carry. DEFAULT_TENANT_ID sets it from
 	// the environment when this is the zero value.
@@ -361,6 +366,10 @@ func Run(ctx context.Context, opts Options) error {
 	if err := configureState(state, opts, appCfg, authContext, auditStore); err != nil {
 		return err
 	}
+	if err := useProviders(ctx, state, opts); err != nil {
+		return err
+	}
+	opts = reportMembers(state, opts)
 	actions, err := buildRecords(state, opts)
 	if err != nil {
 		return err

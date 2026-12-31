@@ -71,6 +71,9 @@ const (
 	SelfModification       = "self_modification"    // 409: an admin cannot disable, remove or demote themselves
 	OwnerProtected         = "owner_protected"      // 403: only the tenant owner may change the owner
 	SSORequired            = "sso_required"         // 403: this tenant signs in through its identity provider, not a password
+	UseAccounts            = "use_accounts"         // 403: people sign in at the accounts service, not here
+	EmailNotProven         = "email_not_proven"     // 403: the provider does not run the mailbox of the address
+	SecondFactorNeeded     = "second_factor_needed" // 403: the workspace needs an account with a second factor
 	SSOFailed              = "sso_failed"           // 400/403: the single sign-in could not be completed
 	SSOConnectionLimit     = "sso_connection_limit" // 409: the database has the most single sign-on connections it may
 	SSODomainTaken         = "sso_domain_taken"     // 409: another connection of this workspace owns the domain

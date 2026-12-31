@@ -35,6 +35,7 @@ type SignInRepository interface {
 	Challenges
 	Joining
 	Federation
+	Outside
 }
 
 // People is who can sign in and how they prove it.
@@ -291,6 +292,7 @@ type Service struct {
 	// publicURL is the origin people reach this service at (the SSO callback is publicURL +
 	// /auth/sso/callback); "" turns SSO off.
 	publicURL string
+	providers []*sso.Provider
 	clock     func() time.Time
 }
 
@@ -500,6 +502,18 @@ func (s *Service) proceed(
 	if err := s.RequirePasswordAllowed(ctx, m); err != nil {
 		return nil, err
 	}
+	return s.afterFirstFactor(ctx, ident, m, c, now, identity.SignInPassword)
+}
+
+// afterFirstFactor asks for the second factor, or opens the session.
+func (s *Service) afterFirstFactor(
+	ctx context.Context,
+	ident *identity.Account,
+	m identity.Membership,
+	c Client,
+	now time.Time,
+	method string,
+) (*Outcome, error) {
 	if ch, setup, err := s.mfaGate(ctx, ident, m, now); err != nil {
 		return nil, err
 	} else if ch != nil {
@@ -508,7 +522,7 @@ func (s *Service) proceed(
 		}
 		return &Outcome{MFARequired: ch}, nil
 	}
-	g, err := s.Issue(ctx, ident.ID, m, c, identity.SignInPassword)
+	g, err := s.Issue(ctx, ident.ID, m, c, method)
 	if err != nil {
 		return nil, err
 	}

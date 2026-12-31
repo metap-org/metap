@@ -349,6 +349,9 @@ func AddMember(
 		}
 		return nil, false, err
 	}
+	if err := tellMembersChanged(ctx, db, in.TenantID); err != nil {
+		return nil, false, err
+	}
 	m, err = GetMember(ctx, db, in.TenantID, id)
 	return m, true, err
 }
@@ -496,10 +499,13 @@ func SetMemberStatus(
 	if status != StatusActive && status != StatusDisabled {
 		return errors.New("status must be active or disabled")
 	}
-	return expectOne(db.Exec(ctx, `UPDATE meta_users
+	if err := expectOne(db.Exec(ctx, `UPDATE meta_users
 		SET status = $2, updated_at = now(),
 		    sessions_revoked_at = CASE WHEN $2 = 'disabled' THEN $3 ELSE sessions_revoked_at END
-		WHERE id = $1 AND deleted_at IS NULL`, memberID, status, now))
+		WHERE id = $1 AND deleted_at IS NULL`, memberID, status, now)); err != nil {
+		return err
+	}
+	return tellMembersChanged(ctx, db, tenantID)
 }
 
 // RemoveMember removes a member from the tenant (soft delete, sessions revoked, any open
@@ -510,7 +516,10 @@ func RemoveMember(ctx context.Context, db DBTX, tenantID, memberID uuid.UUID, no
 		WHERE id = $1 AND deleted_at IS NULL`, memberID, now)); err != nil {
 		return err
 	}
-	return RevokeInvitations(ctx, db, memberID, now)
+	if err := RevokeInvitations(ctx, db, memberID, now); err != nil {
+		return err
+	}
+	return tellMembersChanged(ctx, db, tenantID)
 }
 
 // SetPassword replaces an identity's password and revokes all of its sessions everywhere.

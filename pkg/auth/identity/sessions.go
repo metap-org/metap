@@ -40,6 +40,8 @@ const (
 	SignInPasskey      = "passkey"
 	SignInSSO          = "sso"
 	SignInInvitation   = "invitation"
+	// SignInAccount is the accounts service of the deployment.
+	SignInAccount = "account"
 )
 
 func clip(s string, n int) string {

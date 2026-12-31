@@ -198,7 +198,7 @@ func AcceptInvitation(ctx context.Context, db DBTX, inv *Invitation, now time.Ti
 	if tag.RowsAffected() != 1 {
 		return ErrInvitationInvalid
 	}
-	return nil
+	return tellMembersChanged(ctx, db, inv.TenantID)
 }
 
 // FindAccountByEmail returns the active identity for email, or ErrNotFound.
