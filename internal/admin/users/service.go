@@ -49,7 +49,15 @@ type UserRepository interface {
 		member uuid.UUID,
 		now time.Time,
 	) (*identity.Invitation, error)
-	// NewInvitation makes a fresh invitation for an invited member and says whether the person has to
+	// CheckInviteLimits is identity.ErrInviteLimit when by may not send email one more invitation.
+	CheckInviteLimits(
+		ctx context.Context,
+		by *uuid.UUID,
+		email string,
+		now time.Time,
+		limits identity.InviteLimits,
+	) error
+	// NewInvitation, within limits, makes a fresh invitation for an invited member and says whether the person has to
 	// choose a password when accepting.
 	NewInvitation(
 		ctx context.Context,
@@ -57,6 +65,7 @@ type UserRepository interface {
 		m *identity.Member,
 		by *uuid.UUID,
 		now time.Time,
+		limits identity.InviteLimits,
 	) (token string, inv *identity.Invitation, newAccount bool, err error)
 	// CheckPassword is nil when password passes the deployment's policy; tenant (may be uuid.Nil) adds
 	// that tenant's own policy.
@@ -134,6 +143,7 @@ type Service struct {
 	notify  Notifier
 	gate    kernel.Gate
 	journal kernel.Journal
+	limits  identity.InviteLimits
 }
 
 // New is the service over store. owners says who the tenant's owner is; notify emails invitations (nil
@@ -153,6 +163,20 @@ func New(
 		gate:    gate,
 		journal: journal,
 	}
+}
+
+// WithInviteLimits binds the admins of a scope to limits and returns s. Those of the workspace have none.
+func (s *Service) WithInviteLimits(limits identity.InviteLimits) *Service {
+	s.limits = limits
+	return s
+}
+
+// limitsOf is the limits on what c invites.
+func (s *Service) limitsOf(c kernel.Caller) identity.InviteLimits {
+	if c.RC.IsAdmin() {
+		return identity.InviteLimits{}
+	}
+	return s.limits
 }
 
 // users converts members, attaching their roles.

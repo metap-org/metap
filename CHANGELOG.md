@@ -16,6 +16,7 @@ Có một migration nền mới (0113 thêm bảng `meta_user_providers` và c�
 - **Đăng nhập bằng Google** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`): `GET /auth/with/google/start?next=`. Google tự tìm hoặc tạo tài khoản chỉ khi chính Google giữ hộp thư (gmail.com hoặc Google Workspace); địa chỉ khác phải đăng nhập rồi nối bằng `?link=1`. Yếu tố thứ hai vẫn được hỏi. Địa chỉ callback đăng ký ở Google: `<PUBLIC_APP_URL>/auth/with/google/callback`.
 - **`tenancy.MemberDirectory`:** `Options.Lifecycle` nào có thêm hàm này thì nhận cả danh sách thành viên của workspace mỗi khi có thay đổi (job `metap.members`) và mỗi đêm. Chỉ chạy khi có `ACCOUNTS_URL` và `Options.Jobs`.
 - **Đăng nhập lại để xác nhận:** người vào từ nơi đăng nhập chung không có mật khẩu ở workspace, nên xoá workspace trả 403 `sign_in_again` tới khi họ đăng nhập lại ở đó (`GET /auth/with/accounts/start?again=1&next=`). Phiên mới dùng được cho việc này trong 10 phút. `id_token` có thêm `auth_time`, và `/oauth/authorize` hiểu `prompt=login`.
+- **Giới hạn thư mời của admin một phạm vi:** trong 24 giờ, mỗi admin của một phạm vi (`/admin/scope-members`) gửi tối đa 50 lời mời (`INVITES_PER_ADMIN`) và mỗi địa chỉ nhận tối đa 5 (`INVITES_PER_ADDRESS`). Vượt thì 429 `invite_limit`, không ai được thêm. Admin của cả workspace không bị giới hạn. Không cần migration.
 
 ### Sửa
 

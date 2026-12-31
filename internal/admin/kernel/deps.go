@@ -80,6 +80,8 @@ type Config struct {
 	TXTLookup sso.TXTLookup
 	// ScopeParent is app.Options.ScopeParent; nil means no scope lies inside another.
 	ScopeParent ScopeParentFunc
+	// InviteLimits bind the admins of a scope, not those of the workspace.
+	InviteLimits identity.InviteLimits
 	// PeopleScopes is app.Options.PeopleScopes; nil means every member may be listed by any other.
 	PeopleScopes PeopleScopesFunc
 }

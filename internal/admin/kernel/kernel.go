@@ -211,6 +211,18 @@ func IdentityErr(err error) error {
 		return Err(http.StatusUnauthorized, errcode.MFAInvalidCode, err.Error())
 	case errors.Is(err, identity.ErrMFALocked):
 		return Err(http.StatusTooManyRequests, errcode.AccountLocked, err.Error())
+	case errors.Is(err, identity.ErrInviteLimitAddress):
+		return Err(
+			http.StatusTooManyRequests,
+			errcode.InviteLimit,
+			"This address got too many invitations today. Try again tomorrow.",
+		)
+	case errors.Is(err, identity.ErrInviteLimit):
+		return Err(
+			http.StatusTooManyRequests,
+			errcode.InviteLimit,
+			"You sent too many invitations today. Try again tomorrow, or ask a workspace admin.",
+		)
 	case errors.Is(err, identity.ErrWebAuthnLimit):
 		return Err(http.StatusConflict, errcode.WebAuthnLimit, err.Error())
 	case errors.Is(err, identity.ErrWebAuthnDuplicate),
