@@ -6,7 +6,8 @@ package owner
 type RequestWorkspaceDeletionRequest struct {
 	// Must equal the workspace's name: a deliberate act, not a stray click.
 	ConfirmName string `json:"confirmName" required:"false"`
-	// The owner's current password: deleting a workspace cannot be undone from a stolen session.
+	// The owner's current password: deleting a workspace cannot be undone from a stolen session. Not for somebody who signs
+	// in at the accounts service: they get 403 sign_in_again until they did so again.
 	Password string `json:"password" required:"false"`
 	// A second-factor (or recovery) code, required when the owner has one set up.
 	MfaCode string `json:"mfaCode" required:"false"`

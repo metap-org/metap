@@ -32,6 +32,8 @@ type fakeStore struct {
 	mfa      bool
 	mfaOK    bool
 	schedErr error
+	how      string
+	opened   time.Time
 }
 
 var _ OwnerRepository = (*fakeStore)(nil)
@@ -102,6 +104,10 @@ func (f *fakeStore) CancelToken(context.Context, uuid.UUID, time.Time) (string, 
 func (f *fakeStore) AccountOf(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, error) {
 	return uuid.New(), nil
 }
+func (f *fakeStore) SessionOpened(context.Context, string) (string, time.Time, error) {
+	return f.how, f.opened, nil
+}
+
 func (f *fakeStore) VerifyPassword(context.Context, uuid.UUID, string, time.Time) error {
 	if f.pwOK {
 		return nil
@@ -331,6 +337,28 @@ func TestWorkspaceDeletionNeedsTheNamePasswordAndMFA(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusConflict, statusOf(err), "already scheduled")
 	_ = mail.OwnerRecoveryNotice{}
+}
+
+func TestSomebodyFromTheAccountsServiceSignsInAgainToDeleteAWorkspace(t *testing.T) {
+	w := newWorld()
+	ctx := w.as(w.tenant, w.alice.ID, "admin")
+	ask := func(how string, ago time.Duration) error {
+		w.store.how, w.store.opened = how, time.Now().Add(-ago)
+		_, err := w.svc.RequestWorkspaceDeletion(ctx, &RequestWorkspaceDeletionRequest{
+			ConfirmName: "Acme", Password: "ok",
+		})
+		return err
+	}
+	w.store.pwOK = true // a password from before does not do
+	assert.Equal(t, http.StatusForbidden, statusOf(ask(identity.SignInAccount, 0)))
+	assert.Equal(
+		t,
+		http.StatusForbidden,
+		statusOf(ask(identity.SignInAccountAgain, 11*time.Minute)),
+	)
+	assert.False(t, w.store.deleted)
+	require.NoError(t, ask(identity.SignInAccountAgain, time.Minute))
+	assert.True(t, w.store.deleted)
 }
 
 func TestALifecycleThatCannotBeAskedIsNotReportedAsAConflict(t *testing.T) {

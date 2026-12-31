@@ -42,6 +42,8 @@ const (
 	SignInInvitation   = "invitation"
 	// SignInAccount is the accounts service of the deployment.
 	SignInAccount = "account"
+	// SignInAccountAgain is the same, when the person had to sign in there once more for something that cannot be undone.
+	SignInAccountAgain = "account_again"
 )
 
 func clip(s string, n int) string {
@@ -277,6 +279,20 @@ func ListSessions(
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// SessionOpened is how and when a live session was opened, "" for none.
+func SessionOpened(
+	ctx context.Context,
+	db DBTX,
+	id string,
+) (method string, at time.Time, err error) {
+	err = db.QueryRow(ctx, `SELECT coalesce(sign_in_method, ''), created_at FROM meta_sessions
+		WHERE id::text = $1 AND revoked_at IS NULL`, id).Scan(&method, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", time.Time{}, nil
+	}
+	return method, at, err
 }
 
 // RevokeSession ends one of the identity's own sessions (ErrNotFound if it is not theirs or is

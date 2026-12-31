@@ -2,7 +2,8 @@
 // public one such as Google.
 //
 //	GET /auth/with                       which there are, and whether a password works here
-//	GET /auth/with/{provider}/start      ?next= a path to go to afterwards, ?link=1 to tie a signed-in account
+//	GET /auth/with/{provider}/start      ?next= a path to go to afterwards, ?link=1 to tie a signed-in account,
+//	                                     ?again=1 to prove once more who one is (accounts only)
 //	GET /auth/with/{provider}/callback
 //
 // A failure sends the browser to /login?error=<code>, as nobody can do anything with a JSON answer there.
@@ -89,12 +90,19 @@ func (h signinRoutes) withStart(w http.ResponseWriter, r *http.Request) {
 		toLogin(w, r, err)
 		return
 	}
-	start, err := h.signin.StartProvider(r.Context(), p, r.URL.Query().Get("link") != "")
+	q, why := r.URL.Query(), signin.ToSignIn
+	switch {
+	case q.Get("link") != "":
+		why = signin.ToLink
+	case q.Get("again") != "" && p.Accounts:
+		why = signin.ToConfirm
+	}
+	start, err := h.signin.StartProvider(r.Context(), p, why)
 	if err != nil {
 		toLogin(w, r, err)
 		return
 	}
-	next := url.QueryEscape(PathHere(r.URL.Query().Get("next")))
+	next := url.QueryEscape(PathHere(q.Get("next")))
 	http.SetCookie(
 		w,
 		h.withCookie(withBindCookieName, ssoBindValue(start.State), ssoBindTTLSeconds),

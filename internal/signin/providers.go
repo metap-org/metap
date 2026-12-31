@@ -46,12 +46,22 @@ const ProviderPath = "/auth/with/"
 // providerStates makes the id a sign-in's state row carries for a provider, as other rows carry that of a connection.
 var providerStates = uuid.MustParse("5f0f3c5e-0f5b-4c57-9d1c-7c2f9f0f7a11")
 
-func stateOf(p *sso.Provider, link bool) uuid.UUID {
-	name := p.Key
-	if link {
-		name += " link"
-	}
-	return uuid.NewSHA1(providerStates, []byte(name))
+// Purpose is why somebody goes to a provider.
+type Purpose string
+
+const (
+	ToSignIn Purpose = ""
+	// ToLink ties the account of somebody who is signed in here to the provider.
+	ToLink Purpose = " link"
+	// ToConfirm has somebody who is signed in prove it once more, at the accounts service. The session they get says so.
+	ToConfirm Purpose = " again"
+)
+
+// signedInAgain is how old the sign-in may be that a ToConfirm brings. It is more than somebody needs to come back.
+const signedInAgain = 10 * time.Minute
+
+func stateOf(p *sso.Provider, why Purpose) uuid.UUID {
+	return uuid.NewSHA1(providerStates, []byte(p.Key+string(why)))
 }
 
 // WithProviders lets people sign in through providers of the deployment and returns s.
@@ -82,16 +92,16 @@ func (s *Service) returnTo(ctx context.Context, p *sso.Provider) string {
 	return s.Here(ctx) + ProviderPath + p.Key + "/callback"
 }
 
-// StartProvider begins a sign-in through p. link: the person is signed in already, and ties their account to it.
+// StartProvider begins a sign-in through p.
 func (s *Service) StartProvider(
 	ctx context.Context,
 	p *sso.Provider,
-	link bool,
+	why Purpose,
 ) (*SSOStart, error) {
 	if s.publicURL == "" {
 		return nil, errSSONotSetUp()
 	}
-	url, state, nonce, verifier, err := p.AuthorizeURL(ctx, s.returnTo(ctx, p))
+	url, state, nonce, verifier, err := p.AuthorizeURL(ctx, s.returnTo(ctx, p), why == ToConfirm)
 	if err != nil {
 		slog.WarnContext(
 			ctx,
@@ -105,7 +115,7 @@ func (s *Service) StartProvider(
 	}
 	if err := s.repo.CreateSSOState(
 		ctx,
-		stateOf(p, link),
+		stateOf(p, why),
 		state,
 		nonce,
 		verifier,
@@ -152,8 +162,14 @@ func (s *Service) ProviderCallback(
 	if !req.SameBrowser {
 		return nil, errSSOOtherBrowser()
 	}
-	link := st.Connection == stateOf(p, true)
-	if !link && st.Connection != stateOf(p, false) {
+	why := ToSignIn
+	switch st.Connection {
+	case stateOf(p, ToSignIn):
+	case stateOf(p, ToLink):
+		why = ToLink
+	case stateOf(p, ToConfirm):
+		why = ToConfirm
+	default:
 		return nil, errSSOState()
 	}
 	who, err := p.Verify(ctx, s.returnTo(ctx, p), req.Code, st.Nonce, st.PKCEVerifier)
@@ -168,12 +184,16 @@ func (s *Service) ProviderCallback(
 		)
 		return nil, errSSOUnverified()
 	}
+	if why == ToConfirm && s.now().Sub(who.SignedIn) > signedInAgain {
+		// The browser may have left out that it has to be again.
+		return nil, errSSOUnverified()
+	}
 	tenant := tenantctx.From(ctx)
 	member, err := s.repo.FindProviderMember(ctx, tenant, p.Key, who.Subject)
 	if err != nil {
 		return nil, err
 	}
-	if link {
+	if why == ToLink {
 		return s.link(ctx, p, who, member, req.Member)
 	}
 	if member == nil {
@@ -195,7 +215,11 @@ func (s *Service) ProviderCallback(
 		)
 	}
 	if p.Accounts {
-		return s.enter(ctx, tenant, member, who, c)
+		how := identity.SignInAccount
+		if why == ToConfirm {
+			how = identity.SignInAccountAgain
+		}
+		return s.enter(ctx, tenant, member, who, c, how)
 	}
 	return s.passed(ctx, tenant, member, c)
 }
@@ -292,6 +316,7 @@ func (s *Service) enter(
 	member *identity.Member,
 	who *sso.Person,
 	c Client,
+	how string,
 ) (*ProviderDone, error) {
 	m := identity.Membership{MemberID: member.ID, TenantID: tenant}
 	if refused := s.RequirePasswordAllowed(ctx, m); refused != nil {
@@ -308,7 +333,7 @@ func (s *Service) enter(
 		return nil, serviceErr(http.StatusForbidden, errcode.SecondFactorNeeded,
 			"This workspace needs an account with a second factor.", nil)
 	}
-	g, err := s.Issue(ctx, member.AccountID, m, c, identity.SignInAccount)
+	g, err := s.Issue(ctx, member.AccountID, m, c, how)
 	if err != nil {
 		return nil, err
 	}

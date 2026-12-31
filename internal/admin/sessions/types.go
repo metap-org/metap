@@ -14,7 +14,8 @@ type Session struct {
 	ExpiresAt  time.Time `json:"expiresAt"`
 	IP         string    `json:"ip"`
 	UserAgent  string    `json:"userAgent"`
-	// SignInMethod is how it was opened: password, password_code, password_key, passkey, sso or
+	// SignInMethod is how it was opened: password, password_code, password_key, passkey, sso,
+	// account, account_again or
 	// invitation. Empty for a session that predates the record.
 	SignInMethod string `json:"signInMethod" required:"false" doc:"How the session was opened"`
 }

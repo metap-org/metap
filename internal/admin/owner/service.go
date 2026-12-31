@@ -57,6 +57,8 @@ type OwnerRepository interface {
 
 	// AccountOf is the person behind a member (one person may be a member of several tenants).
 	AccountOf(ctx context.Context, tenant, member uuid.UUID) (uuid.UUID, error)
+	// SessionOpened is how (identity.SignIn*) and when that session was opened.
+	SessionOpened(ctx context.Context, id string) (string, time.Time, error)
 	// VerifyPassword checks the current password; a wrong one counts toward the sign-in lockout.
 	VerifyPassword(ctx context.Context, id uuid.UUID, password string, now time.Time) error
 	MFAEnabled(ctx context.Context, id uuid.UUID) (bool, error)
@@ -70,6 +72,9 @@ type Notifier interface {
 	Link(path, token string) string
 	SendWorkspaceDeletionNotice(ctx context.Context, n mail.WorkspaceDeletionNotice) error
 }
+
+// confirmedFor is how long somebody who signed in again may do what needs it.
+const confirmedFor = 10 * time.Minute
 
 type Service struct {
 	repo    OwnerRepository
@@ -202,13 +207,8 @@ func (s *Service) Transfer(
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			return map[string][2]any{
-					"owner": {owner.String(), target.String()},
-				}, s.repo.SetOwner(
-					ctx,
-					c.Tenant,
-					target,
-				)
+			changed := map[string][2]any{"owner": {owner.String(), target.String()}}
+			return changed, s.repo.SetOwner(ctx, c.Tenant, target)
 		},
 	)
 	if err != nil {
@@ -344,8 +344,20 @@ func scheduleErr(err error) error {
 
 // stepUp asks the caller who is already signed in to prove it is them again before something that
 // cannot be undone: the current password (a wrong one counts toward the sign-in lockout), and a
-// second-factor code when the person has one.
+// second-factor code when the person has one. Somebody who came from the accounts service has no password here, so they
+// sign in there again (/auth/with/accounts/start?again=1), and their new session counts for confirmedFor.
 func (s *Service) stepUp(ctx context.Context, c kernel.Caller, password, mfaCode string) error {
+	how, at, err := s.repo.SessionOpened(ctx, c.RC.SessionID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case how == identity.SignInAccountAgain && s.journal.Now().Sub(at) < confirmedFor:
+		return nil
+	case how == identity.SignInAccount, how == identity.SignInAccountAgain:
+		return kernel.Err(http.StatusForbidden, errcode.SignInAgain,
+			"Sign in again to confirm that it is you.")
+	}
 	id, err := s.repo.AccountOf(ctx, c.Tenant, c.Self)
 	if err != nil {
 		return kernel.IdentityErr(err)

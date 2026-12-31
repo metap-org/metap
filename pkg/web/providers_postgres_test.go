@@ -288,6 +288,49 @@ func TestOneAccountOpensAWorkspace(t *testing.T) {
 	assert.Equal(t, "no_tenant_access", loginError(t, b.open(t)))
 }
 
+func TestSomebodySignsInAgainToConfirm(t *testing.T) {
+	d := startDeployment(t, nil)
+	d.account(t, "mai@shop.vn")
+	d.member(t, "mai@shop.vn")
+	b := d.browser(t)
+	b.signIn(t, "mai@shop.vn")
+	again := d.shopURL + "/auth/with/accounts/start?again=1&next=%2Fadmin"
+	how := func() (method string) {
+		require.NoError(t, d.shopDB.QueryRow(
+			t.Context(),
+			`SELECT sign_in_method FROM meta_sessions ORDER BY created_at DESC LIMIT 1`,
+		).Scan(&method))
+		return method
+	}
+
+	// They just did, so nobody asks.
+	assert.Equal(t, d.shopURL+"/admin", b.follow(t, again))
+	assert.Equal(t, identity.SignInAccountAgain, how())
+	assert.Equal(t, d.shopURL+"/orders", b.open(t))
+	assert.Equal(t, identity.SignInAccount, how())
+
+	_, err := d.accountsDB.Exec(t.Context(),
+		`UPDATE meta_sessions SET created_at = created_at - interval '20 minutes'`)
+	require.NoError(t, err)
+	assert.Equal(t, d.shopURL+"/orders", b.open(t))
+	at, err := url.Parse(b.follow(t, again))
+	require.NoError(t, err)
+	assert.Equal(t, "/login", at.Path)
+	assert.Equal(t, "1", at.Query().Get("again"))
+
+	// Leaving out that it has to be again does not help: the workspace reads when they signed in.
+	asked := at.Query().Get("next")
+	assert.Contains(t, asked, "&prompt=login")
+	assert.Equal(t, "sso_failed",
+		loginError(t, b.follow(t, d.accountsURL+strings.Replace(asked, "&prompt=login", "", 1))))
+
+	at, err = url.Parse(b.follow(t, again))
+	require.NoError(t, err)
+	b.signIn(t, "mai@shop.vn")
+	assert.Equal(t, d.shopURL+"/admin", b.follow(t, d.accountsURL+at.Query().Get("next")))
+	assert.Equal(t, identity.SignInAccountAgain, how())
+}
+
 func TestAnAccountOpensOnlyWhatItMay(t *testing.T) {
 	d := startDeployment(t, nil)
 	mai := d.account(t, "mai@shop.vn")

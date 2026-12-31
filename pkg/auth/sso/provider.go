@@ -46,6 +46,8 @@ type Person struct {
 	Proven bool
 	// SecondFactor: they have a second factor there, and used it.
 	SecondFactor bool
+	// SignedIn is when they signed in there, zero when the provider does not say.
+	SignedIn time.Time
 }
 
 func providerHTTPClient() *http.Client {
@@ -95,10 +97,12 @@ func (p *Provider) client(known *oidc.Provider, returnTo string) *oauth2.Config 
 	}
 }
 
-// AuthorizeURL is where the browser goes to sign in, and what has to be kept until it comes back to returnTo.
+// AuthorizeURL is where the browser goes to sign in, and what has to be kept until it comes back to returnTo. again asks
+// the accounts service to have the person sign in although they have a session there.
 func (p *Provider) AuthorizeURL(
 	ctx context.Context,
 	returnTo string,
+	again bool,
 ) (url, state, nonce, verifier string, err error) {
 	known, err := p.connect(ctx)
 	if err != nil {
@@ -106,7 +110,10 @@ func (p *Provider) AuthorizeURL(
 	}
 	state, nonce, verifier = generateRandomToken(), generateRandomToken(), oauth2.GenerateVerifier()
 	options := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
-	if !p.Accounts {
+	switch {
+	case p.Accounts && again:
+		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
+	case !p.Accounts:
 		// Somebody with several accounts at the provider chooses one, and does not get the last one in silence.
 		options = append(options, oauth2.SetAuthURLParam("prompt", "select_account"))
 	}
@@ -144,6 +151,7 @@ func (p *Provider) Verify(
 		Name          string          `json:"name"`
 		HostedDomain  string          `json:"hd"`
 		Methods       []string        `json:"amr"`
+		SignedIn      int64           `json:"auth_time"`
 	}
 	if err := id.Claims(&claims); err != nil {
 		return nil, err
@@ -152,6 +160,9 @@ func (p *Provider) Verify(
 		return nil, errors.New("the id_token has no subject or no email")
 	}
 	who := &Person{Subject: id.Subject, Email: claims.Email, Name: claims.Name}
+	if claims.SignedIn > 0 {
+		who.SignedIn = time.Unix(claims.SignedIn, 0)
+	}
 	who.Proven = claimTrue(claims.EmailVerified) &&
 		(p.Accounts || p.runsMailbox(claims.Email, claims.HostedDomain))
 	for _, m := range claims.Methods {

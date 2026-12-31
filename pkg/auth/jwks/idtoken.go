@@ -12,6 +12,8 @@ import (
 type IDToken struct {
 	Issuer, ClientID, Subject, Nonce, Email, Name string
 	SecondFactor                                  bool
+	// SignedIn is when they did that, zero for unknown.
+	SignedIn time.Time
 }
 
 type idTokenClaims struct {
@@ -21,6 +23,7 @@ type idTokenClaims struct {
 	EmailVerified bool     `json:"email_verified"`
 	Name          string   `json:"name,omitempty"`
 	Methods       []string `json:"amr,omitempty"`
+	SignedIn      int64    `json:"auth_time,omitempty"`
 }
 
 // MintIDToken signs t. It needs an EdDSA key, which whoever checks the token finds at /.well-known/jwks.json.
@@ -44,6 +47,9 @@ func (s *TokenSigner) MintIDToken(t IDToken, ttl time.Duration) (string, error) 
 	}
 	if t.SecondFactor {
 		claims.Methods = []string{"mfa"}
+	}
+	if !t.SignedIn.IsZero() {
+		claims.SignedIn = t.SignedIn.Unix()
 	}
 	key := s.jwksKey()
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
