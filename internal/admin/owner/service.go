@@ -207,13 +207,8 @@ func (s *Service) Transfer(
 		c.Tenant,
 		audit.ActionUpdate,
 		func(ctx context.Context) (map[string][2]any, error) {
-			return map[string][2]any{
-				"owner": {owner.String(), target.String()},
-			}, s.repo.SetOwner(
-				ctx,
-				c.Tenant,
-				target,
-			)
+			changed := map[string][2]any{"owner": {owner.String(), target.String()}}
+			return changed, s.repo.SetOwner(ctx, c.Tenant, target)
 		},
 	)
 	if err != nil {
