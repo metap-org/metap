@@ -19,6 +19,7 @@ Có một migration nền mới (0113 thêm bảng `meta_user_providers` và c�
 
 ### Sửa
 
+- **Nhiều người đăng nhập cùng lúc làm dịch vụ hết bộ nhớ:** mỗi lần băm hoặc kiểm mật khẩu tốn 19 MB và trước đây chạy song song không giới hạn, nên 20 người cùng lúc đủ làm một container 256 MB bị dừng. Giờ chỉ chạy cùng lúc bằng số CPU (tối đa 8), số còn lại chờ. Tổng thời gian không đổi, vì việc này chỉ tốn CPU.
 - **`GET /auth/me`:** người chưa có vai trò nào nhận `roles: []` như contract, thay cho `null` làm trang sập.
 
 ## [1.7.0] - 2026-12-30
