@@ -87,6 +87,14 @@ func (s *Service) AddScopeMember(
 	}
 	m, err := s.repo.MemberByEmail(ctx, c.Tenant, email)
 	isNew := errors.Is(err, identity.ErrNotFound)
+	if isNew || (err == nil && m.Status == identity.StatusInvited) {
+		// Before anything is written. The invitation itself is judged again when it is made.
+		if err := s.repo.CheckInviteLimits(
+			ctx, c.SelfPtr(), email, s.journal.Now(), s.limitsOf(c),
+		); err != nil {
+			return nil, kernel.IdentityErr(err)
+		}
+	}
 	if isNew {
 		m, err = s.addInvited(ctx, c, email, req.DisplayName, []string{})
 	}

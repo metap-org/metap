@@ -49,7 +49,7 @@ func NewUserService(cfg IdentityConfig) *users.Service {
 		notify,
 		cfg.Gate(),
 		cfg.Journal(),
-	)
+	).WithInviteLimits(cfg.InviteLimits)
 }
 
 // NewRoleService is the tenant's role catalog (what SCIM calls groups).

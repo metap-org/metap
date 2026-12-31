@@ -175,6 +175,30 @@ func TestANewPersonIsInvitedAndOnlyAWorkspaceAdminSeesTheLink(t *testing.T) {
 	assert.Contains(t, res.AcceptUrl, "tok", "still invited: a fresh link")
 }
 
+func TestOnlyAScopeAdminHasALimitOnInvitations(t *testing.T) {
+	w, ctx := scopeWorld()
+	w.svc.WithInviteLimits(identity.InviteLimits{PerInviter: 2})
+	for _, email := range []string{"n1@acme.io", "n2@acme.io"} {
+		_, err := w.svc.AddScopeMember(ctx, add(email, "viewer", "account", "a1"))
+		require.NoError(t, err)
+	}
+	people, entries := len(w.store.members), len(w.audit.entries)
+	for _, email := range []string{"n3@acme.io", "n1@acme.io"} {
+		_, err := w.svc.AddScopeMember(ctx, add(email, "analyst", "account", "a1"))
+		assert.Equal(t, http.StatusTooManyRequests, statusOf(err), "%s", email)
+	}
+	assert.Len(t, w.store.members, people)
+	assert.Len(t, w.audit.entries, entries, "refused before anything is written")
+
+	_, err := w.svc.AddScopeMember(ctx, add("admin2@acme.io", "viewer", "account", "a1"))
+	require.NoError(t, err, "someone who has joined gets no mail")
+	for _, email := range []string{"n3@acme.io", "n4@acme.io", "n5@acme.io"} {
+		_, err := w.svc.AddScopeMember(
+			w.as(w.owner.ID, "admin"), add(email, "viewer", "account", "a1"))
+		require.NoError(t, err, "a workspace admin")
+	}
+}
+
 func TestAFailedInvitationLeavesNobodyBehind(t *testing.T) {
 	w, ctx := scopeWorld()
 	w.store.linkErr = errors.New("no link")

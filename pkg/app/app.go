@@ -378,6 +378,11 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	state.Identity = identityConfig(state, auditStore, secretManager)
+	if state.Identity != nil {
+		if state.Identity.InviteLimits, err = inviteLimits(); err != nil {
+			return err
+		}
+	}
 	if parent := opts.ScopeParent; parent != nil {
 		state.Identity.ScopeParent = func(
 			ctx context.Context,
@@ -702,6 +707,26 @@ func identityConfig(
 		Credentials:    credentialAdapter{manager},
 		HTTPClient:     metadataHTTPClient(),
 	}
+}
+
+// inviteLimits is how many invitations an admin of a scope sends (INVITES_PER_ADMIN) and one address
+// gets (INVITES_PER_ADDRESS) in 24 hours. 0 is the usual number, as for MAIL_PER_ADDRESS.
+func inviteLimits() (identity.InviteLimits, error) {
+	limits := identity.InviteLimits{
+		PerInviter: env.Int("INVITES_PER_ADMIN", 0),
+		PerAddress: env.Int("INVITES_PER_ADDRESS", 0),
+	}
+	if limits.PerInviter < 0 || limits.PerAddress < 0 {
+		return limits, errors.New(
+			"a limit for invitations (INVITES_PER_ADMIN, INVITES_PER_ADDRESS) is below 0")
+	}
+	if limits.PerInviter == 0 {
+		limits.PerInviter = 50
+	}
+	if limits.PerAddress == 0 {
+		limits.PerAddress = 5
+	}
+	return limits, nil
 }
 
 // metadataHTTPClient fetches a SAML provider's metadata from a URL a tenant admin typed in. It

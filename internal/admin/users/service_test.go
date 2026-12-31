@@ -33,6 +33,7 @@ type fakeStore struct {
 	removed   []uuid.UUID
 	domains   map[string]permission.ScopeRef
 	linkErr   error
+	invited   map[uuid.UUID]int
 }
 
 var _ UserRepository = (*fakeStore)(nil)
@@ -43,6 +44,7 @@ func newStore() *fakeStore {
 		roles:     map[uuid.UUID][]string{},
 		scoped:    map[uuid.UUID][]permission.ScopedRole{},
 		passwords: map[uuid.UUID]string{},
+		invited:   map[uuid.UUID]int{},
 		known:     []string{"admin", "viewer", "analyst"},
 	}
 }
@@ -143,15 +145,36 @@ func (f *fakeStore) PendingInvitation(
 	}, nil
 }
 
-func (f *fakeStore) NewInvitation(
+// CheckInviteLimits knows no addresses: the real rule is tested on Postgres.
+func (f *fakeStore) CheckInviteLimits(
 	_ context.Context,
+	by *uuid.UUID,
+	_ string,
+	_ time.Time,
+	limits identity.InviteLimits,
+) error {
+	if by != nil && limits.PerInviter > 0 && f.invited[*by] >= limits.PerInviter {
+		return identity.ErrInviteLimitInviter
+	}
+	return nil
+}
+
+func (f *fakeStore) NewInvitation(
+	ctx context.Context,
 	_ uuid.UUID,
 	_ *identity.Member,
-	_ *uuid.UUID,
+	by *uuid.UUID,
 	now time.Time,
+	limits identity.InviteLimits,
 ) (string, *identity.Invitation, bool, error) {
 	if f.linkErr != nil {
 		return "", nil, false, f.linkErr
+	}
+	if err := f.CheckInviteLimits(ctx, by, "", now, limits); err != nil {
+		return "", nil, false, err
+	}
+	if by != nil {
+		f.invited[*by]++
 	}
 	return "tok", &identity.Invitation{
 		ExpiresAt:  now.Add(time.Hour),

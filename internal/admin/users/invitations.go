@@ -208,12 +208,13 @@ func (s *Service) newInvitation(
 		m,
 		c.SelfPtr(),
 		s.journal.Now(),
+		s.limitsOf(c),
 	)
 	return newLink{
 		token:      token,
 		inv:        inv,
 		newAccount: newAccount,
-	}, err
+	}, kernel.IdentityErr(err)
 }
 
 // sendInvitation emails the link. It talks to the mail relay, so it runs outside any transaction.

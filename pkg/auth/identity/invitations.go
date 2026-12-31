@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -106,6 +107,55 @@ func CreateInvitation(
 	}
 	inv, err := invitationByID(ctx, db, id)
 	return token, inv, err
+}
+
+// InviteLimits are how many invitations one inviter sends, and how many one address gets, in 24 hours.
+// 0 is no limit.
+type InviteLimits struct{ PerInviter, PerAddress int }
+
+// Which limit on invitations is reached. Both are ErrInviteLimit too.
+var (
+	ErrInviteLimit        = errors.New("too many invitations in 24 hours")
+	ErrInviteLimitInviter = fmt.Errorf("%w by this person", ErrInviteLimit)
+	ErrInviteLimitAddress = fmt.Errorf("%w to this address", ErrInviteLimit)
+)
+
+// CheckInviteLimits is ErrInviteLimit when by may not send email one more invitation now. Every
+// invitation counts, replaced and withdrawn ones too, as each was a mail. For an answer that still holds
+// when the invitation is made, call it in the transaction that makes it: it holds a lock until the end.
+func CheckInviteLimits(
+	ctx context.Context,
+	db DBTX,
+	by *uuid.UUID,
+	email string,
+	limits InviteLimits,
+	now time.Time,
+) error {
+	if limits == (InviteLimits{}) {
+		return nil
+	}
+	// One lock for all, as two at a time would both see the last free place.
+	if _, err := db.Exec(
+		ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended('invitation_limits', 0))`,
+	); err != nil {
+		return err
+	}
+	var ofInviter, ofAddress int
+	if err := db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE v.invited_by = $1),
+		count(*) FILTER (WHERE lower(u.email) = lower($2))
+		FROM meta_invitations v JOIN meta_users u ON u.id = v.member_id
+		WHERE v.created_at > $3`, by, email, now.Add(-24*time.Hour)).
+		Scan(&ofInviter, &ofAddress); err != nil {
+		return err
+	}
+	switch {
+	case limits.PerInviter > 0 && ofInviter >= limits.PerInviter:
+		return ErrInviteLimitInviter
+	case limits.PerAddress > 0 && ofAddress >= limits.PerAddress:
+		return ErrInviteLimitAddress
+	}
+	return nil
 }
 
 const invitationSelect = `SELECT v.id, '00000000-0000-0000-0000-000000000000'::uuid, '', v.member_id, v.user_id, u.email,

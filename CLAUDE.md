@@ -183,6 +183,7 @@ resolves relative to `../metap-docs` instead of this repo, i.e. `docs/roadmap.md
     cached): checks read `ScopedRoles`, screens read `GrantedScopedRoles`.
     A scope's admin manages who is in it, and in the scopes lying in it (`app.Options.ScopeParent`), at `/admin/scope-members` only: ask
     `kernel.Gate.AdminOf`, and never show them an invitation link (whoever opens it owns that address).
+    What they invite is limited (`kernel.Config.InviteLimits`, `INVITES_PER_ADMIN`/`INVITES_PER_ADDRESS`, 429 `invite_limit`), a workspace admin is not.
     With `app.Options.PeopleScopes`, `GET /tenant-users` shows a caller who holds no tenant-wide role only the people of the scopes it
     returns; any new route that lists people to non-admins must apply the same rule (`account.Service.visible`).
   - *Permissions without an entity.* Declare a resource with `permission.DeclareResource`; enforce with `PermissionService.CheckResource`.

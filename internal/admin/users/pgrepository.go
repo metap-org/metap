@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/metap-org/metap/internal/admin/kernel"
 	"github.com/metap-org/metap/pkg/auth/identity"
@@ -103,29 +104,47 @@ func (s *PgUserRepository) PendingInvitation(
 	return identity.PendingInvitation(ctx, s.db(), member, now)
 }
 
+func (s *PgUserRepository) CheckInviteLimits(
+	ctx context.Context,
+	by *uuid.UUID,
+	email string,
+	now time.Time,
+	limits identity.InviteLimits,
+) error {
+	return identity.CheckInviteLimits(ctx, s.db(), by, email, limits, now)
+}
+
 func (s *PgUserRepository) NewInvitation(
 	ctx context.Context,
 	t uuid.UUID,
 	m *identity.Member,
 	by *uuid.UUID,
 	now time.Time,
-) (string, *identity.Invitation, bool, error) {
-	newAccount, err := identity.CanSetPasswordOnAccept(ctx, s.db(), m.AccountID, m.ID)
-	if err != nil {
-		return "", nil, false, err
-	}
-	token, inv, err := identity.CreateInvitation(
-		ctx,
-		s.db(),
-		identity.NewInvitation{
-			TenantID:    t,
-			MemberID:    m.ID,
-			AccountID:   m.AccountID,
-			NewIdentity: newAccount,
-			InvitedBy:   by,
-		},
-		now,
-	)
+	limits identity.InviteLimits,
+) (token string, inv *identity.Invitation, newAccount bool, err error) {
+	// The check and the invitation it allows are one transaction, so requests at once cannot pass it.
+	err = pgx.BeginFunc(ctx, s.db(), func(tx pgx.Tx) error {
+		if err := identity.CheckInviteLimits(ctx, tx, by, m.Email, limits, now); err != nil {
+			return err
+		}
+		newAccount, err = identity.CanSetPasswordOnAccept(ctx, tx, m.AccountID, m.ID)
+		if err != nil {
+			return err
+		}
+		token, inv, err = identity.CreateInvitation(
+			ctx,
+			tx,
+			identity.NewInvitation{
+				TenantID:    t,
+				MemberID:    m.ID,
+				AccountID:   m.AccountID,
+				NewIdentity: newAccount,
+				InvitedBy:   by,
+			},
+			now,
+		)
+		return err
+	})
 	return token, inv, newAccount, err
 }
 

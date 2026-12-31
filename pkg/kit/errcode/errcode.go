@@ -81,6 +81,7 @@ const (
 	WrongPassword          = "wrong_password"       // 400: the current password given to a change is wrong
 
 	// Invitations and password reset (roadmap 113 P2).
+	InviteLimit           = "invite_limit"             // 429: an admin of a scope sent, or the address got, too many invitations in 24 hours
 	InvitationInvalid     = "invitation_invalid"       // 400: unknown, expired, used or revoked invitation link
 	InvitationNeedsSignIn = "invitation_needs_sign_in" // 409: the account signs in through an identity provider
 	ResetTokenInvalid     = "reset_token_invalid"      // 400: unknown, expired or used reset link
