@@ -253,6 +253,7 @@ func TestOneAccountOpensAWorkspace(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	me := decodeJSON(t, res)["data"].(map[string]any)
 	assert.Equal(t, m.ID.String(), me["userId"])
+	assert.Equal(t, []any{}, me["roles"], "a page reads a list, also of somebody without a role")
 
 	// A second time nothing is asked, and the person is found by their account although their address here is another now.
 	_, err = d.shopDB.Exec(
@@ -449,6 +450,22 @@ func TestTheTokenSaysWhoAndIsNoSession(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, res.StatusCode)
 	_, err = (&jwks.TokenSigner{Kind: jwks.SignerStatic}).MintIDToken(jwks.IDToken{}, time.Minute)
 	assert.Error(t, err)
+}
+
+func TestAnOfficeOpensItsWorkspaceFromOneAddress(t *testing.T) {
+	d := startDeployment(t, startMockIdP(t))
+	b := d.browser(t)
+	for range 30 {
+		res := b.to(t, d.shopURL+"/auth/with/accounts/start")
+		require.Equal(t, http.StatusFound, res.StatusCode)
+	}
+
+	// Signing in with Google keeps the limit of the other ways to sign in, a burst of 20.
+	last := 0
+	for range 30 {
+		last = b.to(t, d.accountsURL+"/auth/with/google/start").StatusCode
+	}
+	assert.Equal(t, http.StatusTooManyRequests, last)
 }
 
 func TestGoogleAtTheAccountsService(t *testing.T) {

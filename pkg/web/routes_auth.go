@@ -195,7 +195,7 @@ func (h signinRoutes) me(w http.ResponseWriter, r *http.Request) {
 		),
 		"tenantId":    rc.TenantID,
 		"email":       email,
-		"roles":       rc.Roles,
+		"roles":       append([]string{}, rc.Roles...),
 		"scopedRoles": ownScopedRoles(rc),
 	}})
 }
