@@ -5,7 +5,9 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
-Có một migration nền mới (0113 thêm bảng `meta_user_providers` và cột `nonce` của mã OAuth2): chạy `db-migrate` (hoặc `<service> migrate up`, cả ở database của từng workspace) trước khi khởi động bản mới. Không đặt biến môi trường mới nào thì mọi thứ như trước.
+## [1.8.0] - 2026-12-31
+
+Có một migration nền mới (0113 thêm bảng `meta_user_providers` và cột `nonce` của mã OAuth2): chạy `db-migrate` (hoặc `<service> migrate up`, cả ở database của từng workspace) trước khi khởi động bản mới. Không đặt biến môi trường mới nào thì mọi thứ như trước, trừ giới hạn thư mời của admin một phạm vi (bật sẵn).
 
 ### Thêm
 
