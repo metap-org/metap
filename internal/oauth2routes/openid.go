@@ -5,6 +5,7 @@ package oauth2routes
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 	scopeOpenID       = "openid"
 	idTokenTTL        = 5 * time.Minute
 	ownClientCallback = "/auth/with/accounts/callback"
+	// signedInScope carries in a code when the person signed in, for auth_time. Nobody can ask for it.
+	signedInScope = "signed_in:"
+	// justNow is how old a session may be when the asking service wants the person to sign in again.
+	justNow = 5 * time.Minute
 )
 
 // authorize sends a request of the own client its way and all others to the ordinary endpoint, which needs a session.
@@ -68,6 +73,16 @@ func authorizeOwn(w http.ResponseWriter, r *http.Request, state *web.State) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
+	_, signedInAt, err := identity.SessionOpened(r.Context(), state.Pool, rc.SessionID)
+	if err != nil {
+		web.Error(w, err)
+		return
+	}
+	if q.Get("prompt") == "login" && time.Since(signedInAt) > justNow {
+		w.Header().Set("Location", "/login?again=1&next="+url.QueryEscape(r.URL.RequestURI()))
+		w.WriteHeader(http.StatusFound)
+		return
+	}
 	person, err := uuid.Parse(rc.UserID)
 	if err != nil {
 		web.Error(w, err)
@@ -80,11 +95,14 @@ func authorizeOwn(w http.ResponseWriter, r *http.Request, state *web.State) {
 		return
 	}
 	target, err := issueAuthorizationCode(r.Context(), state, oauthserver.CreateCodeInput{
-		ClientID:            client.ID,
-		TenantID:            tenant,
-		UserID:              person,
-		RedirectURI:         returnTo,
-		Scope:               scopeOpenID,
+		ClientID:    client.ID,
+		TenantID:    tenant,
+		UserID:      person,
+		RedirectURI: returnTo,
+		Scope: scopeOpenID + " " + signedInScope + strconv.FormatInt(
+			signedInAt.Unix(),
+			10,
+		),
 		CodeChallenge:       nilIfEmpty(q.Get("code_challenge")),
 		CodeChallengeMethod: nilIfEmpty("S256"),
 		Nonce:               q.Get("nonce"),
@@ -120,6 +138,17 @@ func ownReturn(r *http.Request, state *web.State, asked string) (string, error) 
 	return returnTo, nil
 }
 
+func signedIn(scope string) time.Time {
+	for _, s := range oauthserver.ScopeTokens(scope) {
+		if at, ok := strings.CutPrefix(s, signedInScope); ok {
+			if seconds, err := strconv.ParseInt(at, 10, 64); err == nil {
+				return time.Unix(seconds, 0)
+			}
+		}
+	}
+	return time.Time{}
+}
+
 // ownTokens answers the exchange of a code of the own client with an id_token. The access token opens nothing: it is
 // there because the protocol has one.
 func ownTokens(
@@ -148,6 +177,7 @@ func ownTokens(
 		Name:     member.DisplayName,
 		// Nobody with a second factor gets a session here without it.
 		SecondFactor: factors.TOTP || factors.WebAuthn > 0,
+		SignedIn:     signedIn(code.Scope),
 	}
 	token, err := state.TokenSigner.MintIDToken(id, idTokenTTL)
 	if err != nil {
@@ -184,7 +214,7 @@ func openIDMetadata(w http.ResponseWriter, _ *http.Request, state *web.State) {
 		"scopes_supported":                      []string{scopeOpenID, "email", "profile"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"claims_supported": []string{
-			"sub", "email", "email_verified", "name", "nonce", "amr",
+			"sub", "email", "email_verified", "name", "nonce", "amr", "auth_time",
 		},
 	})
 }

@@ -74,6 +74,7 @@ const (
 	UseAccounts            = "use_accounts"         // 403: people sign in at the accounts service, not here
 	EmailNotProven         = "email_not_proven"     // 403: the provider does not run the mailbox of the address
 	SecondFactorNeeded     = "second_factor_needed" // 403: the workspace needs an account with a second factor
+	SignInAgain            = "sign_in_again"        // 403: the person has to sign in at the accounts service once more first
 	SSOFailed              = "sso_failed"           // 400/403: the single sign-in could not be completed
 	SSOConnectionLimit     = "sso_connection_limit" // 409: the database has the most single sign-on connections it may
 	SSODomainTaken         = "sso_domain_taken"     // 409: another connection of this workspace owns the domain

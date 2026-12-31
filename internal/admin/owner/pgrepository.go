@@ -123,6 +123,13 @@ func (s *PgOwnerRepository) AccountOf(ctx context.Context, t, m uuid.UUID) (uuid
 	return identity.AccountOf(ctx, s.dbs.Shared, t, m)
 }
 
+func (s *PgOwnerRepository) SessionOpened(
+	ctx context.Context,
+	id string,
+) (string, time.Time, error) {
+	return identity.SessionOpened(ctx, s.dbs.Shared, id)
+}
+
 func (s *PgOwnerRepository) VerifyPassword(
 	ctx context.Context,
 	id uuid.UUID,
