@@ -63,6 +63,8 @@ func toLogin(w http.ResponseWriter, r *http.Request, err error) {
 	code := errcode.SSOFailed
 	if refused, ok := errors.AsType[*action.Error](err); ok {
 		code = refused.Code
+	} else if closed, ok := action.RouterUnavailable(err); ok {
+		code = closed.Code
 	} else {
 		slog.ErrorContext(r.Context(), "signing in through a provider", standard.LogError, err)
 	}
