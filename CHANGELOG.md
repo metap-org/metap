@@ -5,6 +5,10 @@ Chính sách tương thích: `docs/compatibility.md` trong `metap-docs`. Mục "
 
 ## [Chưa phát hành]
 
+## [1.8.1] - 2027-01-02
+
+Không có migration hay biến môi trường mới.
+
 ### Sửa
 
 - **Đăng nhập vào workspace đang tạm đóng:** không còn ghi log `ERROR` mỗi lần có người thử, vì đây là chuyện bình thường. Trang đăng nhập nhận `?error=tenant_unavailable` (đã xoá thì `tenant_not_found`) thay cho `sso_failed`.
